@@ -742,6 +742,10 @@
     <string name="not_playing">未在播放</string>
     <string name="music">音乐</string>
     <string name="search_widget_hint">搜索应用、设置</string>
+    <string name="discover_widget_hint">Google 为你精选的内容</string>
+    <string name="discover_widget_open">打开 Discover</string>
+    <string name="discover_widget_unavailable">目前不可用</string>
+    <string name="discover_widget_needs_google">需要 Google 应用</string>
     <string name="adding_to_page">正在添加到主屏幕第 %1$d 页</string>
     <string name="adding_to_today_view">正在添加到“今天”视图</string>
     <string name="adding_to_a_stack">正在添加到堆叠</string>

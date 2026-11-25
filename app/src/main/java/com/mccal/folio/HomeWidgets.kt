@@ -240,6 +240,7 @@ internal fun widgetLabel(context: android.content.Context, id: Int, controller: 
     MUSIC_WIDGET -> context.getString(R.string.music)
     PHOTO_WIDGET -> context.getString(R.string.photos_widget)
     SEARCH_WIDGET -> context.getString(R.string.search)
+    DISCOVER_WIDGET -> context.getString(R.string.discover)
     INFO_WIDGET -> context.getString(R.string.widget_panel)
     EMPTY_WIDGET -> context.getString(R.string.add_widget)
     else -> controller.manager.getAppWidgetInfo(id)?.provider?.packageName?.let { swapped[it]?.label } ?: controller.label(id)
@@ -319,6 +320,13 @@ internal fun BuiltinWidgetCard(id: Int, slot: Int, opensApp: Boolean = false, on
             val activity = context.findMainActivity()
             if (opensApp && !edit.active && activity != null) activity.openSpotlight() else onAdd()
         })
+        DISCOVER_WIDGET -> {
+            val opener = LocalDiscoverOpener.current
+            DiscoverWidgetCard(live = opensApp, onOpen = { state ->
+                // Editing, the gallery, or nothing that could be opened: the tap chooses the widget instead.
+                if (!(opensApp && !edit.active && openDiscoverFromCard(context, state, opener))) onAdd()
+            })
+        }
         INFO_WIDGET -> if (slot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
             Icon(Icons.Rounded.Widgets, null, tint = Color.White, modifier = Modifier.size(28.dp))
             Text(stringResource(R.string.your_widgets), color = Color.White, fontSize = FolioType.SUBHEAD.sp, maxLines = 1)

@@ -741,6 +741,10 @@
     <string name="not_playing">재생 중이 아님</string>
     <string name="music">음악</string>
     <string name="search_widget_hint">앱, 설정 검색</string>
+    <string name="discover_widget_hint">Google이 골라 주는 소식</string>
+    <string name="discover_widget_open">Discover 열기</string>
+    <string name="discover_widget_unavailable">지금은 사용할 수 없습니다</string>
+    <string name="discover_widget_needs_google">Google 앱이 필요합니다</string>
     <string name="adding_to_page">홈 %1$d페이지에 추가 중</string>
     <string name="adding_to_today_view">오늘 보기에 추가 중</string>
     <string name="adding_to_a_stack">스택에 추가 중</string>
