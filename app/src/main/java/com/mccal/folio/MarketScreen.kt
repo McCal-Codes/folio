@@ -1599,7 +1599,8 @@ private fun QueuedLabel(op: com.mccal.folio.market.MarketQueue.Op) {
             com.mccal.folio.market.MarketQueue.Op.REMOVE -> R.string.market_removal_queued
         }),
         color = LocalAccent.current.ink, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(horizontal = FolioSpace.COMFY.dp).testTag("market-queued"),
+        // The same 48 dp as the button it stands in for, so the page under it doesn't jump when a change is queued.
+        modifier = Modifier.heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(horizontal = FolioSpace.COMFY.dp).testTag("market-queued"),
     )
 }
 
