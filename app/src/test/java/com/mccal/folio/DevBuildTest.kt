@@ -40,6 +40,18 @@ class DevBuildTest {
         assertEquals("capability-broker · 465d9147", DevBuild.chip(info()))
     }
 
+    @Test fun `the beta and its lines are read, and an older file has none`() {
+        val with = DevBuild.parse("""{"branch":"b","sha":"s","builtAt":"t","commits":[],"beta":7,"betaLines":["Page overview","Wallpaper preview"]}""")!!
+        assertEquals(7, with.beta); assertEquals(listOf("Page overview", "Wallpaper preview"), with.betaLines)
+        assertEquals(0, info().beta); assertEquals(emptyList<String>(), info().betaLines)
+    }
+
+    @Test fun `the summary adds the beta only when the file has lines for it`() {
+        assertEquals("Folio Dev b s, built t, beta 7: 2 changes", DevBuild.summary(DevBuildInfo("b", "s", "t", false, emptyList(), emptyList(), beta = 7, betaLines = listOf("a", "b"))))
+        assertTrue(DevBuild.summary(DevBuildInfo("b", "s", "t", false, emptyList(), emptyList(), beta = 7, betaLines = listOf("a"))).endsWith("beta 7: 1 change"))
+        assertFalse(DevBuild.summary(info()).contains("beta"))
+    }
+
     @Test fun `no checklist is fine and a damaged file is nothing`() {
         assertEquals(emptyList<String>(), DevBuild.parse("""{"branch":"b","sha":"s","builtAt":"","commits":[]}""")!!.notes)
         assertNull(DevBuild.parse("not json")); assertNull(DevBuild.parse("""{"branch":"b"}"""))
