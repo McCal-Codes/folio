@@ -114,12 +114,14 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
     focusModes: List<FocusMode> = emptyList(), activeFocus: String? = null, onFocus: (String?) -> Unit = {},
     onSwitchPanel: ((ShadePanel) -> Unit)? = null) {
     val open = panel == ShadePanel.NOTIFICATIONS || panel == ShadePanel.QUICK_SETTINGS
-    OverlayBackHandler(open, onClose)
+    // Each way out notes its reason in the bug-report trail first, so a panel that closes by itself says why.
+    val closeBy: (PanelClose) -> Unit = { why -> Diagnostics.panelClosed(panel, why); onClose() }
+    OverlayBackHandler(open) { closeBy(PanelClose.BACK) }
     val pageBack = remember { CcPageBack() }
     // The swipe up that closes a panel pulls it with the finger; a panel opened again starts from rest.
     val pull = remember { PanelPull() }
     LaunchedEffect(open) { if (open) pull.reset() }
-    val pullGesture = rememberPanelPull(pull, pageBack, onClose)
+    val pullGesture = rememberPanelPull(pull, pageBack) { closeBy(PanelClose.SWIPE_UP) }
     var shown by remember { mutableStateOf<ShadePanel?>(null) }
     if (open) shown = panel
     val current = shown ?: return
@@ -159,14 +161,17 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
 
     // Scrim: tap or swipe up anywhere to close.
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress() * dim * PanelPull.fade(pull.offset, size.height) }
-        .then(if (LocalShadeBackdropImage.current != null || (LocalShadeOverApps.current && !LocalShadeBackdropBlur.current)) Modifier else Modifier.background(FolioGlass.scrim))
-        .then(if (open) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClose)
+        .then(if (LocalShadeBackdropImage.current != null || LocalShadeBackdropPending.current || (LocalShadeOverApps.current && !LocalShadeBackdropBlur.current)) Modifier else Modifier.background(FolioGlass.scrim))
+        .then(if (open) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = { closeBy(PanelClose.TAP_OUTSIDE) })
             .then(pullGesture) else Modifier)
         .testTag("top-panel-scrim")) {
         // Where the backdrop is a picture (over an app that cannot blur its window, or Home behind a panel): the picture, blurred once, fades in
         // under a dim. Over an app with no picture yet or none possible, Folio's frosted glass stands in.
         val picture = LocalShadeBackdropImage.current
         val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) .94f else 0f, androidx.compose.animation.core.tween(160), label = "backdrop picture")
+        // The picture is taken after the panel has begun to open: until it exists the frosted glass holds the place, so the tiles never sit on sharp Home.
+        val standIn = shadeStandInAlpha(LocalShadeBackdropPending.current, picture != null, fadeIn)
+        if (standIn > 0f) FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = standIn })
         if (picture != null) {
             androidx.compose.foundation.Image(picture, null, Modifier.fillMaxSize().graphicsLayer { alpha = fadeIn },
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
@@ -218,7 +223,7 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
             .then(if (tall) Modifier.fillMaxHeight() else Modifier)
             // Taps on gaps inside the panel must not fall through to the scrim and close it. Control Center's own margins (beside and around the grid) are
             // the exception: a tap there closes it, as a tap outside does; the grid and the page strip take their own taps (see ControlCenter).
-            .pointerInput(which) { detectTapGestures(onTap = if (which == ShadePanel.QUICK_SETTINGS) ({ _: androidx.compose.ui.geometry.Offset -> onClose() }) else null) }
+            .pointerInput(which) { detectTapGestures(onTap = if (which == ShadePanel.QUICK_SETTINGS) ({ _: androidx.compose.ui.geometry.Offset -> closeBy(PanelClose.TAP_OUTSIDE) }) else null) }
             // A swipe up that starts in Control Center's margins is the same swipe as one under it (it used to count as a tap there and close the panel from any page).
             .then(if (open) pullGesture else Modifier)
             .graphicsLayer {
@@ -250,7 +255,7 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
         }
         if (shape == ShadeShape.BOTH) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp, Alignment.CenterHorizontally)) {
             // Either pull opens both: Notification Center on the left and Control Center on the right, each with its own close button.
-            NotificationCenter(Modifier.weight(1f, fill = false).then(panelModifier(ShadePanel.NOTIFICATIONS)), false, grouped, sections, listMax = cardListMax, onClose = onClose, onSystemQuickSettings = { onSystemPanel(ShadePanel.QUICK_SETTINGS) }) { onSystemPanel(ShadePanel.NOTIFICATIONS) }
+            NotificationCenter(Modifier.weight(1f, fill = false).then(panelModifier(ShadePanel.NOTIFICATIONS)), false, grouped, sections, listMax = cardListMax, onClose = { closeBy(PanelClose.FROM_PANEL) }, onSystemQuickSettings = { onSystemPanel(ShadePanel.QUICK_SETTINGS) }) { onSystemPanel(ShadePanel.NOTIFICATIONS) }
             ControlCenter(Modifier.weight(1f, fill = false).then(panelModifier(ShadePanel.QUICK_SETTINGS)), status, ccControls, onCcControls, ccSize, ccOptions, wide, onClose, focusModes, activeFocus, onFocus, panelOpen = open, pageBack = pageBack, ccLayout = ccLayout, onCcLayout = onCcLayout) { onSystemPanel(ShadePanel.QUICK_SETTINGS) }
         }
         else {
@@ -271,7 +276,7 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
             }, contentAlignment = Alignment.TopStart, label = "panel switch") { which ->
                 Box(Modifier.fillMaxWidth().then(if (tall) Modifier.fillMaxHeight() else Modifier), contentAlignment = alignFor(which)) {
                     if (which == ShadePanel.NOTIFICATIONS) NotificationCenter(panelModifier(ShadePanel.NOTIFICATIONS), showClock && !split && shape != ShadeShape.CARD, grouped, sections,
-                        listMax = if (shape == ShadeShape.CARD) cardListMax else Dp.Infinity, onClose = onClose, onSwitch = switcher.takeUnless { hoistSwitch }, reserveSwitchRow = hoistSwitch,
+                        listMax = if (shape == ShadeShape.CARD) cardListMax else Dp.Infinity, onClose = { closeBy(PanelClose.FROM_PANEL) }, onSwitch = switcher.takeUnless { hoistSwitch }, reserveSwitchRow = hoistSwitch,
                         detail = detail, onSystemQuickSettings = { onSystemPanel(ShadePanel.QUICK_SETTINGS) }) { onSystemPanel(ShadePanel.NOTIFICATIONS) }
                     else ControlCenter(panelModifier(ShadePanel.QUICK_SETTINGS), status, ccControls, onCcControls, ccSize, ccOptions, wide, onClose, focusModes, activeFocus, onFocus, panelOpen = open, pageBack = pageBack, ccLayout = ccLayout, onCcLayout = onCcLayout,
                         onSwitch = switcher.takeUnless { hoistSwitch }, reserveSwitchRow = hoistSwitch) { onSystemPanel(ShadePanel.QUICK_SETTINGS) }
@@ -643,6 +648,26 @@ internal val LocalShadeBackdropBlur = androidx.compose.runtime.staticComposition
 /** The shrunk, blurred picture of the app behind the panels, when one could be taken; null draws Folio's frosted glass instead. */
 internal val LocalShadeBackdropImage = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.graphics.ImageBitmap?> { null }
 
+/**
+ * True from the moment a panel starts opening on Home until the blurred picture behind it exists (or cannot be made). The picture is
+ * taken after the panel has begun to open, so for a few frames the tiles would sit on sharp Home and the blur would arrive after them:
+ * while this is true the frosted glass stands in, and hands over to the picture as it fades in ([shadeStandInAlpha]).
+ */
+internal val LocalShadeBackdropPending = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** How strong the frosted stand-in is while it holds the place of the picture; the same as over an app, where it is all there is. */
+internal const val SHADE_STAND_IN_ALPHA = .86f
+
+/**
+ * The stand-in's strength: full while the picture is pending, then eased out as the picture fades in ([fade] runs 0 to
+ * [fadeEnd]), so the hand-over is one continuous change with no step at the moment the picture arrives. Nothing when there is neither.
+ */
+internal fun shadeStandInAlpha(pending: Boolean, hasPicture: Boolean, fade: Float, fadeEnd: Float = .94f): Float = when {
+    pending -> SHADE_STAND_IN_ALPHA
+    hasPicture -> SHADE_STAND_IN_ALPHA * (1f - (fade / fadeEnd).coerceIn(0f, 1f))
+    else -> 0f
+}
+
 /** Over another app, what Reply does: starts a box to type in (the overlay cannot take the keyboard). Null on Home, where the card has its own field. */
 internal val LocalShadeReply = androidx.compose.runtime.staticCompositionLocalOf<((NotificationItem) -> Unit)?> { null }
 
@@ -903,14 +928,16 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
     size: PanelSize, ccOptions: CcOptions, wide: Boolean, onClose: () -> Unit,
     focusModes: List<FocusMode>, activeFocus: String?, onFocus: (String?) -> Unit, panelOpen: Boolean = true, pageBack: CcPageBack? = null, onSwitch: ((ShadePanel) -> Unit)? = null, reserveSwitchRow: Boolean = false, ccLayout: CcSavedLayout? = null, onCcLayout: (CcSavedLayout?) -> Unit = {}, onSystem: () -> Unit) {
     val context = LocalContext.current
+    // Every way out notes its reason in the bug-report trail first (see Diagnostics.panelClosed).
+    val closeFor: (PanelClose) -> Unit = { why -> Diagnostics.panelClosed(ShadePanel.QUICK_SETTINGS, why); onClose() }
     val controls = remember { DeviceControls(context) }
     DisposableEffect(controls) { controls.start(); onDispose { controls.stop() } }
     val media = (IslandListenerService.activity.collectAsStateWithLifecycle().value as? IslandActivity.Media)
-    val open = { intent: Intent -> onClose(); runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit }
+    val open = { intent: Intent -> closeFor(PanelClose.CONTROL); runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit }
     // Starts the first intent a phone has an app for, and says so when none opens: a tap that silently does nothing reads as broken (#554).
     // Starting and catching is the check, because `resolveActivity` can't see another app's activities without a <queries> entry.
     val openFirst = { label: Int, intents: List<Intent> ->
-        onClose()
+        closeFor(PanelClose.CONTROL)
         val opened = intents.any { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
         if (!opened) IslandEvents.notice(context, context.getString(R.string.folio_couldn_t_open_1_s_on_this_phone, context.getString(label)))
     }
@@ -998,17 +1025,17 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
             }
             // Close first so the panel isn't in the screenshot.
             // (A main-thread post, not a composition scope: the panel leaves composition as it closes.)
-            CcControl.SCREENSHOT -> { onClose(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            CcControl.SCREENSHOT -> { closeFor(PanelClose.CONTROL); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 if (!SystemShadeAccessibilityService.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT))
                     IslandEvents.notice(context, context.getString(R.string.needs_accessibility_service)) }, 450) }
-            CcControl.LOCK -> { onClose(); if (!SystemShadeAccessibilityService.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)) onSystem() }
+            CcControl.LOCK -> { closeFor(PanelClose.CONTROL); if (!SystemShadeAccessibilityService.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)) onSystem() }
             CcControl.WALLET -> launchFirst(CcControl.WALLETS)?.let(open)
             CcControl.NOTES -> launchFirst(CcControl.NOTE_APPS)?.let(open)
             CcControl.HOTSPOT -> open(Intent("android.settings.TETHER_SETTINGS").takeIf { it.resolveActivity(context.packageManager) != null }
                 ?: Intent(Settings.ACTION_WIRELESS_SETTINGS))
             CcControl.BATTERY_SAVER -> open(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
             CcControl.SETTINGS -> open(Intent(Settings.ACTION_SETTINGS))
-            CcControl.SYSTEM -> { onClose(); onSystem() }
+            CcControl.SYSTEM -> { closeFor(PanelClose.CONTROL); onSystem() }
             CcControl.CAST -> openFirst(R.string.screen_mirroring, listOf(Intent(Settings.ACTION_CAST_SETTINGS)))
             CcControl.DISPLAY -> open(Intent(Settings.ACTION_DISPLAY_SETTINGS))
             CcControl.ACCESSIBILITY -> open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -1025,7 +1052,7 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
     fun run(control: CcControl) {
         runNow(control)
         // After the tile's own press and haptic, not instead of them.
-        if (ccClosesAfterTap(control, options)) closeScope.launch { delay(CC_CLOSE_AFTER_MS); onClose() }
+        if (ccClosesAfterTap(control, options)) closeScope.launch { delay(CC_CLOSE_AFTER_MS); closeFor(PanelClose.AFTER_TOGGLE) }
     }
 
     var panelBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -1139,11 +1166,11 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
         // The connection below is made once, so it reads these through State: a new density (a fold, a display-size change) or a new onClose is seen at the next gesture.
         val swipeAwayPx by rememberUpdatedState(with(swipeDensity) { CC_SWIPE_AWAY_DP.dp.toPx() })
         val flickPx by rememberUpdatedState(with(swipeDensity) { CC_SWIPE_AWAY_FLICK_DP.dp.toPx() })
-        val closePanel by rememberUpdatedState(onClose)
+        val swipedAway by rememberUpdatedState { closeFor(PanelClose.SWIPE_UP) }
         val tick by rememberUpdatedState(androidx.compose.ui.platform.LocalHapticFeedback.current)
         val swipeConnection = remember(pager, edit, pull) {
             CcSwipeAwayConnection(pull, pageScope, onFirstPage = { pager.currentPage == pager.pageCount - 1 }, editing = { edit.active },
-                thresholdPx = { swipeAwayPx }, flickPx = { flickPx }, close = { closePanel() },
+                thresholdPx = { swipeAwayPx }, flickPx = { flickPx }, close = { swipedAway() },
                 tick = { tick.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) })
         }
         fun goTo(page: Int) { val index = firstIndex - page; pageScope.launch { if (reduceMotion) pager.scrollToPage(index) else pager.animateScrollToPage(index, animationSpec = FolioMotion.spring(FolioMotion.Sheet)) } }
@@ -1252,7 +1279,7 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                 open(target)
             },
         )
-        val playing: () -> Unit = { media?.let { onClose(); IslandListenerService.open(context, it) } }
+        val playing: () -> Unit = { media?.let { closeFor(PanelClose.CONTROL); IslandListenerService.open(context, it) } }
 
         // Focus, like iOS: the Focus that's on (or "Focus"); the icon toggles it, the rest opens the list. It stands under the modules on the first page, or on the Media page when the first has no row for it.
         val focusModuleAt: @Composable (Dp, Dp) -> Unit = { focusWidth, focusHeight ->
@@ -1528,23 +1555,35 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
             }
             else if (grid.stripAtEdge) {
                 val roomy = (tall ?: 0f) >= 560f
-                val top: @Composable () -> Unit = {
-                    // As beside the grid on the iPhone and the Duo: the battery first, then the pages. Only where the column has the height for it.
-                    // A gap on top of the strip's own keeps the ring from reading as the first page dot.
-                    if ((tall ?: Float.MAX_VALUE) >= 360f) Box(if (dedupe) Modifier.padding(bottom = CC_BATTERY_APART_DP.dp) else Modifier) { BatteryRing(status) }
-                    // Under the ring, the connection marks the Duo's rail shows (Wi-Fi, then cellular), when the column is tall enough for them as well.
-                    if ((tall ?: Float.MAX_VALUE) >= 520f) RailReadouts(status)
-                }
-                if (roomy) {
-                    // Tall enough: the status stays at the top and the page icons stand in the middle of the grid's height, as Apple places them.
-                    val railHeight = pageHeight + FolioTouch.MIN.dp + gap + (if (reserveSwitchRow) PANEL_SWITCH_ROW_DP.dp + gap else 0.dp)
-                    Box(Modifier.height(railHeight).then(swipePages)) {
-                        Column(Modifier.align(Alignment.TopCenter), verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp), horizontalAlignment = Alignment.CenterHorizontally) { top() }
-                        Column(Modifier.align(Alignment.Center), verticalArrangement = Arrangement.spacedBy(FolioSpace.TINY.dp), horizontalAlignment = Alignment.CenterHorizontally) { items() }
+                val railGap = FolioSpace.SMALL.dp
+                // As beside the grid on the iPhone and the Duo: the battery first, then the pages. Only where the column has the height for it.
+                val ring = (tall ?: Float.MAX_VALUE) >= 360f
+                // Under the ring, the connection marks the Duo's rail shows (Wi-Fi, then cellular), when the column is tall enough for them and
+                // every page button as well, at the text size the person uses (their words grow with it).
+                val marks = ring && (tall ?: Float.MAX_VALUE) >= 520f && (tall == null ||
+                    ccRailShowsReadouts(tall - 2 * CC_PANEL_PAD_DP, pages.size, railGap.value, dedupe, LocalDensity.current.fontScale))
+                // Tall enough: the status stays at the top and the page icons stand in the middle of the grid's height, as Apple places them.
+                val railHeight = if (roomy) pageHeight + FolioTouch.MIN.dp + gap + (if (reserveSwitchRow) PANEL_SWITCH_ROW_DP.dp + gap else 0.dp) else 0.dp
+                // The page icons are measured against the status above them and never stand higher than its bottom and a gap (the middle of a
+                // rail on the Fold's inner screen put the first page under the cellular mark and against the Wi-Fi name).
+                androidx.compose.ui.layout.Layout(content = {
+                    Column(verticalArrangement = Arrangement.spacedBy(railGap), horizontalAlignment = Alignment.CenterHorizontally) {
+                        // A gap on top of the strip's own keeps the ring from reading as the first page dot.
+                        if (ring) Box(if (dedupe) Modifier.padding(bottom = CC_BATTERY_APART_DP.dp) else Modifier) { BatteryRing(status) }
+                        if (marks) RailReadouts(status)
                     }
-                } else Column(swipePages, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    top()
-                    items()
+                    Column(verticalArrangement = Arrangement.spacedBy(if (roomy) FolioSpace.TINY.dp else railGap), horizontalAlignment = Alignment.CenterHorizontally) { items() }
+                }, modifier = swipePages.heightIn(min = railHeight)) { measurables, constraints ->
+                    val free = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+                    val statusPlaced = measurables[0].measure(free)
+                    val pagesPlaced = measurables[1].measure(free)
+                    val pagesTop = kotlin.math.ceil(ccRailPagesTop(constraints.minHeight.toFloat(), statusPlaced.height.toFloat(), pagesPlaced.height.toFloat(),
+                        railGap.toPx(), roomy)).toInt()
+                    val width = maxOf(statusPlaced.width, pagesPlaced.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+                    layout(width, maxOf(constraints.minHeight, pagesTop + pagesPlaced.height)) {
+                        statusPlaced.place((width - statusPlaced.width) / 2, 0)
+                        pagesPlaced.place((width - pagesPlaced.width) / 2, pagesTop)
+                    }
                 }
             }
             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp, Alignment.CenterHorizontally)) { items() }
@@ -1552,7 +1591,7 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
 
         ProvideJiggle(edit) {
         Box(Modifier.fillMaxWidth().padding(vertical = CC_PANEL_PAD_DP.dp).graphicsLayer { translationY = pull.offset; alpha = PanelPull.fade(pull.offset, this.size.height) }
-            .semantics { dismiss(closeLabel) { onClose(); true } }, contentAlignment = Alignment.TopCenter) {
+            .semantics { dismiss(closeLabel) { closeFor(PanelClose.ACCESSIBILITY); true } }, contentAlignment = Alignment.TopCenter) {
             Row(Modifier.padding(horizontal = FolioSpace.LARGE.dp), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
                 // The grid takes the taps that land between its controls, so only the margins around it close the panel.
                 Column(Modifier.width(maxOf(gridWidth, if (grid.stripInHeader) ccHeaderMinWidth(pages.size).dp else 0.dp)).pointerInput(Unit) { detectTapGestures() }, verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -1570,9 +1609,9 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                         if (onSwitch != null && !grid.stripInHeader && gridWidth >= CC_SWITCH_BUTTON_MIN_GRID_DP.dp) { PanelSwitch(ShadePanel.QUICK_SETTINGS, onSwitch, compact = gridWidth < CC_SWITCH_PILL_MIN_GRID_DP.dp); Spacer(Modifier.weight(1f)) }
                         if (grid.stripInHeader) { strip(); Spacer(Modifier.weight(1f)) }
                         // A button for the way out, for anyone who does not know the swipe (a short, narrow window has no room for it: the swipe and a tap outside close there).
-                        else GlassIconButton(Icons.Rounded.KeyboardArrowUp, closeLabel) { onClose() }
+                        else GlassIconButton(Icons.Rounded.KeyboardArrowUp, closeLabel) { closeFor(PanelClose.CLOSE_BUTTON) }
                         GlassIconButton(Icons.Rounded.PowerSettingsNew, stringResource(R.string.power_menu)) {
-                            onClose(); if (!SystemShadeAccessibilityService.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)) onSystem()
+                            closeFor(PanelClose.CONTROL); if (!SystemShadeAccessibilityService.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)) onSystem()
                         }
                     }
                     // Pages are stacked and the next one comes down with a swipe down (reverseLayout: the first page is anchored, so a swipe up past it closes the panel), as the pages beside the grid read on the Duo. The settle is Folio's Sheet spring
@@ -1600,7 +1639,7 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                             // The page slides with the finger (the pager does that) and thins out as it leaves, so the one coming in reads as the one in front.
                             alpha = ccPageAlpha(away)
                             if (!reduceMotion) { val scale = 1f - CC_PAGE_SHRINK * away; scaleX = scale; scaleY = scale }
-                        }.pointerInput(shownPx) { detectTapGestures { at -> if (at.y > shownPx) closePanel() } },
+                        }.pointerInput(shownPx) { detectTapGestures { at -> if (at.y > shownPx) closeFor(PanelClose.TAP_BELOW) } },
                             contentAlignment = Alignment.TopStart) { pageContent(pages[firstIndex - index]) }
                     }
                     if (!grid.stripAtEdge && !grid.stripInHeader && pages.size > 1) strip()
@@ -1644,7 +1683,7 @@ private fun BatteryRing(status: DeviceStatus) {
  * signal, and TalkBack reads each as its name and state. They are read-only; the Connectivity page changes them.
  */
 @Composable
-private fun RailReadouts(status: DeviceStatus) {
+internal fun RailReadouts(status: DeviceStatus) {
     val wifiOn = status.wifiConnected && !status.airplane
     val cellOn = !status.airplane && (status.cellularLevel ?: 0) > 0
     val wifiWords = stringResource(R.string.cc_rail_mark, stringResource(R.string.wi_fi), stringResource(if (wifiOn) R.string.state_on else R.string.state_off))
@@ -1656,15 +1695,17 @@ private fun RailReadouts(status: DeviceStatus) {
     val slide = if (reduceMotion) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 600, velocity = 24.dp)
     val slideEnd = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip
     val wordSize = FolioType.GROUP_LABEL.sp
+    // A set line height, so ccRailReadoutsHeight knows how tall the marks are before the rail places its page buttons.
+    val wordLine = CC_RAIL_WORD_LINE_SP.sp
     Column(Modifier.widthIn(max = 56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.TINY.dp)) {
-        Icon(Icons.Rounded.Wifi, null, tint = Color.White.copy(alpha = if (wifiOn) 1f else .35f), modifier = Modifier.size(22.dp).semantics { contentDescription = wifiWords })
-        if (wifiOn) Text(status.wifiName ?: stringResource(R.string.wi_fi), color = Color.White, fontSize = wordSize, maxLines = 1, overflow = slideEnd,
+        Icon(Icons.Rounded.Wifi, null, tint = Color.White.copy(alpha = if (wifiOn) 1f else .35f), modifier = Modifier.size(CC_RAIL_MARK_DP.dp).semantics { contentDescription = wifiWords })
+        if (wifiOn) Text(status.wifiName ?: stringResource(R.string.wi_fi), color = Color.White, fontSize = wordSize, lineHeight = wordLine, maxLines = 1, overflow = slideEnd,
             modifier = slide.clearAndSetSemantics {})
-        Icon(Icons.Rounded.SignalCellularAlt, null, tint = Color.White.copy(alpha = if (cellOn) 1f else .35f), modifier = Modifier.size(22.dp).semantics { contentDescription = cellWords })
+        Icon(Icons.Rounded.SignalCellularAlt, null, tint = Color.White.copy(alpha = if (cellOn) 1f else .35f), modifier = Modifier.size(CC_RAIL_MARK_DP.dp).semantics { contentDescription = cellWords })
         // No service: SOS. Otherwise the network the phone is on.
-        if (noService) Text(stringResource(R.string.status_sos), color = Color.White, fontSize = wordSize, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        if (noService) Text(stringResource(R.string.status_sos), color = Color.White, fontSize = wordSize, lineHeight = wordLine, fontWeight = FontWeight.SemiBold, maxLines = 1,
             modifier = Modifier.clearAndSetSemantics {})
-        else if (cellOn && status.carrierName != null) Text(status.carrierName!!, color = Color.White, fontSize = wordSize, maxLines = 1, overflow = slideEnd,
+        else if (cellOn && status.carrierName != null) Text(status.carrierName!!, color = Color.White, fontSize = wordSize, lineHeight = wordLine, maxLines = 1, overflow = slideEnd,
             modifier = slide.clearAndSetSemantics {})
     }
 }
