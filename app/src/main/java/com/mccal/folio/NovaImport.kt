@@ -210,6 +210,8 @@ internal fun novaLayout(
 internal object NovaBackupReader {
     private const val MAX_ENTRIES = 256
     private const val MAX_DB_BYTES = 32L * 1024 * 1024
+    /** Everything inflated on the way to `nova.db`, so a small file can't keep the reader busy unpacking gigabytes. */
+    private const val MAX_SKIPPED_BYTES = 64L * 1024 * 1024
     private const val MAX_ROWS = 5_000
     const val NOT_A_NOVA_BACKUP = "Not a Nova Launcher backup"
 
@@ -219,14 +221,25 @@ internal object NovaBackupReader {
             val input = context.contentResolver.openInputStream(uri) ?: error("The selected document could not be opened")
             var found = false
             ZipInputStream(input.buffered()).use { zip ->
+                val buffer = ByteArray(64 * 1024)
                 var entries = 0
-                while (true) {
+                var skipped = 0L
+                // Stops at nova.db: nothing after it is ever unpacked.
+                while (!found) {
                     val entry = zip.nextEntry ?: break
                     require(++entries <= MAX_ENTRIES) { NOT_A_NOVA_BACKUP }
                     // Matched by its last name only; no path from the archive is ever used to write anything.
-                    if (found || entry.isDirectory || entry.name.substringAfterLast('/') != "nova.db") continue
+                    if (entry.isDirectory || entry.name.substringAfterLast('/') != "nova.db") {
+                        // Read through here, counted, rather than by nextEntry, which would unpack it with no limit.
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            skipped += count
+                            require(skipped <= MAX_SKIPPED_BYTES) { NOT_A_NOVA_BACKUP }
+                        }
+                        continue
+                    }
                     database.outputStream().use { out ->
-                        val buffer = ByteArray(64 * 1024)
                         var total = 0L
                         while (true) {
                             val count = zip.read(buffer)

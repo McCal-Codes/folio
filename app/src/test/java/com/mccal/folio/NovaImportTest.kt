@@ -129,6 +129,20 @@ class NovaImportTest {
         assertTrue("the copied database is gone", context.cacheDir.listFiles().orEmpty().none { it.name.startsWith("nova-import-") })
     }
 
+    @Test fun `a huge entry before nova db is refused instead of unpacked`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val bomb = File(context.cacheDir, "bomb.novabackup")
+        ZipOutputStream(bomb.outputStream()).use { out ->
+            out.putNextEntry(ZipEntry("nova.xml"))
+            val zeros = ByteArray(1024 * 1024)
+            repeat(70) { out.write(zeros) } // 70 MB of nothing, a few hundred KB packed
+            out.closeEntry()
+            out.putNextEntry(ZipEntry("nova.db")); out.write(1); out.closeEntry()
+        }
+        assertTrue("the test file itself stays small", bomb.length() < 1024 * 1024)
+        assertThrows(IllegalArgumentException::class.java) { NovaBackupReader.read(context, Uri.fromFile(bomb)) }
+    }
+
     @Test fun `a file that is not a nova backup is refused`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val notZip = File(context.cacheDir, "not.novabackup").apply { writeText(JSONObject().put("version", 3).toString()) }

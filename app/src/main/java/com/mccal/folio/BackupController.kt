@@ -75,7 +75,7 @@ class BackupController(
     }
 
     fun restore() {
-        val saved = runCatching { Triple(store.getString(KEY_OPERATION, null), store.getString(KEY_PREVIEW, null), store.getString(KEY_URI, null)) }.getOrNull()
+        val saved = runCatching { Triple(store.getString(KEY_OPERATION, null), payload(KEY_PREVIEW), store.getString(KEY_URI, null)) }.getOrNull()
         operation = saved?.first
         val raw = saved?.second
         importRaw = raw.takeIf { operation == OP_PREVIEW }
@@ -157,6 +157,8 @@ class BackupController(
                 var settingsFailed = false
                 // Taken before the Market removes anything, so Undo and Layout History hold the Home the user had.
                 val before = model.state.value
+                // Over a damaged layout `before` is only the stand-in Home, with default settings: nothing to go back to.
+                val recovering = model.layoutDamaged
                 // What the Market had, when this restore will change it, so Undo can put the same packages back.
                 val packagesBefore = if (setup != null && marketOpen && imported.packages != null)
                     caught("Backup: noting Market packages for Undo") { market.exportPackagesForUndo() }.getOrNull() else null
@@ -172,11 +174,14 @@ class BackupController(
                 }
                 // Preferences, the wallpaper and sources follow the packages, so a package's own wallpaper doesn't
                 // cover the one the backup was made with.
+                val packagesChanged = packagesBefore.takeIf { restored != null }
                 val applied = if (setup == null || stores == null) null
-                // All or nothing: settings that would not go on take the layout that went with them back off.
-                else if (settingsFailed) { caught("Backup: taking the layout back off") { model.undoRestore(before) }; null }
+                // All or nothing: settings that would not go on take the layout and packages that went with them back off.
+                else if (settingsFailed) { if (!recovering) caught("Backup: taking the restore back off") { putBack(before, null, packagesChanged) }; null }
                 else caught("Backup: restoring preferences, wallpaper and sources") { applyStores(setup) }.getOrElse {
-                        caught("Backup: putting things back after a failed restore") { model.undoRestore(before); putStoresBack(stores) }
+                        caught("Backup: putting things back after a failed restore") {
+                            if (recovering) putStoresBack(stores) else putBack(before, stores, packagesChanged)
+                        }
                         null
                     }
                 if (setup != null && applied == null) {
@@ -185,7 +190,7 @@ class BackupController(
                     return@onSuccess
                 }
                 successMessage = restoredMessage(changed, imported.packages, restored, applied, imported.setupFromNewerFolio)
-                lastRestore = if (applied != null && stores != null) RestoreUndo(before, stores, applied.addedSources, packagesBefore.takeIf { restored != null }) else null
+                lastRestore = if (applied != null && stores != null && !recovering) RestoreUndo(before, stores, applied.addedSources, packagesChanged) else null
                 clearTransaction(clearMessages = false)
             }.onFailure { errorMessage = failureMessage(it, R.string.this_layout_backup_is_no_longer_valid) }
         }
@@ -201,24 +206,33 @@ class BackupController(
         lastRestore = null
         var packagesBack = false
         caught("Backup: undoing a restore") {
-            // The packages come off and go back on around the layout, as a restore does it, so what each one replaced is
-            // the Home it was first applied over; a wallpaper package brings its picture back with it.
-            val packages = undo.packagesBefore
-            if (packages != null) {
-                var undone = false
-                val putBack = { undone = true; model.undoRestore(undo.before) }
-                packagesBack = caught("Backup: putting Market packages back") {
-                    market.restorePackages(packages, activity.getString(R.string.folio_couldn_t_put_this_package_back), putBack)
-                }.getOrNull() != null
-                if (!undone) putBack()
-            } else model.undoRestore(undo.before)
-            putStoresBack(undo.stores)
+            packagesBack = putBack(undo.before, undo.stores, undo.packagesBefore)
             if (undo.addedSources.isNotEmpty()) market.forgetRestoredSources(undo.addedSources)
         }.onSuccess {
             successMessage = activity.getString(if (packagesBack || undo.packagesBefore == null) R.string.restore_undone_everything else R.string.restore_undone)
             errorMessage = null
         }
             .onFailure { successMessage = null; errorMessage = failureMessage(it, R.string.restore_settings_failed) }
+    }
+
+    /**
+     * Puts back what a restore changed: [packages] (the Market's list from before, or null when it didn't change them)
+     * come off and go back on around the layout, as a restore does it, so what each replaced is the Home it was first
+     * applied over and a wallpaper package brings its picture back; then the layout and settings; then [stores].
+     * Returns whether the packages went back.
+     */
+    private fun putBack(before: LauncherState, stores: Stores?, packages: String?): Boolean {
+        var packagesBack = false
+        if (packages != null) {
+            var undone = false
+            val layout = { undone = true; model.undoRestore(before) }
+            packagesBack = caught("Backup: putting Market packages back") {
+                market.restorePackages(packages, activity.getString(R.string.folio_couldn_t_put_this_package_back), layout)
+            }.getOrNull() != null
+            if (!undone) layout()
+        } else model.undoRestore(before)
+        stores?.let(::putStoresBack)
+        return packagesBack
     }
 
     fun resumePendingPicker(): Boolean = when (operation) {
@@ -429,8 +443,9 @@ class BackupController(
         preview = null; errorMessage = null; successMessage = null
         importRaw = null
         operation = value; pickerPending = true
+        clearPayloads()
         val editor = store.edit().clear().putString(KEY_OPERATION, value)
-        payload?.let { editor.putString(KEY_EXPORT, it) }
+        payload?.let { keepPayload(KEY_EXPORT, it) }
         editor.apply()
         onExternalResultChanged(true)
     }
@@ -438,7 +453,7 @@ class BackupController(
     private fun writeExport(uri: Uri, token: Int) {
         activity.lifecycleScope.launch {
             val result = runCatching {
-                val raw = store.getString(KEY_EXPORT, null) ?: error("The export snapshot is unavailable")
+                val raw = payload(KEY_EXPORT) ?: error("The export snapshot is unavailable")
                 withContext(Dispatchers.IO) {
                     activity.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use { it.write(raw) }
                         ?: error("The selected document could not be opened")
@@ -459,7 +474,7 @@ class BackupController(
             if (token != generation || operation != OP_IMPORT) return@launch
             result.onSuccess {
                 operation = OP_PREVIEW; importRaw = it
-                store.edit().putString(KEY_OPERATION, OP_PREVIEW).putString(KEY_PREVIEW, it).remove(KEY_URI).apply()
+                keepPayload(KEY_PREVIEW, it); store.edit().putString(KEY_OPERATION, OP_PREVIEW).remove(KEY_URI).apply()
                 parsePreview(it, persist = false)
             }
                 .onFailure {
@@ -488,11 +503,14 @@ class BackupController(
             if (token != generation || operation != OP_NOVA) return@launch
             result.onSuccess {
                 operation = OP_PREVIEW; importRaw = it
-                store.edit().putString(KEY_OPERATION, OP_PREVIEW).putString(KEY_PREVIEW, it).remove(KEY_URI).apply()
+                keepPayload(KEY_PREVIEW, it); store.edit().putString(KEY_OPERATION, OP_PREVIEW).remove(KEY_URI).apply()
                 parsePreview(it, persist = false)
             }.onFailure {
                 caught("Backup: Nova import: ${it::class.java.simpleName}: ${it.message}") { throw it }
-                errorMessage = activity.getString(R.string.nova_backup_could_not_be_read)
+                // Only a file that was read and isn't a Nova backup is blamed; one Folio can no longer open (its
+                // picker grant ended with the process) is said to be unreadable, as for a Folio backup.
+                val notNova = it is IllegalArgumentException || it is android.database.sqlite.SQLiteException
+                errorMessage = activity.getString(if (notNova) R.string.nova_backup_could_not_be_read else R.string.layout_backup_could_not_be_read)
                 clearTransaction(clearMessages = false)
             }
         }
@@ -507,14 +525,17 @@ class BackupController(
                 val imported = decodeLayoutBackup(raw, state.apps, state.profiles, scope)
                 // Only the Market can read what it wrote, so the count is filled in here rather than in the decoder,
                 // and off the main thread with the rest of the reading.
-                imported.copy(packageCount = if (marketOpen) caught("Backup: counting Market packages") { market.countPackages(imported.packages) }.getOrDefault(0) else 0)
+                imported.copy(packageCount = if (marketOpen) caught("Backup: counting Market packages") { market.countPackages(imported.packages) }.getOrDefault(0) else 0,
+                    // Only the sources a restore would add: none without the Market, and none this phone already has.
+                    setup = imported.setup?.let { setup -> setup.copy(sources = if (!marketOpen) emptyList()
+                        else caught("Backup: checking Market sources") { setup.sources.filterNot { market.sources.has(it.url) } }.getOrDefault(setup.sources)) })
             } }
             result.rethrowCancellation()
             result.onSuccess {
                 if (token != generation || operation != OP_PREVIEW) return@onSuccess
                 importRaw = raw
                 preview = it; pickerPending = false; operation = OP_PREVIEW
-                if (persist) store.edit().putString(KEY_OPERATION, OP_PREVIEW).putString(KEY_PREVIEW, raw).apply()
+                if (persist) { keepPayload(KEY_PREVIEW, raw); store.edit().putString(KEY_OPERATION, OP_PREVIEW).apply() }
                 onExternalResultChanged(true)
             }.onFailure {
                 if (token != generation) return@onFailure
@@ -548,11 +569,24 @@ class BackupController(
             isWork = info.profile != android.os.Process.myUserHandle())
     }
 
+    /**
+     * The backup being saved or reviewed, kept as a file in Folio's own storage while a picker is open, so it survives
+     * Folio being closed. It used to sit inside the preferences, which Android reads whole on the main thread; at up
+     * to 8 MB (a backup with its photo) that would hold up the start.
+     */
+    private fun payloadFile(key: String) = java.io.File(java.io.File(activity.filesDir, PAYLOAD_DIR).apply { mkdirs() }, "$key.json")
+    private fun keepPayload(key: String, text: String) = payloadFile(key).writeText(text)
+    private fun payload(key: String): String? = payloadFile(key).takeIf { it.isFile }?.readText()
+        // A pending backup saved inside the preferences by an earlier Folio.
+        ?: store.getString(key, null)
+    private fun clearPayloads() { java.io.File(activity.filesDir, PAYLOAD_DIR).listFiles()?.forEach { it.delete() } }
+
     private fun clearTransaction(clearMessages: Boolean = true) {
         generation++
         operation = null; pickerPending = false; preview = null
         importRaw = null
         store.edit().clear().apply()
+        clearPayloads()
         onExternalResultChanged(false)
         if (clearMessages) clearMessage()
     }
@@ -565,6 +599,7 @@ class BackupController(
         private const val KEY_OPERATION = "operation"
         private const val KEY_PREVIEW = "preview"
         private const val KEY_EXPORT = "export"
+        private const val PAYLOAD_DIR = "layout-backup-pending"
         private const val KEY_URI = "uri"
         private const val OP_EXPORT = "export"
         private const val OP_IMPORT = "import"
