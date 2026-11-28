@@ -129,6 +129,16 @@ internal fun backgroundPreviewBitmap(context: android.content.Context, id: Strin
     }
 }.getOrNull()
 
+/**
+ * The Home pages the full-screen preview draws: the one Home is on and, on a screen wide enough for two panes, the one after it,
+ * which is the pair the open Fold's Home shows. The second is [homePages] or more when Home shows the App Library there, and
+ * the preview leaves that pane without apps. [current] is clamped, so a stale value cannot point outside Home.
+ */
+internal fun previewHomePages(current: Int, homePages: Int, twoPanes: Boolean): Pair<Int, Int?> {
+    val left = current.coerceIn(0, (homePages - 1).coerceAtLeast(0))
+    return left to if (twoPanes) left + 1 else null
+}
+
 @Composable
 internal fun WallpaperPreviewDialog(
     artId: String, thumbnail: Bitmap?, sharp: Bitmap?, state: LauncherState, onCancel: () -> Unit, onSet: () -> Unit,
@@ -168,7 +178,7 @@ internal fun WallpaperPreviewDialog(
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .25f), Color.Transparent, Color.Black.copy(alpha = .6f)))))
 
             // Edge to edge like Apple's: Home fills the screen and the name and buttons float over its bottom edge.
-            RealHome(state, thumbnail ?: sharp, (WALLPAPER_CONTROLS_DP + (if (customizable) 44 else 0) + (if (customizable && customizing) WALLPAPER_TWEAK_PANEL_DP else 0)).dp)
+            RealHome(state, sharp ?: thumbnail, (WALLPAPER_CONTROLS_DP + (if (customizable) 44 else 0) + (if (customizable && customizing) WALLPAPER_TWEAK_PANEL_DP else 0)).dp)
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = FolioSpace.XXL.dp, vertical = FolioSpace.LARGE.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -329,10 +339,13 @@ private const val PHOTO_ADJUST_MAX_WIDTH_DP = 520
 private fun RealHome(state: LauncherState, picture: Bitmap?, reserve: androidx.compose.ui.unit.Dp) {
     // Automatic ink follows the picture, as it does on Home once the picture is set (the same WallpaperColors read), so
     // dark text shows over a pale picture here too instead of the current wallpaper's white.
+    // The last tone read is kept while the next one is worked out: a recolor slider changes the picture many times a second, and
+    // falling back to the wallpaper in use each time showed that wallpaper's ink (dark text on a dark picture) between reads.
     val current = LocalWallpaperTone.current
-    val tone by produceState(current, picture) {
-        val source = picture?.takeUnless { it.isRecycled } ?: return@produceState
-        value = withContext(Dispatchers.Default) { runCatching { android.app.WallpaperColors.fromBitmap(source).tone() }.getOrDefault(current) }
+    var tone by remember { mutableStateOf(current) }
+    LaunchedEffect(picture) {
+        val source = picture?.takeUnless { it.isRecycled } ?: return@LaunchedEffect
+        tone = withContext(Dispatchers.Default) { runCatching { android.app.WallpaperColors.fromBitmap(source).tone() }.getOrDefault(tone) }
     }
     // Home's own darkening and "Darken behind text" shade, from the same code, over the whole screen: white labels on a pale
     // picture are only readable on Home because of it.
@@ -348,12 +361,13 @@ private fun RealHome(state: LauncherState, picture: Bitmap?, reserve: androidx.c
             if (scrim.draws) Box(Modifier.fillMaxSize().homeScrim(scrim))
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(bottom = reserve), contentAlignment = Alignment.TopCenter) {
                 val pages = if (open) 2 else 1
+                val (leftPage, rightPage) = previewHomePages(LocalPreviewPage.current, state.homePages, open)
                 // Home is drawn on a cover-sized page; fit as many of them as the room allows without cropping or stretching one.
                 val height = minOf(maxHeight, maxWidth / (HOME_PAGE_ASPECT * pages))
                 Row {
                     if (open) {
-                        MiniHomePreview(null, state, height, framed = false, sideBar = state.leftHanded, preset = state.expanded, background = false)
-                        MiniHomePreview(null, state, height, framed = false, sideBar = !state.leftHanded, preset = state.expanded, background = false)
+                        MiniHomePreview(null, state, height, framed = false, sideBar = state.leftHanded, preset = state.expanded, page = leftPage, background = false)
+                        MiniHomePreview(null, state, height, framed = false, sideBar = !state.leftHanded, preset = state.expanded, page = rightPage ?: leftPage, background = false)
                     } else {
                         MiniHomePreview(null, state, height, framed = false, background = false)
                     }
