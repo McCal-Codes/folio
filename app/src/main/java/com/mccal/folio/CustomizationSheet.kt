@@ -200,7 +200,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
     isDefaultHome: Boolean, page: CustomizationPage, onPage: (CustomizationPage) -> Unit,
     onMakeDefault: () -> Unit, onClose: () -> Unit, onEditPins: () -> Unit, onWidget: (Int) -> Unit,
     onAddWidget: (Int) -> Unit, onRemoveWidget: (Int) -> Unit, onWallpaperPreview: () -> Unit,
-    onExportLayout: () -> Unit, onImportLayout: () -> Unit, onSaveLayoutToFolder: (String) -> Unit = {},
+    onExportLayout: () -> Unit, onImportLayout: () -> Unit, onSaveLayoutToFolder: (String) -> Unit = {}, onImportNova: () -> Unit = {},
     appearance: AppearanceState, onAppearanceMode: (AppearanceMode) -> Unit, onAppearanceAccent: (AccentChoice) -> Unit = {},
     onAppearanceManual: (String, Double, Double) -> Unit, onAppearanceDeviceLocation: () -> Unit,
     onAppearanceClear: () -> Unit, backgrounds: LauncherBackgroundController, homePage: Int = 0,
@@ -830,15 +830,17 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         IosActionRow(stringResource(R.string.save_backup_to_files), "layout-export", onClick = onExportLayout)
                         MenuDivider()
                         IosActionRow(stringResource(R.string.restore_from_backup), "layout-import", onClick = onImportLayout)
+                        MenuDivider()
+                        IosActionRow(stringResource(R.string.import_from_nova_launcher), "layout-import-nova", onClick = onImportNova)
                     }
                     // A backup carries Market packages too, but only a phone that has the Market is told so: the row
                     // that leads to it is hidden here as well, and naming a store the reader can't open explains
                     // nothing. What the backup actually saves doesn't change either way.
                     CardNote(
                         stringResource(
-                            if (MarketAccess.isOpen(sheetContext)) R.string.save_the_current_home_layout_folders_wid_2
-                            else R.string.save_the_current_home_layout_folders_wid,
-                        ) + stringResource(R.string.restore_shows_a_review_before_changing_h),
+                            if (MarketAccess.isOpen(sheetContext)) R.string.save_backup_note_everything_market
+                            else R.string.save_backup_note_everything,
+                        ) + stringResource(R.string.backup_note_private) + stringResource(R.string.restore_shows_a_review_before_changing_h),
                         Modifier.padding(horizontal = FolioSpace.TINY.dp),
                     )
                     LayoutHistoryCard(state, model, onClose)
@@ -1715,6 +1717,7 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.check_for_updates to CustomizationPage.SOFTWARE_UPDATE,
     R.string.rollback_show to CustomizationPage.SOFTWARE_UPDATE,
     R.string.rollback_try_again to CustomizationPage.SOFTWARE_UPDATE,
+    R.string.import_from_nova_launcher to CustomizationPage.BACKUP,
     R.string.import_theme to CustomizationPage.THEMES,
     R.string.save_current_look_as_theme to CustomizationPage.THEMES,
     R.string.market to CustomizationPage.TWEAKS,

@@ -117,5 +117,11 @@ fun rememberSavedAppearance(): AppearanceState {
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) register()
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer); unregister() }
     }
+    // A restored backup rewrites the saved look while Home is open; it is read again at once rather than at the next minute.
+    val reload = AppearanceReload.revision.intValue
+    LaunchedEffect(store, reload) { if (reload > 0) store.reloadFromPreferences() }
     return store.state
 }
+
+/** Bumped when something other than Appearance itself rewrites the saved look (a restored backup or its Undo). */
+internal object AppearanceReload { val revision = mutableIntStateOf(0) }

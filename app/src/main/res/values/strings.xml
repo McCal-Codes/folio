@@ -1514,7 +1514,7 @@
     <string name="settings_keywords_safe_mode_crash_reports">safe mode crash report bug</string>
     <string name="settings_keywords_screenshot_mode">screenshot 9:41 demo clean share setup hide notifications privacy</string>
     <string name="settings_backup_restore">Backup &amp; restore</string>
-    <string name="settings_keywords_backup_restore">backup restore export import layout</string>
+    <string name="settings_keywords_backup_restore">backup restore export import layout settings wallpaper nova launcher</string>
     <string name="settings_supporter_code">Supporter code</string>
     <string name="settings_keywords_supporter_code">code redeem supporter ko-fi beta early access unlock</string>
     <string name="settings_keywords_roadmap">roadmap coming soon planned future features next later lock designer keyboard</string>
@@ -2580,7 +2580,7 @@
         <item quantity="one">%d widget was left out because its app is missing.</item>
         <item quantity="other">%d widgets were left out because their apps are missing.</item>
     </plurals>
-    <string name="layout_backup_is_too_large">That layout backup is larger than 2 MB, so Folio can\'t read it.</string>
+    <string name="layout_backup_is_too_large">That layout backup is larger than 8 MB, so Folio can\'t read it.</string>
     <string name="layout_backup_is_from_a_newer_folio">That layout backup is from a newer version of Folio. Update Folio to restore it.</string>
     <string name="document_picker_unavailable">The file picker isn\'t available right now.</string>
     <string name="folio_was_updated_to_1_s">Folio was updated to %1$s</string>
@@ -2914,4 +2914,29 @@
     <string name="help_translate">Help Translate</string>
     <string name="known_issues">Known Issues</string>
     <string name="release_notes">Release Notes</string>
+    <!-- Back up everything (0.7.0 beta 7): a backup's settings, theme, wallpaper and Market sources. -->
+    <string name="restore_includes_settings">This also restores Folio\'s settings: tweaks, theme, Control Center, island, dock, Focus and more.</string>
+    <string name="restore_includes_photo">It brings back the photo behind Home, framed as it was.</string>
+    <string name="restore_includes_wallpaper">It sets the wallpaper it was made with.</string>
+    <string name="restore_photo_not_in_backup">The photo behind Home was left out of this backup, so yours stays.</string>
+    <string name="restore_settings_from_newer_folio">Its settings come from a newer Folio, so only the layout is restored and your settings stay.</string>
+    <plurals name="restore_includes_sources">
+        <item quantity="one">It adds %1$d Market source. The Market shows its key for you to check the first time you open it.</item>
+        <item quantity="other">It adds %1$d Market sources. The Market shows each key for you to check the first time you open it.</item>
+    </plurals>
+    <string name="restore_settings_are_back">Your settings, theme and wallpaper are back too.</string>
+    <string name="restore_wallpaper_not_here">Its wallpaper isn\'t on this phone, so yours stays.</string>
+    <string name="restore_settings_failed">Folio couldn\'t put this backup\'s settings back, so your Home and settings were left as they were.</string>
+    <string name="restore_undone">Your Home, settings and wallpaper are back as they were. Market packages stay as the restore left them.</string>
+    <string name="backup_photo_left_out">The photo behind Home was left out because the backup would be over 8 MB. Choose it again after restoring.</string>
+    <string name="save_backup_note_everything">Save the current Home layout, folders, widgets, settings, theme and wallpaper.\u0020</string>
+    <string name="save_backup_note_everything_market">Save the current Home layout, folders, widgets, settings, theme, wallpaper, Market sources and the packages you got from the Market.\u0020</string>
+    <string name="backup_note_private">A backup never holds supporter codes, passwords, Hidden Apps or your location, but it can hold the photo behind Home, so share it with care.\u0020</string>
+    <string name="import_from_nova_launcher">Import from Nova Launcher…</string>
+    <string name="nova_backup_could_not_be_read">That file isn\'t a Nova Launcher backup Folio can read. Make a backup in Nova Settings, then pick its .novabackup file here.</string>
+    <string name="nova_settings_stay_in_nova">Nova\'s settings, gestures, icon packs and drawer groups are not imported. Your Folio settings stay as they are.</string>
+    <plurals name="nova_items_left_out">
+        <item quantity="one">%1$d Nova item is left out: a shortcut, or something with no place on Folio\'s Home.</item>
+        <item quantity="other">%1$d Nova items are left out: shortcuts, or things with no place on Folio\'s Home.</item>
+    </plurals>
 </resources>

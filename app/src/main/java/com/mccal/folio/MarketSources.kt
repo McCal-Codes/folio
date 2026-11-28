@@ -242,6 +242,17 @@ internal class MarketSources(
         refresh(base, force = true)
     }
 
+    /**
+     * Adds a source from a restored backup without trusting anything: no key is pinned, so the first time it is opened
+     * the Market reads its key and shows the fingerprint for the person to confirm, as when they add one by hand.
+     * Returns false when it is already here or isn't https.
+     */
+    fun addUnconfirmed(url: String, name: String?): Boolean {
+        val base = normalizeSourceUrl(url)
+        if (!base.startsWith("https://") || has(base)) return false
+        return list.add(Source(base, name = name, kind = Source.Kind.ADDED, addedAt = System.currentTimeMillis() / 1000))
+    }
+
     /** True when this source is already in the list, whoever put it there. */
     fun has(url: String): Boolean = sources().any { it.url == normalizeSourceUrl(url) }
 

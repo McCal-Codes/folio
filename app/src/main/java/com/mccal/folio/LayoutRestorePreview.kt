@@ -23,9 +23,19 @@ internal fun LayoutRestorePreview(preview: LayoutImportPreview, onRestore: () ->
                 ).joinToString(" · "))
                 if (preview.layout.leadingSlots.any { it != null } || preview.layout.widgetPlacements.any { it.page == -1 })
                     Text(stringResource(R.string.includes_your_unfolded_only_page), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.this_also_restores_icon_layout_labels_se))
-                Text(stringResource(R.string.your_selected_launcher_background_photo),
-                    style = MaterialTheme.typography.bodySmall)
+                if (!preview.fromNova) Text(stringResource(R.string.this_also_restores_icon_layout_labels_se))
+                val setup = preview.setup
+                if (setup != null) {
+                    Text(stringResource(R.string.restore_includes_settings))
+                    Text(stringResource(when {
+                        setup.photo != null -> R.string.restore_includes_photo
+                        setup.wallpaper != null -> R.string.restore_includes_wallpaper
+                        else -> R.string.restore_photo_not_in_backup
+                    }), style = MaterialTheme.typography.bodySmall)
+                    if (setup.sources.isNotEmpty()) Text(pluralStringResource(R.plurals.restore_includes_sources, setup.sources.size, setup.sources.size),
+                        style = MaterialTheme.typography.bodySmall)
+                } else if (!preview.fromNova) Text(stringResource(if (preview.setupFromNewerFolio) R.string.restore_settings_from_newer_folio
+                    else R.string.your_selected_launcher_background_photo), style = MaterialTheme.typography.bodySmall)
                 if (preview.missingApps.isNotEmpty()) {
                     Text(stringResource(R.string.unavailable_apps_1, preview.missingApps.size), style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.error)
@@ -44,6 +54,10 @@ internal fun LayoutRestorePreview(preview: LayoutImportPreview, onRestore: () ->
                 if (preview.skippedWidgets > 0) Text(pluralStringResource(R.plurals.restore_widgets_skipped, preview.skippedWidgets, preview.skippedWidgets))
                 if (preview.packageCount > 0)
                     Text(pluralStringResource(R.plurals.packages_replace_what_this_phone_has, preview.packageCount, preview.packageCount))
+                if (preview.fromNova) {
+                    if (preview.leftOutOnImport > 0) Text(pluralStringResource(R.plurals.nova_items_left_out, preview.leftOutOnImport, preview.leftOutOnImport))
+                    Text(stringResource(R.string.nova_settings_stay_in_nova), style = MaterialTheme.typography.bodySmall)
+                }
                 Text(stringResource(R.string.nothing_changes_until_you_choose_restore), style = MaterialTheme.typography.bodySmall)
             }
         }, confirmButton = { TextButton(onClick = onRestore, modifier = Modifier.testTag("layout-restore-apply")) { Text(stringResource(R.string.restore)) } },

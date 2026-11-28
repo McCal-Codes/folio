@@ -31,6 +31,9 @@ class BackupController(
         private set
     var pickerPending by mutableStateOf(false)
         private set
+    /** What the last full restore replaced, while its message is showing: Undo puts it back. */
+    private var lastRestore by mutableStateOf<RestoreUndo?>(null)
+    val canUndoRestore get() = lastRestore != null && successMessage != null
 
     private val store = activity.getSharedPreferences("layout_backup_pending", Context.MODE_PRIVATE)
     private val userManager = activity.getSystemService(UserManager::class.java)
@@ -61,6 +64,16 @@ class BackupController(
         }
     }
 
+    private val openNova = activity.activityResultRegistry.register(
+        "duo.backup.nova", activity, ActivityResultContracts.OpenDocument()
+    ) novaCallback@{ uri ->
+        if (operation != OP_NOVA) return@novaCallback
+        if (uri == null) clearTransaction() else {
+            store.edit().putString(KEY_URI, uri.toString()).apply()
+            readNova(uri, generation)
+        }
+    }
+
     fun restore() {
         val saved = runCatching { Triple(store.getString(KEY_OPERATION, null), store.getString(KEY_PREVIEW, null), store.getString(KEY_URI, null)) }.getOrNull()
         operation = saved?.first
@@ -70,6 +83,7 @@ class BackupController(
         if (operation == OP_PREVIEW && raw == null) clearTransaction()
         else if (raw != null) parsePreview(raw, persist = false)
         else if (saved?.third != null && operation == OP_IMPORT) readImport(Uri.parse(saved.third), generation)
+        else if (saved?.third != null && operation == OP_NOVA) readNova(Uri.parse(saved.third), generation)
         else if (saved?.third != null && operation == OP_EXPORT) writeExport(Uri.parse(saved.third), generation)
         else if (operation != null) {
             pickerPending = true
@@ -107,6 +121,13 @@ class BackupController(
         catch (error: Exception) { errorMessage = failureMessage(error, R.string.document_picker_unavailable); clearTransaction(false) }
     }
 
+    /** Import from Nova Launcher: the person picks a `.novabackup`, which Android lists as any kind of file. */
+    fun startNovaImport() {
+        begin(OP_NOVA)
+        try { openNova.launch(arrayOf("*/*")) }
+        catch (error: Exception) { errorMessage = failureMessage(error, R.string.document_picker_unavailable); clearTransaction(false) }
+    }
+
     fun applyImport(): Boolean {
         val raw = importRaw ?: return false
         val token = generation
@@ -119,19 +140,49 @@ class BackupController(
             result.rethrowCancellation()
             if (token != generation || operation != OP_PREVIEW) return@launch
             result.onSuccess { imported ->
+                val setup = imported.setup
+                // Everything a full restore touches is noted first, and its settings are tried on this Home, so a
+                // problem refuses the whole restore before anything changes rather than halfway through it.
+                val stores = if (setup == null) null else caught("Backup: checking settings") {
+                    checkSetup(setup, state); takeStores()
+                }.getOrElse {
+                    errorMessage = failureMessage(it, R.string.this_layout_backup_is_no_longer_valid)
+                    clearTransaction(clearMessages = false)
+                    return@onSuccess
+                }
                 // The packages are put back around the layout, not after it: what a package replaced has to be the
                 // layout it was applied over. `:market` owns that order, so the layout goes back inside its call.
+                // The settings go on with the layout, in one change, onto a Home with no package on it.
                 var changed = false
+                var settingsFailed = false
                 // Taken before the Market removes anything, so Undo and Layout History hold the Home the user had.
                 val before = model.state.value
-                val putLayoutBack = { changed = model.applyImportedLayout(imported, before) }
+                val putLayoutBack = {
+                    changed = caught("Backup: restoring settings with the layout") { model.applyImportedLayout(imported, before, setup?.state) }
+                        .getOrElse { settingsFailed = true; model.applyImportedLayout(imported, before) }
+                }
                 val packages = if (marketOpen) imported.packages else null
                 val restored = caught("Backup: restoring Market packages") { market.restorePackages(packages, activity.getString(R.string.folio_couldn_t_put_this_package_back), putLayoutBack) }.getOrElse {
                     // The Market failing is no reason to lose the layout the user asked for.
                     if (!changed) putLayoutBack()
                     null
                 }
-                successMessage = restoredMessage(changed, imported.packages, restored)
+                // Preferences, the wallpaper and sources follow the packages, so a package's own wallpaper doesn't
+                // cover the one the backup was made with.
+                val applied = if (setup == null || stores == null) null
+                // All or nothing: settings that would not go on take the layout that went with them back off.
+                else if (settingsFailed) { caught("Backup: taking the layout back off") { model.undoRestore(before) }; null }
+                else caught("Backup: restoring preferences, wallpaper and sources") { applyStores(setup) }.getOrElse {
+                        caught("Backup: putting things back after a failed restore") { model.undoRestore(before); putStoresBack(stores) }
+                        null
+                    }
+                if (setup != null && applied == null) {
+                    errorMessage = activity.getString(R.string.restore_settings_failed)
+                    clearTransaction(clearMessages = false)
+                    return@onSuccess
+                }
+                successMessage = restoredMessage(changed, imported.packages, restored, applied, imported.setupFromNewerFolio)
+                lastRestore = if (applied != null && stores != null) RestoreUndo(before, stores, applied.addedSources) else null
                 clearTransaction(clearMessages = false)
             }.onFailure { errorMessage = failureMessage(it, R.string.this_layout_backup_is_no_longer_valid) }
         }
@@ -139,11 +190,24 @@ class BackupController(
     }
 
     fun cancelImport() = clearTransaction()
-    fun clearMessage() { errorMessage = null; successMessage = null }
+    fun clearMessage() { errorMessage = null; successMessage = null; lastRestore = null }
+
+    /** Undo on the restore's message: the layout, every setting, the theme, the wallpaper and the sources it added. */
+    fun undoRestore() {
+        val undo = lastRestore ?: return
+        lastRestore = null
+        caught("Backup: undoing a restore") {
+            model.undoRestore(undo.before)
+            putStoresBack(undo.stores)
+            if (undo.addedSources.isNotEmpty()) market.forgetRestoredSources(undo.addedSources)
+        }.onSuccess { successMessage = activity.getString(R.string.restore_undone); errorMessage = null }
+            .onFailure { successMessage = null; errorMessage = failureMessage(it, R.string.restore_settings_failed) }
+    }
 
     fun resumePendingPicker(): Boolean = when (operation) {
         OP_EXPORT -> runCatching { createDocument.launch("folio-layout.json") }.isSuccess
         OP_IMPORT -> runCatching { openDocument.launch(arrayOf("application/json", "text/json", "text/plain")) }.isSuccess
+        OP_NOVA -> runCatching { openNova.launch(arrayOf("*/*")) }.isSuccess
         else -> false
     }
 
@@ -157,11 +221,136 @@ class BackupController(
         skippedWidgets = skipped
         val descriptors = all.filter { d -> portable.widgetPlacements.any { it.slot == d.slot } }
         val packages = savedPackages()
-        return caught("Backup: saving with Market packages") { encodeLayoutBackup(portable, descriptors, scope, packages) }.getOrElse { error ->
-            if (packages == null) throw error
-            encodeLayoutBackup(portable, descriptors, scope, null)
+        // Settings that can't be read still leave a layout worth saving, as before they were carried.
+        val setup = caught("Backup: reading settings") { readSetup() }.getOrNull()
+        fun encode(photo: Boolean, withPackages: Boolean) = encodeLayoutBackup(portable, descriptors, scope, packages.takeIf { withPackages },
+            setup?.let { parts -> encodeSetup(state, parts.prefs, parts.wallpaper.takeIf { photo || parts.photo == null },
+                parts.photo.takeIf { photo }, parts.sources) })
+        // Largest first. The photo goes before the packages: a person can pick a photo again, but not what a package changed.
+        val tries = listOf(true to true, false to true, true to false, false to false)
+            .filter { (photo, withPackages) -> (!photo || setup?.photo != null) && (withPackages || packages != null) }
+            .ifEmpty { listOf(false to false) }
+        var failure: Throwable? = null
+        for ((photo, withPackages) in tries) {
+            val attempt = caught("Backup: saving (photo $photo, packages $withPackages)") { encode(photo, withPackages) }
+            attempt.getOrNull()?.let { text -> photoLeftOut = setup?.photo != null && !photo; return text }
+            if (failure == null) failure = attempt.exceptionOrNull()
+        }
+        throw failure ?: IllegalStateException("No backup could be made")
+    }
+
+    /** The parts of the setup section that live outside Home's saved state. Read on the main thread, as the layout is. */
+    private class SetupParts(val prefs: Map<String, Map<String, *>>, val wallpaper: String, val photo: ByteArray?, val sources: List<SetupSource>)
+
+    private fun readSetup(): SetupParts {
+        val prefs = SetupPrefs.STORES.associateWith { store ->
+            activity.getSharedPreferences(store, Context.MODE_PRIVATE).all.filterKeys { SetupPrefs.allowed(store, it) }
+        }
+        val choice = backgroundChoice(activity)
+        val photo = if (choice != BackgroundChoice.Photo) null
+            else launcherPhotoFile(activity).takeIf { it.isFile && it.length() <= MAX_LAYOUT_BACKUP_BYTES }?.readBytes()
+        val sources = if (marketOpen) caught("Backup: reading Market sources") { market.exportSources() }.getOrDefault(emptyList()) else emptyList()
+        return SetupParts(prefs, choice.save(), photo, sources)
+    }
+
+    /**
+     * Refuses a setup section that would fail part way: a photo Android can't read, or settings this Home can't take.
+     * Nothing is written; a throw here means the restore stops before it begins.
+     */
+    private fun checkSetup(setup: SetupSection, state: LauncherState) {
+        setup.photo?.let { bytes ->
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth in 1..BackgroundLibrary.MAX_ART_EDGE && bounds.outHeight in 1..BackgroundLibrary.MAX_ART_EDGE) { "Invalid photo" }
+        }
+        withRestoredSettings(state, setup.state, emptyMap())
+    }
+
+    /** Everything outside Home's saved state that a full restore changes, as it is now. */
+    private class Stores(val prefs: Map<String, Map<String, Any?>>, val wallpaper: String, val photo: ByteArray?, val photoId: String?)
+
+    private class Applied(val addedSources: List<String>, val wallpaperMissing: Boolean)
+
+    private class RestoreUndo(val before: LauncherState, val stores: Stores, val addedSources: List<String>)
+
+    private fun takeStores(): Stores {
+        val photoFile = launcherPhotoFile(activity)
+        return Stores(SetupPrefs.STORES.associateWith { store ->
+            activity.getSharedPreferences(store, Context.MODE_PRIVATE).all.filterKeys { SetupPrefs.allowed(store, it) }
+        }, backgroundChoice(activity).save(), photoFile.takeIf { it.isFile }?.readBytes(),
+            launcherBackgroundPreferences(activity).getString(PHOTO_ID, null))
+    }
+
+    private fun applyStores(setup: SetupSection): Applied {
+        writePrefs(setup.prefs)
+        val wallpaperMissing = when (val choice = setup.wallpaper) {
+            null -> false
+            BackgroundChoice.PHOTO -> { setup.photo?.let { writePhoto(it, "restored-" + java.util.UUID.randomUUID()) }; false }
+            else -> {
+                val parsed = BackgroundChoice.parse(choice) { BackgroundLibrary.exists(activity, it) }
+                // Art that came with a package the Market couldn't put back: the wallpaper stays as it is, and the message says so.
+                if (choice.startsWith(BackgroundChoice.ART_PREFIX) && parsed !is BackgroundChoice.Art) true
+                else { setBackgroundChoice(activity, parsed); false }
+            }
+        }
+        val added = if (marketOpen) market.restoreSources(setup.sources) else emptyList()
+        storesChanged()
+        return Applied(added, wallpaperMissing)
+    }
+
+    private fun putStoresBack(stores: Stores) {
+        writePrefs(stores.prefs)
+        // The backup's photo is someone's picture: with no photo here before, it doesn't stay behind.
+        if (stores.photo != null) writePhoto(stores.photo, stores.photoId ?: ("restored-" + java.util.UUID.randomUUID()))
+        else launcherPhotoFile(activity).delete()
+        setBackgroundChoice(activity, BackgroundChoice.parse(stores.wallpaper) { BackgroundLibrary.exists(activity, it) })
+        storesChanged()
+    }
+
+    /** Replaces every allowlisted key in each file with [values]: a key the backup doesn't have goes back to its default. */
+    private fun writePrefs(values: Map<String, Map<String, Any?>>) {
+        SetupPrefs.STORES.forEach { store ->
+            val prefs = activity.getSharedPreferences(store, Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            prefs.all.keys.filter { SetupPrefs.allowed(store, it) }.forEach { editor.remove(it) }
+            values[store].orEmpty().forEach { (key, value) ->
+                if (!SetupPrefs.allowed(store, key)) return@forEach
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is String -> editor.putString(key, value)
+                    else -> Unit
+                }
+            }
+            check(editor.commit()) { "Settings could not be saved" }
         }
     }
+
+    /**
+     * Puts a photo behind Home the way choosing one does, already framed: written beside the old one and moved into place,
+     * so a failure leaves the old photo whole. A new id makes Home and the live wallpaper read it again.
+     */
+    private fun writePhoto(bytes: ByteArray, id: String) {
+        val target = launcherPhotoFile(activity)
+        val temporary = java.io.File(activity.filesDir, "launcher-background.restore.tmp")
+        temporary.writeBytes(bytes)
+        java.nio.file.Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        check(launcherBackgroundPreferences(activity).edit().putBoolean(PHOTO_ENABLED, true).putString(PHOTO_ID, id).commit()) { "Wallpaper could not be saved" }
+        setBackgroundChoice(activity, BackgroundChoice.Photo)
+    }
+
+    /** Tells what is on screen that its preferences changed underneath it. */
+    private fun storesChanged() {
+        IslandLayoutChanges.changed()
+        AppearanceReload.revision.intValue++
+        LauncherBackgroundCache.changed(null)
+    }
+
+    /** Set when the last backup had to leave the photo out to stay under the size limit; the saved message says so. */
+    private var photoLeftOut = false
 
     /**
      * What the person is told when a backup step fails: a short translated sentence, never the exception's own text ("Failed
@@ -178,8 +367,9 @@ class BackupController(
 
     /** Widgets the last export left out because their app is missing; the success message says how many. */
     private var skippedWidgets = 0
-    private fun savedMessage(base: String) = if (skippedWidgets > 0)
-        base + " " + activity.resources.getQuantityString(R.plurals.backup_widgets_left_out, skippedWidgets, skippedWidgets) else base
+    private fun savedMessage(base: String) = listOfNotNull(base,
+        activity.resources.getQuantityString(R.plurals.backup_widgets_left_out, skippedWidgets, skippedWidgets).takeIf { skippedWidgets > 0 },
+        activity.getString(R.string.backup_photo_left_out).takeIf { photoLeftOut }).joinToString(" ")
 
     /**
      * Why a backup can't be read over a damaged layout yet, or null when it can. The stand-in Home has no apps until a
@@ -196,8 +386,12 @@ class BackupController(
     private fun savedPackages(): String? = caught("Backup: reading Market packages") { market.exportPackages() }.getOrNull()
 
     /** What the user is told afterwards: the layout first, then whatever happened to the packages it carried. */
-    private fun restoredMessage(changed: Boolean, packages: String?, restored: PackageInstaller.Restore?): String {
+    private fun restoredMessage(changed: Boolean, packages: String?, restored: PackageInstaller.Restore?, applied: Applied?, setupFromNewerFolio: Boolean): String {
         val parts = mutableListOf(if (changed) activity.getString(R.string.layout_restored_widgets_are_ready_to_rec) else activity.getString(R.string.this_layout_is_already_active))
+        if (applied != null) parts += activity.getString(R.string.restore_settings_are_back)
+        if (applied?.wallpaperMissing == true) parts += activity.getString(R.string.restore_wallpaper_not_here)
+        applied?.addedSources?.size?.takeIf { it > 0 }?.let { parts += activity.resources.getQuantityString(R.plurals.restore_includes_sources, it, it) }
+        if (setupFromNewerFolio) parts += activity.getString(R.string.restore_settings_from_newer_folio)
         when {
             packages == null -> Unit
             !marketOpen -> parts += activity.getString(R.string.its_packages_were_left_out)
@@ -254,6 +448,35 @@ class BackupController(
                     errorMessage = failureMessage(it, R.string.layout_backup_could_not_be_read)
                     clearTransaction(clearMessages = false)
                 }
+        }
+    }
+
+    /**
+     * Reads a Nova backup into a Folio layout backup, then shows it like any other: the same review, checks, Restore and
+     * Undo. Only this phone's apps and look go into it, and it is kept only while the review is open.
+     */
+    private fun readNova(uri: Uri, token: Int) {
+        activity.lifecycleScope.launch {
+            val state = model.state.first { !it.loading }
+            appsNotListed()?.let { if (token == generation) { errorMessage = it; clearTransaction(clearMessages = false) }; return@launch }
+            val result = runCatching { withContext(Dispatchers.IO) {
+                val items = NovaBackupReader.read(activity, uri)
+                val standInIcon = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+                val nova = novaLayout(items, state, activity.getString(R.string.new_folder_name), activity.getString(R.string.personal)) { component, label -> AppEntry(component.flattenToString(), label, standInIcon) }
+                org.json.JSONObject(encodeLayoutBackup(nova.state, emptyList(), scope))
+                    .put("importedFrom", org.json.JSONObject().put("app", "nova").put("leftOut", nova.leftOut)).toString(2)
+            } }
+            result.rethrowCancellation()
+            if (token != generation || operation != OP_NOVA) return@launch
+            result.onSuccess {
+                operation = OP_PREVIEW; importRaw = it
+                store.edit().putString(KEY_OPERATION, OP_PREVIEW).putString(KEY_PREVIEW, it).remove(KEY_URI).apply()
+                parsePreview(it, persist = false)
+            }.onFailure {
+                caught("Backup: Nova import: ${it::class.java.simpleName}: ${it.message}") { throw it }
+                errorMessage = activity.getString(R.string.nova_backup_could_not_be_read)
+                clearTransaction(clearMessages = false)
+            }
         }
     }
 
@@ -328,6 +551,10 @@ class BackupController(
         private const val OP_EXPORT = "export"
         private const val OP_IMPORT = "import"
         private const val OP_PREVIEW = "preview"
+        private const val OP_NOVA = "nova"
+        // The wallpaper's own keys in `launcher_background`, as LauncherBackgroundController writes them.
+        private const val PHOTO_ENABLED = "photoEnabled"
+        private const val PHOTO_ID = "photoId"
 
     }
 }

@@ -1640,6 +1640,7 @@ fun LauncherScreen(
                             onExportLayout = { sheet = ""; launcherActivity.backups.startExport() },
                             onSaveLayoutToFolder = { launcherActivity.backups.saveToFolioFolder(it) },
                             onImportLayout = { sheet = ""; launcherActivity.backups.startImport() },
+                            onImportNova = { sheet = ""; launcherActivity.backups.startNovaImport() },
                             appearance = appearance, onAppearanceMode = onAppearanceMode, onAppearanceAccent = onAppearanceAccent,
                             onAppearanceManual = onAppearanceManual, onAppearanceDeviceLocation = onAppearanceDeviceLocation,
                             onAppearanceClear = onAppearanceClear,
@@ -2441,13 +2442,19 @@ fun LauncherScreen(
                 modifier = Modifier.testTag("background-picker-cancel")) { Text(stringResource(R.string.cancel)) } })
         // A short confirmation ("Layout backup saved.") is a notice in Home's island, which nothing has to dismiss; a problem,
         // or a long message the person has to read (what a restore did, which widgets to reconnect), keeps its dialog.
-        launcherActivity.backups.successMessage?.takeIf { launcherActivity.backups.errorMessage == null && it.length <= SHORT_CONFIRMATION }?.let { message ->
+        launcherActivity.backups.successMessage?.takeIf { launcherActivity.backups.errorMessage == null && it.length <= SHORT_CONFIRMATION &&
+            !launcherActivity.backups.canUndoRestore }?.let { message ->
             LaunchedEffect(message) { IslandEvents.notice(launcherActivity, message); launcherActivity.backups.clearMessage() }
         }
-        (launcherActivity.backups.errorMessage ?: launcherActivity.backups.successMessage)?.takeIf { it.length > SHORT_CONFIRMATION || launcherActivity.backups.errorMessage != null }?.let { message ->
+        (launcherActivity.backups.errorMessage ?: launcherActivity.backups.successMessage)?.takeIf { it.length > SHORT_CONFIRMATION ||
+            launcherActivity.backups.errorMessage != null || launcherActivity.backups.canUndoRestore }?.let { message ->
             AlertDialog(onDismissRequest = launcherActivity.backups::clearMessage,
                 title = { Text(if (launcherActivity.backups.errorMessage != null) stringResource(R.string.layout_backup_problem) else stringResource(R.string.layout_backup)) },
-                text = { Text(message) }, confirmButton = { TextButton(onClick = launcherActivity.backups::clearMessage) { Text(stringResource(R.string.ok)) } })
+                text = { Text(message) }, confirmButton = { TextButton(onClick = launcherActivity.backups::clearMessage) { Text(stringResource(R.string.ok)) } },
+                // A full restore changes settings, theme and wallpaper as well as Home: Undo puts all of it back in one tap.
+                dismissButton = if (launcherActivity.backups.canUndoRestore) ({
+                    TextButton(onClick = launcherActivity.backups::undoRestore, modifier = Modifier.testTag("layout-restore-undo")) { Text(stringResource(R.string.undo)) }
+                }) else null)
         }
         widgets.failureMessage?.let { message ->
             AlertDialog(onDismissRequest = widgets::clearFailure, title = { Text(stringResource(R.string.widget_not_added)) },

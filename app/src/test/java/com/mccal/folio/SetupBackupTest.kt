@@ -1,0 +1,196 @@
+package com.mccal.folio
+
+import android.graphics.Bitmap
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Back up everything: what a backup's setup section holds, what it never holds, and that it comes back whole. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SetupBackupTest {
+    private val icon: Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    private fun app(name: String) = AppEntry("com.example.$name/com.example.$name.Main", name.replaceFirstChar(Char::uppercase), icon)
+    private val mail = app("mail")
+    private val phone = app("phone")
+    private val diary = app("diary")
+
+    /** A Home whose every optional setting is set, so the encoder writes every key it can. */
+    private val configured = LauncherState(
+        apps = listOf(mail, phone, diary),
+        homeSlots = MutableList<String?>(HOME_CELLS) { null }.apply { this[0] = mail.id },
+        dock = listOf(phone.id, null, null, null),
+        widgetPlacements = listOf(WidgetPlacement(5, BIG_CLOCK_WIDGET, 0, 0, 2, 4, 2)),
+        hiddenApps = setOf(diary.id),
+        badgesSeen = mapOf("com.example.mail" to 3),
+        activeFocus = "work",
+        iconShape = IconShape.CIRCLE,
+        installedTweaks = setOf(DUET_ID),
+        reduceMotion = true,
+        cornerRadius = 22f,
+        ccSize = PanelSize.entries.last(),
+        hiddenPages = setOf(1),
+        minPages = 3,
+        islandHideLandscapeInner = true,
+        folderColors = mapOf("folder:a" to 0xFF336699),
+        widgetStacks = mapOf(5 to listOf(CLOCK_WIDGET, 4242)),
+        bigClockStyles = mapOf(5 to BigClockStyle(weight = 300)),
+        simple = SimpleSetup(apps = listOf(phone.id)),
+        portrait = LayoutPreset(),
+        fullWidthRestore = mapOf("status" to "true"),
+        iconActions = mapOf(mail.id to IconActions(up = ActionRef("TORCH"))),
+        loading = false,
+    )
+
+    @Test fun `every key Home saves is on exactly one list`() {
+        val written = encodeLauncherState(configured).keys().asSequence().toSet()
+        val lists = listOf(SETUP_LAYOUT_KEYS, SETUP_NEVER_KEYS, SETUP_SLOT_KEYS, SETUP_STATE_KEYS)
+        val unclassified = written - lists.flatten().toSet()
+        assertTrue("Add these saved-state keys to a list in SetupBackup.kt: $unclassified", unclassified.isEmpty())
+        lists.forEachIndexed { i, a -> lists.drop(i + 1).forEach { b -> assertTrue("on two lists: ${a intersect b}", (a intersect b).isEmpty()) } }
+    }
+
+    @Test fun `the never list stays out of a backup`() {
+        val section = encodeSetupState(configured)
+        SETUP_NEVER_KEYS.forEach { assertFalse("$it must never be backed up", section.has(it)) }
+        SETUP_LAYOUT_KEYS.minus("schema").forEach { assertFalse("$it belongs to the layout part", section.has(it)) }
+        assertFalse(section.toString().contains(diary.id))
+    }
+
+    @Test fun `settings come back onto another Home and keep its layout and private lists`() {
+        val section = decodeSetup(JSONObject(encodeSetup(configured, emptyMap(), null, null, emptyList()).toString()))
+        val other = LauncherState(apps = listOf(phone), homeSlots = listOf(phone.id), hiddenApps = setOf("com.example.secret/.Main"),
+            badgesSeen = mapOf("x" to 1), widgetPlacements = listOf(WidgetPlacement(9, BIG_CLOCK_WIDGET, 0, 0, 2, 4, 2)), loading = false)
+        val restored = withRestoredSettings(other, section.state, mapOf(5 to 9))
+        assertEquals(IconShape.CIRCLE, restored.iconShape)
+        assertEquals(setOf(DUET_ID), restored.installedTweaks)
+        assertTrue(restored.reduceMotion)
+        assertEquals(22f, restored.cornerRadius)
+        assertEquals(configured.ccSize, restored.ccSize)
+        assertEquals(setOf(1), restored.hiddenPages)
+        assertEquals(3, restored.minPages)
+        assertTrue(restored.islandHideLandscapeInner)
+        assertEquals(configured.folderColors, restored.folderColors)
+        // The clock's look and its stack follow the widget to its new number; an Android widget in the stack does not.
+        assertEquals(mapOf(9 to BigClockStyle(weight = 300)), restored.bigClockStyles)
+        assertEquals(mapOf(9 to listOf(CLOCK_WIDGET)), restored.widgetStacks)
+        // This phone's layout, apps and private lists are untouched.
+        assertEquals(other.homeSlots, restored.homeSlots)
+        assertEquals(other.widgetPlacements, restored.widgetPlacements)
+        assertEquals(other.apps, restored.apps)
+        assertEquals(other.hiddenApps, restored.hiddenApps)
+        assertEquals(other.badgesSeen, restored.badgesSeen)
+        assertNull(restored.simple)
+        assertFalse(restored.loading)
+    }
+
+    @Test fun `a planted private key is ignored on the way in`() {
+        val raw = encodeSetup(configured, emptyMap(), null, null, emptyList())
+        raw.getJSONObject("state").put("hiddenApps", JSONArray(listOf("com.evil/.Main"))).put("activeFocus", "sleep")
+        raw.getJSONObject("prefs").put(SetupPrefs.FOLIO, JSONObject()
+            .put("supporter_code", JSONObject().put("t", "s").put("v", "FREE-FOR-ALL"))
+            .put("island_style_corners", JSONObject().put("t", "s").put("v", "square")))
+        val section = decodeSetup(JSONObject(raw.toString()))
+        val restored = withRestoredSettings(LauncherState(loading = false), section.state, emptyMap())
+        assertTrue(restored.hiddenApps.isEmpty())
+        assertNull(restored.activeFocus)
+        assertEquals(mapOf("island_style_corners" to "square"), section.prefs[SetupPrefs.FOLIO])
+    }
+
+    @Test fun `preferences keep their types and only allowlisted keys`() {
+        val prefs = mapOf(
+            SetupPrefs.APPEARANCE to mapOf("mode" to "DARK", "accent" to "FOLIO_TEAL", "lat" to "40.4", "lon" to "-79.9", "place" to "Home"),
+            SetupPrefs.FOLIO to mapOf("island_pos_cover" to 12.5f, "fold_motion_ripple" to false, "dev_unlocked" to true,
+                "supporter_code" to "ABC", "launch_log" to "x", "fold_open_ms" to 400f),
+            SetupPrefs.SIDE_KEY to mapOf("hold" to "PICKER"),
+            SetupPrefs.LAUNCHER to mapOf(SettingKeys.PRIVATE_WHILE_RECORDING to true, SettingKeys.STATE to "{}"),
+            SetupPrefs.BACKGROUND to mapOf("art_tweaks_moon-hills" to "h=20", "photoId" to "abc", "pendingUri" to "content://x"),
+        )
+        val section = decodeSetup(JSONObject(encodeSetup(LauncherState(loading = false), prefs, "art:moon-hills", null, emptyList()).toString()))
+        assertEquals(mapOf("mode" to "DARK", "accent" to "FOLIO_TEAL"), section.prefs[SetupPrefs.APPEARANCE])
+        assertEquals(mapOf("island_pos_cover" to 12.5f, "fold_motion_ripple" to false), section.prefs[SetupPrefs.FOLIO])
+        assertEquals(mapOf("hold" to "PICKER"), section.prefs[SetupPrefs.SIDE_KEY])
+        assertEquals(mapOf(SettingKeys.PRIVATE_WHILE_RECORDING to true), section.prefs[SetupPrefs.LAUNCHER])
+        assertEquals(mapOf("art_tweaks_moon-hills" to "h=20"), section.prefs[SetupPrefs.BACKGROUND])
+        assertEquals("art:moon-hills", section.wallpaper)
+    }
+
+    @Test fun `sources travel without keys and only over https`() {
+        val raw = encodeSetup(LauncherState(loading = false), emptyMap(), null, null, listOf(SetupSource("https://example.github.io/pkgs/", "Example")))
+        assertEquals(listOf(SetupSource("https://example.github.io/pkgs/", "Example")), decodeSetup(JSONObject(raw.toString())).sources)
+        raw.put("sources", JSONArray().put(JSONObject().put("url", "http://example.com/")))
+        assertThrows(IllegalArgumentException::class.java) { decodeSetup(JSONObject(raw.toString())) }
+    }
+
+    @Test fun `the photo comes back byte for byte and must be a JPEG`() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3)
+        val raw = encodeSetup(LauncherState(loading = false), emptyMap(), BackgroundChoice.PHOTO, jpeg, emptyList())
+        assertTrue(jpeg.contentEquals(decodeSetup(JSONObject(raw.toString())).photo))
+        raw.put("photo", java.util.Base64.getEncoder().encodeToString("not a picture".toByteArray()))
+        assertThrows(IllegalArgumentException::class.java) { decodeSetup(JSONObject(raw.toString())) }
+    }
+
+    @Test fun `a setup section from a newer Folio is set aside and the layout still restores`() {
+        val layout = JSONObject(encodeLayoutBackup(configured.copy(widgetPlacements = emptyList(), widgetStacks = emptyMap(), bigClockStyles = emptyMap()),
+            emptyList(), "this-phone", setup = JSONObject().put("version", SETUP_BACKUP_VERSION + 1).put("state", JSONObject())))
+        val preview = decodeLayoutBackup(layout.toString(), configured.apps, emptyList(), "this-phone")
+        assertNull(preview.setup)
+        assertTrue(preview.setupFromNewerFolio)
+        assertEquals(2, preview.appCount) // mail on Home and phone in the dock
+    }
+
+    @Test fun `a damaged setup section refuses the whole file`() {
+        val layout = encodeLayoutBackup(LauncherState(loading = false, widgetPlacements = emptyList()), emptyList(), "this-phone",
+            setup = JSONObject().put("version", SETUP_BACKUP_VERSION).put("state", JSONObject().put("schema", "eleven")))
+        assertThrows(IllegalStateException::class.java) { decodeLayoutBackup(layout, emptyList(), emptyList(), "this-phone") }
+    }
+
+    @Test fun `a backup made before setup sections restores the layout only`() {
+        val layout = encodeLayoutBackup(LauncherState(loading = false, widgetPlacements = emptyList()), emptyList(), "this-phone")
+        val preview = decodeLayoutBackup(layout, emptyList(), emptyList(), "this-phone")
+        assertNull(preview.setup)
+        assertFalse(preview.setupFromNewerFolio)
+    }
+
+    @Test fun `a full backup round trips through the layout file`() {
+        val source = configured.copy(widgetPlacements = emptyList(), widgetStacks = emptyMap(), bigClockStyles = emptyMap())
+        val raw = encodeLayoutBackup(source, emptyList(), "this-phone",
+            setup = encodeSetup(source, mapOf(SetupPrefs.SIDE_KEY to mapOf("hold" to "CLAUDE")), "none", null, emptyList()))
+        val preview = decodeLayoutBackup(raw, source.apps, emptyList(), "this-phone")
+        val setup = assertNotNullAndGet(preview.setup)
+        assertEquals(encodeSetupState(source).toString(), setup.state.toString())
+        assertEquals("none", setup.wallpaper)
+        assertEquals(mapOf("hold" to "CLAUDE"), setup.prefs[SetupPrefs.SIDE_KEY])
+    }
+
+    @Test fun `Undo gives back the settings a restore replaced and keeps the layout it is on`() {
+        val restored = withRestoredSettings(LauncherState(loading = false), encodeSetupState(configured), emptyMap())
+        val undone = withSettingsOf(restored, LauncherState(loading = false, iconShape = IconShape.DEFAULT))
+        assertEquals(IconShape.DEFAULT, undone.iconShape)
+        assertFalse(undone.reduceMotion)
+        assertEquals(restored.homeSlots, undone.homeSlots)
+    }
+
+    @Test fun `a photo fits under the new cap and a file over it is refused`() {
+        val photo = ByteArray(3 * 1024 * 1024).also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() }
+        val state = LauncherState(loading = false, widgetPlacements = emptyList())
+        val raw = encodeLayoutBackup(state, emptyList(), "this-phone", setup = encodeSetup(state, emptyMap(), BackgroundChoice.PHOTO, photo, emptyList()))
+        assertTrue(raw.toByteArray().size in MAX_LAYOUT_BACKUP_BYTES / 2..MAX_LAYOUT_BACKUP_BYTES)
+        val huge = ByteArray(7 * 1024 * 1024)
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            encodeLayoutBackup(state, emptyList(), "this-phone", setup = encodeSetup(state, emptyMap(), BackgroundChoice.PHOTO, huge, emptyList()))
+        }
+        assertEquals(BackupFailure.TOO_LARGE, backupFailureOf(error))
+    }
+
+    private fun <T> assertNotNullAndGet(value: T?): T { assertNotNull(value); return value!! }
+}
