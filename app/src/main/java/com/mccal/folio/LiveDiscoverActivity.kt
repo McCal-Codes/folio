@@ -208,6 +208,8 @@ internal object LiveDiscover {
      * afresh with a size measured on the screen in use, a limited number of times ([discoverHostMayRetryEmbedding]).
      */
     fun leaveUnembedded(activity: LiveDiscoverActivity) {
+        // Two checks can reach the same verdict about one host (when it starts and when it comes to the front): it leaves once.
+        if (activity.isFinishing) return
         unembeddedExits++
         Diagnostics.event("Discover host left: it covered Home (time $unembeddedExits)") // english-only
         DiscoverBounds.resetViewport()
@@ -245,6 +247,8 @@ internal object LiveDiscover {
 
     private const val HOST_START_TOKEN = "duo_discover_start_token"
     private const val HOST_START_TIMEOUT_MS = 1_500L
+    /** Frames the host waits to find itself placed beside Home before it decides it was not. */
+    const val HOST_PLACEMENT_FRAMES = 30
 }
 
 class LiveDiscoverActivity : ComponentActivity() {
@@ -295,7 +299,7 @@ class LiveDiscoverActivity : ComponentActivity() {
             else if (!embedded) LiveDiscover.leaveUnembedded(this)
             else LiveDiscover.message.value = getString(R.string.discover_couldnt_fit)
         }
-        window.decorView.postOnAnimation { attach(30) }
+        window.decorView.postOnAnimation { attach(LiveDiscover.HOST_PLACEMENT_FRAMES) }
     }
     fun invalidateFrame() { if (::frame.isInitialized) frame.invalidate() }
     fun statusMode(value: Boolean) { if (vertical != value && !isFinishing) { vertical = value; recreate() } }
@@ -306,6 +310,14 @@ class LiveDiscoverActivity : ComponentActivity() {
     // Focus moves between Home's controls and Google's window during a page drag. Both
     // activities remain visible; only leaving the task should pause the native transport.
     override fun onStart() { super.onStart(); if (::client.isInitialized) client.resume() }
+    // A host that started beside Home can be handed the whole task later, without being created again (a fold with Home out
+    // of sight). So it looks each time it comes to the front, with the same patience as when it starts.
+    override fun onResume() { super.onResume(); leaveIfCoveringHome(LiveDiscover.HOST_PLACEMENT_FRAMES) }
+    private fun leaveIfCoveringHome(remaining: Int) {
+        if (isDestroyed || isFinishing || ActivityEmbeddingController.getInstance(this).isActivityEmbedded(this)) return
+        if (remaining > 0) window.decorView.postOnAnimation { leaveIfCoveringHome(remaining - 1) }
+        else LiveDiscover.leaveUnembedded(this)
+    }
     override fun onStop() { if (::client.isInitialized) client.pause(); super.onStop() }
     override fun onDestroy() {
         request++
