@@ -157,6 +157,9 @@ class BackupController(
                 var settingsFailed = false
                 // Taken before the Market removes anything, so Undo and Layout History hold the Home the user had.
                 val before = model.state.value
+                // What the Market had, when this restore will change it, so Undo can put the same packages back.
+                val packagesBefore = if (setup != null && marketOpen && imported.packages != null)
+                    caught("Backup: noting Market packages for Undo") { market.exportPackagesForUndo() }.getOrNull() else null
                 val putLayoutBack = {
                     changed = caught("Backup: restoring settings with the layout") { model.applyImportedLayout(imported, before, setup?.state) }
                         .getOrElse { settingsFailed = true; model.applyImportedLayout(imported, before) }
@@ -182,7 +185,7 @@ class BackupController(
                     return@onSuccess
                 }
                 successMessage = restoredMessage(changed, imported.packages, restored, applied, imported.setupFromNewerFolio)
-                lastRestore = if (applied != null && stores != null) RestoreUndo(before, stores, applied.addedSources) else null
+                lastRestore = if (applied != null && stores != null) RestoreUndo(before, stores, applied.addedSources, packagesBefore.takeIf { restored != null }) else null
                 clearTransaction(clearMessages = false)
             }.onFailure { errorMessage = failureMessage(it, R.string.this_layout_backup_is_no_longer_valid) }
         }
@@ -196,11 +199,25 @@ class BackupController(
     fun undoRestore() {
         val undo = lastRestore ?: return
         lastRestore = null
+        var packagesBack = false
         caught("Backup: undoing a restore") {
-            model.undoRestore(undo.before)
+            // The packages come off and go back on around the layout, as a restore does it, so what each one replaced is
+            // the Home it was first applied over; a wallpaper package brings its picture back with it.
+            val packages = undo.packagesBefore
+            if (packages != null) {
+                var undone = false
+                val putBack = { undone = true; model.undoRestore(undo.before) }
+                packagesBack = caught("Backup: putting Market packages back") {
+                    market.restorePackages(packages, activity.getString(R.string.folio_couldn_t_put_this_package_back), putBack)
+                }.getOrNull() != null
+                if (!undone) putBack()
+            } else model.undoRestore(undo.before)
             putStoresBack(undo.stores)
             if (undo.addedSources.isNotEmpty()) market.forgetRestoredSources(undo.addedSources)
-        }.onSuccess { successMessage = activity.getString(R.string.restore_undone); errorMessage = null }
+        }.onSuccess {
+            successMessage = activity.getString(if (packagesBack || undo.packagesBefore == null) R.string.restore_undone_everything else R.string.restore_undone)
+            errorMessage = null
+        }
             .onFailure { successMessage = null; errorMessage = failureMessage(it, R.string.restore_settings_failed) }
     }
 
@@ -271,7 +288,8 @@ class BackupController(
 
     private class Applied(val addedSources: List<String>, val wallpaperMissing: Boolean)
 
-    private class RestoreUndo(val before: LauncherState, val stores: Stores, val addedSources: List<String>)
+    /** [packagesBefore]: the Market's packages before the restore changed them, or null when it didn't touch them. */
+    private class RestoreUndo(val before: LauncherState, val stores: Stores, val addedSources: List<String>, val packagesBefore: String?)
 
     private fun takeStores(): Stores {
         val photoFile = launcherPhotoFile(activity)

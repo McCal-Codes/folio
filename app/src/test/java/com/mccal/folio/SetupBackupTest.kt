@@ -109,7 +109,8 @@ class SetupBackupTest {
     @Test fun `preferences keep their types and only allowlisted keys`() {
         val prefs = mapOf(
             SetupPrefs.APPEARANCE to mapOf("mode" to "DARK", "accent" to "FOLIO_TEAL", "lat" to "40.4", "lon" to "-79.9", "place" to "Home"),
-            SetupPrefs.FOLIO to mapOf("island_pos_cover" to 12.5f, "fold_motion_ripple" to false, "dev_unlocked" to true,
+            SetupPrefs.FOLIO to mapOf("island_extra_cover" to 12.5f, "island_pos_cover" to "0.5,12", "fold_motion_ripple" to false,
+                "island_style_color" to true, "dev_unlocked" to true,
                 "supporter_code" to "ABC", "launch_log" to "x", "fold_open_ms" to 400f),
             SetupPrefs.SIDE_KEY to mapOf("hold" to "PICKER"),
             SetupPrefs.LAUNCHER to mapOf(SettingKeys.PRIVATE_WHILE_RECORDING to true, SettingKeys.STATE to "{}"),
@@ -117,7 +118,9 @@ class SetupBackupTest {
         )
         val section = decodeSetup(JSONObject(encodeSetup(LauncherState(loading = false), prefs, "art:moon-hills", null, emptyList()).toString()))
         assertEquals(mapOf("mode" to "DARK", "accent" to "FOLIO_TEAL"), section.prefs[SetupPrefs.APPEARANCE])
-        assertEquals(mapOf("island_pos_cover" to 12.5f, "fold_motion_ripple" to false), section.prefs[SetupPrefs.FOLIO])
+        // A value saved with another type than Folio reads (the color as a switch) is left out, not carried.
+        assertEquals(mapOf("island_extra_cover" to 12.5f, "island_pos_cover" to "0.5,12", "fold_motion_ripple" to false),
+            section.prefs[SetupPrefs.FOLIO])
         assertEquals(mapOf("hold" to "PICKER"), section.prefs[SetupPrefs.SIDE_KEY])
         assertEquals(mapOf(SettingKeys.PRIVATE_WHILE_RECORDING to true), section.prefs[SetupPrefs.LAUNCHER])
         assertEquals(mapOf("art_tweaks_moon-hills" to "h=20"), section.prefs[SetupPrefs.BACKGROUND])
@@ -190,6 +193,21 @@ class SetupBackupTest {
             encodeLayoutBackup(state, emptyList(), "this-phone", setup = encodeSetup(state, emptyMap(), BackgroundChoice.PHOTO, huge, emptyList()))
         }
         assertEquals(BackupFailure.TOO_LARGE, backupFailureOf(error))
+    }
+
+    @Test fun `a preference of the wrong type refuses the file`() {
+        val raw = encodeSetup(LauncherState(loading = false), emptyMap(), null, null, emptyList())
+        raw.getJSONObject("prefs").put(SetupPrefs.FOLIO, JSONObject().put("island_style_color", JSONObject().put("t", "b").put("v", true)))
+        assertThrows(IllegalArgumentException::class.java) { decodeSetup(JSONObject(raw.toString())) }
+    }
+
+    @Test fun `only Folio's own Today widgets travel, and this phone's Android ones stay`() {
+        val source = LauncherState(loading = false, todayWidgets = listOf(TodayWidget(CLOCK_WIDGET, TodaySize.SMALL), TodayWidget(4242, TodaySize.MEDIUM)))
+        val section = encodeSetupState(source)
+        assertEquals(1, section.getJSONArray("todayWidgets").length())
+        val here = LauncherState(loading = false, todayWidgets = listOf(TodayWidget(DATE_WIDGET, TodaySize.SMALL), TodayWidget(77, TodaySize.LARGE)))
+        val restored = withRestoredSettings(here, decodeSetup(JSONObject(encodeSetup(source, emptyMap(), null, null, emptyList()).toString())).state, emptyMap())
+        assertEquals(listOf(TodayWidget(CLOCK_WIDGET, TodaySize.SMALL), TodayWidget(77, TodaySize.LARGE)), restored.todayWidgets)
     }
 
     private fun <T> assertNotNullAndGet(value: T?): T { assertNotNull(value); return value!! }

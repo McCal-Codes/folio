@@ -102,14 +102,27 @@ internal object SetupPrefs {
     private val FOLIO_KEYS = setOf("fold_motion_ripple", "fold_motion_depth", "fold_motion_light")
 
     /** Whether [key] in [store] is a setting a backup carries. Theme mode and accent, never the place Sunrise uses. */
-    fun allowed(store: String, key: String): Boolean = when (store) {
-        APPEARANCE -> key == "mode" || key == "accent"
-        FOLIO -> key in FOLIO_KEYS || FOLIO_PREFIXES.any { key.startsWith(it) && key.length > it.length }
-        SIDE_KEY -> key == "hold"
-        LAUNCHER -> key == SettingKeys.PRIVATE_WHILE_RECORDING
+    fun allowed(store: String, key: String): Boolean = typeOf(store, key) != null
+
+    /**
+     * The type [key] in [store] is read as ("b", "i", "f" or "s"), or null when a backup doesn't carry it. A value of
+     * another type would be saved anyway and then throw where Folio reads it, so a file that has one is refused.
+     */
+    fun typeOf(store: String, key: String): String? = when (store) {
+        APPEARANCE -> "s".takeIf { key == "mode" || key == "accent" }
+        FOLIO -> when {
+            key in FOLIO_KEYS -> "b"
+            key == "island_style_custom_color" -> "i"
+            key == "island_style_notif_rolling" -> "b"
+            FOLIO_PREFIXES.none { key.startsWith(it) && key.length > it.length } -> null
+            key.startsWith("island_extra_") || key.startsWith("button_bar_lift_") -> "f"
+            else -> "s"
+        }
+        SIDE_KEY -> "s".takeIf { key == "hold" }
+        LAUNCHER -> "b".takeIf { key == SettingKeys.PRIVATE_WHILE_RECORDING }
         // The choice of picture travels as `wallpaper`, beside the photo it may need; the colors of Folio's own art live here.
-        BACKGROUND -> key.startsWith("art_tweaks_") && key.length > "art_tweaks_".length
-        else -> false
+        BACKGROUND -> "s".takeIf { key.startsWith("art_tweaks_") && key.length > "art_tweaks_".length }
+        else -> null
     }
 }
 
@@ -139,19 +152,23 @@ internal fun encodeSetupState(state: LauncherState): JSONObject {
     val full = encodeLauncherState(state)
     val out = JSONObject().put("schema", full.getInt("schema"))
     full.keys().forEach { key -> if (key in SETUP_STATE_KEYS || key in SETUP_SLOT_KEYS) out.put(key, full.get(key)) }
+    // Folio's own Today widgets only: an Android one is a widget id bound on this phone, which means nothing on another.
+    out.optJSONArray("todayWidgets")?.let { all ->
+        out.put("todayWidgets", JSONArray().apply { for (i in 0 until all.length()) all.optJSONObject(i)?.takeIf { it.optInt("id", 0) < 0 }?.let(::put) })
+    }
     return out
 }
 
 /** Typed, so a float stays a float: preferences refuse a value of another type for a key they already hold. */
 internal fun encodeSetupPrefs(store: String, values: Map<String, *>): JSONObject = JSONObject().apply {
     values.toSortedMap().forEach { (key, value) ->
-        if (!SetupPrefs.allowed(store, key)) return@forEach
-        val typed = when (value) {
-            is Boolean -> JSONObject().put("t", "b").put("v", value)
-            is Int -> JSONObject().put("t", "i").put("v", value)
-            is Long -> JSONObject().put("t", "l").put("v", value)
-            is Float -> JSONObject().put("t", "f").put("v", value.toDouble())
-            is String -> JSONObject().put("t", "s").put("v", value)
+        val type = SetupPrefs.typeOf(store, key) ?: return@forEach
+        val typed = when {
+            type == "b" && value is Boolean -> JSONObject().put("t", "b").put("v", value)
+            type == "i" && value is Int -> JSONObject().put("t", "i").put("v", value)
+            type == "f" && value is Float -> JSONObject().put("t", "f").put("v", value.toDouble())
+            type == "s" && value is String -> JSONObject().put("t", "s").put("v", value)
+            // A value saved with another type than Folio reads is left out rather than carried to another phone.
             else -> null
         }
         typed?.let { put(key, it) }
@@ -208,13 +225,14 @@ internal fun decodeSetup(section: JSONObject): SetupSection {
 
 private fun decodeSetupPrefs(store: String, values: JSONObject): Map<String, Any> = buildMap {
     values.keys().forEach { key ->
-        if (!SetupPrefs.allowed(store, key)) return@forEach
+        val expected = SetupPrefs.typeOf(store, key) ?: return@forEach
         val item = values.getJSONObject(key)
         val raw = item.get("v")
-        put(key, when (item.getString("t")) {
+        val type = item.getString("t")
+        require(type == expected) { "$key must be of type $expected" }
+        put(key, when (type) {
             "b" -> raw as? Boolean ?: error("$key must be a boolean")
             "i" -> (raw as? Number)?.toDouble()?.takeIf { it % 1.0 == 0.0 && it in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() }?.toInt() ?: error("$key must be an integer")
-            "l" -> (raw as? Number)?.toLong() ?: error("$key must be an integer")
             "f" -> (raw as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: error("$key must be a number")
             "s" -> (raw as? String)?.takeIf { it.length <= MAX_SETUP_TEXT } ?: error("$key must be text")
             else -> error("$key has an unknown type")
@@ -259,7 +277,9 @@ internal fun withRestoredSettings(base: LauncherState, settings: JSONObject, slo
     // What [base] keeps on numbers no restored widget uses is there for Undo, so it stays beside the backup's own.
     return keepLayoutAndMoment(decoded, base).copy(
         widgetStacks = base.widgetStacks.filterKeys { it !in restoredSlots } + decoded.widgetStacks,
-        bigClockStyles = base.bigClockStyles.filterKeys { it !in restoredSlots } + decoded.bigClockStyles)
+        bigClockStyles = base.bigClockStyles.filterKeys { it !in restoredSlots } + decoded.bigClockStyles,
+        // The backup's own Today widgets, then the Android ones this phone has bound, which a backup never carries.
+        todayWidgets = decoded.todayWidgets.filter { it.id < 0 } + base.todayWidgets.filter { it.id >= 0 })
 }
 
 private fun remapSlotKeys(source: JSONObject?, slotMap: Map<Int, Int>, live: Set<Int>, value: (Any) -> Any?): JSONObject =

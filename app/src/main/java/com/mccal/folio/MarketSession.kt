@@ -331,6 +331,9 @@ internal class MarketSession(
     /** What a layout backup carries about packages, or null when this phone has none to carry. */
     fun exportPackages(): String? = store.installed().takeIf { it.isNotEmpty() }?.let { store.export() }
 
+    /** Every package this phone has, even none, so a restore's Undo can put exactly this list back. */
+    fun exportPackagesForUndo(): String = store.export()
+
     /**
      * The sources a person added by hand, for a backup: address and name only. Folio's own, the supporter source (it comes
      * with a code) and the recommended one (Folio adds it for everyone) are left out, and no key or pin ever is.

@@ -2927,6 +2927,7 @@
     <string name="restore_settings_are_back">Your settings, theme and wallpaper are back too.</string>
     <string name="restore_wallpaper_not_here">Its wallpaper isn\'t on this phone, so yours stays.</string>
     <string name="restore_settings_failed">Folio couldn\'t put this backup\'s settings back, so your Home and settings were left as they were.</string>
+    <string name="restore_undone_everything">Your Home, settings, wallpaper and Market packages are back as they were.</string>
     <string name="restore_undone">Your Home, settings and wallpaper are back as they were. Market packages stay as the restore left them.</string>
     <string name="backup_photo_left_out">The photo behind Home was left out because the backup would be over 8 MB. Choose it again after restoring.</string>
     <string name="save_backup_note_everything">Save the current Home layout, folders, widgets, settings, theme and wallpaper.\u0020</string>
