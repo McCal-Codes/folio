@@ -130,13 +130,16 @@ internal fun backgroundPreviewBitmap(context: android.content.Context, id: Strin
 }.getOrNull()
 
 /**
- * The Home pages the full-screen preview draws: the one Home is on and, on a screen wide enough for two panes, the one after it,
- * which is the pair the open Fold's Home shows. The second is [homePages] or more when Home shows the App Library there, and
- * the preview leaves that pane without apps. [current] is clamped, so a stale value cannot point outside Home.
+ * The Home pages the full-screen preview draws, as the open Fold's Home lays them out (ExpandedWorkspace): on a screen wide enough
+ * for two panes the page Home is on ([current]) is the right one and the left one is the page before it, or the unfolded-only
+ * leading page when Home is on its first page, which is [LEADING_PAGE]. The first value is null on one pane (the cover screen), where
+ * [current] is the only page. [current] is clamped, so a stale value cannot point outside Home.
  */
-internal fun previewHomePages(current: Int, homePages: Int, twoPanes: Boolean): Pair<Int, Int?> {
-    val left = current.coerceIn(0, (homePages - 1).coerceAtLeast(0))
-    return left to if (twoPanes) left + 1 else null
+internal const val LEADING_PAGE = -1
+
+internal fun previewHomePages(current: Int, homePages: Int, twoPanes: Boolean): Pair<Int?, Int> {
+    val page = current.coerceIn(0, (homePages - 1).coerceAtLeast(0))
+    return (if (twoPanes) page - 1 else null) to page
 }
 
 @Composable
@@ -362,12 +365,15 @@ private fun RealHome(state: LauncherState, picture: Bitmap?, reserve: androidx.c
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(bottom = reserve), contentAlignment = Alignment.TopCenter) {
                 val pages = if (open) 2 else 1
                 val (leftPage, rightPage) = previewHomePages(LocalPreviewPage.current, state.homePages, open)
+                // Home keeps Today View in the leading pane's place when it is set to sit beside Home; that is not drawn here, so the
+                // pane is left without apps (a page past the last one has none).
+                val leftShown = if (leftPage == LEADING_PAGE && state.leftPage == "TODAY" && state.todayUnfolded == "BESIDE") state.homePages else leftPage
                 // Home is drawn on a cover-sized page; fit as many of them as the room allows without cropping or stretching one.
                 val height = minOf(maxHeight, maxWidth / (HOME_PAGE_ASPECT * pages))
                 Row {
                     if (open) {
-                        MiniHomePreview(null, state, height, framed = false, sideBar = state.leftHanded, preset = state.expanded, page = leftPage, background = false)
-                        MiniHomePreview(null, state, height, framed = false, sideBar = !state.leftHanded, preset = state.expanded, page = rightPage ?: leftPage, background = false)
+                        MiniHomePreview(null, state, height, framed = false, sideBar = state.leftHanded, preset = state.expanded, page = leftShown ?: rightPage, background = false)
+                        MiniHomePreview(null, state, height, framed = false, sideBar = !state.leftHanded, preset = state.expanded, page = rightPage, background = false)
                     } else {
                         MiniHomePreview(null, state, height, framed = false, background = false)
                     }
