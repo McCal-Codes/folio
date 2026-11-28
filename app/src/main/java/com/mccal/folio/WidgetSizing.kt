@@ -140,9 +140,10 @@ fun builtinWidgetConstraints(id: Int): WidgetSpanConstraints? = when (id) {
     SEARCH_WIDGET -> WidgetSpanConstraints(
         preferred = WidgetSpan(GRID_COLUMNS, 1), minimum = WidgetSpan(3, 1), maximum = WidgetSpan(GRID_COLUMNS, 2),
         canResizeHorizontally = true, canResizeVertically = true)
-    // Discover: a strip (4 x 1) by default, a card with an Open Discover button from two rows up, down to a small 2 x 1 tile.
+    // Discover: Google News stories. Wide and two rows high by default (a header and two stories), down to a 2 x 1 strip with one story
+    // and up to the whole 4 x 4 for six.
     DISCOVER_WIDGET -> WidgetSpanConstraints(
-        preferred = WidgetSpan(GRID_COLUMNS, 1), minimum = WidgetSpan(2, 1), maximum = WidgetSpan(GRID_COLUMNS, 2),
+        preferred = WidgetSpan(GRID_COLUMNS, 2), minimum = WidgetSpan(2, 1), maximum = WidgetSpan(GRID_COLUMNS, 4),
         canResizeHorizontally = true, canResizeVertically = true)
     else -> null
 }

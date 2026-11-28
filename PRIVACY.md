@@ -43,6 +43,8 @@ Android controls widget-binding approval and Home-app selection. Providers can r
 
 ## Google and other apps
 
+Discover widget (optional, for supporters on the beta). While Home is open, the widget asks news.google.com for the headlines of the section you chose, no more often than every twenty minutes. The only thing in the request is the address, which carries your phone's language and region (for example en-US) so the stories are in your language; there is no account, cookie, identifier or advertising id. Folio keeps the last headlines of each section, your chosen section and your style on the phone so the card can draw at once and work offline; they are not sent anywhere and clear with Folio's data. A story you tap opens in your browser, and that site's own policy applies from there.
+
 Discover and Google search use the installed Google app. Apps, search results, articles, and widgets may use their providers' network services and accounts. Those apps' policies and settings apply; Folio does not proxy their traffic or collect their content.
 
 ## Export, reports, and removal
