@@ -515,7 +515,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         }
     }
     private data class RefreshedApps(val entries: List<AppEntry>, val profiles: List<AppProfile>,
-        val authoritativeProfiles: Set<Long>, val removedProfiles: Set<Long>, val disabled: Set<Pair<Long, String>> = emptySet())
+        val authoritativeProfiles: Set<Long>, val removedProfiles: Set<Long>, val disabled: Set<Pair<Long, String>> = emptySet(),
+        val heldBack: Set<Long> = emptySet())
     private data class UndoImportSettings(val compact: LayoutPreset, val expanded: LayoutPreset, val labels: Boolean,
         val googleSearch: Boolean, val verticalStatus: Boolean, val portrait: LayoutPreset? = null)
     private val prefs = application.getSharedPreferences("launcher", 0)
@@ -676,15 +677,20 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
                     val cached = cachedBeforeProfiles.filterNot { it.isWork && it.userSerial in removedProfileSerials }
                     val authoritativeProfiles = mutableSetOf<Long>()
                     authoritativeProfiles += removedProfileSerials
+                    val listedCounts = mutableMapOf<Long, Int>()
                     val liveApps = handles.flatMap { profile ->
                         val serial = userManager.getSerialNumberForUser(profile)
                         val descriptor = profiles.first { it.userSerial == serial }
                         val activityList = if (descriptor.available) runCatching { launcherApps.getActivityList(null, profile) }.getOrNull() else null
-                        if (activityList == null) emptyList() else activityList.also { authoritativeProfiles += serial }.mapNotNull { info ->
+                        if (activityList == null) emptyList() else activityList.also { listedCounts[serial] = it.size }.mapNotNull { info ->
                             activityId(info, serial, personalSerial)?.takeIf { listedInProfile(descriptor.kind, info.applicationInfo?.flags ?: 0) }
                                 ?.let { id -> activityEntry(info, id, profile, descriptor, invalidated) }
                         }
                     }
+                    // A list that answered is the truth about its profile, unless it came back empty while Home holds apps
+                    // from that profile: then it is treated like a profile that could not be asked (see emptyListsToDistrust).
+                    val heldBack = emptyListsToDistrust(listedCounts, mutable.value.trackedAppIds(), personalSerial)
+                    authoritativeProfiles += listedCounts.keys - heldBack
                     // Pinned shortcuts (e.g. Chrome's "Add to Home screen"). Only the default Home app may read them;
                     // if the query fails, the shortcuts Folio already knows stay put rather than vanish from Home.
                     val shortcuts = handles.flatMap { profile ->
@@ -732,8 +738,14 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
                     iconCache.keys.retainAll(entries.map { it.id }.toSet())
                     RefreshedApps(entries, (profiles + unavailable.map { AppProfile(it.userSerial, it.profileLabel, false, it.kind == ProfileKind.WORK,
                         quiet = true, unlocked = false, available = false, kind = it.kind) }).distinctBy(AppProfile::userSerial),
-                        authoritativeProfiles.toSet(), removedProfileSerials, disabled)
+                        authoritativeProfiles.toSet(), removedProfileSerials, disabled, heldBack)
                 }
+                // Only the model that saves the layout writes these, so a read-only copy (Discover's) adds no second line.
+                if (!readOnly && apps.heldBack.isNotEmpty())
+                    Diagnostics.event("Home kept its apps: the app list came back empty for ${apps.heldBack.size} profile(s)") // english-only
+                // Counted inside the update, written after it: an update can run its block more than once.
+                var removedCount = 0
+                var trackedCount = 0
                 mutable.update { old ->
                     val entries = apps.entries.withAppNames(old.appNames)
                     val profiles = apps.profiles
@@ -745,9 +757,12 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
                     val availableIds = entries.mapTo(mutableSetOf(), AppEntry::id)
                     val authoritative = apps.authoritativeProfiles
                     // Screenshot Mode's swap list lives in its own file, so its apps are checked here too.
-                    val removedIds = removedAppIds(old.trackedAppIds() + ScreenshotSwap.chosen(getApplication()), availableIds,
+                    val tracked = old.trackedAppIds() + ScreenshotSwap.chosen(getApplication())
+                    val removedIds = removedAppIds(tracked, availableIds,
                         authoritative, temporarilyUnavailable + apps.disabled, removed, userManager.getSerialNumberForUser(Process.myUserHandle()),
                         apps.removedProfiles)
+                    removedCount = removedIds.size
+                    trackedCount = tracked.filterNot(::isReservedFolderId).toSet().size
                     // iOS "Add to Home Screen": a newly downloaded app also goes to the first free spot on Home.
                     val oldIds = old.apps.mapTo(mutableSetOf(), AppEntry::id)
                     val arrivals = entries.filter { it.packageName in addedPackages && it.id !in oldIds && !it.isWork && !it.isShortcut }
@@ -773,6 +788,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
                         canUndoEdit = old.canUndoEdit && old.layout == reconciled, loading = false, homeAppsLoaded = true,
                         error = if (statePayloadInvalid) old.error else null)
                 }
+                if (!readOnly && removedCount > 0) Diagnostics.event("Refresh removed $removedCount of $trackedCount apps Home tracks") // english-only
                 if (needsMigration && legacyRaw != null && !prefs.contains("state_v1_backup"))
                     prefs.edit().putString("state_v1_backup", legacyRaw).apply()
                 needsMigration = false
@@ -1911,8 +1927,10 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
 
     private fun load(): LauncherState = traced("Folio.decodeState") { runCatching {
         decodeLauncherState(prefs.getString("state", "{}") ?: "{}", legacyRaw, prefs.getString(DOCK_MIRROR_KEY, null))
-    }.getOrElse {
+    }.getOrElse { failure ->
         statePayloadInvalid = legacyRaw != null
+        // Counts and types only: the saved text itself holds app names and must stay out of the trail.
+        if (!readOnly) Diagnostics.event("Saved Home layout could not be read (schema $sourceSchema, ${failure.javaClass.simpleName}); showing a stand-in Home") // english-only
         LauncherState(loading = false, error = getApplication<Application>().getString(
             if (statePayloadInvalid && sourceSchema > STATE_SCHEMA) R.string.home_layout_saved_by_newer_folio_short
             else R.string.saved_home_layout_could_not_be_read))
