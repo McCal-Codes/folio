@@ -101,6 +101,30 @@ class DependencyPlanTest {
         assertEquals("3.0", ready(DependencyPlan.resolve(target, listOf(third, newerElsewhere, target), context())).steps.first().listing.version.toString())
     }
 
+    // A source could list a higher version of someone else's id to be the one picked. Two sources offering the same
+    // id is two packages wearing one name, so the plan stops and names both instead of taking the newest.
+    @Test fun `two other sources offering a dependency is the person's call, not a newest-wins guess`() {
+        val third = "https://third.example/"
+        val target = listing(manifest("dev.a.target", depends = listOf("dev.a.base")), source = community)
+        val fromOther = listing(manifest("dev.a.base", "1.0"), source = other)
+        val higherFromThird = listing(manifest("dev.a.base", "9.0"), source = third)
+        val problem = blocked(DependencyPlan.resolve(target, listOf(fromOther, higherFromThird, target), context())).single() as PlanProblem.Ambiguous
+        assertEquals("dev.a.base", problem.relation.id)
+        assertEquals(listOf("other.example", "third.example"), problem.sourceLabels.sorted())
+        // The package's own source still settles it, whatever the others list.
+        val own = listing(manifest("dev.a.base", "1.0"), source = community)
+        assertEquals(community, ready(DependencyPlan.resolve(target, listOf(fromOther, higherFromThird, own, target), context())).steps.first().listing.sourceUrl)
+    }
+
+    @Test fun `an unsigned local source fills only what its own packages need`() {
+        val local = "http://127.0.0.1:8080/"
+        val base = listing(manifest("dev.a.base"), source = local, kind = Source.Kind.LOCAL_DEV)
+        val fromElsewhere = listing(manifest("dev.a.target", depends = listOf("dev.a.base")), source = community)
+        assertTrue(blocked(DependencyPlan.resolve(fromElsewhere, listOf(base, fromElsewhere), context())).single() is PlanProblem.NotInSources)
+        val fromLocal = listing(manifest("dev.a.target", depends = listOf("dev.a.base")), source = local, kind = Source.Kind.LOCAL_DEV)
+        assertEquals(local, ready(DependencyPlan.resolve(fromLocal, listOf(base, fromLocal), context())).steps.first().listing.sourceUrl)
+    }
+
     @Test fun `a version outside the relation is never picked`() {
         val tooOld = listing(manifest("dev.a.base", "0.9"))
         val target = listing(manifest("dev.a.target", depends = listOf("dev.a.base (>= 1.0)")))

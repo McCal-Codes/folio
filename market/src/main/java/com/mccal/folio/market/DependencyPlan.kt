@@ -58,6 +58,12 @@ sealed interface PlanProblem {
     /** The chain of dependencies is longer than [DependencyPlan.MAX_DEPTH]. */
     data class TooDeep(val relation: PackageRelation, val neededBy: String) : PlanProblem
 
+    /**
+     * More than one source the person added offers [relation], and neither the package's own source nor Folio's does.
+     * The same id from two sources is two different things wearing one name, so the person picks, not Folio.
+     */
+    data class Ambiguous(val relation: PackageRelation, val neededBy: String, val sourceLabels: List<String>) : PlanProblem
+
     /** The plan would put on more than [DependencyPlan.MAX_STEPS] packages at once. */
     data object TooMany : PlanProblem
 
@@ -208,9 +214,11 @@ private class Resolver(
     }
 
     /**
-     * The listing that fills [relation]: from the requiring package's own source first, then Folio's, then the others
-     * the person added, and the newest version within that. Never a supporter-only listing or an app of its own,
-     * which only the person can decide to get.
+     * The listing that fills [relation]: from the requiring package's own source first, then Folio's, and the newest
+     * version within that. Past those two, only when exactly one other source the person added offers it: when two
+     * do, which one they meant is theirs to say, so the plan stops rather than taking whichever lists a higher
+     * version (a source could publish one to win). Never a supporter-only listing, an app of its own, or a listing
+     * from an unsigned local source unless the package that needs it came from that same source.
      */
     private fun choose(relation: PackageRelation, neededBy: String, prefer: String): Pick {
         chosen[relation.id]?.takeIf { it.unavailable == null && it.listing.manifest != null && relation.matches(it.version) }
@@ -226,16 +234,16 @@ private class Resolver(
         // Something that can't be downloaded is no use; Folio's own packages come from inside the app and need no link.
         val downloadable = open.filter { it.sourceKind == Source.Kind.BUILT_IN || it.listing.installable }
         if (downloadable.isEmpty()) return Pick.Problem(PlanProblem.NotInSources(relation, neededBy))
-        val best = downloadable.sortedWith(
-            compareBy<PlanListing> {
-                when {
-                    it.sourceUrl == prefer -> 0
-                    it.sourceKind == Source.Kind.BUILT_IN -> 1
-                    else -> 2
-                }
-            }.thenByDescending { it.version },
-        ).first()
-        return Pick.Found(best)
+        downloadable.filter { it.sourceUrl == prefer }.maxByOrNull { it.version }?.let { return Pick.Found(it) }
+        downloadable.filter { it.sourceKind == Source.Kind.BUILT_IN }.maxByOrNull { it.version }?.let { return Pick.Found(it) }
+        // Unsigned and served from the phone: fine for the package that came from there, never picked for another.
+        val others = downloadable.filter { it.sourceKind != Source.Kind.LOCAL_DEV }
+        if (others.isEmpty()) return Pick.Problem(PlanProblem.NotInSources(relation, neededBy))
+        val sources = others.map { it.sourceUrl }.distinct()
+        if (sources.size > 1) {
+            return Pick.Problem(PlanProblem.Ambiguous(relation, neededBy, sources.map { url -> others.first { it.sourceUrl == url }.sourceLabel }))
+        }
+        return Pick.Found(others.maxBy { it.version })
     }
 
     /** What the phone would hold once the plan is on, as records the compatibility checks read. */

@@ -121,6 +121,10 @@ class MarketQueueUiTest {
         assertEquals("Dock needs Blur Kit, and none of your sources has a version that fits", say(PlanProblem.NotInSources(blur, "Dock")))
         assertTrue(say(PlanProblem.SupporterOnly(blur, "Dock", "Supporter")).contains("never adds a supporter package"))
         assertEquals("Old Labels can't be removed while Dock needs it", say(PlanProblem.StillNeeded("Old Labels", "Dock")))
+        assertEquals(
+            "Dock needs Blur Kit, and more than one of your sources offers it (One, Two). Get it first from the one you trust",
+            say(PlanProblem.Ambiguous(blur, "Dock", listOf("One", "Two"))),
+        )
         assertEquals("That's more than 16 packages at once. Confirm fewer", say(PlanProblem.TooMany))
         assertEquals("Blur Kit, Dock need each other, so Folio can't tell which goes on first", say(PlanProblem.Cycle(listOf("dev.a.blur", "Dock", "dev.a.blur"))))
     }

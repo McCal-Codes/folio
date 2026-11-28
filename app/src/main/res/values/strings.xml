@@ -2947,6 +2947,7 @@
     <string name="market_problem_cannot_install">%1$s can\'t be installed on this phone</string>
     <string name="market_problem_cycle">%1$s need each other, so Folio can\'t tell which goes on first</string>
     <string name="market_problem_too_deep">%1$s needs a chain of packages too long for Folio to add for you</string>
+    <string name="market_problem_ambiguous">%1$s needs %2$s, and more than one of your sources offers it (%3$s). Get it first from the one you trust</string>
     <string name="market_problem_too_many">That\'s more than %1$d packages at once. Confirm fewer</string>
     <string name="market_problem_still_needed">%1$s can\'t be removed while %2$s needs it</string>
     <string name="add_to_queue">Add to Queue</string>
