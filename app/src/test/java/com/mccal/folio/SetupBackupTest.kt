@@ -210,5 +210,37 @@ class SetupBackupTest {
         assertEquals(listOf(TodayWidget(CLOCK_WIDGET, TodaySize.SMALL), TodayWidget(77, TodaySize.LARGE)), restored.todayWidgets)
     }
 
+    @Test fun `apps behind the Hidden Apps lock stay out of the settings too`() {
+        val state = configured.copy(
+            islandAlertAppsOff = setOf("com.example.diary", "com.example.mail"),
+            iconStacks = mapOf(diary.id to listOf(mail.id), mail.id to listOf(diary.id, phone.id)),
+            messagesApp = "com.example.diary",
+        )
+        val saved = encodeSetup(state, emptyMap(), null, null, emptyList()).getJSONObject("state").toString()
+        assertFalse("a hidden app is named nowhere in the settings", saved.contains("com.example.diary"))
+        val restored = withRestoredSettings(LauncherState(loading = false), decodeSetup(JSONObject(
+            encodeSetup(state, emptyMap(), null, null, emptyList()).toString())).state, emptyMap())
+        assertEquals(setOf("com.example.mail"), restored.islandAlertAppsOff)
+        assertEquals(mapOf(mail.id to listOf(phone.id)), restored.iconStacks)
+        assertNull(restored.messagesApp)
+    }
+
+    @Test fun `settings put back after the packages keep this Home's slot looks`() {
+        val here = LauncherState(loading = false, iconShape = IconShape.DEFAULT, widgetPlacements = listOf(WidgetPlacement(9, BIG_CLOCK_WIDGET, 0, 0, 2, 4, 2)),
+            bigClockStyles = mapOf(9 to BigClockStyle(weight = 300)), widgetStacks = mapOf(9 to listOf(CLOCK_WIDGET)))
+        val settled = withRestoredSettingsKeepingSlots(here, encodeSetupState(configured))
+        assertEquals(IconShape.CIRCLE, settled.iconShape)
+        assertEquals(here.bigClockStyles, settled.bigClockStyles)
+        assertEquals(here.widgetStacks, settled.widgetStacks)
+        assertEquals(here.widgetPlacements, settled.widgetPlacements)
+    }
+
+    @Test fun `a custom search engine in a backup is named in the review`() {
+        val custom = configured.copy(searchEngine = CUSTOM_SEARCH, searchCustomUrl = "https://search.example.org/?q=%s")
+        val section = decodeSetup(JSONObject(encodeSetup(custom, emptyMap(), null, null, emptyList()).toString()))
+        assertEquals("search.example.org", restoredSearchHost(section))
+        assertNull(restoredSearchHost(decodeSetup(JSONObject(encodeSetup(configured, emptyMap(), null, null, emptyList()).toString()))))
+    }
+
     private fun <T> assertNotNullAndGet(value: T?): T { assertNotNull(value); return value!! }
 }

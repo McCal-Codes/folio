@@ -667,6 +667,21 @@ class PackageInstallerTest {
         assertEquals("https://example.com/source/", store.find(cabinetId)!!.sourceUrl)
     }
 
+    @Test fun `putting this phone's own list back after a restore keeps each package's source`() {
+        installed(installer.install(pack(), sourceUrl = "https://example.com/source/"))
+        AuthorTrust(store.keyValue).remember(cabinetId, "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEexample")
+        val mine = store.export()
+        // A different copy from elsewhere replaces it: opened from a file, and off, since the author's key is here ...
+        installer.restoreBackup(backupFromElsewhere().replace("\"cover\":true", "\"cover\":false"), "couldn't", checks()) {}!!
+        assertEquals(InstalledPackage.Origin.FILE, store.find(cabinetId)!!.origin)
+        // ... without the flag, this phone's list would now be judged against that copy and come back as a file too.
+        // ... and Undo puts this phone's own record back as it was, not as a package opened from a file.
+        val back = installer.restoreBackup(mine, "couldn't", checks(), fromThisPhone = true) {}!!
+        assertEquals(listOf(cabinetId), back.on.map { it.id })
+        assertEquals("https://example.com/source/", store.find(cabinetId)!!.sourceUrl)
+        assertTrue(store.find(cabinetId)!!.enabled)
+    }
+
     @Test fun `a backup's copy of a name an author's key owns here stays off`() {
         AuthorTrust(store.keyValue).remember(cabinetId, "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEexample")
         val restored = installer.restoreBackup(backupFromElsewhere(), "couldn't", checks()) {}!!

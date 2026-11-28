@@ -358,14 +358,14 @@ internal class MarketSession(
      * [PackageInstaller.restoreBackup] for why the order matters. [putLayoutBack] always runs, including when there
      * are no packages to put back or Folio can't read the ones there are; null is returned in both of those cases.
      */
-    fun restorePackages(text: String?, offReason: String, putLayoutBack: () -> Unit): PackageInstaller.Restore? {
+    fun restorePackages(text: String?, offReason: String, fromThisPhone: Boolean = false, putLayoutBack: () -> Unit): PackageInstaller.Restore? {
         if (text == null) {
             putLayoutBack()
             return null
         }
         // The restore removes this phone's packages through the installer itself, past remove() above, so it prunes
         // for itself too: a wallpaper the backup doesn't carry would otherwise stay in the Installed grid.
-        return installer.restoreBackup(text, offReason, restoreChecks, putLayoutBack).also(Diagnostics::marketRestored).also { pruneArt() }
+        return installer.restoreBackup(text, offReason, restoreChecks, fromThisPhone, putLayoutBack).also(Diagnostics::marketRestored).also { pruneArt() }
     }
 
     /** What a restore asks instead of taking the backup's word: Folio's own packages and the lists its sources signed. */

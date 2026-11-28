@@ -51,6 +51,7 @@ class AppearanceStore(private val context: Context) {
         val transientStatus = state.locationStatus
         state = load(systemDark).copy(locationStatus = transientStatus)
         DuoAppearanceRuntime.dark = state.dark
+        DuoAppearanceRuntime.accent = state.accent
     }
     private fun save(value: AppearanceState, systemDark: Boolean) {
         prefs.edit().putString("mode", value.mode.name).putString("accent", value.accent.name).putString("place", value.place)

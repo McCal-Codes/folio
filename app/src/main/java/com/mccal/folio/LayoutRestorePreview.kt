@@ -27,6 +27,10 @@ internal fun LayoutRestorePreview(preview: LayoutImportPreview, onRestore: () ->
                 val setup = preview.setup
                 if (setup != null) {
                     Text(stringResource(R.string.restore_includes_settings))
+                    // A file from someone else could send every web search elsewhere, so where they would go is said.
+                    restoredSearchHost(setup)?.let { host ->
+                        Text(stringResource(R.string.restore_search_goes_to, host), color = MaterialTheme.colorScheme.error)
+                    }
                     Text(stringResource(when {
                         setup.photo != null -> R.string.restore_includes_photo
                         setup.wallpaper != null -> R.string.restore_includes_wallpaper
@@ -62,4 +66,11 @@ internal fun LayoutRestorePreview(preview: LayoutImportPreview, onRestore: () ->
             }
         }, confirmButton = { TextButton(onClick = onRestore, modifier = Modifier.testTag("layout-restore-apply")) { Text(stringResource(R.string.restore)) } },
         dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("layout-restore-cancel")) { Text(stringResource(R.string.cancel)) } })
+}
+
+/** The host a restored custom search engine sends searches to, or null when the backup keeps a preset engine. */
+internal fun restoredSearchHost(setup: SetupSection): String? {
+    if (setup.state.optString("searchEngine") != CUSTOM_SEARCH) return null
+    val url = customSearchUrl(setup.state.optString("searchCustomUrl"), "folio") ?: return null
+    return android.net.Uri.parse(url).host?.takeIf { it.isNotBlank() } ?: url.take(60)
 }

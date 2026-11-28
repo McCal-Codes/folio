@@ -143,6 +143,18 @@ class NovaImportTest {
         assertThrows(IllegalArgumentException::class.java) { NovaBackupReader.read(context, Uri.fromFile(bomb)) }
     }
 
+    @Test fun `favorites as a view instead of a table is refused`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = File(context.cacheDir, "view-nova.db").apply { delete() }
+        SQLiteDatabase.openOrCreateDatabase(db, null).use { sql ->
+            sql.execSQL("CREATE TABLE real_rows (_id INTEGER PRIMARY KEY, container INTEGER, itemType INTEGER)")
+            sql.execSQL("CREATE VIEW favorites AS SELECT * FROM real_rows")
+        }
+        val zip = File(context.cacheDir, "view.novabackup")
+        ZipOutputStream(zip.outputStream()).use { out -> out.putNextEntry(ZipEntry("nova.db")); out.write(db.readBytes()); out.closeEntry() }
+        assertThrows(IllegalArgumentException::class.java) { NovaBackupReader.read(context, Uri.fromFile(zip)) }
+    }
+
     @Test fun `a file that is not a nova backup is refused`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val notZip = File(context.cacheDir, "not.novabackup").apply { writeText(JSONObject().put("version", 3).toString()) }

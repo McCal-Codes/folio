@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import android.content.ComponentName
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -159,6 +160,23 @@ internal fun encodeSetupState(state: LauncherState): JSONObject {
     return out
 }
 
+/**
+ * [state] with the apps behind the Hidden Apps lock taken out of the settings that name apps, as the layout part leaves
+ * them out: island alerts turned off for an app, Icon Stacks, and the messages app.
+ */
+internal fun withoutHiddenApps(state: LauncherState): LauncherState {
+    if (state.hiddenApps.isEmpty()) return state
+    val hidden = state.hiddenApps
+    val hiddenPackages = state.apps.filter { it.id in hidden }.mapTo(mutableSetOf()) { it.component.packageName } +
+        hidden.mapNotNull { id -> ComponentName.unflattenFromString(parseProfileAppId(id)?.component ?: id)?.packageName }
+    return state.copy(
+        islandAlertAppsOff = state.islandAlertAppsOff - hiddenPackages,
+        iconStacks = state.iconStacks.filterKeys { it !in hidden }.mapValues { (_, apps) -> apps.filterNot { it in hidden } }
+            .filterValues { it.isNotEmpty() },
+        messagesApp = state.messagesApp?.takeIf { it !in hiddenPackages && it !in hidden },
+    )
+}
+
 /** Typed, so a float stays a float: preferences refuse a value of another type for a key they already hold. */
 internal fun encodeSetupPrefs(store: String, values: Map<String, *>): JSONObject = JSONObject().apply {
     values.toSortedMap().forEach { (key, value) ->
@@ -181,7 +199,7 @@ internal fun encodeSetup(
     wallpaper: String?,
     photo: ByteArray?,
     sources: List<SetupSource>,
-): JSONObject = JSONObject().put("version", SETUP_BACKUP_VERSION).put("state", encodeSetupState(state))
+): JSONObject = JSONObject().put("version", SETUP_BACKUP_VERSION).put("state", encodeSetupState(withoutHiddenApps(state)))
     .put("prefs", JSONObject().apply { SetupPrefs.STORES.forEach { store -> prefs[store]?.let { put(store, encodeSetupPrefs(store, it)) } } })
     .apply { wallpaper?.let { put("wallpaper", it) } }
     .put("sources", JSONArray().apply { sources.forEach { put(JSONObject().put("url", it.url).putOpt("name", it.name)) } })
@@ -280,6 +298,18 @@ internal fun withRestoredSettings(base: LauncherState, settings: JSONObject, slo
         bigClockStyles = base.bigClockStyles.filterKeys { it !in restoredSlots } + decoded.bigClockStyles,
         // The backup's own Today widgets, then the Android ones this phone has bound, which a backup never carries.
         todayWidgets = decoded.todayWidgets.filter { it.id < 0 } + base.todayWidgets.filter { it.id >= 0 })
+}
+
+/**
+ * [settings] put back over [base] once more, after a restore's Market packages went on and changed some of them (a
+ * theme package sets icons and colors). Slot-numbered settings and everything else stay [base]'s.
+ */
+internal fun withRestoredSettingsKeepingSlots(base: LauncherState, settings: JSONObject): LauncherState {
+    val json = encodeLauncherState(base)
+    SETUP_STATE_KEYS.forEach { json.remove(it) }
+    settings.keys().forEach { key -> if (key in SETUP_STATE_KEYS) json.put(key, settings.get(key)) }
+    val decoded = decodeLauncherState(json.toString(), legacyRaw = null)
+    return keepLayoutAndMoment(decoded, base).copy(todayWidgets = decoded.todayWidgets.filter { it.id < 0 } + base.todayWidgets.filter { it.id >= 0 })
 }
 
 private fun remapSlotKeys(source: JSONObject?, slotMap: Map<Int, Int>, live: Set<Int>, value: (Any) -> Any?): JSONObject =

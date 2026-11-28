@@ -1119,6 +1119,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         }
         mutable.value = final
         persist()
+        // Restored Focus schedules need their alarms now, not at the next start.
+        if (settings != null) FocusScheduler.schedule(getApplication(), final.focusModes)
         return true
     }
 
@@ -1126,10 +1128,24 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
      * Puts back what a full restore replaced: the layout through Undo (so widgets keep their bindings), then every setting
      * [before] had. Used by the restore's Undo, and to put things back when a later step of a restore fails.
      */
-    fun undoRestore(before: LauncherState) {
-        if (statePayloadInvalid) return
-        undoEdit()
+    /**
+     * Puts a restore's [settings] (a setup section's state) back over what its Market packages changed as they went
+     * back on. Queued behind any theme a package is still applying, since themes go through the same lock in order.
+     */
+    fun settleRestoredSettings(settings: JSONObject) {
+        viewModelScope.launch { themeLock.withLock {
+            updateSettings(soon = false) { withRestoredSettingsKeepingSlots(it, settings) }
+            FocusScheduler.schedule(getApplication(), mutable.value.focusModes)
+        } }
+    }
+
+    /** Returns whether the layout went back too; it can't once Home has changed since the restore (an app installed). */
+    fun undoRestore(before: LauncherState): Boolean {
+        if (statePayloadInvalid) return false
+        val layoutBack = undoEdit()
         updateSettings(soon = false) { withSettingsOf(it, before) }
+        FocusScheduler.schedule(getApplication(), mutable.value.focusModes)
+        return layoutBack
     }
 
     fun moveWidget(from: Int, to: Int): Boolean {

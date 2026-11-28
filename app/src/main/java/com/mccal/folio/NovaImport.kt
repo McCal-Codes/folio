@@ -213,6 +213,8 @@ internal object NovaBackupReader {
     /** Everything inflated on the way to `nova.db`, so a small file can't keep the reader busy unpacking gigabytes. */
     private const val MAX_SKIPPED_BYTES = 64L * 1024 * 1024
     private const val MAX_ROWS = 5_000
+    /** Reading a few thousand rows takes milliseconds; anything still running after this is not a Nova backup. */
+    private const val QUERY_LIMIT_MS = 5_000L
     const val NOT_A_NOVA_BACKUP = "Not a Nova Launcher backup"
 
     fun read(context: Context, uri: Uri): List<NovaItem> {
@@ -254,7 +256,13 @@ internal object NovaBackupReader {
             }
             require(found) { NOT_A_NOVA_BACKUP }
             return SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                db.rawQuery("SELECT * FROM favorites LIMIT ${MAX_ROWS + 1}", null).use { cursor ->
+                // A table, not a view: a view is a query the file wrote, and one that never ends would hold the reader.
+                db.rawQuery("SELECT type FROM sqlite_master WHERE name = 'favorites'", null).use { c ->
+                    require(c.moveToFirst() && c.getString(0) == "table") { NOT_A_NOVA_BACKUP }
+                }
+                val cancel = android.os.CancellationSignal()
+                val timer = java.util.Timer(true).apply { schedule(object : java.util.TimerTask() { override fun run() = cancel.cancel() }, QUERY_LIMIT_MS) }
+                try { db.rawQuery("SELECT * FROM favorites LIMIT ${MAX_ROWS + 1}", null, cancel).use { cursor ->
                     require(cursor.count <= MAX_ROWS) { NOT_A_NOVA_BACKUP }
                     fun column(name: String) = cursor.getColumnIndex(name)
                     val id = column("_id"); val title = column("title"); val intent = column("intent"); val container = column("container")
@@ -267,7 +275,9 @@ internal object NovaBackupReader {
                         while (cursor.moveToNext()) add(NovaItem(cursor.getLong(id), text(title), text(intent), cursor.getLong(container),
                             int(screen), int(cellX), int(cellY), int(spanX, 1), int(spanY, 1), int(type, -1), text(provider), int(rank)))
                     }
-                }
+                } } catch (_: android.os.OperationCanceledException) {
+                    throw IllegalArgumentException(NOT_A_NOVA_BACKUP)
+                } finally { timer.cancel() }
             }
         } finally {
             listOf("", "-journal", "-wal", "-shm").forEach { File(database.path + it).delete() }

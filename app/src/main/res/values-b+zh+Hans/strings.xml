@@ -2841,6 +2841,7 @@
     <string name="release_notes">发布说明</string>
     <!-- Back up everything (0.7.0 beta 7) -->
     <string name="restore_includes_settings">还会恢复 Folio 的设置：调整、主题、控制中心、灵动岛、Dock、专注模式等。</string>
+    <string name="restore_search_goes_to">还会设置你的网页搜索引擎：搜索将发送到 %1$s。</string>
     <string name="restore_includes_photo">还会按原样恢复主屏幕背后的照片。</string>
     <string name="restore_includes_wallpaper">会设置备份时使用的壁纸。</string>
     <string name="restore_photo_not_in_backup">此备份没有包含主屏幕背后的照片，因此保留你当前的照片。</string>
@@ -2848,10 +2849,13 @@
     <plurals name="restore_includes_sources">
         <item quantity="other">会添加 %1$d 个 Market 源。首次打开时，Market 会显示每个源的密钥供你核对。</item>
     </plurals>
+    <string name="restore_settings_and_theme_are_back">你的设置和主题也已恢复。</string>
     <string name="restore_settings_are_back">你的设置、主题和壁纸也已恢复。</string>
     <string name="restore_wallpaper_not_here">这台手机上没有它的壁纸，因此保留你当前的壁纸。</string>
+    <string name="restore_settings_not_put_back">Folio 无法恢复此备份的设置，因此只恢复了布局。</string>
     <string name="restore_settings_failed">Folio 无法恢复此备份的设置，因此你的主屏幕和设置保持原样。</string>
     <string name="restore_undone_everything">你的主屏幕、设置、壁纸和 Market 软件包已恢复原样。</string>
+    <string name="restore_undone_layout_stays">你的设置和壁纸已恢复原样。恢复后主屏幕有了变化，因此保留恢复后的布局。</string>
     <string name="restore_undone">你的主屏幕、设置和壁纸已恢复原样。Market 软件包保持恢复后的状态。</string>
     <string name="backup_photo_left_out">备份会超过 8 MB，因此未包含主屏幕背后的照片。恢复后请重新选择照片。</string>
     <string name="save_backup_note_everything">保存当前的主屏幕布局、文件夹、小组件、设置、主题和壁纸。</string>
