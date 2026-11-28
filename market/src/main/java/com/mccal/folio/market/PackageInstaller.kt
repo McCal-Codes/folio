@@ -170,6 +170,72 @@ class PackageInstaller(
         is Verified.Ok -> apply(v.pkg, origin, sourceUrl, pinning = v.pinning)
     }
 
+    /**
+     * A package that passed every check on its bytes and has not touched Home: one step of a batch, which downloads
+     * and checks everything before anything is applied ([PackageBatch]). Only the installer makes one.
+     */
+    class Staged internal constructor(
+        internal val pkg: FolioPackage,
+        internal val pinning: Pair<String, String>?,
+        internal val origin: InstalledPackage.Origin,
+        internal val sourceUrl: String?,
+        internal val builtIn: Boolean,
+    ) {
+        val id: String get() = pkg.id
+        val name: String get() = pkg.manifest.name.english
+        val version: DebVersion get() = pkg.version
+    }
+
+    sealed interface StageResult {
+        data class Ok(val staged: Staged) : StageResult
+        data class Stop(val result: InstallResult) : StageResult
+    }
+
+    /** Every check [install] makes on [bytes], and nothing applied. */
+    fun stage(
+        bytes: ByteArray,
+        expected: IndexPackage?,
+        origin: InstalledPackage.Origin = InstalledPackage.Origin.FOLIO_SOURCE,
+        sourceUrl: String? = null,
+    ): StageResult = when (val v = verify(bytes, expected)) {
+        is Verified.Stop -> StageResult.Stop(v.result)
+        is Verified.Ok -> StageResult.Ok(Staged(v.pkg, v.pinning, origin, sourceUrl, builtIn = false))
+    }
+
+    /** The same for a package that ships inside Folio ([installBuiltIn]). */
+    fun stageBuiltIn(files: Map<String, ByteArray>): StageResult = when (val read = readFiles(files)) {
+        is ReadResult.Ok -> StageResult.Ok(Staged(read.pkg, null, InstalledPackage.Origin.FOLIO_SOURCE, null, builtIn = true))
+        is ReadResult.NeedsNewerFolio -> StageResult.Stop(InstallResult.NeedsNewerFolio(read.missing))
+        is ReadResult.Failed -> StageResult.Stop(InstallResult.Failed(read.reason, read.message))
+    }
+
+    /** Applies a package [stage] checked, with every check an install makes on the phone as it is now. */
+    fun applyStaged(staged: Staged): InstallResult =
+        apply(staged.pkg, staged.origin, staged.sourceUrl, builtIn = staged.builtIn, pinning = staged.pinning)
+
+    /** What [removeKeeping] took off: enough to put it back as it was ([restoreRemoved]). */
+    class Removed internal constructor(val record: InstalledPackage, internal val changes: List<PackageChange>)
+
+    /** [remove], keeping the record and what it changed so a batch's Undo can put it back. Null when nothing was removed. */
+    fun removeKeeping(id: String): Removed? {
+        val record = store.find(id) ?: return null
+        val changes = store.changesFor(record.id, record.version) ?: return null
+        return if (remove(id)) Removed(record, changes) else null
+    }
+
+    /**
+     * Puts a removed package back: its record, and, if it was on, its changes applied again from where Home is now,
+     * the way Try Again does. False when it is back in the list but could not go back on; it stays there, turned off,
+     * so it can still be removed.
+     */
+    fun restoreRemoved(removed: Removed): Boolean {
+        val record = removed.record
+        if (store.find(record.id) != null) return false
+        if (!record.enabled) return store.put(record, removed.changes)
+        if (!store.put(record.copy(enabled = false, snapshots = emptyList(), installedAt = clock()), removed.changes)) return false
+        return enable(record.id)
+    }
+
     /** What [verify] found: a package that passed every check on the bytes, or the result to give instead. */
     private sealed interface Verified {
         data class Ok(val pkg: FolioPackage, val pinning: Pair<String, String>?) : Verified
@@ -245,7 +311,8 @@ class PackageInstaller(
             // An add-on without its host would sit on the phone doing nothing, so the host comes first.
             is CompatCheck.Hosts -> InstallResult.NeedsHost(stop.missing)
             is CompatCheck.Replaces -> InstallResult.Failed(InstallResult.Reason.CONFLICT, "that package replaces ${stop.installed?.name}")
-            // Dependencies have to be installed first; the review sheet that offers to add them is Phase 2.
+            // Dependencies have to be on first. The sheet's "Also installs" ([DependencyPlan]) puts them on in the same
+            // batch, ahead of this one ([PackageBatch]); on its own, a package is still refused without them.
             is CompatCheck.Needs -> InstallResult.Failed(InstallResult.Reason.DEPENDS, "that package needs ${stop.missing.joinToString { it.toString() }} first")
             // Notes, never blocks.
             is CompatCheck.Screens, is CompatCheck.FolioRange, null -> null

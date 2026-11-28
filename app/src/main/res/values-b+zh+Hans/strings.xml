@@ -2839,4 +2839,72 @@
     <string name="help_translate">帮助翻译</string>
     <string name="known_issues">已知问题</string>
     <string name="release_notes">发布说明</string>
+    <!-- Market: dependencies added for you, and the queue (beta 7). -->
+    <string name="market_list_too_old">该来源的列表太旧，无法从中安装，请先刷新</string>
+    <string name="market_not_listed_any_more">它已不在列表中</string>
+    <string name="market_download_failed">下载不完整，或与来源列出的不符</string>
+    <string name="market_needs_a_tweak">需要先有 %1$s</string>
+    <string name="market_batch_downloading">正在下载 %1$d/%2$d：%3$s</string>
+    <string name="market_batch_applying">%1$d/%2$d：%3$s</string>
+    <string name="market_batch_not_staged">无法下载并检查 %1$s（%2$s），所以没有任何更改。</string>
+    <string name="market_batch_rolled_back">无法启用 %1$s（%2$s），所以没有任何更改。</string>
+    <string name="market_batch_not_back">Folio 无法恢复 %1$s。请在“已安装”中移除或开启它。</string>
+    <string name="review">查看</string>
+    <string name="confirm">确认</string>
+    <string name="market_confirm_n">确认 %1$d 项</string>
+    <string name="market_installs">安装</string>
+    <string name="market_removals">移除</string>
+    <string name="market_cant_go_ahead">无法继续</string>
+    <string name="market_take_1_s_out">将 %1$s 移出队列</string>
+    <string name="also_installs">同时安装</string>
+    <string name="market_1_s_needs_it">%1$s 需要它</string>
+    <string name="market_1_s_to_2_s">%1$s 到 %2$s</string>
+    <string name="market_nothing_changes_until_sorted">解决此问题之前不会有任何更改</string>
+    <string name="market_checked_before_anything_changes">在任何更改之前，所有内容都会先下载并检查</string>
+    <string name="market_also_installs_note">在任何更改之前，所有内容都会先下载并检查。如果其中一个失败，全部都不会保留。</string>
+    <string name="market_problem_not_in_sources">%1$s 需要 %2$s，但你的来源中没有合适的版本</string>
+    <string name="market_problem_supporter_only">%1$s 需要 %2$s，它只在 %3$s 中提供。Folio 不会替你添加支持者软件包，请先在那里获取</string>
+    <string name="market_problem_external_app">%1$s 需要应用 %2$s。Folio 不会随软件包安装应用，请先获取它</string>
+    <string name="market_problem_target_unavailable">无法安装 %1$s：%2$s</string>
+    <string name="market_problem_unavailable">%1$s 需要 %2$s，但它无法安装：%3$s</string>
+    <string name="market_problem_turned_off">%1$s 需要 %2$s，但它已关闭。请先在“已安装”中重新开启</string>
+    <string name="market_problem_conflict">%1$s 和 %2$s 不能同时开启</string>
+    <string name="market_problem_cannot_install">%1$s 无法安装在这部手机上</string>
+    <string name="market_problem_cycle">%1$s 相互依赖，Folio 无法判断先启用哪个</string>
+    <string name="market_problem_too_deep">%1$s 需要的软件包链太长，Folio 无法替你添加</string>
+    <string name="market_problem_too_many">一次超过 %1$d 个软件包。请减少确认的数量</string>
+    <string name="market_problem_still_needed">%2$s 需要 %1$s，所以无法移除它</string>
+    <string name="add_to_queue">加入队列</string>
+    <string name="add_1_s_to_the_queue">将 %1$s 加入队列</string>
+    <string name="market_get_n">获取 %1$d 项</string>
+    <string name="market_queue_full">没有空间放入 %1$s。队列已满，请先查看。</string>
+    <string name="market_1_s_queued">%1$s 已加入队列</string>
+    <string name="market_1_s_taken_out">%1$s 已移出队列</string>
+    <string name="market_removing_1_s_queued">移除 %1$s 已加入队列</string>
+    <string name="add_removal_to_queue">将移除加入队列</string>
+    <string name="take_out_of_queue">移出队列</string>
+    <string name="market_queued">已排队</string>
+    <string name="market_update_queued">更新已排队</string>
+    <string name="market_removal_queued">移除已排队</string>
+    <plurals name="market_changes_queued_review">
+        <item quantity="other">%1$d 项更改已排队。查看</item>
+    </plurals>
+    <plurals name="market_n_changes">
+        <item quantity="other">%1$d 项更改</item>
+    </plurals>
+    <plurals name="market_review_n_changes">
+        <item quantity="other">查看 %1$d 项更改</item>
+    </plurals>
+    <plurals name="market_plus_n_they_need">
+        <item quantity="other">另加它们需要的 %1$d 个软件包</item>
+    </plurals>
+    <plurals name="market_confirm_n_changes">
+        <item quantity="other">确认 %1$d 项更改</item>
+    </plurals>
+    <plurals name="market_get_1_s_and_n_it_needs">
+        <item quantity="other">获取 %1$s 及它需要的 %2$d 个软件包</item>
+    </plurals>
+    <plurals name="market_n_changes_made">
+        <item quantity="other">已完成 %1$d 项更改</item>
+    </plurals>
 </resources>

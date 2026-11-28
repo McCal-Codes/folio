@@ -2914,4 +2914,79 @@
     <string name="help_translate">Help Translate</string>
     <string name="known_issues">Known Issues</string>
     <string name="release_notes">Release Notes</string>
+    <!-- Market: dependencies added for you, and the queue (beta 7). -->
+    <string name="market_list_too_old">That source\'s list is too old to install from, so refresh it first</string>
+    <string name="market_not_listed_any_more">it isn\'t listed any more</string>
+    <string name="market_download_failed">the download didn\'t arrive whole, or didn\'t match what its source listed</string>
+    <string name="market_needs_a_tweak">it needs %1$s first</string>
+    <string name="market_batch_downloading">Downloading %1$d of %2$d: %3$s</string>
+    <string name="market_batch_applying">%1$d of %2$d: %3$s</string>
+    <string name="market_batch_not_staged">%1$s couldn\'t be downloaded and checked (%2$s), so nothing changed.</string>
+    <string name="market_batch_rolled_back">%1$s couldn\'t go on (%2$s), so nothing changed.</string>
+    <string name="market_batch_not_back">Folio couldn\'t put back %1$s. Remove it or turn it on from Installed.</string>
+    <string name="review">Review</string>
+    <string name="confirm">Confirm</string>
+    <string name="market_confirm_n">Confirm %1$d</string>
+    <string name="market_installs">Installs</string>
+    <string name="market_removals">Removals</string>
+    <string name="market_cant_go_ahead">Can\'t go ahead</string>
+    <string name="market_take_1_s_out">Take %1$s out of the queue</string>
+    <string name="also_installs">Also installs</string>
+    <string name="market_1_s_needs_it">%1$s needs it</string>
+    <string name="market_1_s_to_2_s">%1$s to %2$s</string>
+    <string name="market_nothing_changes_until_sorted">Nothing changes until this is sorted out</string>
+    <string name="market_checked_before_anything_changes">Everything is downloaded and checked before anything changes</string>
+    <string name="market_also_installs_note">Everything is downloaded and checked before anything changes. If one fails, none of them stay on.</string>
+    <string name="market_problem_not_in_sources">%1$s needs %2$s, and none of your sources has a version that fits</string>
+    <string name="market_problem_supporter_only">%1$s needs %2$s, which is only in %3$s. Folio never adds a supporter package for you, so get it there first</string>
+    <string name="market_problem_external_app">%1$s needs the app %2$s. Folio doesn\'t install apps along with packages, so get it first</string>
+    <string name="market_problem_target_unavailable">%1$s can\'t be installed: %2$s</string>
+    <string name="market_problem_unavailable">%1$s needs %2$s, which can\'t be installed: %3$s</string>
+    <string name="market_problem_turned_off">%1$s needs %2$s, which is turned off. Turn it back on in Installed first</string>
+    <string name="market_problem_conflict">%1$s and %2$s can\'t be on together</string>
+    <string name="market_problem_cannot_install">%1$s can\'t be installed on this phone</string>
+    <string name="market_problem_cycle">%1$s need each other, so Folio can\'t tell which goes on first</string>
+    <string name="market_problem_too_deep">%1$s needs a chain of packages too long for Folio to add for you</string>
+    <string name="market_problem_too_many">That\'s more than %1$d packages at once. Confirm fewer</string>
+    <string name="market_problem_still_needed">%1$s can\'t be removed while %2$s needs it</string>
+    <string name="add_to_queue">Add to Queue</string>
+    <string name="add_1_s_to_the_queue">Add %1$s to the queue</string>
+    <string name="market_get_n">Get %1$d</string>
+    <string name="market_queue_full">There\'s no room for %1$s. The queue is full, so review it first.</string>
+    <string name="market_1_s_queued">%1$s is in the queue</string>
+    <string name="market_1_s_taken_out">%1$s is out of the queue</string>
+    <string name="market_removing_1_s_queued">Removing %1$s is in the queue</string>
+    <string name="add_removal_to_queue">Add Removal to Queue</string>
+    <string name="take_out_of_queue">Take Out of Queue</string>
+    <string name="market_queued">Queued</string>
+    <string name="market_update_queued">Update queued</string>
+    <string name="market_removal_queued">Removal queued</string>
+    <plurals name="market_changes_queued_review">
+        <item quantity="one">%1$d change queued. Review</item>
+        <item quantity="other">%1$d changes queued. Review</item>
+    </plurals>
+    <plurals name="market_n_changes">
+        <item quantity="one">%1$d change</item>
+        <item quantity="other">%1$d changes</item>
+    </plurals>
+    <plurals name="market_review_n_changes">
+        <item quantity="one">Review %1$d change</item>
+        <item quantity="other">Review %1$d changes</item>
+    </plurals>
+    <plurals name="market_plus_n_they_need">
+        <item quantity="one">Plus %1$d package they need</item>
+        <item quantity="other">Plus %1$d packages they need</item>
+    </plurals>
+    <plurals name="market_confirm_n_changes">
+        <item quantity="one">Confirm %1$d change</item>
+        <item quantity="other">Confirm %1$d changes</item>
+    </plurals>
+    <plurals name="market_get_1_s_and_n_it_needs">
+        <item quantity="one">Get %1$s and %2$d package it needs</item>
+        <item quantity="other">Get %1$s and %2$d packages it needs</item>
+    </plurals>
+    <plurals name="market_n_changes_made">
+        <item quantity="one">%1$d change made</item>
+        <item quantity="other">%1$d changes made</item>
+    </plurals>
 </resources>

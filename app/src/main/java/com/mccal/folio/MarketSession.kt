@@ -363,6 +363,171 @@ internal class MarketSession(
         override fun incompatible(record: InstalledPackage) =
             incompatibleReason(record, source.revocations(), sources.cached(), folioVersion) != null
     }
+
+    /**
+     * Every listing the store shows, as the screen last read it ([entries]). The dependency planner picks from these,
+     * so a package's missing dependencies only ever come from sources the person already has. The screen sets it each
+     * time it reads the list; reading it again here would parse every source for every row.
+     */
+    @Volatile var known: List<MarketEntry> = emptyList()
+
+    /** [known] as the planner sees them: why each can't be installed, if anything stops it, in the store's own words. */
+    private fun planListings(): List<com.mccal.folio.market.PlanListing> = known.map { entry ->
+        com.mccal.folio.market.PlanListing(
+            listing = entry.entry,
+            sourceUrl = entry.source.url,
+            sourceLabel = entry.source.label,
+            sourceKind = entry.source.kind,
+            unavailable = entry.revokedReason ?: entry.incompatibleReason
+                ?: appContext.getString(R.string.text_1_s_offers_this_under_a_name, entry.source.label).takeIf { entry.clash == MarketEntry.Impostor.BUILT_IN }
+                ?: appContext.getString(R.string.market_list_too_old).takeIf { sources.isStale(entry.source) },
+        )
+    }
+
+    private fun planContext() = com.mccal.folio.market.CompatContext(
+        host.capabilities, folioVersion, store.installed(), host::hasTweak, deviceScreens, androidSdk = android.os.Build.VERSION.SDK_INT,
+    )
+
+    /** The manifest of an installed version, from a list Folio trusts, so what is already on can say what it conflicts with. */
+    private fun installedManifest(record: InstalledPackage): com.mccal.folio.market.PackageManifest? =
+        restoreChecks.listed(record).firstOrNull()
+            ?: known.firstOrNull { it.source.kind == Source.Kind.BUILT_IN && it.id == record.id && it.entry.version == record.version }?.entry?.manifest
+
+    /**
+     * What it takes to put [targets] on and take [removing] off together: the dependencies the person's own sources
+     * can fill, in order, or why it can't be done. Changes nothing.
+     */
+    fun plan(targets: List<MarketEntry>, removing: Set<String> = emptySet()): com.mccal.folio.market.DependencyPlan {
+        val listings = planListings()
+        val picked = targets.map { target -> target to listings.firstOrNull { it.key == target.listingKey } }
+        // A listing the screen holds but the last read no longer has (its source was refreshed or forgotten meanwhile).
+        val gone = picked.filter { it.second == null }.map { (target, _) ->
+            com.mccal.folio.market.PlanProblem.Unavailable(
+                com.mccal.folio.market.PackageRelation(target.id, null, null), target.name, appContext.getString(R.string.market_not_listed_any_more),
+            )
+        }
+        if (gone.isNotEmpty()) return com.mccal.folio.market.DependencyPlan.Blocked(gone)
+        return com.mccal.folio.market.DependencyPlan.resolveAll(picked.mapNotNull { it.second }, listings, planContext(), removing, ::installedManifest)
+    }
+
+    /**
+     * The plan for a confirmed queue: its installs and updates together, and its removals checked against what stays.
+     * A queued listing the store no longer has blocks it, by name. A removal of something already gone is dropped.
+     */
+    fun planQueue(
+        queue: com.mccal.folio.market.MarketQueue,
+        byKey: Map<String, MarketEntry>,
+        installedIds: Set<String>,
+    ): com.mccal.folio.market.DependencyPlan {
+        val picked = queue.installs + queue.updates
+        val gone = picked.filter { byKey[it.listingKey] == null }.map {
+            com.mccal.folio.market.PlanProblem.Unavailable(
+                com.mccal.folio.market.PackageRelation(it.id, null, null), it.name, appContext.getString(R.string.market_not_listed_any_more),
+            )
+        }
+        if (gone.isNotEmpty()) return com.mccal.folio.market.DependencyPlan.Blocked(gone)
+        return plan(picked.map { byKey.getValue(it.listingKey) }, queue.removals.map { it.id }.filter { it in installedIds }.toSet())
+    }
+
+    /**
+     * [compatibility] for a listing someone may Get: a dependency the Market can add for them no longer stops Get,
+     * since the sheet says it comes too ("Also installs"). Only for listings; a file someone opened installs alone.
+     */
+    fun listingCompatibility(manifest: com.mccal.folio.market.PackageManifest): List<com.mccal.folio.market.CompatCheck> {
+        val checks = compatibility(manifest)
+        val needs = checks.filterIsInstance<com.mccal.folio.market.CompatCheck.Needs>().firstOrNull()?.takeIf { it.missing.isNotEmpty() }
+            ?: return checks
+        val target = known.firstOrNull { it.entry.manifest === manifest } ?: known.firstOrNull { it.id == manifest.id && it.entry.version == manifest.version }
+            ?: return checks
+        if (plan(listOf(target)) !is com.mccal.folio.market.DependencyPlan.Ready) return checks
+        return checks.map { if (it === needs) needs.copy(missing = emptyList()) else it }
+    }
+
+    /** How a batch ended, in words ready for the banner. */
+    sealed interface BatchEnd {
+        /** Everything went on. [undo] takes all of it back. */
+        data class Done(val count: Int, val undo: com.mccal.folio.market.PackageBatch.Outcome.Finished) : BatchEnd
+
+        /** Nothing changed, or what had changed was put back. */
+        data class NotDone(val message: String) : BatchEnd
+    }
+
+    /**
+     * Puts a plan on as one change: every download is fetched and checked first, then removals and installs are
+     * applied in order. One failure anywhere and nothing stays changed. [onWords] is told what is happening, as
+     * "Downloading 2 of 3: Blur Kit" and then "2 of 3: Blur Kit", for the banner and TalkBack.
+     */
+    suspend fun runPlan(plan: com.mccal.folio.market.DependencyPlan.Ready, onWords: (String) -> Unit): BatchEnd = withContext(io) {
+        val byKey = known.associateBy { it.listingKey }
+        val staged = mutableListOf<com.mccal.folio.market.PackageInstaller.Staged>()
+        for ((i, step) in plan.steps.withIndex()) {
+            onWords(appContext.getString(R.string.market_batch_downloading, i + 1, plan.steps.size, step.name))
+            val entry = byKey[step.listing.key]
+            val result = if (entry == null) null else stage(entry)
+            when (result) {
+                is com.mccal.folio.market.PackageInstaller.StageResult.Ok -> staged += result.staged
+                else -> {
+                    val why = (result as? com.mccal.folio.market.PackageInstaller.StageResult.Stop)?.result
+                    return@withContext BatchEnd.NotDone(appContext.getString(R.string.market_batch_not_staged, step.name, reasonOf(why)))
+                }
+            }
+        }
+        val steps = plan.removing.map { com.mccal.folio.market.PackageBatch.Step.Remove(it.id, it.name) } +
+            staged.map { com.mccal.folio.market.PackageBatch.Step.Install(it) }
+        val outcome = com.mccal.folio.market.PackageBatch(installer).run(steps) { i, total, name ->
+            onWords(appContext.getString(R.string.market_batch_applying, i, total, name))
+        }
+        pruneArt()
+        when (outcome) {
+            is com.mccal.folio.market.PackageBatch.Outcome.Finished -> {
+                outcome.installed.forEach { Diagnostics.marketGot(it.installed.id, it) }
+                plan.removing.forEach { Diagnostics.marketRemoved(it.id, true) }
+                BatchEnd.Done(steps.size, outcome)
+            }
+            is com.mccal.folio.market.PackageBatch.Outcome.RolledBack -> {
+                Diagnostics.event("Market: a batch stopped at ${outcome.failed} and was put back (${outcome.notBack.size} not back)")
+                val said = appContext.getString(R.string.market_batch_rolled_back, outcome.failed, reasonOf(outcome.why))
+                BatchEnd.NotDone(if (outcome.notBack.isEmpty()) said else said + " " + notBack(outcome.notBack))
+            }
+        }
+    }
+
+    /** Takes a whole batch back, newest first. Null when all of it came back; otherwise what to say about the rest. */
+    suspend fun undoBatch(done: com.mccal.folio.market.PackageBatch.Outcome.Finished): String? = withContext(io) {
+        val left = com.mccal.folio.market.PackageBatch(installer).undo(done)
+        Diagnostics.event("Market: a batch was undone (${left.size} not back)")
+        pruneArt()
+        left.takeIf { it.isNotEmpty() }?.let(::notBack)
+    }
+
+    private fun notBack(names: List<String>) = appContext.getString(R.string.market_batch_not_back, names.joinToString())
+
+    private fun reasonOf(result: InstallResult?): String = when (result) {
+        is InstallResult.Failed -> result.message
+        is InstallResult.NeedsNewerFolio -> appContext.getString(R.string.needs_a_newer_folio)
+        is InstallResult.NeedsHost -> appContext.getString(R.string.market_needs_a_tweak, result.tweaks.joinToString())
+        is InstallResult.Installed, null -> appContext.getString(R.string.market_download_failed)
+    }
+
+    /**
+     * Downloads and checks one listing without applying it: the same refusals [get] makes, then size, checksum,
+     * author and archive. Folio's own packages need no download.
+     */
+    private suspend fun stage(entry: MarketEntry): com.mccal.folio.market.PackageInstaller.StageResult {
+        val stop = { result: InstallResult -> com.mccal.folio.market.PackageInstaller.StageResult.Stop(result) }
+        entry.revokedReason?.let { return stop(InstallResult.Failed(InstallResult.Reason.REVOKED, it)) }
+        entry.incompatibleReason?.let { return stop(incompatible(entry.name, it)) }
+        if (entry.clash == MarketEntry.Impostor.BUILT_IN) {
+            return stop(InstallResult.Failed(InstallResult.Reason.MISMATCH, appContext.getString(R.string.text_1_s_offers_this_under_a_name, entry.source.label)))
+        }
+        if (entry.source.kind == Source.Kind.BUILT_IN) {
+            val files = source.filesFor(entry.id) ?: return stop(InstallResult.Failed(InstallResult.Reason.ARCHIVE, appContext.getString(R.string.folio_couldn_t_find_that_package)))
+            return installer.stageBuiltIn(files)
+        }
+        if (sources.isStale(entry.source)) return stop(InstallResult.Failed(InstallResult.Reason.ARCHIVE, appContext.getString(R.string.market_list_too_old)))
+        val bytes = sources.fetchPackage(entry.entry, entry.source) ?: return stop(InstallResult.Failed(InstallResult.Reason.ARCHIVE, appContext.getString(R.string.market_download_failed)))
+        return installer.stage(bytes, expected = entry.entry, origin = InstalledPackage.Origin.FOLIO_SOURCE, sourceUrl = entry.source.url)
+    }
 }
 
 /** The Market's settings, for screens that only need those (Settings › Market) rather than the whole session. */
