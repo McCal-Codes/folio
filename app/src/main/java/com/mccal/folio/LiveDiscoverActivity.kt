@@ -77,6 +77,8 @@ internal object LiveDiscover {
     private val driver = DiscoverPageDriver()
     private val startGate = DiscoverHostStartGate()
     private val externalResultOwners = mutableSetOf<Pair<String, String>>()
+    /** Times in a row the host came up over Home instead of beside it; back to none once it is embedded or Retry is tapped. */
+    private var unembeddedExits = 0
     // Isolate Compose UI tests from the external service; native integration tests leave this on.
     internal var attachNativeFeed = true
 
@@ -89,6 +91,8 @@ internal object LiveDiscover {
         DiscoverBounds.updateViewport(activity, bounds)
         owner = WeakReference(activity)
         if (host.get() != null) return
+        // The host kept coming up over Home instead of beside it. Home stays in view and says so; Retry tries again.
+        if (!discoverHostMayRetryEmbedding(unembeddedExits)) { message.value = activity.getString(R.string.discover_couldnt_fit); return }
         // Start the Discover host only once Home is really in front. Spotlight closes it, and a launch from a result
         // leaves Home started but not resumed; starting it then put Home back over the app just opened (#371).
         // onResume calls prepare() again, so Discover still comes back when Home returns.
@@ -196,7 +200,21 @@ internal object LiveDiscover {
                 prepare(main, viewport, pageWidth)
         } }
     }
+    /** The host is beside Home, where it belongs. */
+    fun embedded() { unembeddedExits = 0 }
+    /**
+     * The host came up filling the whole task. There it covers Home, Android stops Home underneath, and all that shows is
+     * the wallpaper: no icons, no dock, no way back short of unfolding. It leaves so Home shows again; Home then starts it
+     * afresh with a size measured on the screen in use, a limited number of times ([discoverHostMayRetryEmbedding]).
+     */
+    fun leaveUnembedded(activity: LiveDiscoverActivity) {
+        unembeddedExits++
+        Diagnostics.event("Discover host left: it covered Home (time $unembeddedExits)") // english-only
+        DiscoverBounds.resetViewport()
+        activity.finish()
+    }
     fun retry() {
+        unembeddedExits = 0
         host.get()?.connect() ?: owner.get()?.let { activity ->
             startGate.reset(activity)
             prepare(activity, viewport, pageWidth)
@@ -267,11 +285,14 @@ class LiveDiscoverActivity : ComponentActivity() {
         fun attach(remaining: Int) {
             if (attempt != request || isDestroyed || isFinishing) return
             val decor = window.decorView
-            if (ActivityEmbeddingController.getInstance(this).isActivityEmbedded(this) &&
-                DiscoverBounds.matchesViewport(decor.width, decor.height)) {
+            val embedded = ActivityEmbeddingController.getInstance(this).isActivityEmbedded(this)
+            if (embedded && DiscoverBounds.matchesViewport(decor.width, decor.height)) {
+                LiveDiscover.embedded()
                 client.connect()
                 client.page(LiveDiscover.nativeProgress(LiveDiscover.progress), LiveDiscover.pagerOwnsMotion)
             } else if (remaining > 0) decor.postOnAnimation { attach(remaining - 1) }
+            // Not embedded means it fills the task and Home is hidden under it: it must not stay (see leaveUnembedded).
+            else if (!embedded) LiveDiscover.leaveUnembedded(this)
             else LiveDiscover.message.value = getString(R.string.discover_couldnt_fit)
         }
         window.decorView.postOnAnimation { attach(30) }
@@ -306,3 +327,9 @@ internal fun discoverShouldReclose(endpoint: Float, previous: Float, reported: F
 /** Whether Home may start the Discover host now: only while it is resumed, never while an app it just opened takes over (#371). */
 internal fun mayStartDiscoverHost(state: androidx.lifecycle.Lifecycle.State): Boolean =
     state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+
+/**
+ * Whether Home may start the Discover host again after it came up covering Home [exits] times in a row. Each try hides
+ * Home for a moment, so they are few: one more after the first, then Home stays put with a message until Retry.
+ */
+internal fun discoverHostMayRetryEmbedding(exits: Int): Boolean = exits < 2

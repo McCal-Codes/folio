@@ -17,3 +17,4 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - Reduce Motion: turn it on in Settings. The Photos widget should switch photos with no fade and show no play button, and the widget menu should fade in and out without growing.
 - Large text: set the phone's font size to the largest. Check the widget menu, its Size and More levels, and Photos options for clipping: labels should wrap and the menu should scroll, with Remove Widget still in view.
 - Tips: open Settings > General > Tips. Each new feature should have a row, newest version first.
+- Cover Home after a fold: with Discover as the left page, open any app with the phone unfolded, fold it, then go Home on the cover screen. Home should show its icons and dock, not only the wallpaper. Swipe to Discover after that: the feed should still open.
