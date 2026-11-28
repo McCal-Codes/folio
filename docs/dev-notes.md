@@ -18,3 +18,4 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - Large text: set the phone's font size to the largest. Check the widget menu, its Size and More levels, and Photos options for clipping: labels should wrap and the menu should scroll, with Remove Widget still in view.
 - Tips: open Settings > General > Tips. Each new feature should have a row, newest version first.
 - Cover Home after a fold: with Discover as the left page, open any app with the phone unfolded, fold it, then go Home on the cover screen. Home should show its icons and dock, not only the wallpaper. Swipe to Discover after that: the feed should still open.
+- Beta list: open Settings > General > Tips > This build and check the "In beta 7 so far" list. It should name the changes in this beta, one short line each, with "N more changes" after the first five.
