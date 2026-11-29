@@ -1001,7 +1001,8 @@
     <string name="library_sort_most_apps">Most Apps</string>
     <string name="library_sort_a_to_z">A to Z</string>
     <string name="library_sort_custom">Custom Order</string>
-    <string name="library_hide_category">Hide %1$s</string>
+    <string name="library_show_category">Show %1$s</string>
+    <string name="library_categories_show_note">Switch a category off to hide its tile. Its apps stay in A to Z and search.</string>
     <string name="library_categories_note">Tap a name to rename it. Moving a category puts the tiles in Custom Order. Other is always last.</string>
     <string name="library_reset_categories">Reset Categories</string>
     <string name="library_reset_categories_note">Every category gets Folio’s name, place and sort back, shows again, and apps you moved go back to the category Folio picks.</string>

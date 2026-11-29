@@ -259,13 +259,13 @@ private const val FADE_STEPS = 6
 internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.ScrollState) =
     edgeFade({ px -> state.value / px }, { px -> if (state.maxValue == Int.MAX_VALUE) 0f else (state.maxValue - state.value) / px })
 
-internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.LazyListState) =
+internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.LazyListState, size: androidx.compose.ui.unit.Dp = 28.dp) =
     edgeFade({ px -> if (state.firstVisibleItemIndex > 0) 1f else state.firstVisibleItemScrollOffset / px }, { px ->
         val info = state.layoutInfo
         val last = info.visibleItemsInfo.lastOrNull() ?: return@edgeFade 0f
         if (last.index < info.totalItemsCount - 1) 1f
         else (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset) / px
-    })
+    }, size)
 
 internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.grid.LazyGridState) =
     edgeFade({ px -> if (state.firstVisibleItemIndex > 0) 1f else state.firstVisibleItemScrollOffset / px }, { px ->

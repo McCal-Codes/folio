@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
@@ -54,16 +55,22 @@ internal fun LibraryCategoriesPage(organization: LibraryOrganization, model: Lau
             }
         }
         SettingsCard(stringResource(R.string.library_categories)) {
+            // What the switches mean, said before the rows: on shows the category's tile.
+            CardNote(stringResource(R.string.library_categories_show_note))
             val order = LibraryOrganizer.pageOrder(organization)
             val movable = order.filter(LibraryOrganizer::movable)
             order.forEach { category ->
                 val name = title(category) ?: stringResource(category.title)
                 Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).testTag("library-category-row-${category.name.lowercase()}"),
                     verticalAlignment = Alignment.CenterVertically) {
-                    // Tap the name to rename it; a long name or large text wraps rather than being cut.
-                    Text(name, Modifier.weight(1f).heightIn(min = FolioTouch.MIN.dp).then(if (LibraryOrganizer.renamable(category))
-                        Modifier.clickable(role = Role.Button) { renaming = category } else Modifier).wrapContentHeight(Alignment.CenterVertically)
-                        .padding(vertical = FolioSpace.SNUG.dp), fontSize = FolioType.BODY.sp)
+                    // Tap the name, with its pencil, to rename it; a long name or large text wraps rather than being cut.
+                    Row(Modifier.weight(1f).heightIn(min = FolioTouch.MIN.dp).then(if (LibraryOrganizer.renamable(category))
+                        Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.library_rename_category)) { renaming = category } else Modifier)
+                        .padding(vertical = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f, fill = false), fontSize = FolioType.BODY.sp)
+                        if (LibraryOrganizer.renamable(category)) Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = FolioSpace.SNUG.dp).size(16.dp))
+                    }
                     if (LibraryOrganizer.movable(category)) {
                         val at = movable.indexOf(category)
                         IconButton({ model.moveLibraryCategory(category, -1) }, enabled = at > 0, modifier = Modifier.testTag("library-category-up-${category.name.lowercase()}")) {
@@ -73,9 +80,9 @@ internal fun LibraryCategoriesPage(organization: LibraryOrganization, model: Lau
                             Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.move_down))
                         }
                     }
-                    val hideLabel = stringResource(R.string.library_hide_category, name)
-                    Switch(organization.prefs(category).hidden, { model.setLibraryCategoryHidden(category, it) },
-                        Modifier.padding(start = FolioSpace.SMALL.dp).semantics { contentDescription = hideLabel }.testTag("library-category-hide-${category.name.lowercase()}"))
+                    val showLabel = stringResource(R.string.library_show_category, name)
+                    Switch(!organization.prefs(category).hidden, { model.setLibraryCategoryHidden(category, !it) },
+                        Modifier.padding(start = FolioSpace.SMALL.dp).semantics { contentDescription = showLabel }.testTag("library-category-show-${category.name.lowercase()}"))
                 }
             }
             CardNote(stringResource(R.string.library_categories_note))

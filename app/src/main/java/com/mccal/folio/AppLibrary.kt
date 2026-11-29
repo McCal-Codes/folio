@@ -139,7 +139,7 @@ internal fun AppLibrary(
         val left = libraryLeft
         val fold = hinge?.takeIf { it.vertical }
         librarySplit(libraryWidth.toPx(), minPane = LIBRARY_PANE_DP.dp.toPx(), gap = FolioSpace.LARGE.dp.toPx(),
-            foldStart = fold?.let { it.startPx - left }, foldEnd = fold?.let { it.endPx - left })
+            foldStart = fold?.let { it.startPx - left }, foldEnd = fold?.let { it.endPx - left }, foldGutter = LIBRARY_FOLD_GUTTER_DP.dp.toPx())
     }
     val folded = hinge?.vertical == true && split != null && with(density) { hinge.startPx - libraryLeft in 0f..libraryWidth.toPx() }
     // On one list (the cover), a tap in the empty search field shows A to Z in place of the tiles; Cancel or Back brings them back.
@@ -299,8 +299,8 @@ internal fun AppLibrary(
                 when {
                     // Wide, browsing: the categories on one side and A to Z with its index on the other, split on the fold.
                     split != null && query.isBlank() -> Row(Modifier.fillMaxSize()) {
-                        LazyColumn(Modifier.width(paneWidth(split.start)).fillMaxHeight().edgeFade(listState).testTag("all-apps-list"), state = listState,
-                            contentPadding = PaddingValues(bottom = 12.dp)) {
+                        LazyColumn(Modifier.width(paneWidth(split.start)).fillMaxHeight().edgeFade(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
+                            contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) {
                             listTop()
                             if (browsing && categorized.isNotEmpty()) tiles(paneWidth(split.start).value)
                         }
@@ -313,7 +313,7 @@ internal fun AppLibrary(
                     split != null -> {
                         val columns = resultColumns(libraryWidth.value, LIBRARY_RESULT_DP, split, folded)
                         val ordered = remember(groups) { groups.values.flatten() }
-                        LazyColumn(Modifier.fillMaxSize().edgeFade(listState).testTag("all-apps-list"), state = listState, contentPadding = PaddingValues(bottom = 12.dp)) {
+                        LazyColumn(Modifier.fillMaxSize().edgeFade(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) {
                             listTop()
                             if (ordered.isEmpty()) empty()
                             items(ordered.chunked(columns), key = { "results-" + it.first().id }) { cells ->
@@ -339,14 +339,22 @@ internal fun AppLibrary(
                             else if (!browsing) azItems()
                         }
                         if (indexed) IndexedList(listState, sections, sectionStarts(lead), ink, Modifier.fillMaxSize().testTag("all-apps-list"), content)
-                        else LazyColumn(Modifier.fillMaxSize().edgeFade(listState).testTag("all-apps-list"), state = listState,
-                            contentPadding = PaddingValues(bottom = 12.dp)) { content() }
+                        else LazyColumn(Modifier.fillMaxSize().edgeFade(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
+                            contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) { content() }
                     }
                 }
             }
         }
     }
 }
+
+/** Clear space each side of the fold in a split library, the same 12 dp the fold-avoiding overlays keep from the hinge. */
+private const val LIBRARY_FOLD_GUTTER_DP = 12
+
+/** Room under the last row, so it scrolls fully clear of the panel's rounded bottom corner. */
+private const val LIBRARY_BOTTOM_DP = FolioRadius.PANEL + 16
+/** The soft bottom (and top) edge while there is more to scroll: as deep as the corner, so no row is sliced by it. */
+private const val LIBRARY_FADE_DP = FolioRadius.PANEL + 8
 
 /** Below this, a library pane is too narrow for its tiles or rows; two of them (and a gap) make a library wide. */
 private const val LIBRARY_PANE_DP = 300f
@@ -368,7 +376,7 @@ private fun LibraryAppRow(app: AppEntry, isPinned: Boolean, editing: Boolean, dr
             onLaunchFrom(app, launchBounds)
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).then(dragModifier).clip(RoundedCornerShape(FolioRadius.CARD.dp)).testTag("library-app-${app.id}")
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).then(dragModifier).iconBoundsOnPress(app.id) { iconPlace[0] }.clip(RoundedCornerShape(FolioRadius.CARD.dp)).testTag("library-app-${app.id}")
         .then(if (drag == null) Modifier.combinedClickable(onClick = click, onLongClick = { onActions(app) })
             else Modifier.clickable(onClick = click).semantics { onLongClick(appOptionsLabel) { onActions(app); true } })
         .padding(vertical = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -382,7 +390,8 @@ private fun LibraryAppRow(app: AppEntry, isPinned: Boolean, editing: Boolean, dr
                 Text(app.label, maxLines = nameLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = FolioType.COMPACT.sp)
                 if (app.kind == ProfileKind.CLONE && app.iconFrom == null) Text(profileName(app), color = ink.copy(alpha = .6f),
                     fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, modifier = Modifier.testTag("library-profile-${app.id}"))
-                categoryLabel?.let { Text(it, color = ink.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 1,
+                // .78 of the panel's ink keeps about 4.5:1 on the light panel (#E8EFF2 behind #243A46 needs .70) and the dark one (.59).
+                categoryLabel?.let { Text(it, color = ink.copy(alpha = .78f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("library-category-${app.id}")) }
             }
         }
@@ -405,7 +414,7 @@ private fun IndexedList(state: androidx.compose.foundation.lazy.LazyListState, s
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     // The end edge: the right, and the left in right-to-left, where the Row puts it by itself.
     Row(modifier) {
-        LazyColumn(Modifier.weight(1f).fillMaxHeight().edgeFade(state), state = state, contentPadding = PaddingValues(bottom = 12.dp), content = content)
+        LazyColumn(Modifier.weight(1f).fillMaxHeight().edgeFade(state, LIBRARY_FADE_DP.dp), state = state, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp), content = content)
         LetterIndex(sections, starts, state, ink)
     }
 }
