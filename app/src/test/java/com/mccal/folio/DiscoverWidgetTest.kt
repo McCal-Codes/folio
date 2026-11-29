@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
@@ -172,25 +173,70 @@ class DiscoverWidgetTest {
     }
 
     @Test fun `a short card is a strip with one story and no header`() {
-        assertEquals(NewsLayout(header = false, rows = 1), newsLayout(NewsStyle.LIST, 88f))
-        assertEquals(NewsLayout(header = false, rows = 1), newsLayout(NewsStyle.HEADLINE, 109f))
+        assertEquals(NewsLayout(NewsShape.STRIP, 1), newsLayout(NewsStyle.LIST, 330f, 88f))
+        assertEquals(NewsLayout(NewsShape.STRIP, 1), newsLayout(NewsStyle.HEADLINE, 150f, 109f))
+        assertFalse(newsLayout(NewsStyle.LIST, 330f, 88f).header)
     }
 
-    @Test fun `a taller card shows a row for each 64 dp left under the header`() {
-        assertEquals(NewsLayout(true, 1), newsLayout(NewsStyle.LIST, 110f))
-        assertEquals(NewsLayout(true, 1), newsLayout(NewsStyle.LIST, 150f))
-        assertEquals(NewsLayout(true, 2), newsLayout(NewsStyle.LIST, 200f))
-        assertEquals(NewsLayout(true, 3), newsLayout(NewsStyle.LIST, 270f))
-        assertEquals("never more than six", NewsLayout(true, NEWS_MAX_ROWS), newsLayout(NewsStyle.LIST, 900f))
+    @Test fun `a narrow, short card shows one lead story under the header`() {
+        assertEquals(NewsLayout(NewsShape.HERO, 1), newsLayout(NewsStyle.LIST, 150f, 150f))
+        assertEquals(NewsLayout(NewsShape.HERO, 1), newsLayout(NewsStyle.LIST, NEWS_NARROW_BELOW_DP - 1f, 219f))
+        assertTrue(newsLayout(NewsStyle.LIST, 150f, 150f).header)
+    }
+
+    @Test fun `a wide, short card puts a lead story beside a column of others`() {
+        assertEquals(NewsLayout(NewsShape.SPLIT, 2), newsLayout(NewsStyle.LIST, 330f, 150f))
+        assertEquals(NewsLayout(NewsShape.SPLIT, 3), newsLayout(NewsStyle.LIST, 330f, 200f))
+        assertEquals("a card exactly as wide as the narrow limit has two columns", NewsShape.SPLIT, newsLayout(NewsStyle.LIST, NEWS_NARROW_BELOW_DP, 150f).shape)
+    }
+
+    @Test fun `a tall card stacks a lead story over rows`() {
+        assertEquals(NewsLayout(NewsShape.STACK, 1), newsLayout(NewsStyle.LIST, 330f, NEWS_STACK_FROM_DP))
+        assertEquals(NewsLayout(NewsShape.STACK, 2), newsLayout(NewsStyle.LIST, 330f, 260f))
+        assertEquals(NewsLayout(NewsShape.STACK, 3), newsLayout(NewsStyle.LIST, 330f, 330f))
+        assertEquals("never more than six", NewsLayout(NewsShape.STACK, NEWS_MAX_ROWS), newsLayout(NewsStyle.LIST, 330f, 900f))
+        assertEquals("a narrow tall card stacks too", NewsShape.STACK, newsLayout(NewsStyle.LIST, 150f, 330f).shape)
+    }
+
+    @Test fun `larger text leaves room for fewer rows, up to the size a card follows`() {
+        assertEquals(3, newsLayout(NewsStyle.LIST, 330f, 330f).stories)
+        assertEquals(2, newsLayout(NewsStyle.LIST, 330f, 330f, fontScale = 1.3f).stories)
+        assertEquals("200% text is read at the 130% a card follows", newsLayout(NewsStyle.LIST, 330f, 330f, 1.3f), newsLayout(NewsStyle.LIST, 330f, 330f, 2f))
+        assertEquals("smaller text does not add rows", newsLayout(NewsStyle.LIST, 330f, 330f), newsLayout(NewsStyle.LIST, 330f, 330f, .85f))
+        assertEquals("a wide short card keeps its lead and one beside it at the largest text", NewsLayout(NewsShape.SPLIT, 2), newsLayout(NewsStyle.LIST, 330f, 150f, 2f))
+    }
+
+    @Test fun `worst-case stories still draw, whether very long, one word, emoji, Korean, Chinese, undated or from the future`() {
+        val stories = listOf(
+            NewsStory("A".repeat(400) + " headline that never ends", "O".repeat(120), "https://news.example/1", 0L),
+            NewsStory("Wow", "", "https://news.example/2", now + 3_600_000L),
+            NewsStory("속보: 서울 도심에서 큰 불 🔥😱", "연합뉴스", "https://news.example/3", now - 5_000L),
+            NewsStory("发生大火 🔥 市中心浓烟", "新华社", "https://news.example/4", now - 90 * 60_000L),
+        )
+        app.getSharedPreferences("folio_discover_news", 0).edit().putString("stories_top", encodeStories(stories)).putLong("updated_top", now).commit()
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("Wow").assertIsDisplayed()
+        compose.onNodeWithText(stories[2].title, substring = true).assertIsDisplayed()
+        compose.onNodeWithText(stories[3].title, substring = true).assertIsDisplayed()
+        compose.onNodeWithText(stories[0].title, substring = true).assertExists()
+        compose.onNodeWithText("연합뉴스", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun `the section button says which section is chosen`() {
+        show(opensApp = true, opener = DiscoverOpener())
+        val button = compose.onNodeWithContentDescription(app.getString(R.string.news_choose_topic))
+        button.assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, app.getString(R.string.news_topic_top)))
     }
 
     @Test fun `Headline is one large story at any height from a card up`() {
-        assertEquals(NewsLayout(true, 1), newsLayout(NewsStyle.HEADLINE, 110f))
-        assertEquals(NewsLayout(true, 1), newsLayout(NewsStyle.HEADLINE, 600f))
+        assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 110f))
+        assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 150f, 600f))
     }
 
     @Test fun `Photos lays out as the list until a feed has pictures`() {
-        assertEquals(newsLayout(NewsStyle.LIST, 300f), newsLayout(NewsStyle.PHOTOS, 300f))
+        assertEquals(newsLayout(NewsStyle.LIST, 330f, 300f), newsLayout(NewsStyle.PHOTOS, 330f, 300f))
     }
 
     @Test fun `a story's age is worded in the largest whole unit and never negative`() {
