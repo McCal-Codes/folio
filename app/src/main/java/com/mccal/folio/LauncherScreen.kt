@@ -272,6 +272,8 @@ fun LauncherScreen(
     // Long-press on empty Home starts jiggle mode (iPhone); a second long-press opens the Home options.
     // Counts each time the Edit menu is asked to open, so a request while it is still closing opens it again.
     var editMenuOpens by remember { mutableIntStateOf(0) }
+    // The same for an app's panel.
+    var panelOpens by remember { mutableIntStateOf(0) }
     val onEmptyLongPress: (Int) -> Unit = { index ->
         if (focusLock?.mode != null) { haptic.perform(FolioHaptic.Refuse); lockNotice++ }
         else if (homeEdit.active) { overlays.emptyCell = index; editMenuOpens++ }
@@ -864,7 +866,7 @@ fun LauncherScreen(
             },
             LocalAppPanel provides remember(state.appPanels, state.featureScopes, homeEdit.active, haptic, panelWide) {
                 val panelsOn = FeatureScopes.on(state.featureScopes, "appPanels", state.appPanels, screenFor(panelWide))
-                if (panelsOn && !homeEdit.active) { app: AppEntry -> haptic.perform(FolioHaptic.Open); overlays.panel = app.id } else null
+                if (panelsOn && !homeEdit.active) { app: AppEntry -> haptic.perform(FolioHaptic.Open); overlays.panel = app.id; panelOpens++ } else null
             }) {
         // Folio's background unless Android's wallpaper is really behind the window: a see-through window with
         // nothing behind it shows every earlier frame (#12, #35), so the worst case is a plain surface, never a
@@ -2232,7 +2234,8 @@ fun LauncherScreen(
             }
         }
         appsById[overlays.panel]?.let { app ->
-            AppPanel(app, onDismiss = { overlays.panel = null }, onOpen = { overlays.panel = null; onLaunchFrom(app, IconBounds.of(app.id)) })
+            // Keyed by app, so another app's panel opens fresh rather than moving this one; the panel clears itself once it has closed.
+            key(app.id) { AppPanel(app, onDismiss = { overlays.panel = null }, onOpen = { onLaunchFrom(app, IconBounds.of(app.id)) }, openRequests = panelOpens) }
         }
         appsById[overlays.menu]?.let { app ->
             val pinned = state.layout.indexOfShortcut(app.id) != null
