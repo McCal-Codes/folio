@@ -52,6 +52,14 @@ class LibraryLayoutTest {
         assertEquals(LibrarySplit(360f, 20f, 440f), librarySplit(820f, 300f, 16f, 360f, 380f))
     }
 
+    @Test fun `on the fold each pane keeps a gutter clear of the hinge`() {
+        val s = librarySplit(820f, 300f, 16f, foldStart = 400f, foldEnd = 420f, foldGutter = 12f)!!
+        assertEquals(LibrarySplit(388f, 44f, 388f), s)
+        assertTrue(s.start <= 400f - 12f && s.start + s.gap >= 420f + 12f)
+        // A gutter that leaves a side too narrow falls back to the even split.
+        assertEquals(LibrarySplit(402f, 16f, 402f), librarySplit(820f, 300f, 16f, foldStart = 305f, foldEnd = 325f, foldGutter = 12f))
+    }
+
     @Test fun `with no fold, or one too close to an edge, it splits evenly`() {
         assertEquals(LibrarySplit(402f, 16f, 402f), librarySplit(820f, 300f, 16f))
         assertEquals(LibrarySplit(402f, 16f, 402f), librarySplit(820f, 300f, 16f, foldStart = 100f, foldEnd = 120f))

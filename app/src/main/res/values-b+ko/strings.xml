@@ -1004,7 +1004,8 @@
     <string name="library_sort_most_apps">앱 많은 순</string>
     <string name="library_sort_a_to_z">가나다순</string>
     <string name="library_sort_custom">사용자 지정 순서</string>
-    <string name="library_hide_category">%1$s 숨기기</string>
+    <string name="library_show_category">%1$s 표시</string>
+    <string name="library_categories_show_note">카테고리를 끄면 타일이 숨겨집니다. 앱은 가나다 목록과 검색에 그대로 있습니다.</string>
     <string name="library_categories_note">이름을 탭하여 변경합니다. 카테고리를 옮기면 타일이 사용자 지정 순서가 됩니다. 기타는 항상 마지막입니다.</string>
     <string name="library_reset_categories">카테고리 재설정</string>
     <string name="library_reset_categories_note">모든 카테고리가 Folio의 이름, 위치, 정렬로 돌아가고 다시 표시되며, 옮긴 앱은 Folio가 정한 카테고리로 돌아갑니다.</string>

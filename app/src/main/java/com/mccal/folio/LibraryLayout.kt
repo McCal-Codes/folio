@@ -42,12 +42,16 @@ internal data class LibrarySplit(val start: Float, val gap: Float, val end: Floa
 /**
  * Whether a library [width] wide shows its categories and A to Z list side by side, and how: split on the fold when a book
  * fold crosses the library ([foldStart]..[foldEnd], measured from the library's own start edge) and both sides keep [minPane],
- * otherwise in two even halves with [gap] between. Null when two panes of [minPane] do not fit: one list, as on the cover.
+ * otherwise in two even halves with [gap] between. Null when two panes of [minPane] do not fit: one list, as on the cover. On the
+ * fold, each pane also keeps [foldGutter] clear of the hinge, so no tile or row touches it.
  */
-internal fun librarySplit(width: Float, minPane: Float, gap: Float, foldStart: Float? = null, foldEnd: Float? = null): LibrarySplit? {
+internal fun librarySplit(width: Float, minPane: Float, gap: Float, foldStart: Float? = null, foldEnd: Float? = null, foldGutter: Float = 0f): LibrarySplit? {
     if (width < minPane * 2 + gap) return null
-    if (foldStart != null && foldEnd != null && foldStart >= minPane && width - foldEnd >= minPane && foldEnd >= foldStart)
-        return LibrarySplit(foldStart, foldEnd - foldStart, width - foldEnd)
+    if (foldStart != null && foldEnd != null && foldEnd >= foldStart) {
+        val start = foldStart - foldGutter
+        val end = width - foldEnd - foldGutter
+        if (start >= minPane && end >= minPane) return LibrarySplit(start, foldEnd - foldStart + foldGutter * 2, end)
+    }
     val half = (width - gap) / 2
     return LibrarySplit(half, gap, half)
 }

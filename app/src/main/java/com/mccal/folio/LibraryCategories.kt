@@ -116,7 +116,8 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
     val surface = when {
         !revamp -> FolioGlass.card
         LocalSolidGlass.current -> FolioColors.SurfaceCard
-        else -> FolioGlass.raised
+        // Smoky glass with the hairline edge, so a tile reads on a pale wallpaper as well as a dark one.
+        else -> FolioGlass.frostedTile
     }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).then(if (onPlaced != null) Modifier.onGloballyPositioned(onPlaced) else Modifier)
@@ -139,7 +140,7 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
                                         onActions == null -> Modifier.clickable { onLaunch(app) }
                                         // Home's drag owns the hold, exactly as for an A to Z row: a hold opens the menu, a hold and move carries
                                         // the app to Home. The menu lifts the icon from where it is, so its place is kept as it moves.
-                                        drag != null -> Modifier.onGloballyPositioned { IconBounds.update(app.id, it.boundsInWindow().toAndroidBounds()) }
+                                        drag != null -> Modifier.onGloballyPositioned { place[0] = it }.iconBoundsOnPress(app.id) { place[0] }
                                             .dropRegion(drag, DropTarget.Library(app.id), app.id, page)
                                             .clickable { onLaunch(app) }.semantics { onLongClick(appOptionsLabel) { onActions(app); true } }
                                         else -> Modifier.onGloballyPositioned { place[0] = it }
@@ -182,7 +183,7 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
 internal fun HiddenTile(count: Int, modifier: Modifier, labelColor: Color, onPlaced: ((androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null, onUnlock: () -> Unit) {
     val title = stringResource(R.string.hidden_apps_title)
     val spoken = stringResource(R.string.library_hidden_tile, count)
-    val surface = if (LocalSolidGlass.current) FolioColors.SurfaceCard else FolioGlass.raised
+    val surface = if (LocalSolidGlass.current) FolioColors.SurfaceCard else FolioGlass.frostedTile
     Column(modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onUnlock)
         // One control for a screen reader: "Hidden Apps, locked, 3", a button.
         .clearAndSetSemantics {

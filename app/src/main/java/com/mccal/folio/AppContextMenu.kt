@@ -34,6 +34,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +66,19 @@ internal object IconBounds {
     fun update(id: String, rect: Rect) { if (!rect.isEmpty) bounds[id] = Rect(rect) }
     fun of(id: String): Rect? = bounds[id]
 }
+
+/**
+ * Where the app's menu lifts this icon from: its bounds, taken the moment a finger goes down on [area] (the icon itself, or the row it
+ * sits in), without consuming the touch. The App Library shows one app in several places at once (a tile, Suggestions or Recently Added,
+ * the A to Z list), so bounds kept as the icons move would be whichever copy moved last; this is always the copy that was held.
+ */
+internal fun Modifier.iconBoundsOnPress(appId: String, icon: () -> androidx.compose.ui.layout.LayoutCoordinates?): Modifier =
+    pointerInput(appId) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            icon()?.takeIf { it.isAttached }?.let { IconBounds.update(appId, it.boundsInWindow().toAndroidBounds()) }
+        }
+    }
 
 internal data class QuickAction(val label: String, val icon: Bitmap?, val info: ShortcutInfo)
 
@@ -119,6 +136,7 @@ internal fun AppContextMenu(
     val appear = remember { Animatable(0f) }
     var more by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    val menuScroll = androidx.compose.foundation.rememberScrollState()
     // The 0.6.9 motion pass (MO5, the Lab's "Grow from the icon"): the menu opens on the Menu token instead of its own numbers,
     // closes back into the icon instead of vanishing, and under Reduce Motion only fades. Without the pass it is as before.
     val pass = FolioMotion.v2
@@ -137,6 +155,14 @@ internal fun AppContextMenu(
         }
     }
     RegisterOpenWindow(LauncherSheets)
+    // Opening Change Category scrolls its checked row into view, a row above it showing that the list goes on.
+    LaunchedEffect(picking) {
+        if (!picking) return@LaunchedEffect
+        withFrameNanos { }; withFrameNanos { }
+        val at = categoryChoice?.choices?.indexOfFirst { it.first == categoryChoice.current } ?: -1
+        val row = with(density) { 49.dp.toPx() }
+        menuScroll.scrollTo(((at - 1) * row).toInt().coerceIn(0, menuScroll.maxValue.coerceAtLeast(0)))
+    }
 
     val actions by produceState(emptyList<QuickAction>(), app.id, app.iconFrom) { if (!app.isShortcut) value = withContext(Dispatchers.IO) { loadQuickActions(context, app) } }
 
@@ -177,7 +203,9 @@ internal fun AppContextMenu(
             val spaceAbove = iconTop - gap - safeTop
             // Folio's own rows: Edit Home Screen, Remove/Add, More, plus Clear Badge when the app has one.
             val folioRows = 3 + iconActions.size + (if (openPanel != null) 1 else 0) + if ((LocalBadgeCounts.current[BadgeKey.of(app)] ?: 0) > 0 && LocalIconLook.current.badges != BadgeStyle.OFF && lockedBy == null) 1 else 0
-            val estimatedH = with(density) { (49.dp * (actions.size + folioRows) + 8.dp).toPx() }
+            // Change Category lists every category: it is placed for its own height, and scrolls within the room it gets.
+            val pickRows = if (picking) categoryChoice?.choices?.size ?: 0 else 0
+            val estimatedH = with(density) { (49.dp * (if (picking) pickRows else actions.size + folioRows) + 8.dp).toPx() }
             // Prefer below (like iOS) when it fits; otherwise whichever side has more room, scrolling if needed.
             val below = estimatedH <= spaceBelow || spaceBelow >= spaceAbove
             val maxMenuH = with(density) { (if (below) spaceBelow else spaceAbove).coerceAtLeast(120f).toDp() }
@@ -212,7 +240,7 @@ internal fun AppContextMenu(
                 .clip(RoundedCornerShape(FolioRadius.FLOATING.dp)).background(menuBg)
                 .border(menuBorder, RoundedCornerShape(18.dp))
                 .clickable(remember { MutableInteractionSource() }, null) {}
-                .fadingVerticalScroll()) {
+                .fadingVerticalScroll(menuScroll)) {
                 // Change Category: the categories, the current one checked, in place of the menu's rows.
                 if (picking && categoryChoice != null) categoryChoice.choices.forEachIndexed { i, (category, name) ->
                     if (i > 0) MenuDivider()
