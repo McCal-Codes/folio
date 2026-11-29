@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** One commit that went into a Folio Dev build. */
@@ -92,6 +93,9 @@ internal object DevBuild {
 
     /** The chip under the title: build, branch and commit, whichever the file has. */
     fun chip(info: DevBuildInfo): String = listOfNotNull(buildLabel(info), info.branch, shaLabel(info)).joinToString(" · ")
+
+    /** The line a diagnostics report carries so it names the build it came from, or nothing outside Folio Dev. */
+    fun devBuildLine(info: DevBuildInfo?): String? = info?.let { "Dev build: ${chip(it)}" } // english-only
 
     fun load(context: Context): DevBuildInfo? = if (!isDevApp(context)) null
         else runCatching { context.assets.open("dev-build.json").bufferedReader().use { parse(it.readText()) } }.getOrNull()
@@ -193,6 +197,7 @@ private object DevText {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 internal fun DevBuildSheet(info: DevBuildInfo, seen: DevBuildSeen, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val shareScope = androidx.compose.runtime.rememberCoroutineScope()
     val kind = DevBuild.kind(info, seen)
     var ticks by remember { mutableStateOf(DevBuild.ticks(context, info.sha)) }
     var moreOpen by remember { mutableStateOf(false) }
@@ -214,6 +219,10 @@ internal fun DevBuildSheet(info: DevBuildInfo, seen: DevBuildSeen, onDismiss: ()
             val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clip.setPrimaryClip(android.content.ClipData.newPlainText(DevText.CLIP_LABEL, DevBuild.summary(info)))
         }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dev-build-copy")) { Text(DevText.COPY, color = FolioColors.Cyan) }
+        TextButton(onClick = { shareScope.launch { Diagnostics.send(context, email = false) } },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dev-build-share-diagnostics")) {
+            Text(androidx.compose.ui.res.stringResource(R.string.share_diagnostics), color = FolioColors.Cyan)
+        }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = FolioSpace.XXL.dp).testTag("dev-build")) {
