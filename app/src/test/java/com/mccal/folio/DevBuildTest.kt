@@ -40,12 +40,6 @@ class DevBuildTest {
         assertEquals("capability-broker · 465d9147", DevBuild.chip(info()))
     }
 
-    @Test fun `a diagnostics report names the dev build and says nothing outside Folio Dev`() {
-        assertNull(DevBuild.devBuildLine(null))
-        val line = DevBuild.devBuildLine(DevBuild.parse("""{"branch":"b7-dev","sha":"6e37a437","dirty":false,"build":1091,"builtAt":"","commits":[]}""")!!)!!
-        assertTrue(line, line.contains("Build 1091") && line.contains("6e37a437") && line.contains("b7-dev"))
-    }
-
     @Test fun `no checklist is fine and a damaged file is nothing`() {
         assertEquals(emptyList<String>(), DevBuild.parse("""{"branch":"b","sha":"s","builtAt":"","commits":[]}""")!!.notes)
         assertNull(DevBuild.parse("not json")); assertNull(DevBuild.parse("""{"branch":"b"}"""))

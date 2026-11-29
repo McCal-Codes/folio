@@ -314,7 +314,6 @@ internal object Diagnostics {
     fun bundle(context: Context): String = buildString {
         appendLine("Folio diagnostics (${format(System.currentTimeMillis())})")
         appendLine(CrashLog.environment(context))
-        DevBuild.devBuildLine(DevBuild.load(context))?.let { appendLine(it) }
         appendLine()
         appendLine(processReport())
         appendLine()

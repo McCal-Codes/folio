@@ -94,9 +94,6 @@ internal object DevBuild {
     /** The chip under the title: build, branch and commit, whichever the file has. */
     fun chip(info: DevBuildInfo): String = listOfNotNull(buildLabel(info), info.branch, shaLabel(info)).joinToString(" · ")
 
-    /** The line a diagnostics report carries so it names the build it came from, or nothing outside Folio Dev. */
-    fun devBuildLine(info: DevBuildInfo?): String? = info?.let { "Dev build: ${chip(it)}" } // english-only
-
     fun load(context: Context): DevBuildInfo? = if (!isDevApp(context)) null
         else runCatching { context.assets.open("dev-build.json").bufferedReader().use { parse(it.readText()) } }.getOrNull()
 
