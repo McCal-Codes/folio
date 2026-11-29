@@ -365,11 +365,17 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     // stages, Set writes.
                     // "Once" means once: leaving the page ends the offer as well as taking it.
                     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { backgrounds.offerTaken() } }
-                    val candidate = backgrounds.pendingArtBitmap ?: backgrounds.previewBitmap
-                    val staging = backgrounds.pendingArt != null || backgrounds.previewPending
                     // Gated for 0.7.0: staged art opens full screen with Cancel and Set at the bottom.
-                    backgrounds.pendingArt?.takeIf { FeatureGate.WALLPAPER_PREVIEW.isOpen(wallpaperContext) }?.let { art ->
-                        WallpaperPreviewDialog(art.id, backgrounds.pendingArtBitmap, backgrounds.pendingArtPreviewBitmap, state, backgrounds::cancelPendingArt, backgrounds::setPendingArt, backgrounds.pendingTweaks, backgrounds::tweakPending)
+                    val fullScreenArt = backgrounds.pendingArt?.takeIf { FeatureGate.WALLPAPER_PREVIEW.isOpen(wallpaperContext) }
+                    // While the full-screen preview is up it draws the candidate itself, and a recolor slider makes a new one many times a
+                    // second. Reading it here too would redo this whole page, hidden under the preview, for every one, so the page keeps
+                    // the one it had until the preview closes.
+                    val candidate = if (fullScreenArt == null) backgrounds.pendingArtBitmap ?: backgrounds.previewBitmap
+                        else androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { backgrounds.pendingArtBitmap ?: backgrounds.previewBitmap }
+                    val staging = backgrounds.pendingArt != null || backgrounds.previewPending
+                    fullScreenArt?.let { art ->
+                        WallpaperPreviewDialog(art.id, { backgrounds.pendingArtBitmap }, { backgrounds.pendingArtPreviewBitmap }, state, backgrounds::cancelPendingArt,
+                            backgrounds::setPendingArt, { backgrounds.pendingTweaks }, backgrounds::tweakPending)
                     }
                     // A photo opens full screen too, to frame and blur. That screen belongs to Home (LauncherScreen), so it also opens
                     // without this page: from the Edit menu and from a shared photo.

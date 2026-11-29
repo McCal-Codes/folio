@@ -39,8 +39,15 @@ import kotlin.math.roundToInt
 /** How long the sliders rest before the full-screen copy is drawn, so a moving slider only ever pays for the quick one. */
 internal const val TWEAK_SETTLE_MS = 180L
 
-/** Room the panel takes under Home in the preview, so Home's page shrinks to fit above it instead of running behind it. */
-internal const val WALLPAPER_TWEAK_PANEL_DP = 268
+/**
+ * Room the panel takes under Home in the preview at the normal text size: 4 dp of padding above and below, the 44 dp part row, three
+ * 48 dp slider rows (the slider's own touch height) and the 44 dp swatch row. The preview measures the real panel and uses that; this
+ * is only the first frame's guess, before it has been measured.
+ */
+internal const val WALLPAPER_TWEAK_PANEL_DP = 240
+
+/** On a wide screen the panel is a column at the side of Home, this wide at most, so Home keeps the rest. */
+internal const val WALLPAPER_TWEAK_SIDE_MAX_WIDTH_DP = 360
 
 /** On a wide screen the panel stays a comfortable width instead of stretching its sliders across the whole display. */
 internal const val WALLPAPER_TWEAK_PANEL_MAX_WIDTH_DP = 520
@@ -53,13 +60,16 @@ internal const val WALLPAPER_TWEAK_PANEL_MAX_WIDTH_DP = 520
  * them (the same rule as every other wallpaper change), and Cancel leaves the piece as it was.
  */
 @Composable
-internal fun WallpaperTweakPanel(tweaks: WallpaperTweaks, onTweaks: (WallpaperTweaks) -> Unit, modifier: Modifier = Modifier) {
+internal fun WallpaperTweakPanel(tweaks: () -> WallpaperTweaks, onTweaks: (WallpaperTweaks) -> Unit, modifier: Modifier = Modifier,
+    maxWidth: Int = WALLPAPER_TWEAK_PANEL_MAX_WIDTH_DP) {
     var part by remember { mutableStateOf(TweakPart.ALL) }
+    // Read here, not by the caller, so a moving slider redraws this panel and not the screen around it.
+    val tweaks = tweaks()
     val tweak = tweaks[part]
+    // Rows bring their own 44 to 48 dp touch height, so the panel needs only a little padding and no gaps between them.
     Column(
-        modifier.widthIn(max = WALLPAPER_TWEAK_PANEL_MAX_WIDTH_DP.dp).fillMaxWidth().clip(RoundedCornerShape(FolioRadius.ROW.dp)).background(Color.Black.copy(alpha = .6f))
-            .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SMALL.dp).testTag("wallpaper-tweak-panel"),
-        verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp),
+        modifier.widthIn(max = maxWidth.dp).fillMaxWidth().clip(RoundedCornerShape(FolioRadius.ROW.dp)).background(Color.Black.copy(alpha = .6f))
+            .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.TINY.dp).testTag("wallpaper-tweak-panel"),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
             listOf(
@@ -68,26 +78,34 @@ internal fun WallpaperTweakPanel(tweaks: WallpaperTweaks, onTweaks: (WallpaperTw
             ).forEach { (p, label) ->
                 val selected = p == part
                 val text = stringResource(label)
-                // A longer name gets a wider pill, so "Everything" is not cut off on the narrow cover screen.
+                // A longer name gets a wider pill, so "Everything" is not cut off on the narrow cover screen. The pill is drawn 36 dp
+                // tall inside a 44 dp touch area.
                 Box(
-                    Modifier.weight(text.length.coerceIn(4, 12).toFloat()).defaultMinSize(minHeight = 36.dp).clip(RoundedCornerShape(50))
-                        .background(if (selected) LocalAccent.current.fill else Color.White.copy(alpha = .16f))
+                    Modifier.weight(text.length.coerceIn(4, 12).toFloat()).defaultMinSize(minHeight = FolioTouch.MIN.dp)
                         .selectable(selected, role = Role.Tab) { part = p }.testTag("wallpaper-tweak-part-${p.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
-                ) { Text(text, color = Color.White, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1) }
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth().defaultMinSize(minHeight = 36.dp).clip(RoundedCornerShape(50))
+                            .background(if (selected) LocalAccent.current.fill else Color.White.copy(alpha = .16f)),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(text, color = Color.White, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1) }
+                }
             }
         }
         TweakSlider(stringResource(R.string.wallpaper_tweak_hue), tweak.hue, -180f..180f, "°", "hue") { onTweaks(tweaks.with(part, tweak.copy(hue = it))) }
         TweakSlider(stringResource(R.string.wallpaper_tweak_saturation), tweak.saturation, -100f..100f, "", "saturation") { onTweaks(tweaks.with(part, tweak.copy(saturation = it))) }
         TweakSlider(stringResource(R.string.wallpaper_tweak_lightness), tweak.lightness, -100f..100f, "", "lightness") { onTweaks(tweaks.with(part, tweak.copy(lightness = it))) }
-        Row(Modifier.fillMaxWidth().padding(top = FolioSpace.HAIR.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(FolioSpace.TINY.dp)) {
                 PRESETS.forEach { preset ->
                     val name = stringResource(preset.name)
+                    // A 32 dp dot in a 44 dp touch area.
                     Box(
-                        Modifier.size(32.dp).clip(CircleShape).background(preset.dot).semantics { contentDescription = name; role = Role.Button }
+                        Modifier.size(FolioTouch.MIN.dp).clip(CircleShape).semantics { contentDescription = name; role = Role.Button }
                             .clickable { onTweaks(WallpaperTweaks(all = preset.tweak)) }.testTag("wallpaper-tweak-preset-${preset.tag}"),
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) { Box(Modifier.size(32.dp).clip(CircleShape).background(preset.dot)) }
                 }
             }
             Text(
@@ -104,8 +122,9 @@ private fun TweakSlider(label: String, value: Float, range: ClosedFloatingPointR
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Color.White.copy(alpha = .85f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, modifier = Modifier.width(88.dp))
         IosSlider(value, { onValue(it.roundToInt().toFloat()) }, range, Modifier.weight(1f).testTag("wallpaper-tweak-$tag"))
-        Text("${value.roundToInt()}$unit", color = Color.White.copy(alpha = .85f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 1,
-            textAlign = TextAlign.End, modifier = Modifier.width(48.dp))
+        // A fixed width and even-width digits, so the slider does not move as the number grows or loses its minus sign.
+        Text("${value.roundToInt()}$unit", color = Color.White.copy(alpha = .85f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, softWrap = false,
+            textAlign = TextAlign.End, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"), modifier = Modifier.width(48.dp))
     }
 }
 
