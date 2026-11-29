@@ -34,6 +34,9 @@ internal class HomeOverlays(
     /** The icon whose context menu is showing. */
     var menu by mutableStateOf(menu)
 
+    /** The app whose menu was opened from the App Library, which adds Change Category ([FeatureGate.LIBRARY_REVAMP]). Cleared with [menu]. */
+    var libraryMenu by mutableStateOf<String?>(null)
+
     /** The app being given a name of your own. */
     var rename by mutableStateOf(rename)
 

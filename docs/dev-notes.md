@@ -2,6 +2,27 @@
 
 Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Settings > General > Tips > This build). The build number is the branch's commit count, so a higher number is always the newer build.
 
+- App Library, Recently Added: install an app, open the App Library. A Recently Added tile should sit right after Suggestions with the new app first; a phone with nothing installed in 30 days has no such tile.
+- App Library, hold a tile icon: hold one of the large icons in a category tile. The app menu opens from that icon, the same menu the A to Z list gives. A plain tap still opens the app.
+- Change Category: hold an app in the App Library, tap More, then Change Category. The current category has a checkmark; pick another and the app moves to that tile. Pick its old one again to undo. Holding the same app on Home has no Change Category.
+- Drag from a tile: in the App Library, hold a large icon in a category tile and move it. The app comes along to Home and drops where you let go; holding without moving opens its menu.
+- Glass tiles: the category tiles should show the wallpaper softly through them, with every label readable on a light and a dark wallpaper. With Reduce Transparency on they are solid.
+- Category grows from its tile: tap a tile's small cluster. The category grows out of that tile and shrinks back into it when you tap outside or go back. Unfolded, a category opened from the right half stays on the right half; with Reduce Motion it only fades.
+- Move an open category: drag its big title. The card follows, stays on screen and off the fold, and opens at its tile again next time. Apps inside an open category cannot be dragged to Home yet; use Add to Home in their menu.
+- A to Z on the cover: open the App Library on the cover screen and tap the search field without typing. The tiles give way to the A to Z list; Cancel, or Back, returns to the tiles with the keyboard closed. Typing still filters.
+- Letter index: in that list, tap a letter at the right edge, then drag along it. The list jumps with a light tick per letter, and no app name runs under the letters. At the largest font size the index shows fewer letters with dots between, still A to Z.
+- Letter index with TalkBack: the index is one control that says the current letter; Previous letter and Next letter are in its actions.
+- Two panes unfolded: open the App Library on the unfolded screen. Categories sit on the left half and A to Z on the right, split on the fold; each side scrolls on its own and keeps its place when you fold and unfold.
+- Search results unfolded: type a few letters. Results fill two columns split on the fold, each with its category in grey under the name. Move an app with Change Category and its result shows the new category.
+- Web search buttons: type something; the Google and other choices under it are Folio's own rounded buttons and open the same searches.
+- Categories page: Settings › Search & App Library › Categories. Rename one (an empty name brings Folio's back), hide one, move one with the arrows (the sort switches to Custom Order), pick A to Z, then Reset Categories and confirm. Check the App Library after each. At the largest font size nothing on the page is cut.
+- Hidden tile: hide an app (hold it, More, Hide from App Library). A Hidden tile with a lock and a 1 sits last. Tap it: the phone asks for your fingerprint or PIN, then the hidden app shows in a card; hold it for Show in App Library. Fold or leave Folio and it locks again. The app is not in Suggestions, Recently Added, A to Z or search.
+- Hidden tile switch: Settings › Search & App Library › Show Hidden in the App Library off removes the tile.
+- Letter index in right-to-left: switch the phone to Arabic or Hebrew; the index sits on the left edge and the list keeps clear of it.
+- Known limit: holding a category's title or small cluster does nothing new yet (Rename and Hide are on the Categories page).
+- Known limit: apps inside an open App Library category cannot be dragged to Home; Add to Home in their menu does it.
+- Known limit: restoring a Layout Backup that carries an App Library arrangement replaces the one on the phone, and Undo Restore does not bring the old one back.
+- Small categories: a category with one or two apps should show inside Other instead of as its own tile, unless you moved an app into it.
 - Fold position: on a foldable, swipe to page 3 on the cover, unfold and swipe to page 1, then fold. The cover should be back on page 3, and unfolding again goes back to page 1. A screen you have not used yet keeps the page you were on.
 - Fold with the App Library: open the App Library, open a category or scroll down, then fold or unfold. The library, the open category and the scroll should stay where they were.
 - Photos widget: add Photos from the widget picker, pick a few photos, and watch it advance. Tap it for Show the date, Shuffle and the speed.
