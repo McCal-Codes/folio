@@ -96,8 +96,10 @@ internal fun WallpaperTweakPanel(tweaks: () -> WallpaperTweaks, onTweaks: (Wallp
         TweakSlider(stringResource(R.string.wallpaper_tweak_hue), tweak.hue, -180f..180f, "°", "hue") { onTweaks(tweaks.with(part, tweak.copy(hue = it))) }
         TweakSlider(stringResource(R.string.wallpaper_tweak_saturation), tweak.saturation, -100f..100f, "", "saturation") { onTweaks(tweaks.with(part, tweak.copy(saturation = it))) }
         TweakSlider(stringResource(R.string.wallpaper_tweak_lightness), tweak.lightness, -100f..100f, "", "lightness") { onTweaks(tweaks.with(part, tweak.copy(lightness = it))) }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(FolioSpace.TINY.dp)) {
+        // The five dots, then Reset colors: beside them when the row holds both (the bottom panel), otherwise on its own line under
+        // them at the end side (the side panel, or a long translation). A dot is never squeezed to make room.
+        androidx.compose.ui.layout.Layout(
+            content = {
                 PRESETS.forEach { preset ->
                     val name = stringResource(preset.name)
                     // A 32 dp dot in a 44 dp touch area.
@@ -107,15 +109,36 @@ internal fun WallpaperTweakPanel(tweaks: () -> WallpaperTweaks, onTweaks: (Wallp
                         contentAlignment = Alignment.Center,
                     ) { Box(Modifier.size(32.dp).clip(CircleShape).background(preset.dot)) }
                 }
+                // Centered in a 44 dp tall box, so the label sits on the dots' center line.
+                Box(
+                    Modifier.defaultMinSize(minHeight = FolioTouch.MIN.dp).clickable(role = Role.Button) { onTweaks(WallpaperTweaks.NONE) }
+                        .padding(horizontal = FolioSpace.SMALL.dp).testTag("wallpaper-tweak-reset"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(stringResource(R.string.wallpaper_tweak_reset), color = LocalAccent.current.ink, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val dots = measurables.dropLast(1).map { it.measure(loose) }
+            val reset = measurables.last().measure(loose)
+            val gap = FolioSpace.TINY.dp.roundToPx()
+            val dotsWidth = dots.sumOf { it.width } + gap * (dots.size - 1).coerceAtLeast(0)
+            val oneRow = presetRowFits(dotsWidth, reset.width, FolioSpace.SMALL.dp.roundToPx(), constraints.maxWidth)
+            val dotsHeight = dots.maxOfOrNull { it.height } ?: 0
+            val rowHeight = if (oneRow) maxOf(dotsHeight, reset.height) else dotsHeight
+            val width = if (constraints.hasBoundedWidth) constraints.maxWidth else maxOf(dotsWidth, reset.width)
+            layout(width, if (oneRow) rowHeight else rowHeight + reset.height) {
+                var x = 0
+                dots.forEach { it.placeRelative(x, (rowHeight - it.height) / 2); x += it.width + gap }
+                if (oneRow) reset.placeRelative(width - reset.width, (rowHeight - reset.height) / 2)
+                else reset.placeRelative(width - reset.width, rowHeight)
             }
-            Text(
-                stringResource(R.string.wallpaper_tweak_reset), color = LocalAccent.current.ink, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1,
-                modifier = Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button) { onTweaks(WallpaperTweaks.NONE) }
-                    .padding(horizontal = FolioSpace.SMALL.dp).testTag("wallpaper-tweak-reset"),
-            )
         }
     }
 }
+
+/** Whether Reset colors fits beside the preset dots ([dotsWidth] wide with their gaps) and [gap] in a row [maxWidth] wide. */
+internal fun presetRowFits(dotsWidth: Int, resetWidth: Int, gap: Int, maxWidth: Int) = dotsWidth + gap + resetWidth <= maxWidth
 
 @Composable
 private fun TweakSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, unit: String, tag: String, onValue: (Float) -> Unit) {

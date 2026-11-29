@@ -47,6 +47,16 @@ class WallpaperCustomizeLayoutTest {
         assertEquals(1f, customizeHomeScale(0f, 0f, 1, 0f, 0f, 1f), 0f)
     }
 
+    @Test fun `Reset colors moves under the dots in the side panel and stays beside them in the cover's bottom panel`() {
+        // Five 48 dp dots with 4 dp gaps, an 8 dp gap and a 100 dp Reset colors (measured on the Fold8).
+        val dots = 5 * 48 + 4 * FolioSpace.TINY
+        val inside = 2 * FolioSpace.MEDIUM
+        assertFalse(presetRowFits(dots, 100, FolioSpace.SMALL, WALLPAPER_TWEAK_SIDE_MAX_WIDTH_DP - inside))
+        assertTrue(presetRowFits(dots, 100, FolioSpace.SMALL, 475 - 2 * FolioSpace.XXL - inside))
+        // A long translation moves it under them on the cover too.
+        assertFalse(presetRowFits(dots, 200, FolioSpace.SMALL, 475 - 2 * FolioSpace.XXL - inside))
+    }
+
     @Test fun `pages fit by whichever side runs out first`() {
         assertEquals(400f, homeFitHeight(2000f, 400f, 2), 0f)
         assertEquals(720f, homeFitHeight(420f, 2000f, 1), 1e-3f)
