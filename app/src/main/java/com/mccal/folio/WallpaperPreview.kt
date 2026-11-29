@@ -77,6 +77,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlin.math.roundToInt
 
 /*
@@ -85,7 +86,8 @@ import kotlin.math.roundToInt
  * writes, and both buttons go through the controller's own cancelPendingArt and setPendingArt, so this holds no state of its own.
  *
  * A Dialog, not an inline Box: on the Fold8 an inline full-screen Box is clipped by the window's insets.
- * Reduce Motion: a plain fade. Otherwise one 240 ms fade and scale on opening; nothing loops or flashes (WCAG 2.3.1).
+ * Reduce Motion: a plain fade. Otherwise one 240 ms fade and scale on opening, and the same reversed on Cancel or Back;
+ * nothing loops or flashes (WCAG 2.3.1).
  */
 
 /** How long the preview takes to appear, once. */
@@ -190,6 +192,12 @@ internal fun WallpaperPreviewDialog(
     val art = produceState<Artwork?>(null, artId) { value = withContext(Dispatchers.IO) { BackgroundLibrary.find(context, artId) } }.value
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(if (reduceMotion) FolioMotion.FADE_MS else PREVIEW_MS)) }
+    // Cancel and Back close it the way it opened, reversed: it fades and shrinks back a little (a fade with Reduce Motion), then
+    // [onCancel] runs. Set still closes at once: the page that shows the preview takes it away as the wallpaper is set.
+    val scope = rememberCoroutineScope()
+    val exit = remember { SurfaceExit() }
+    val cancel: () -> Unit = { if (exit.leave()) scope.launch { appear.exit(tween(if (reduceMotion) FolioMotion.FADE_MS else PREVIEW_MS), onCancel) } }
+    RequestFastFrames(appear.isRunning)
     val description = stringResource(R.string.wallpaper_preview)
     // The pictures are read through these, never here: a slider makes a new picture many times a second, and only the picture
     // itself should redraw for it, not Home (the light or dark ink is worked out on the side and changes only when it flips).
@@ -214,7 +222,14 @@ internal fun WallpaperPreviewDialog(
     // The panel's measured height, read only while drawing and laying out; the estimate stands in for the first frame.
     var panelHeight by remember { mutableIntStateOf(0) }
 
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        RequestFastFrames(appear.isRunning)
+        // While it closes, its window takes no touches, so the page beneath answers at once and Set cannot be pressed on the way out.
+        LaunchedEffect(view, exit.leaving) {
+            if (exit.leaving) (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                ?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        }
         BoxWithConstraints(
             Modifier.fillMaxSize().background(Color.Black)
                 .graphicsLayer {
@@ -282,8 +297,8 @@ internal fun WallpaperPreviewDialog(
                     )
                 }
                 Row(Modifier.fillMaxWidth().padding(top = FolioSpace.LARGE.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
-                    PreviewButton(stringResource(R.string.cancel), Color.White.copy(alpha = .22f), Color.White, "wallpaper-preview-cancel", onCancel, Modifier.weight(1f))
-                    PreviewButton(stringResource(R.string.set), LocalAccent.current.fill, Color.White, "wallpaper-preview-set", onSet, Modifier.weight(1f))
+                    PreviewButton(stringResource(R.string.cancel), Color.White.copy(alpha = .22f), Color.White, "wallpaper-preview-cancel", cancel, Modifier.weight(1f))
+                    PreviewButton(stringResource(R.string.set), LocalAccent.current.fill, Color.White, "wallpaper-preview-set", { if (!exit.leaving) onSet() }, Modifier.weight(1f))
                 }
             }
         }

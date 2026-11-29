@@ -270,9 +270,13 @@ fun LauncherScreen(
     // The real page Home was on when the overview opened, kept on the same page as it moves; Done goes back to it.
     var overviewReal by remember { mutableIntStateOf(0) }
     // Long-press on empty Home starts jiggle mode (iPhone); a second long-press opens the Home options.
+    // Counts each time the Edit menu is asked to open, so a request while it is still closing opens it again.
+    var editMenuOpens by remember { mutableIntStateOf(0) }
+    // The same for an app's panel.
+    var panelOpens by remember { mutableIntStateOf(0) }
     val onEmptyLongPress: (Int) -> Unit = { index ->
         if (focusLock?.mode != null) { haptic.perform(FolioHaptic.Refuse); lockNotice++ }
-        else if (homeEdit.active) overlays.emptyCell = index
+        else if (homeEdit.active) { overlays.emptyCell = index; editMenuOpens++ }
         else { homeEdit.lastEmptyIndex = index; haptic.perform(FolioHaptic.PickedUp); homeEdit.start() }
     }
     val homePages = state.homePages
@@ -862,7 +866,7 @@ fun LauncherScreen(
             },
             LocalAppPanel provides remember(state.appPanels, state.featureScopes, homeEdit.active, haptic, panelWide) {
                 val panelsOn = FeatureScopes.on(state.featureScopes, "appPanels", state.appPanels, screenFor(panelWide))
-                if (panelsOn && !homeEdit.active) { app: AppEntry -> haptic.perform(FolioHaptic.Open); overlays.panel = app.id } else null
+                if (panelsOn && !homeEdit.active) { app: AppEntry -> haptic.perform(FolioHaptic.Open); overlays.panel = app.id; panelOpens++ } else null
             }) {
         // Folio's background unless Android's wallpaper is really behind the window: a see-through window with
         // nothing behind it shows every earlier frame (#12, #35), so the worst case is a plain surface, never a
@@ -1525,6 +1529,7 @@ fun LauncherScreen(
                     val editPill: @Composable () -> Unit = {
                         JigglePill(stringResource(R.string.edit), modifier = Modifier.onGloballyPositioned { editPillBounds = it.boundsInWindow().roundToIntRect() }) {
                             overlays.emptyCell = homeEdit.lastEmptyIndex?.takeIf { homeCellPage(it) == editPage } ?: homeCellIndex(editPage, 0)
+                            editMenuOpens++
                         }
                     }
                     val stepPills: @Composable () -> Unit = {
@@ -2234,7 +2239,8 @@ fun LauncherScreen(
             }
         }
         appsById[overlays.panel]?.let { app ->
-            AppPanel(app, onDismiss = { overlays.panel = null }, onOpen = { overlays.panel = null; onLaunchFrom(app, IconBounds.of(app.id)) })
+            // Keyed by app, so another app's panel opens fresh rather than moving this one; the panel clears itself once it has closed.
+            key(app.id) { AppPanel(app, onDismiss = { overlays.panel = null }, onOpen = { onLaunchFrom(app, IconBounds.of(app.id)) }, openRequests = panelOpens) }
         }
         appsById[overlays.menu]?.let { app ->
             val pinned = state.layout.indexOfShortcut(app.id) != null
@@ -2301,7 +2307,7 @@ fun LauncherScreen(
             onTint = { model.setIconTintFromWallpaper(false); model.setIconStyle(IconStyle.TINTED, it) },
             onDone = { customizeHome = false })
         overlays.emptyCell?.let { index ->
-            HomeEditMenu(anchor = editPillBounds.takeIf { homeEdit.active }, onDismiss = { overlays.emptyCell = null },
+            HomeEditMenu(anchor = editPillBounds.takeIf { homeEdit.active }, onDismiss = { overlays.emptyCell = null }, openRequests = editMenuOpens,
                 onWidgets = {
                     picker.targetIndex = index; picker.exactTarget = true; picker.slot = model.nextWidgetSlot(); picker.packageName = null; picker.profileSerial = null
                     sheet = "widgets"
