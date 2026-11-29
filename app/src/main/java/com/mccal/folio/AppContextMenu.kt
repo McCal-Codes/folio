@@ -109,6 +109,8 @@ internal fun AppContextMenu(
     onDeleteApp: (() -> Unit)? = null,
     /** This icon's Icon Actions as menu rows ("Swipe up: Flashlight"), the path for a keyboard or Switch Access (INT-16). */
     iconActions: List<Pair<String, () -> Unit>> = emptyList(),
+    /** Opened from the App Library: More offers Change Category ([FeatureGate.LIBRARY_REVAMP]). Null elsewhere. */
+    categoryChoice: CategoryChoice? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -116,6 +118,7 @@ internal fun AppContextMenu(
     val openPanel = LocalAppPanel.current
     val appear = remember { Animatable(0f) }
     var more by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     // The 0.6.9 motion pass (MO5, the Lab's "Grow from the icon"): the menu opens on the Menu token instead of its own numbers,
     // closes back into the icon instead of vanishing, and under Reduce Motion only fades. Without the pass it is as before.
     val pass = FolioMotion.v2
@@ -210,6 +213,11 @@ internal fun AppContextMenu(
                 .border(menuBorder, RoundedCornerShape(18.dp))
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .fadingVerticalScroll()) {
+                // Change Category: the categories, the current one checked, in place of the menu's rows.
+                if (picking && categoryChoice != null) categoryChoice.choices.forEachIndexed { i, (category, name) ->
+                    if (i > 0) MenuDivider()
+                    MenuRow(name, checked = category == categoryChoice.current, maxLines = 2, tag = "menu-category-${category.name.lowercase()}") { categoryChoice.onChoose(category) }
+                } else {
                 shownActions.forEachIndexed { i, action ->
                     MenuRow(action.label, bitmap = action.icon) {
                         onDismiss()
@@ -268,13 +276,21 @@ internal fun AppContextMenu(
                     }
                     MenuDivider()
                     MenuRow(if (hidden) stringResource(R.string.show_in_app_library) else stringResource(R.string.hide_from_app_library), if (hidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff) { onToggleHidden() }
+                    categoryChoice?.let {
+                        MenuDivider()
+                        MenuRow(stringResource(R.string.change_category), Icons.Rounded.Category, tag = "menu-change-category") { picking = true }
+                    }
                     MenuDivider()
                     MenuRow(if (app.isShortcut) stringResource(R.string.info_for_app) else stringResource(R.string.app_info), Icons.Rounded.Info) { onInfo() }
+                }
                 }
             }
         }
     }
 }
+
+/** Change Category in the app menu: the app's category now, the ones it can move to with their shown names, and what choosing does. */
+internal class CategoryChoice(val current: LibraryCategory, val choices: List<Pair<LibraryCategory, String>>, val onChoose: (LibraryCategory) -> Unit)
 
 @Composable
 internal fun MenuRow(label: String, icon: ImageVector? = null, bitmap: Bitmap? = null, destructive: Boolean = false,

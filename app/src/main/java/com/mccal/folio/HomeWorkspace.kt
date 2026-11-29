@@ -134,6 +134,8 @@ internal fun ExpandedWorkspace(
     onFolder: (String) -> Unit,
     onEmptyWidget: (Int) -> Unit,
     onMove: (String, Int) -> Unit = { _, _ -> },
+    /** The app menu opened from the App Library rather than from Home. */
+    onLibraryActions: (AppEntry) -> Unit = onActions,
     /** Back swipe progress over the App Library (predictive back), 0–1. */
     libraryBack: () -> Float = { 0f },
     /** Where the App Library was left, kept by Home across a fold or an unfold. */
@@ -252,7 +254,7 @@ internal fun ExpandedWorkspace(
             key("library-pane") {
                 Box(Modifier.place((visibleHomePages - 1) * stride + viewportWidth).fillMaxSize()) {
                     AppLibrary(state, libraryQuery, onLibraryQuery, onLaunch, onPinned,
-                        onActions = onActions,
+                        onActions = onLibraryActions,
                         modifier = Modifier.fillMaxSize()
                             .graphicsLayer { val b = libraryBack(); scaleX = 1f - .14f * b; scaleY = scaleX; alpha = 1f - .35f * b; translationX = size.width * .08f * b }
                             .padding(start = FolioSpace.LARGE.dp, top = FolioSpace.LARGE.dp, bottom = bottomSpace)

@@ -994,6 +994,8 @@
     <string name="shopping_food">쇼핑 및 음식</string>
     <string name="utilities">유틸리티</string>
     <string name="other">기타</string>
+    <string name="recently_added">최근 추가됨</string>
+    <string name="change_category">카테고리 변경</string>
     <string name="teal">청록색</string>
     <string name="olive">올리브색</string>
     <string name="ios">iOS</string>

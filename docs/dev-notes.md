@@ -2,6 +2,10 @@
 
 Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Settings > General > Tips > This build). The build number is the branch's commit count, so a higher number is always the newer build.
 
+- App Library, Recently Added: install an app, open the App Library. A Recently Added tile should sit right after Suggestions with the new app first; a phone with nothing installed in 30 days has no such tile.
+- App Library, hold a tile icon: hold one of the large icons in a category tile. The app menu opens from that icon, the same menu the A to Z list gives. A plain tap still opens the app.
+- Change Category: hold an app in the App Library, tap More, then Change Category. The current category has a checkmark; pick another and the app moves to that tile. Pick its old one again to undo. Holding the same app on Home has no Change Category.
+- Small categories: a category with one or two apps should show inside Other instead of as its own tile, unless you moved an app into it.
 - Fold position: on a foldable, swipe to page 3 on the cover, unfold and swipe to page 1, then fold. The cover should be back on page 3, and unfolding again goes back to page 1. A screen you have not used yet keeps the page you were on.
 - Fold with the App Library: open the App Library, open a category or scroll down, then fold or unfold. The library, the open category and the scroll should stay where they were.
 - Photos widget: add Photos from the widget picker, pick a few photos, and watch it advance. Tap it for Show the date, Shuffle and the speed.

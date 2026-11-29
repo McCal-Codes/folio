@@ -44,6 +44,8 @@ data class LayoutImportPreview(
     val appIconStyles: Map<String, AppIconOverride> = emptyMap(),
     /** Icon swipe and double tap actions; a backup from before has none, and the ones on the phone stay. */
     val iconActions: Map<String, IconActions> = emptyMap(),
+    /** The App Library's arrangement; null when the backup has none (from before, or never arranged), and the phone's stays. */
+    val libraryOrganization: LibraryOrganization? = null,
     /** Widgets of a kind this Folio does not have (from a newer build): left out, and the rest restored. */
     val skippedWidgets: Int = 0,
 )
@@ -113,6 +115,10 @@ fun encodeLayoutBackup(
     // Only when there are some, so a backup from a phone that uses none is exactly what it was before this existed.
     if (iconStyles.isNotEmpty()) root.put("appIconStyles", appIconStylesToJson(iconStyles))
     if (state.iconActions.isNotEmpty()) root.put("iconActions", iconActionsToJson(state.iconActions))
+    // Only when arranged. Apps behind the Hidden Apps lock are not named in a backup, so their category choices stay behind too.
+    val hiddenPackages = state.apps.filter { it.id in state.hiddenApps }.mapTo(mutableSetOf()) { it.packageName }
+    state.libraryOrganization.let { it.copy(overrides = it.overrides - hiddenPackages) }.takeUnless { it.isDefault }
+        ?.let { root.put(LIBRARY_ORGANIZATION_KEY, LibraryOrganizer.toJson(it)) }
     // Added in 0.7.0, and deliberately not a new backup version: a Folio that has never heard of the Market reads
     // everything else in this file and ignores a key it doesn't know, so backups still travel backwards.
     packages?.let { root.put("packages", JSONObject(it)) }
@@ -304,7 +310,8 @@ fun decodeLayoutBackup(raw: String, currentApps: List<AppEntry>, currentProfiles
         folderCount = folders.size, widgetCount = layout.widgetPlacements.size,
         compact = compact, expanded = expanded, portrait = portrait, labels = labels, googleSearch = googleSearch, verticalStatus = verticalStatus,
         packages = packages, appNames = appNames, appIconStyles = appIconStylesFromJson(root.optJSONObject("appIconStyles")),
-        iconActions = iconActionsFromJson(root.optJSONObject("iconActions")), skippedWidgets = skippedWidgets)
+        iconActions = iconActionsFromJson(root.optJSONObject("iconActions")),
+        libraryOrganization = root.optJSONObject(LIBRARY_ORGANIZATION_KEY)?.let(LibraryOrganizer::fromJson), skippedWidgets = skippedWidgets)
 }
 
 internal fun validBackupPlacement(value: WidgetPlacement): Boolean {

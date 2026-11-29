@@ -991,6 +991,8 @@
     <string name="shopping_food">Shopping &amp; Food</string>
     <string name="utilities">Utilities</string>
     <string name="other">Other</string>
+    <string name="recently_added">Recently Added</string>
+    <string name="change_category">Change Category</string>
     <string name="teal">Teal</string>
     <string name="olive">Olive</string>
     <string name="ios">iOS</string>

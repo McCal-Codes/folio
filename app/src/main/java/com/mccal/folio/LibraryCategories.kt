@@ -14,6 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,9 +30,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** App Library categories, from the category apps declare plus simple package hints. */
-internal enum class LibraryCategory(@androidx.annotation.StringRes val title: Int) {
-    SUGGESTIONS(R.string.suggestions), SOCIAL(R.string.social), PRODUCTIVITY(R.string.productivity_finance), CREATIVITY(R.string.photo_video),
+/**
+ * App Library categories, from the category apps declare plus simple package hints. Suggestions and Recently Added are worked out
+ * from what was opened and installed, never looked up or chosen ([LibraryOrganizer.choosable]).
+ */
+enum class LibraryCategory(@androidx.annotation.StringRes val title: Int) {
+    SUGGESTIONS(R.string.suggestions), RECENTLY_ADDED(R.string.recently_added), SOCIAL(R.string.social), PRODUCTIVITY(R.string.productivity_finance), CREATIVITY(R.string.photo_video),
     ENTERTAINMENT(R.string.entertainment), GAMES(R.string.games), INFO(R.string.information_reading), TRAVEL(R.string.travel_maps),
     SHOPPING(R.string.shopping_food), UTILITIES(R.string.utilities), OTHER(R.string.other);
 
@@ -85,8 +90,11 @@ private fun spokenName(app: AppEntry): String = if (app.kind == ProfileKind.CLON
 
 /** iOS App Library tile: three big icons and a mini cluster that opens the whole category. */
 @Composable
-internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifier, labelColor: Color = Color.White, onLaunch: (AppEntry) -> Unit, onOpen: () -> Unit) {
+internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifier, labelColor: Color = Color.White, onLaunch: (AppEntry) -> Unit,
+    /** Holding a large icon opens the app menu, as the A to Z rows do ([FeatureGate.LIBRARY_REVAMP]); null keeps a tap only. */
+    onActions: ((AppEntry) -> Unit)? = null, onOpen: () -> Unit) {
     val showAllText = stringResource(R.string.show_all_apps_in, apps.size, title)
+    val appOptionsLabel = stringResource(R.string.app_options)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(FolioGlass.card)
             .border(FolioGlass.edge, RoundedCornerShape(FolioRadius.PANEL.dp)).padding(FolioSpace.MEDIUM.dp)) {
@@ -99,8 +107,18 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
                     for (col in 0 until 2) {
                         val index = row * 2 + col
                         when {
-                            index < big.size -> AppIcon(big[index], spokenName(big[index]), Modifier.size(cell)
-                                .clickable { onLaunch(big[index]) }, shape = RoundedCornerShape(cell * .24f))
+                            index < big.size -> {
+                                val app = big[index]
+                                val place = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+                                AppIcon(app, spokenName(app), Modifier.size(cell)
+                                    .then(if (onActions == null) Modifier.clickable { onLaunch(app) } else Modifier
+                                        .onGloballyPositioned { place[0] = it }
+                                        // Measured on the hold, not on every frame, so the menu lifts the icon from where it is.
+                                        .combinedClickable(onLongClickLabel = appOptionsLabel, onLongClick = {
+                                            place[0]?.takeIf { it.isAttached }?.let { IconBounds.update(app.id, it.boundsInWindow().toAndroidBounds()) }
+                                            onActions(app)
+                                        }) { onLaunch(app) }), shape = RoundedCornerShape(cell * .24f))
+                            }
                             index == 3 && rest.isNotEmpty() -> Box(Modifier.size(cell).clip(RoundedCornerShape(cell * .24f))
                                 .clickable(onClick = onOpen).semantics { contentDescription = showAllText }) {
                                 val mini = ((cell - 4.dp) / 2).coerceAtLeast(0.dp)

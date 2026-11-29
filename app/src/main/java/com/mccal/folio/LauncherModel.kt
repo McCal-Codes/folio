@@ -333,6 +333,8 @@ data class LauncherState(
     val appIconStyles: Map<String, AppIconOverride> = emptyMap(),
     /** Swipe up, swipe down and double tap actions chosen for single apps; an app not here keeps today's behavior. */
     val iconActions: Map<String, IconActions> = emptyMap(),
+    /** The App Library as the person arranged it ([FeatureGate.LIBRARY_REVAMP]); the default is today's library. */
+    val libraryOrganization: LibraryOrganization = LibraryOrganization(),
     /** Per-page looks by real Home page number (pages without an entry use Home's settings). */
     val pageStyles: Map<Int, PageStyle> = emptyMap(),
     val islandEverywhere: Boolean = false,
@@ -471,10 +473,13 @@ fun effectiveHomeRows(setting: Int, fitCompact: Int, fitExpanded: Int, fitUprigh
         .coerceIn(BASE_APP_ROWS, MAX_APP_ROWS)
 
 /**
- * The newest saved-state schema this build reads. 11: Hide in Landscape on the unfolded screen; 10: icon actions; 9: 36-cell Home pages (More rows); 6–8 had 24.
+ * The newest saved-state schema this build reads. 12: an arranged App Library; 11: Hide in Landscape on the unfolded screen; 10: icon actions; 9: 36-cell Home pages (More rows); 6–8 had 24.
  * A save is written with [stateSchemaFor], not always with this number.
  */
-const val STATE_SCHEMA = 11
+const val STATE_SCHEMA = 12
+
+/** Where [LauncherState.libraryOrganization] is saved, in `launcher/state` and in Layout Backup; only when it is not the default. */
+internal const val LIBRARY_ORGANIZATION_KEY = "libraryOrganization"
 
 /**
  * The schema a save is written with: the lowest one that holds everything in it. A phone that uses nothing from schema 10
@@ -483,6 +488,7 @@ const val STATE_SCHEMA = 11
  * them without a word when the newer Folio comes back.
  */
 internal fun stateSchemaFor(s: LauncherState) = when {
+    !s.libraryOrganization.isDefault -> 12
     s.islandHideLandscapeInner -> 11
     s.iconActions.isNotEmpty() -> 10
     else -> 9
@@ -493,6 +499,9 @@ internal fun v9BackupNeeded(sourceSchema: Int, writtenSchema: Int, hasBackup: Bo
 
 /** Same for the first save that writes schema 11 over a schema 10 file. */
 internal fun v10BackupNeeded(sourceSchema: Int, writtenSchema: Int, hasBackup: Boolean) = sourceSchema < 11 && writtenSchema >= 11 && !hasBackup
+
+/** Same for the first save that writes schema 12 (an arranged App Library) over a schema 11 file. */
+internal fun v11BackupNeeded(sourceSchema: Int, writtenSchema: Int, hasBackup: Boolean) = sourceSchema < 12 && writtenSchema >= 12 && !hasBackup
 
 /**
  * The schema that brought More rows. A save older than this was arranged in four rows, and keeps them; anything
@@ -1074,7 +1083,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         if (!recovering && old.layout == preview.layout && old.compact == preview.compact && old.expanded == preview.expanded &&
             old.portrait == preview.portrait && old.labels == preview.labels && old.googleSearch == preview.googleSearch && old.verticalStatus == preview.verticalStatus &&
             old.appNames + preview.appNames == old.appNames && old.appIconStyles + preview.appIconStyles == old.appIconStyles &&
-            old.iconActions + preview.iconActions == old.iconActions) return false
+            old.iconActions + preview.iconActions == old.iconActions &&
+            (preview.libraryOrganization == null || preview.libraryOrganization == old.libraryOrganization)) return false
         if (recovering) leaveDamagedLayout(restoring = true)
         else if (old.layoutHistory && !old.loading) LayoutHistory.add(getApplication(), "Before restoring a backup", kept.layout)
         // The backup's widgets get slot numbers nothing here uses, so a stack or clock look kept for Undo stays on its own widget.
@@ -1087,7 +1097,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         undoImportSettings = UndoImportSettings(kept.compact, kept.expanded, kept.labels, kept.googleSearch, kept.verticalStatus, kept.portrait).takeUnless { recovering }
         // A restored name replaces the one on this phone; names this backup says nothing about are left alone.
         val names = old.appNames + preview.appNames
-        mutable.value = old.copy(appNames = names, appIconStyles = old.appIconStyles + preview.appIconStyles, iconActions = old.iconActions + preview.iconActions, apps = old.apps.withAppNames(names),
+        mutable.value = old.copy(appNames = names, appIconStyles = old.appIconStyles + preview.appIconStyles, iconActions = old.iconActions + preview.iconActions,
+            libraryOrganization = preview.libraryOrganization ?: old.libraryOrganization, apps = old.apps.withAppNames(names),
             homeSlots = restored.slots, leadingSlots = restored.leadingSlots, dock = trimmedDock(restored.dock),
             // The hidden pages were numbers in the old layout; in a restored one they would hide other pages, so every page shows.
             hiddenPages = emptySet(),
@@ -1637,6 +1648,16 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     fun setFolioPanels(value: Boolean) = updateSettings(soon = false) { it.copy(folioPanels = value) }
     fun setIsland(value: Boolean) = updateSettings(soon = false) { it.copy(island = value) }
     fun setHidden(id: String, hidden: Boolean) = updateSettings(soon = false) { it.copy(hiddenApps = if (hidden) it.hiddenApps + id else it.hiddenApps - id) }
+    /** App Library arrangement ([LibraryOrganizer]): an app's category (null or [builtIn] puts Folio's own back), a category's name, hidden flag and place, the sort, and Reset. */
+    internal fun setLibraryCategory(packageName: String, category: LibraryCategory?, builtIn: LibraryCategory?) =
+        updateLibrary { LibraryOrganizer.withCategory(it, packageName, category, builtIn) }
+    internal fun renameLibraryCategory(category: LibraryCategory, name: String?) = updateLibrary { LibraryOrganizer.withName(it, category, name) }
+    internal fun setLibraryCategoryHidden(category: LibraryCategory, hidden: Boolean) = updateLibrary { LibraryOrganizer.withHidden(it, category, hidden) }
+    internal fun setLibraryCategoryOrder(ordered: List<LibraryCategory>) = updateLibrary { LibraryOrganizer.withOrder(it, ordered) }
+    internal fun setLibrarySort(sort: LibrarySort) = updateLibrary { it.copy(sort = sort) }
+    internal fun resetLibraryOrganization() = updateLibrary { LibraryOrganization() }
+    private fun updateLibrary(change: (LibraryOrganization) -> LibraryOrganization) =
+        updateSettings(soon = false) { it.copy(libraryOrganization = change(it.libraryOrganization)) }
     /** Renames one app everywhere it appears; a blank name puts the name Android reports back. */
     fun setAppIconStyle(id: String, override: AppIconOverride) {
         // A picture that is no longer chosen (Reset Icon, Remove Picture) is deleted, so nothing stale is kept.
@@ -1871,6 +1892,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             .put("appIconStyles", appIconStylesToJson(s.appIconStyles))
             // Only when there are some, so a save from before this existed keeps its shape.
             .also { o -> if (s.iconActions.isNotEmpty()) o.put("iconActions", iconActionsToJson(s.iconActions)) }
+            .also { o -> if (!s.libraryOrganization.isDefault) o.put(LIBRARY_ORGANIZATION_KEY, LibraryOrganizer.toJson(s.libraryOrganization)) }
             .put("pageStyles", JSONObject().apply { s.pageStyles.forEach { (page, style) -> put(page.toString(), JSONObject().put("scale", style.iconScale.toDouble())
                 .apply { style.labels?.let { put("labels", it) } }) } })
             .put(SettingKeys.DOCK_EVERYWHERE, s.dockEverywhere).put(SettingKeys.ISLAND_EVERYWHERE, s.islandEverywhere)
@@ -1903,6 +1925,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             editor.putString("state_v9_backup", legacyRaw)
         if (legacyRaw != null && v10BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v10_backup")))
             editor.putString("state_v10_backup", legacyRaw)
+        if (legacyRaw != null && v11BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v11_backup")))
+            editor.putString("state_v11_backup", legacyRaw)
         dockMirrorJson(s.dock).let { if (it != null) editor.putString(DOCK_MIRROR_KEY, it) else editor.remove(DOCK_MIRROR_KEY) }
         editor.putString("state", data.toString()).putBoolean("initialized", true)
             // Kept beside the state so a restore or theme import that changes it chooses the right window next time.
@@ -2212,6 +2236,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
             .filterValues(String::isNotBlank) } ?: emptyMap(),
         appIconStyles = appIconStylesFromJson(j.optJSONObject("appIconStyles")),
         iconActions = iconActionsFromJson(j.optJSONObject("iconActions")),
+        libraryOrganization = LibraryOrganizer.fromJson(j.optJSONObject(LIBRARY_ORGANIZATION_KEY)),
         iconStacks = j.optJSONObject("iconStacks")?.let { o -> o.keys().asSequence().associateWith { key ->
             o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }.orEmpty()
         }.filterValues { it.isNotEmpty() } } ?: emptyMap(),

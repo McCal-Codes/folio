@@ -108,13 +108,17 @@ internal fun AppLibrary(
     var openCategory by kept::category
     val browsing = state.libraryCategories && !editing && query.isBlank()
     val cleared by SuggestionsHistory.generation.collectAsStateWithLifecycle()
-    val categorized by produceState(emptyMap<LibraryCategory, List<AppEntry>>(), visibleApps, browsing, cleared) {
+    // The revamp ([FeatureGate.LIBRARY_REVAMP]): the person's arrangement, Recently Added, folded small categories. Shut, it is today's library.
+    val revamp = rememberGateOpen(FeatureGate.LIBRARY_REVAMP)
+    val organization = if (revamp) state.libraryOrganization else LibraryOrganization()
+    val categorized by produceState(emptyMap<LibraryCategory, List<AppEntry>>(), visibleApps, browsing, cleared, revamp, organization) {
         if (!browsing) return@produceState
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val pm = context.packageManager
             val byId = visibleApps.associateBy { it.id }
             val suggestions = RecentApps.load(context).mapNotNull(byId::get).take(8)
             val collator = java.text.Collator.getInstance()
+            if (revamp) return@withContext organizedTiles(context, visibleApps, suggestions, organization, collator)
             val grouped = visibleApps.groupBy { LibraryCategory.of(pm, (it.iconFrom ?: it).component.packageName) }
                 .mapValues { (_, apps) -> apps.sortedWith(compareBy(collator) { it.label }) }
             buildMap {
@@ -139,7 +143,7 @@ internal fun AppLibrary(
     }
     // Like iOS, a category opens as an expanded folder over the library instead of replacing it.
     openCategory?.takeIf { browsing }?.let { category ->
-        CategoryFolder(stringResource(category.title), categorized[category].orEmpty(), onDismiss = { openCategory = null },
+        CategoryFolder(organization.prefs(category).name ?: stringResource(category.title), categorized[category].orEmpty(), onDismiss = { openCategory = null },
             onLaunch = { openCategory = null; onLaunchFrom(it, null) }, onActions = { openCategory = null; onActions(it) })
     }
     Surface(modifier, shape = RoundedCornerShape(FolioRadius.PANEL.dp),
@@ -184,7 +188,8 @@ internal fun AppLibrary(
                     items(categorized.entries.toList().chunked(columns), key = { row -> "cat-" + row.first().key.name }) { row ->
                         Row(Modifier.fillMaxWidth().padding(bottom = FolioSpace.COMFY.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp)) {
                             row.forEach { (cat, apps) ->
-                                CategoryCard(stringResource(cat.title), apps, Modifier.weight(1f), labelColor = ink, onLaunch = { onLaunchFrom(it, null) }) { openCategory = cat }
+                                CategoryCard(organization.prefs(cat).name ?: stringResource(cat.title), apps, Modifier.weight(1f), labelColor = ink, onLaunch = { onLaunchFrom(it, null) },
+                                    onActions = if (revamp) onActions else null) { openCategory = cat }
                             }
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -245,6 +250,28 @@ internal fun AppLibrary(
                 }
             }
         }
+    }
+}
+
+/**
+ * The revamped tiles ([FeatureGate.LIBRARY_REVAMP]), in order: Suggestions, Recently Added, then the categories as [LibraryOrganizer.tiles]
+ * arranges them. Reads install times and categories from the package manager, so call it off the main thread.
+ */
+private fun organizedTiles(context: android.content.Context, apps: List<AppEntry>, suggestions: List<AppEntry>, organization: LibraryOrganization,
+    collator: java.text.Collator): Map<LibraryCategory, List<AppEntry>> {
+    val pm = context.packageManager
+    val builtIn = { pkg: String -> LibraryCategory.of(pm, pkg) }
+    // A swapped app (Screenshot Mode) sits where its stand-in would; a choice the person made is kept by the real app's package.
+    val categoryOf = { app: AppEntry -> LibraryOrganizer.resolve(app.packageName, organization) { builtIn((app.iconFrom ?: app).component.packageName) } }
+    val installed = HashMap<String, Long?>()
+    val recent = LibraryOrganizer.recentlyAdded(apps.filter { !it.isShortcut }, { app ->
+        installed.getOrPut(app.packageName) { runCatching { pm.getPackageInfo(app.packageName, 0).firstInstallTime }.getOrNull() }
+    }, System.currentTimeMillis())
+    val tiles = LibraryOrganizer.tiles(apps, categoryOf, { it.label }, organization, { context.getString(it.title) }, collator)
+    return buildMap {
+        if (suggestions.isNotEmpty()) put(LibraryCategory.SUGGESTIONS, suggestions)
+        if (recent.isNotEmpty()) put(LibraryCategory.RECENTLY_ADDED, recent)
+        tiles.forEach { (category, list) -> put(category, list) }
     }
 }
 

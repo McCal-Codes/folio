@@ -1123,6 +1123,7 @@ fun LauncherScreen(
                         onLaunch = onLaunch, onLaunchFrom = onLaunchFrom, onPinned = model::setPinned,
                         onTurnOnWork = { model.turnOnWork(it) },
                         onActions = { overlays.menu = it.id }, onWidget = { if (focusLock != null) lockNotice++ else { picker.slot = it; sheet = "widgetActions" } },
+                        onLibraryActions = { overlays.menu = it.id; overlays.libraryMenu = it.id },
                         onFolder = { overlays.folder = it },
                         onEmptyWidget = onEmptyLongPress,
                         onMove = { id, offset -> if (focusLock != null) lockNotice++ else model.move(id, offset) },
@@ -1150,7 +1151,7 @@ fun LauncherScreen(
                         AppLibrary(state, libraryQuery, { libraryQuery = it }, onLaunch, model::setPinned,
                             // Unfolded portrait: the Side Bar's status capsule sits in the top corner, so the library keeps
                             // the same side margin Home does instead of running underneath it.
-                            onActions = { overlays.menu = it.id }, modifier = Modifier.fillMaxSize()
+                            onActions = { overlays.menu = it.id; overlays.libraryMenu = it.id }, modifier = Modifier.fillMaxSize()
                                 // The page effect turns the whole page, so it goes outside the library's own layer:
                                 // that one pushes the library back as Home returns, and the two stack rather than fight.
                                 .pageEffect(pageEffect, nativePager, physicalPage)
@@ -2231,6 +2232,7 @@ fun LauncherScreen(
         appsById[overlays.panel]?.let { app ->
             AppPanel(app, onDismiss = { overlays.panel = null }, onOpen = { overlays.panel = null; onLaunchFrom(app, IconBounds.of(app.id)) })
         }
+        LaunchedEffect(overlays.menu) { if (overlays.menu == null) overlays.libraryMenu = null }
         appsById[overlays.menu]?.let { app ->
             val pinned = state.layout.indexOfShortcut(app.id) != null
             val packageName = app.packageName
@@ -2259,7 +2261,15 @@ fun LauncherScreen(
                 onDeleteApp = if (!app.isShortcut && canDelete(cameWithPhone(launcherActivity, app), app.isWork)) {{
                     overlays.menu = null; deleteApp(app) }} else null,
                 iconActions = if (!FeatureGate.ICON_ACTIONS.isOpen(launcherActivity) || SafeMode.active) emptyList()
-                    else iconActionMenuRows(state.iconActions[app.id]) { ref -> ActionRunner.run(launcherActivity, ref, ActionSource.ICON) })
+                    else iconActionMenuRows(state.iconActions[app.id]) { ref -> ActionRunner.run(launcherActivity, ref, ActionSource.ICON) },
+                categoryChoice = if (overlays.libraryMenu != app.id || app.isShortcut || !FeatureGate.LIBRARY_REVAMP.isOpen(launcherActivity)) null else {
+                    val builtIn = LibraryCategory.of(launcherActivity.packageManager, (app.iconFrom ?: app).component.packageName)
+                    val organization = state.libraryOrganization
+                    CategoryChoice(LibraryOrganizer.resolve(app.packageName, organization) { builtIn },
+                        LibraryOrganizer.choosable.map { it to (organization.prefs(it).name ?: stringResource(it.title)) }) { chosen ->
+                        model.setLibraryCategory(app.packageName, chosen, builtIn); overlays.menu = null
+                    }
+                })
         }
         appsById[overlays.removeApp]?.let { app ->
             val onHome = state.layout.indexOfShortcut(app.id) != null

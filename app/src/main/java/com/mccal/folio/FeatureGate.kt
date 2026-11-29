@@ -230,6 +230,14 @@ internal enum class FeatureGate(
     CC_TWO_PANE("ccTwoPane", closedSince = "2026-11-22", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
 
     /**
+     * The App Library revamp (McCal, 29 Nov 2026): categories you can change (Change Category in the app menu), a Recently Added
+     * tile, small categories folded into Other, and holding a tile's icon for the app menu. Supporters and Folio Dev try it in the
+     * 0.7.0 betas and everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut the App Library is drawn exactly as
+     * before and any saved arrangement ([LibraryOrganization]) is ignored, though kept.
+     */
+    LIBRARY_REVAMP("libraryRevamp", closedSince = "2026-11-29", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+
+    /**
      * Moving controls in Control Center: in edit mode, press and hold a control and drag it onto another to put it there, on the same
      * page (the first step toward the free grid in the Lab's control-center-options). Supporters and Folio Dev try it in the betas and
      * everyone gets it in 0.6.9: flip [OPEN_IN_0_6_9] to open it. While shut, edit mode only adds and removes, as before.
