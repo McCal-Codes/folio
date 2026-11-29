@@ -19,8 +19,10 @@ data class LibraryOrganization(
     val overrides: Map<String, LibraryCategory> = emptyMap(),
     val categories: Map<LibraryCategory, LibraryCategoryPrefs> = emptyMap(),
     val sort: LibrarySort = LibrarySort.MOST_APPS,
+    /** The locked Hidden tile, last, while some apps are hidden (Settings › Search & App Library). On by default. */
+    val hiddenTile: Boolean = true,
 ) {
-    val isDefault: Boolean get() = overrides.isEmpty() && categories.values.all { it.isDefault } && sort == LibrarySort.MOST_APPS
+    val isDefault: Boolean get() = overrides.isEmpty() && categories.values.all { it.isDefault } && sort == LibrarySort.MOST_APPS && hiddenTile
     fun prefs(category: LibraryCategory): LibraryCategoryPrefs = categories[category] ?: LibraryCategoryPrefs()
 }
 
@@ -35,7 +37,33 @@ internal object LibraryOrganizer {
     /** The categories an app can be moved to: every one but Suggestions and Recently Added, which are worked out. */
     val choosable: List<LibraryCategory> = LibraryCategory.entries.filter { !it.worked }
 
-    private val LibraryCategory.worked get() = this == LibraryCategory.SUGGESTIONS || this == LibraryCategory.RECENTLY_ADDED
+    private val LibraryCategory.worked get() = this == LibraryCategory.SUGGESTIONS || this == LibraryCategory.RECENTLY_ADDED || this == LibraryCategory.HIDDEN
+
+    /** Suggestions and Recently Added can be hidden but not renamed or moved; they always come first. */
+    fun renamable(category: LibraryCategory): Boolean = !category.worked
+    fun movable(category: LibraryCategory): Boolean = !category.worked && category != LibraryCategory.OTHER
+    fun hideable(category: LibraryCategory): Boolean = category != LibraryCategory.HIDDEN
+
+    /**
+     * The categories as the Categories page lists them: Suggestions and Recently Added, then the movable ones in Custom order
+     * (placed first by their place, the rest in Folio's order), then Other.
+     */
+    fun pageOrder(o: LibraryOrganization): List<LibraryCategory> =
+        listOf(LibraryCategory.SUGGESTIONS, LibraryCategory.RECENTLY_ADDED) +
+            choosable.filter(::movable).sortedWith(compareBy({ o.prefs(it).position ?: Int.MAX_VALUE }, { it.ordinal })) + LibraryCategory.OTHER
+
+    /** [category] moved [by] places among the movable ones, which puts the tiles in Custom order. */
+    fun moved(o: LibraryOrganization, category: LibraryCategory, by: Int): LibraryOrganization {
+        val order = pageOrder(o).filter(::movable).toMutableList()
+        val from = order.indexOf(category)
+        if (from < 0) return o
+        val to = (from + by).coerceIn(0, order.lastIndex)
+        order.add(to, order.removeAt(from))
+        return withOrder(o, order)
+    }
+
+    /** Reset: Folio's categories, names, places and sort again; the Hidden tile switch is a setting of its own and stays. */
+    fun reset(o: LibraryOrganization): LibraryOrganization = LibraryOrganization(hiddenTile = o.hiddenTile)
 
     /** An app's category: the person's choice first, then the one Folio worked out. */
     fun resolve(packageName: String, organization: LibraryOrganization, builtIn: (String) -> LibraryCategory): LibraryCategory =
@@ -126,6 +154,7 @@ internal object LibraryOrganizer {
             cats.forEach { (c, p) -> put(c.name, JSONObject().apply { p.name?.let { put("name", it) }; if (p.hidden) put("hidden", true); p.position?.let { put("position", it) } }) }
         })
         if (o.sort != LibrarySort.MOST_APPS) put("sort", o.sort.name)
+        if (!o.hiddenTile) put("hiddenTile", false)
     }
 
     fun fromJson(j: JSONObject?): LibraryOrganization {
@@ -134,13 +163,15 @@ internal object LibraryOrganizer {
         val overrides = j.optJSONObject("overrides")?.let { o -> o.keys().asSequence().mapNotNull { pkg ->
             category(o.optString(pkg))?.takeIf { pkg.isNotBlank() }?.let { pkg to it } }.toMap() }.orEmpty()
         val categories = j.optJSONObject("categories")?.let { o -> o.keys().asSequence().mapNotNull { key ->
-            val c = category(key) ?: return@mapNotNull null
+            // Suggestions and Recently Added keep a hidden flag; nothing else of theirs is read.
+            val c = category(key) ?: LibraryCategory.entries.firstOrNull { it.name == key && it.worked && hideable(it) } ?: return@mapNotNull null
             val p = o.optJSONObject(key) ?: return@mapNotNull null
             LibraryCategoryPrefs(name = p.optString("name").trim().take(MAX_NAME).takeIf { p.has("name") && it.isNotBlank() },
                 hidden = p.optBoolean("hidden", false), position = if (p.has("position")) p.optInt("position").coerceAtLeast(0) else null)
                 .takeUnless { it.isDefault }?.let { c to it }
         }.toMap() }.orEmpty()
         val sort = LibrarySort.entries.firstOrNull { it.name == j.optString("sort") } ?: LibrarySort.MOST_APPS
-        return LibraryOrganization(overrides, categories, sort)
+        val kept = categories.mapValues { (c, p) -> if (c.worked) LibraryCategoryPrefs(hidden = p.hidden) else p }.filterValues { !it.isDefault }
+        return LibraryOrganization(overrides, kept, sort, hiddenTile = j.optBoolean("hiddenTile", true))
     }
 }

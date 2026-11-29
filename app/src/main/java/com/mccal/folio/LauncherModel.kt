@@ -1655,7 +1655,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     internal fun setLibraryCategoryHidden(category: LibraryCategory, hidden: Boolean) = updateLibrary { LibraryOrganizer.withHidden(it, category, hidden) }
     internal fun setLibraryCategoryOrder(ordered: List<LibraryCategory>) = updateLibrary { LibraryOrganizer.withOrder(it, ordered) }
     internal fun setLibrarySort(sort: LibrarySort) = updateLibrary { it.copy(sort = sort) }
-    internal fun resetLibraryOrganization() = updateLibrary { LibraryOrganization() }
+    internal fun resetLibraryOrganization() = updateLibrary { LibraryOrganizer.reset(it) }
+    internal fun moveLibraryCategory(category: LibraryCategory, by: Int) = updateLibrary { LibraryOrganizer.moved(it, category, by) }
+    internal fun setLibraryHiddenTile(on: Boolean) = updateLibrary { it.copy(hiddenTile = on) }
     private fun updateLibrary(change: (LibraryOrganization) -> LibraryOrganization) =
         updateSettings(soon = false) { it.copy(libraryOrganization = change(it.libraryOrganization)) }
     /** Renames one app everywhere it appears; a blank name puts the name Android reports back. */

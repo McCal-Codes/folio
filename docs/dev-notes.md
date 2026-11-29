@@ -15,6 +15,11 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - Two panes unfolded: open the App Library on the unfolded screen. Categories sit on the left half and A to Z on the right, split on the fold; each side scrolls on its own and keeps its place when you fold and unfold.
 - Search results unfolded: type a few letters. Results fill two columns split on the fold, each with its category in grey under the name. Move an app with Change Category and its result shows the new category.
 - Web search buttons: type something; the Google and other choices under it are Folio's own rounded buttons and open the same searches.
+- Categories page: Settings › Search & App Library › Categories. Rename one (an empty name brings Folio's back), hide one, move one with the arrows (the sort switches to Custom Order), pick A to Z, then Reset Categories and confirm. Check the App Library after each. At the largest font size nothing on the page is cut.
+- Hidden tile: hide an app (hold it, More, Hide from App Library). A Hidden tile with a lock and a 1 sits last. Tap it: the phone asks for your fingerprint or PIN, then the hidden app shows in a card; hold it for Show in App Library. Fold or leave Folio and it locks again. The app is not in Suggestions, Recently Added, A to Z or search.
+- Hidden tile switch: Settings › Search & App Library › Show Hidden in the App Library off removes the tile.
+- Letter index in right-to-left: switch the phone to Arabic or Hebrew; the index sits on the left edge and the list keeps clear of it.
+- Known limit: holding a category's title or small cluster does nothing new yet (Rename and Hide are on the Categories page).
 - Known limit: apps inside an open App Library category cannot be dragged to Home; Add to Home in their menu does it.
 - Known limit: restoring a Layout Backup that carries an App Library arrangement replaces the one on the phone, and Undo Restore does not bring the old one back.
 - Small categories: a category with one or two apps should show inside Other instead of as its own tile, unless you moved an app into it.

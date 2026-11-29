@@ -31,6 +31,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,11 +42,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * App Library categories, from the category apps declare plus simple package hints. Suggestions and Recently Added are worked out
- * from what was opened and installed, never looked up or chosen ([LibraryOrganizer.choosable]).
+ * App Library categories, from the category apps declare plus simple package hints. Suggestions, Recently Added and Hidden (the locked
+ * tile of hidden apps) are worked out from what was opened, installed and hidden, never looked up or chosen ([LibraryOrganizer.choosable]).
  */
 enum class LibraryCategory(@androidx.annotation.StringRes val title: Int) {
-    SUGGESTIONS(R.string.suggestions), RECENTLY_ADDED(R.string.recently_added), SOCIAL(R.string.social), PRODUCTIVITY(R.string.productivity_finance), CREATIVITY(R.string.photo_video),
+    SUGGESTIONS(R.string.suggestions), RECENTLY_ADDED(R.string.recently_added), HIDDEN(R.string.hidden_apps_title), SOCIAL(R.string.social), PRODUCTIVITY(R.string.productivity_finance), CREATIVITY(R.string.photo_video),
     ENTERTAINMENT(R.string.entertainment), GAMES(R.string.games), INFO(R.string.information_reading), TRAVEL(R.string.travel_maps),
     SHOPPING(R.string.shopping_food), UTILITIES(R.string.utilities), OTHER(R.string.other);
 
@@ -167,6 +171,40 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
         Text(title, color = labelColor, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             lineHeight = (FolioType.GROUP_LABEL * 1.25f).sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = FolioSpace.SNUG.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen)
                 .heightIn(min = FolioTouch.MIN.dp).wrapContentHeight(Alignment.CenterVertically))
+    }
+}
+
+/**
+ * The locked Hidden tile ([FeatureGate.LIBRARY_REVAMP]), drawn like a category tile but with a lock and the count, never the hidden
+ * apps' icons. Tapping it asks for the phone's lock, as Settings' Hidden Apps row does; the caller opens the apps after that.
+ */
+@Composable
+internal fun HiddenTile(count: Int, modifier: Modifier, labelColor: Color, onPlaced: ((androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null, onUnlock: () -> Unit) {
+    val title = stringResource(R.string.hidden_apps_title)
+    val spoken = stringResource(R.string.library_hidden_tile, count)
+    val surface = if (LocalSolidGlass.current) FolioColors.SurfaceCard else FolioGlass.raised
+    Column(modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onUnlock)
+        // One control for a screen reader: "Hidden Apps, locked, 3", a button.
+        .clearAndSetSemantics {
+            contentDescription = spoken; role = androidx.compose.ui.semantics.Role.Button
+            onClick { onUnlock(); true }
+        }.testTag("library-hidden-tile"),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).then(if (onPlaced != null) Modifier.onGloballyPositioned(onPlaced) else Modifier)
+            .clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(surface).border(FolioGlass.edge, RoundedCornerShape(FolioRadius.PANEL.dp)),
+            contentAlignment = Alignment.Center) {
+            // The lock follows the tile's size, so it reads the same on the cover and unfolded.
+            val lock = maxWidth * .3f
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Lock, null, tint = Color.White.copy(alpha = .9f),
+                    modifier = Modifier.size(lock))
+                Text(count.toString(), color = Color.White.copy(alpha = .9f), fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = FolioSpace.SNUG.dp))
+            }
+        }
+        Text(title, color = labelColor, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            lineHeight = (FolioType.GROUP_LABEL * 1.25f).sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(top = FolioSpace.SNUG.dp).heightIn(min = FolioTouch.MIN.dp).wrapContentHeight(Alignment.CenterVertically))
     }
 }
 

@@ -103,7 +103,7 @@ internal class SettingsScroll(private var page: CustomizationPage, offset: Int) 
     }
 }
 
-internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS, GESTURES, FOLD, BACKUP, HELP, SIDE_KEY, LOCK, CREDITS, TWEAKS, TWEAK, MARKET, ADVANCED, NOTIFICATIONS, SEARCH, TODAY, ISLAND, PERMISSIONS, FOCUS, FOCUS_MODE, THEMES, COMING_SOON, TWEAK_LIBRARY, SOFTWARE_UPDATE, LIBRARY_TWEAK, ISLAND_APPS, ISLAND_ADVANCED, SUPPORTER, SUPPORTERS, GENERAL, SUPPORT, FOLD_TWEAK, ACCESSIBILITY, SYSTEM_BRIDGE, WHAT_TO_TEST, DEVELOPER, SCREENSHOT_SWAP, STORAGE, ICON_ACTIONS, TIPS;
+internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS, GESTURES, FOLD, BACKUP, HELP, SIDE_KEY, LOCK, CREDITS, TWEAKS, TWEAK, MARKET, ADVANCED, NOTIFICATIONS, SEARCH, TODAY, ISLAND, PERMISSIONS, FOCUS, FOCUS_MODE, THEMES, COMING_SOON, TWEAK_LIBRARY, SOFTWARE_UPDATE, LIBRARY_TWEAK, ISLAND_APPS, ISLAND_ADVANCED, SUPPORTER, SUPPORTERS, GENERAL, SUPPORT, FOLD_TWEAK, ACCESSIBILITY, SYSTEM_BRIDGE, WHAT_TO_TEST, DEVELOPER, SCREENSHOT_SWAP, STORAGE, ICON_ACTIONS, TIPS, LIBRARY_CATEGORIES;
 
     /** The page Back returns to: the nav bar button and the system Back gesture both use it. */
     val parent: CustomizationPage get() = when (this) {
@@ -118,6 +118,7 @@ internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS
         SYSTEM_BRIDGE, SCREENSHOT_SWAP -> ADVANCED
         WHAT_TO_TEST -> HELP
         ICON_ACTIONS -> GESTURES
+        LIBRARY_CATEGORIES -> SEARCH
         DEVELOPER -> ADVANCED
         MARKET -> TWEAKS // where tweaks come from
         THEMES -> WALLPAPER // a theme is a look: wallpaper, accent and icons together
@@ -136,6 +137,7 @@ internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS
         STATUS -> R.string.icons_side_bar
         GESTURES -> R.string.gestures_actions
         ICON_ACTIONS -> R.string.icon_actions_title
+        LIBRARY_CATEGORIES -> R.string.library_categories
         FOLD -> R.string.fold_displays
         BACKUP -> R.string.backup
         STORAGE -> R.string.storage
@@ -580,6 +582,11 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         SettingsSwitch(stringResource(R.string.group_apps_into_categories), state.libraryCategories, model::setLibraryCategories, "library-categories-switch")
                         if (state.profiles.any { it.isWork }) SettingsSwitch(stringResource(R.string.work_apps), state.libraryWork, model::setLibraryWork, "library-work-switch")
                         HiddenAppsRow(state, model)
+                        // The App Library revamp ([FeatureGate.LIBRARY_REVAMP]): the Categories page and the locked Hidden tile.
+                        if (state.libraryCategories && rememberGateOpen(FeatureGate.LIBRARY_REVAMP)) {
+                            IosNavRow(stringResource(R.string.library_categories), null, { onPage(CustomizationPage.LIBRARY_CATEGORIES) }, "library-categories-row")
+                            SettingsSwitch(stringResource(R.string.library_show_hidden_tile), state.libraryOrganization.hiddenTile, model::setLibraryHiddenTile, "library-hidden-tile-switch")
+                        }
                         SettingsSwitch(stringResource(R.string.add_new_apps_to_home_screen), state.addNewAppsToHome, model::setAddNewAppsToHome, "add-new-apps-switch")
                         CardNote(stringResource(R.string.off_new_downloads_go_to_the_app_library))
                     }
@@ -1154,6 +1161,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 // The model's apps, not the sheet's state: Home's state is disguised while Screenshot Mode is on.
                 CustomizationPage.SCREENSHOT_SWAP -> ScreenshotSwapPage(model.state.collectAsStateWithLifecycle().value.apps)
                 // The real apps for the same reason: in Screenshot Mode the editor should name the apps it changes.
+                CustomizationPage.LIBRARY_CATEGORIES -> LibraryCategoriesPage(state.libraryOrganization, model)
                 CustomizationPage.ICON_ACTIONS -> IconActionsSettingsPage(model.state.collectAsStateWithLifecycle().value.apps, state.iconActions, model::setIconActions, model::setAllIconActions)
                 CustomizationPage.DEVELOPER -> DeveloperPage(onShowBuild = { onClose(); DevBuild.reopen.intValue++ }, onClose = onClose)
                 CustomizationPage.PERMISSIONS -> PermissionsPage(isDefaultHome, onMakeDefault, onShadeSetup)
@@ -3069,6 +3077,26 @@ private class DuetHome(val layer: androidx.compose.ui.graphics.layer.GraphicsLay
  * Hidden apps, like iOS: kept out of the App Library, and listed here only after unlocking with a fingerprint, face or
  * the phone's PIN (straight away on a phone with no screen lock, where there's nothing to ask).
  */
+/**
+ * Asks for the phone's lock (fingerprint, face or the screen lock) before hidden apps are shown, here and on the App Library's Hidden tile.
+ * A phone with no screen lock at all has nothing to ask, so it opens, as it always has.
+ */
+internal fun unlockHiddenApps(context: android.content.Context, onUnlocked: () -> Unit) {
+    val authenticators = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+        android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    runCatching {
+        android.hardware.biometrics.BiometricPrompt.Builder(context).setTitle(context.getString(R.string.hidden_apps_title))
+            .setSubtitle(context.getString(R.string.unlock_to_see_the_apps_you_ve_hidden)).setAllowedAuthenticators(authenticators).build()
+            .authenticate(android.os.CancellationSignal(), context.mainExecutor,
+                object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) { onUnlocked() }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        if (errorCode == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL) onUnlocked()
+                    }
+                })
+    }
+}
+
 @Composable private fun HiddenAppsRow(state: LauncherState, model: LauncherModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val hidden = state.apps.filter { it.id in state.hiddenApps }.sortedBy { it.label.lowercase() }
@@ -3078,21 +3106,7 @@ private class DuetHome(val layer: androidx.compose.ui.graphics.layer.GraphicsLay
     androidx.compose.runtime.LaunchedEffect(recording) { if (recording) unlocked = false }
     if (hidden.isEmpty() || recording) return
     if (!unlocked) {
-        IosActionRow(stringResource(R.string.hidden_apps_count, hidden.size), "hidden-apps") {
-            val authenticators = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            runCatching {
-                android.hardware.biometrics.BiometricPrompt.Builder(context).setTitle(context.getString(R.string.hidden_apps_title))
-                    .setSubtitle(context.getString(R.string.unlock_to_see_the_apps_you_ve_hidden)).setAllowedAuthenticators(authenticators).build()
-                    .authenticate(android.os.CancellationSignal(), context.mainExecutor,
-                        object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
-                            override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) { unlocked = true }
-                            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                                if (errorCode == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL) unlocked = true
-                            }
-                        })
-            }
-        }
+        IosActionRow(stringResource(R.string.hidden_apps_count, hidden.size), "hidden-apps") { unlockHiddenApps(context) { unlocked = true } }
         return
     }
     Text(stringResource(R.string.hidden_apps), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = FolioSpace.SNUG.dp))

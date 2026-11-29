@@ -1,5 +1,16 @@
 package com.mccal.folio
 
+/**
+ * The apps the App Library lists anywhere (tiles, Suggestions, Recently Added, A to Z, its index and search): those [keep] accepts,
+ * without the hidden ones unless Home apps are being chosen ([editing]). The Hidden tile is the only place hidden apps show.
+ */
+internal fun libraryApps(apps: List<AppEntry>, hidden: Set<String>, editing: Boolean, keep: (AppEntry) -> Boolean): List<AppEntry> =
+    apps.filter { keep(it) && (editing || it.id !in hidden) }
+
+/** The apps behind the locked Hidden tile: the hidden ones [keep] accepts (this profile's). */
+internal fun hiddenLibraryApps(apps: List<AppEntry>, hidden: Set<String>, keep: (AppEntry) -> Boolean): List<AppEntry> =
+    apps.filter { it.id in hidden && keep(it) }
+
 /** One mark on the A to Z index: a letter that jumps to its section, or a dot standing for the letters between two shown ones. */
 internal sealed interface IndexMark {
     data class Letter(val text: String, val section: Int) : IndexMark

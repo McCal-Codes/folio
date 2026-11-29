@@ -119,4 +119,47 @@ class LibraryOrganizerTest {
         val saved = LayoutLoadTest().schema8Fixture().put(LIBRARY_ORGANIZATION_KEY, LibraryOrganizer.toJson(o))
         assertEquals(o, decodeLauncherState(saved.toString(), legacyRaw = null).libraryOrganization)
     }
+
+    @Test fun `the Categories page lists Suggestions and Recently Added first, Other last, and moving switches to Custom order`() {
+        val order = LibraryOrganizer.pageOrder(LibraryOrganization())
+        assertEquals(listOf(SUGGESTIONS, RECENTLY_ADDED), order.take(2))
+        assertEquals(OTHER, order.last())
+        assertFalse(HIDDEN in order)
+        val moved = LibraryOrganizer.moved(LibraryOrganization(), GAMES, -1)
+        assertEquals(LibrarySort.CUSTOM, moved.sort)
+        val movable = LibraryOrganizer.pageOrder(moved).filter(LibraryOrganizer::movable)
+        assertEquals(GAMES, movable[movable.indexOf(ENTERTAINMENT) - 1])
+        assertEquals(movable, LibraryOrganizer.pageOrder(LibraryOrganizer.moved(moved, OTHER, -3)).filter(LibraryOrganizer::movable))
+        assertFalse(LibraryOrganizer.movable(OTHER) || LibraryOrganizer.movable(SUGGESTIONS))
+        assertFalse(LibraryOrganizer.renamable(RECENTLY_ADDED))
+        assertTrue(LibraryOrganizer.renamable(OTHER))
+        assertFalse(HIDDEN in LibraryOrganizer.choosable)
+    }
+
+    @Test fun `reset keeps the Hidden tile switch, and both it and a hidden Suggestions are saved`() {
+        val o = LibraryOrganizer.withHidden(LibraryOrganization(sort = LibrarySort.A_TO_Z, hiddenTile = false), SUGGESTIONS, true)
+        assertFalse(o.isDefault)
+        assertEquals(o, LibraryOrganizer.fromJson(JSONObject(LibraryOrganizer.toJson(o).toString())))
+        assertEquals(LibraryOrganization(hiddenTile = false), LibraryOrganizer.reset(o))
+        assertTrue(LibraryOrganizer.reset(LibraryOrganization(sort = LibrarySort.A_TO_Z)).isDefault)
+        // A name saved for Suggestions by hand is not read; only its hidden flag is.
+        val odd = JSONObject("""{"categories":{"SUGGESTIONS":{"name":"Mine","hidden":true},"HIDDEN":{"hidden":true}}}""")
+        assertEquals(mapOf(SUGGESTIONS to LibraryCategoryPrefs(hidden = true)), LibraryOrganizer.fromJson(odd).categories)
+    }
+
+    @Test fun `hidden apps stay out of everything the library lists, and only the Hidden tile has them`() {
+        val icon = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        val shown = AppEntry("com.a/.A", "Alpha", icon)
+        val secret = AppEntry("com.b/.B", "Bravo", icon)
+        val all = listOf(shown, secret)
+        val listed = libraryApps(all, setOf(secret.id), editing = false) { true }
+        assertEquals(listOf(shown), listed)
+        // Suggestions, Recently Added, the tiles, A to Z, the index and search are all built from that list.
+        assertEquals(listOf(shown), LibraryOrganizer.recentlyAdded(listed, { 1L }, 2L))
+        assertEquals(listOf("A" to 0), LibraryOrganizer.indexSections(listed.map { it.label }))
+        assertEquals(listOf(shown), LibraryOrganizer.tiles(listed, { OTHER }, { it.label }, LibraryOrganization(), { it.name }).single().second)
+        assertEquals(all, libraryApps(all, setOf(secret.id), editing = true) { true })
+        assertEquals(listOf(secret), hiddenLibraryApps(all, setOf(secret.id)) { true })
+        assertTrue(hiddenLibraryApps(all, setOf(secret.id)) { it != secret }.isEmpty())
+    }
 }

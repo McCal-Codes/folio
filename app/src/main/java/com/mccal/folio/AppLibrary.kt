@@ -101,6 +101,8 @@ internal fun AppLibrary(
     DisposableEffect(lifecycle, editing) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && !editing && latestQuery.isNotEmpty()) onQuery("")
+            // The Hidden tile locks again whenever Folio leaves the screen.
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && kept.category == LibraryCategory.HIDDEN) kept.category = null
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
@@ -110,8 +112,16 @@ internal fun AppLibrary(
         val text = query.trim()
         // At a start Home's apps come first; the library waits for all of them rather than show a part as everything.
         // A renamed app answers to both names here, the same as in Spotlight.
-        (if (state.loading) emptyList() else state.apps).filter { (if (workSwitch) (it.kind == ProfileKind.WORK) == showWork else !(hasWork && it.kind == ProfileKind.WORK)) &&
-            appMatches(it, text) && (editing || it.id !in state.hiddenApps) }
+        libraryApps(if (state.loading) emptyList() else state.apps, state.hiddenApps, editing) {
+            (if (workSwitch) (it.kind == ProfileKind.WORK) == showWork else !(hasWork && it.kind == ProfileKind.WORK)) && appMatches(it, text)
+        }
+    }
+    // The locked Hidden tile's apps ([FeatureGate.LIBRARY_REVAMP]): this profile's hidden apps, only after the phone's lock opens them.
+    // None while Folio is being recorded or shared (Private While Recording), as in Settings.
+    val recording by PrivateRecording.on.collectAsStateWithLifecycle()
+    val hiddenList = remember(state.apps, state.loading, showWork, workSwitch, hasWork, state.hiddenApps, editing, recording) {
+        if (editing || recording || state.loading) emptyList()
+        else hiddenLibraryApps(state.apps, state.hiddenApps) { if (workSwitch) (it.kind == ProfileKind.WORK) == showWork else !(hasWork && it.kind == ProfileKind.WORK) }
     }
     // iOS-style App Library: category tiles while browsing; the A–Z list for search, hidden and editing.
     var openCategory by kept::category
@@ -139,14 +149,16 @@ internal fun AppLibrary(
     val cancel: () -> Unit = { onQuery(""); focusManager.clearFocus(); keyboard?.hide() }
     androidx.activity.compose.BackHandler(enabled = showCancel) { cancel() }
     val cleared by SuggestionsHistory.generation.collectAsStateWithLifecycle()
-    val categorized by produceState(emptyMap<LibraryCategory, List<AppEntry>>(), visibleApps, browsing, cleared, revamp, organization) {
+    LaunchedEffect(recording, hiddenList.isEmpty()) { if ((recording || hiddenList.isEmpty()) && kept.category == LibraryCategory.HIDDEN) kept.category = null }
+    val showHiddenTile = revamp && organization.hiddenTile && hiddenList.isNotEmpty()
+    val categorized by produceState(emptyMap<LibraryCategory, List<AppEntry>>(), visibleApps, browsing, cleared, revamp, organization, showHiddenTile, hiddenList) {
         if (!browsing) return@produceState
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val pm = context.packageManager
             val byId = visibleApps.associateBy { it.id }
             val suggestions = RecentApps.load(context).mapNotNull(byId::get).take(8)
             val collator = java.text.Collator.getInstance()
-            if (revamp) return@withContext organizedTiles(context, visibleApps, suggestions, organization, collator)
+            if (revamp) return@withContext organizedTiles(context, visibleApps, suggestions, organization, collator, if (showHiddenTile) hiddenList else emptyList())
             val grouped = visibleApps.groupBy { LibraryCategory.of(pm, (it.iconFrom ?: it).component.packageName) }
                 .mapValues { (_, apps) -> apps.sortedWith(compareBy(collator) { it.label }) }
             buildMap {
@@ -268,7 +280,8 @@ internal fun AppLibrary(
                 items(categorized.entries.toList().chunked(columns), key = { row -> "cat-" + row.first().key.name }) { row ->
                     Row(Modifier.fillMaxWidth().padding(bottom = FolioSpace.COMFY.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp)) {
                         row.forEach { (cat, apps) ->
-                            CategoryCard(organization.prefs(cat).name ?: stringResource(cat.title), apps, Modifier.weight(1f), labelColor = ink, onLaunch = { onLaunchFrom(it, null) },
+                            if (cat == LibraryCategory.HIDDEN) HiddenTile(apps.size, Modifier.weight(1f), ink, onPlaced = { tilePlaces[cat] = it }) { unlockHiddenApps(context) { openCategory = LibraryCategory.HIDDEN } }
+                            else CategoryCard(organization.prefs(cat).name ?: stringResource(cat.title), apps, Modifier.weight(1f), labelColor = ink, onLaunch = { onLaunchFrom(it, null) },
                                 onActions = if (revamp) onActions else null, drag = drag, page = page,
                                 onPlaced = if (revamp) {{ tilePlaces[cat] = it }} else null) { openCategory = cat }
                         }
@@ -384,17 +397,16 @@ private fun LibraryAppRow(app: AppEntry, isPinned: Boolean, editing: Boolean, dr
 }
 
 /**
- * An A to Z list with its letter index down the outer edge (the right, which is the start edge in right-to-left). The list keeps the
+ * An A to Z list with its letter index down its end edge (the right, or the left in right-to-left). The list keeps the
  * index's width clear, so no row runs under it. [content] adds the rows and says where each section's heading is.
  */
 @Composable
 private fun IndexedList(state: androidx.compose.foundation.lazy.LazyListState, sections: List<String>, starts: List<Int>, ink: Color, modifier: Modifier,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    // The end edge: the right, and the left in right-to-left, where the Row puts it by itself.
     Row(modifier) {
-        if (rtl) LetterIndex(sections, starts, state, ink)
         LazyColumn(Modifier.weight(1f).fillMaxHeight().edgeFade(state), state = state, contentPadding = PaddingValues(bottom = 12.dp), content = content)
-        if (!rtl) LetterIndex(sections, starts, state, ink)
+        LetterIndex(sections, starts, state, ink)
     }
 }
 
@@ -451,7 +463,9 @@ private fun LetterIndex(sections: List<String>, starts: List<Int>, state: androi
  * arranges them. Reads install times and categories from the package manager, so call it off the main thread.
  */
 private fun organizedTiles(context: android.content.Context, apps: List<AppEntry>, suggestions: List<AppEntry>, organization: LibraryOrganization,
-    collator: java.text.Collator): Map<LibraryCategory, List<AppEntry>> {
+    collator: java.text.Collator,
+    /** The hidden apps for the locked Hidden tile, last; empty for no tile. They are never in [apps], so nowhere else in the library. */
+    hidden: List<AppEntry> = emptyList()): Map<LibraryCategory, List<AppEntry>> {
     val pm = context.packageManager
     val builtIn = { pkg: String -> LibraryCategory.of(pm, pkg) }
     // A swapped app (Screenshot Mode) sits where its stand-in would; a choice the person made is kept by the real app's package.
@@ -464,9 +478,10 @@ private fun organizedTiles(context: android.content.Context, apps: List<AppEntry
     }, System.currentTimeMillis())
     val tiles = LibraryOrganizer.tiles(apps, categoryOf, { it.label }, organization, { context.getString(it.title) }, collator)
     return buildMap {
-        if (suggestions.isNotEmpty()) put(LibraryCategory.SUGGESTIONS, suggestions)
-        if (recent.isNotEmpty()) put(LibraryCategory.RECENTLY_ADDED, recent)
+        if (suggestions.isNotEmpty() && !organization.prefs(LibraryCategory.SUGGESTIONS).hidden) put(LibraryCategory.SUGGESTIONS, suggestions)
+        if (recent.isNotEmpty() && !organization.prefs(LibraryCategory.RECENTLY_ADDED).hidden) put(LibraryCategory.RECENTLY_ADDED, recent)
         tiles.forEach { (category, list) -> put(category, list) }
+        if (hidden.isNotEmpty()) put(LibraryCategory.HIDDEN, hidden.sortedWith(compareBy(collator) { it.label }))
     }
 }
 
