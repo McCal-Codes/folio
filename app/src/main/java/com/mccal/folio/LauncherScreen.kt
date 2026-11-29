@@ -270,9 +270,11 @@ fun LauncherScreen(
     // The real page Home was on when the overview opened, kept on the same page as it moves; Done goes back to it.
     var overviewReal by remember { mutableIntStateOf(0) }
     // Long-press on empty Home starts jiggle mode (iPhone); a second long-press opens the Home options.
+    // Counts each time the Edit menu is asked to open, so a request while it is still closing opens it again.
+    var editMenuOpens by remember { mutableIntStateOf(0) }
     val onEmptyLongPress: (Int) -> Unit = { index ->
         if (focusLock?.mode != null) { haptic.perform(FolioHaptic.Refuse); lockNotice++ }
-        else if (homeEdit.active) overlays.emptyCell = index
+        else if (homeEdit.active) { overlays.emptyCell = index; editMenuOpens++ }
         else { homeEdit.lastEmptyIndex = index; haptic.perform(FolioHaptic.PickedUp); homeEdit.start() }
     }
     val homePages = state.homePages
@@ -1525,6 +1527,7 @@ fun LauncherScreen(
                     val editPill: @Composable () -> Unit = {
                         JigglePill(stringResource(R.string.edit), modifier = Modifier.onGloballyPositioned { editPillBounds = it.boundsInWindow().roundToIntRect() }) {
                             overlays.emptyCell = homeEdit.lastEmptyIndex?.takeIf { homeCellPage(it) == editPage } ?: homeCellIndex(editPage, 0)
+                            editMenuOpens++
                         }
                     }
                     val stepPills: @Composable () -> Unit = {
@@ -2296,7 +2299,7 @@ fun LauncherScreen(
             onTint = { model.setIconTintFromWallpaper(false); model.setIconStyle(IconStyle.TINTED, it) },
             onDone = { customizeHome = false })
         overlays.emptyCell?.let { index ->
-            HomeEditMenu(anchor = editPillBounds.takeIf { homeEdit.active }, onDismiss = { overlays.emptyCell = null },
+            HomeEditMenu(anchor = editPillBounds.takeIf { homeEdit.active }, onDismiss = { overlays.emptyCell = null }, openRequests = editMenuOpens,
                 onWidgets = {
                     picker.targetIndex = index; picker.exactTarget = true; picker.slot = model.nextWidgetSlot(); picker.packageName = null; picker.profileSerial = null
                     sheet = "widgets"

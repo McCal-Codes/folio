@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.launch
 
 /**
  * Handles Back on the ComponentDialog which owns a Material modal sheet. A regular Compose
@@ -71,18 +72,34 @@ internal fun ModalDialogBackHandler(enabled: Boolean = true, onBack: () -> Unit)
  */
 @Composable
 internal fun HomeEditMenu(anchor: androidx.compose.ui.unit.IntRect?, onDismiss: () -> Unit, onWidgets: () -> Unit, onWallpaper: () -> Unit, onPhoto: () -> Unit,
-    onLook: () -> Unit, onCustomize: () -> Unit, onPageOverview: () -> Unit, onAddPage: (() -> Unit)?, onRemovePage: (() -> Unit)?) {
+    onLook: () -> Unit, onCustomize: () -> Unit, onPageOverview: () -> Unit, onAddPage: (() -> Unit)?, onRemovePage: (() -> Unit)?,
+    /** Rises each time Edit is tapped; a tap while the menu is closing opens it again from where it is. */
+    openRequests: Int = 0) {
     val density = LocalDensity.current
     val margin = with(density) { 12.dp.roundToPx() }
     val reduceMotion = LocalReduceMotion.current
-    val appear = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, FolioMotion.spring(FolioMotion.Quick)) }
+    val scope = rememberCoroutineScope()
+    val exit = remember { SurfaceExit() }
+    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+    // Opens out of the Edit button; with Reduce Motion it only fades in, and it closes the same way back in (a fade).
+    val openSpec = if (reduceMotion) androidx.compose.animation.core.tween(FolioMotion.FADE_MS) else FolioMotion.spring<Float>(FolioMotion.Quick)
+    LaunchedEffect(Unit) { appear.animateTo(1f, openSpec) }
+    /** Back, a tap outside and a chosen row all close the menu back into the button; [onDismiss] runs once it is gone. */
+    val close: () -> Unit = { if (exit.leave()) scope.launch { appear.exit(exitSpec(reduceMotion), onDismiss) } }
+    val opensAtStart = remember { openRequests }
+    LaunchedEffect(openRequests) { if (openRequests != opensAtStart && exit.reopen()) appear.animateTo(1f, openSpec) }
+    // The display's top rate while it opens or closes (Home's window here, the popup's own below).
+    RequestFastFrames(appear.isRunning)
+    // Leaving edit mode as a row is chosen takes the anchor away; the closing menu stays where it opened instead of jumping.
+    val held = remember { arrayOfNulls<androidx.compose.ui.unit.IntRect>(1) }
+    if (!exit.leaving || held[0] == null) held[0] = anchor
+    val shownAnchor = held[0]
     var alignEnd by remember { mutableStateOf(false) }
-    val position = remember(anchor, margin) {
+    val position = remember(shownAnchor, margin) {
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
                 layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): IntOffset {
-                val a = anchor ?: androidx.compose.ui.unit.IntRect(windowSize.width / 2, margin * 4, windowSize.width / 2, margin * 4)
+                val a = shownAnchor ?: androidx.compose.ui.unit.IntRect(windowSize.width / 2, margin * 4, windowSize.width / 2, margin * 4)
                 // Line the menu up with the Edit button's leading edge, or its trailing edge when that keeps it on screen.
                 val fromStart = a.left
                 val fromEnd = a.right - popupContentSize.width
@@ -97,16 +114,20 @@ internal fun HomeEditMenu(anchor: androidx.compose.ui.unit.IntRect?, onDismiss: 
             }
         }
     }
-    androidx.compose.ui.window.Popup(popupPositionProvider = position, onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+    // While it closes the popup gives up focus, so a tap beside it (Edit again, an icon) reaches Home at once.
+    androidx.compose.ui.window.Popup(popupPositionProvider = position, onDismissRequest = close,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = !exit.leaving)) {
+        RequestFastFrames(appear.isRunning)
         Column(Modifier.width(250.dp)
             .graphicsLayer {
-                val g = appear.value; alpha = g.coerceIn(0f, 1f); scaleX = .7f + .3f * g; scaleY = scaleX
+                val g = appear.value; alpha = g.coerceIn(0f, 1f)
+                if (!reduceMotion) { scaleX = .7f + .3f * g; scaleY = scaleX }
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (alignEnd) 1f else 0f, 0f)
             }
             .shadow(18.dp, RoundedCornerShape(FolioRadius.FLOATING.dp)).clip(RoundedCornerShape(FolioRadius.FLOATING.dp)).background(FolioColors.PopoverSurface.copy(alpha = .97f))
             .border(FolioGlass.edge, RoundedCornerShape(18.dp)).testTag("home-edit-menu")) {
-            fun act(action: () -> Unit) = { onDismiss(); action() }
+            // The action runs at once and the menu closes behind it; a row tapped while it is already leaving does nothing.
+            fun act(action: () -> Unit) = { if (!exit.leaving) { action(); close() } }
             Box(Modifier.testTag("empty-space-widgets")) { MenuRow(stringResource(R.string.add_widget_2), Icons.Rounded.Widgets, onClick = act(onWidgets)) }
             MenuDivider()
             Box(Modifier.testTag("empty-space-look")) { MenuRow(stringResource(R.string.customize), Icons.Rounded.Palette, onClick = act(onLook)) }

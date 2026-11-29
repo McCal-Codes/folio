@@ -17,3 +17,5 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - Reduce Motion: turn it on in Settings. The Photos widget should switch photos with no fade and show no play button, and the widget menu should fade in and out without growing.
 - Large text: set the phone's font size to the largest. Check the widget menu, its Size and More levels, and Photos options for clipping: labels should wrap and the menu should scroll, with Remove Widget still in view.
 - Tips: open Settings > General > Tips. Each new feature should have a row, newest version first.
+- Edit menu close: hold Home, tap Edit. Close the menu with Back, then with a tap outside, then by choosing Page Overview or Customize. Each time it should shrink back into Edit as it fades, never vanish in one frame, and the choice should still open at once. Tap Edit again quickly while it closes: it should grow back from where it was, with no second menu and no jump.
+- Reduce Motion: with it on, the Edit menu, an app panel and the wallpaper preview should only fade in and out, nothing grows or shrinks, and nothing flashes.
