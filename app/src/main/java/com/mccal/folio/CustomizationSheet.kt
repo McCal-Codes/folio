@@ -1631,6 +1631,8 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.touch_and_hold to CustomizationPage.GESTURES,
     R.string.add_new_apps_to_home_screen to CustomizationPage.SEARCH,
     R.string.group_apps_into_categories to CustomizationPage.SEARCH,
+    R.string.library_categories to CustomizationPage.SEARCH,
+    R.string.library_show_hidden_tile to CustomizationPage.SEARCH,
     R.string.message_contacts_with to CustomizationPage.SEARCH,
     R.string.home_strip to CustomizationPage.SEARCH,
     R.string.stronger_rings to CustomizationPage.STATUS,

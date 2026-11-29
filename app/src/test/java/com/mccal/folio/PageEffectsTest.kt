@@ -187,7 +187,7 @@ class PageEffectsTest {
             ".fillMaxSize().pageEffect(pageEffect, nativePager, physicalPage))" in screen)
         // Outside the library's own layer, so the page turns as a whole and the two stack rather than fight.
         assertTrue("the library's effect belongs outside its libraryBack layer",
-            screen.substringAfter("onActions = { overlays.menu = it.id }, modifier = Modifier.fillMaxSize()")
+            screen.substringAfter("onActions = { overlays.menu = it.id; overlays.libraryMenu = it.id }, modifier = Modifier.fillMaxSize()")
                 .substringBefore("libraryBack").contains(".pageEffect("))
         // The layer wraps the pane, not the full-width Row: a cube pivoting on the Row would hinge on the window
         // edge whenever the grid is centred and narrower than the window.
