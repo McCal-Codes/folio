@@ -815,8 +815,11 @@ fun LauncherScreen(
             // iPhone: holding an app shows its menu right away (no Android-style pick-up). Moving while still
             // holding dismisses the menu, picks the app up and starts jiggle mode (see the effect below).
             drag.source?.let { src ->
-                if (!homeEdit.active && src.appId != null && !isFolderId(src.appId) && src.folderId == null && src.target !is DropTarget.Widget)
+                if (!homeEdit.active && src.appId != null && !isFolderId(src.appId) && src.folderId == null && src.target !is DropTarget.Widget) {
                     overlays.menu = src.appId
+                    // Held in the App Library (a row or a tile's icon): the menu offers Change Category.
+                    if (src.target is DropTarget.Library) overlays.libraryMenu = src.appId
+                }
             }
             if (drag.source?.folderId != null) overlays.folder = null
         },

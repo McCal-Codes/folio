@@ -141,10 +141,13 @@ internal fun AppLibrary(
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .collect { (index, offset) -> kept.index = index; kept.offset = offset }
     }
+    // Where each tile is, so an open category grows from its own tile ([FeatureGate.LIBRARY_REVAMP]). Read when it opens, not drawn from.
+    val tilePlaces = remember { HashMap<LibraryCategory, androidx.compose.ui.layout.LayoutCoordinates>() }
     // Like iOS, a category opens as an expanded folder over the library instead of replacing it.
     openCategory?.takeIf { browsing }?.let { category ->
         CategoryFolder(organization.prefs(category).name ?: stringResource(category.title), categorized[category].orEmpty(), onDismiss = { openCategory = null },
-            onLaunch = { openCategory = null; onLaunchFrom(it, null) }, onActions = { openCategory = null; onActions(it) })
+            onLaunch = { openCategory = null; onLaunchFrom(it, null) }, onActions = { openCategory = null; onActions(it) },
+            tile = if (revamp) {{ tilePlaces[category] }} else null)
     }
     Surface(modifier, shape = RoundedCornerShape(FolioRadius.PANEL.dp),
         color = if (glass) Glass.copy(alpha = .48f) else MaterialTheme.colorScheme.surface,
@@ -189,7 +192,8 @@ internal fun AppLibrary(
                         Row(Modifier.fillMaxWidth().padding(bottom = FolioSpace.COMFY.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp)) {
                             row.forEach { (cat, apps) ->
                                 CategoryCard(organization.prefs(cat).name ?: stringResource(cat.title), apps, Modifier.weight(1f), labelColor = ink, onLaunch = { onLaunchFrom(it, null) },
-                                    onActions = if (revamp) onActions else null) { openCategory = cat }
+                                    onActions = if (revamp) onActions else null, drag = drag, page = page,
+                                    onPlaced = if (revamp) {{ tilePlaces[cat] = it }} else null) { openCategory = cat }
                             }
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -263,6 +267,8 @@ private fun organizedTiles(context: android.content.Context, apps: List<AppEntry
     val builtIn = { pkg: String -> LibraryCategory.of(pm, pkg) }
     // A swapped app (Screenshot Mode) sits where its stand-in would; a choice the person made is kept by the real app's package.
     val categoryOf = { app: AppEntry -> LibraryOrganizer.resolve(app.packageName, organization) { builtIn((app.iconFrom ?: app).component.packageName) } }
+    // The personal profile's package manager only: an app installed just in the work profile or as a clone has no time here and is
+    // left out, which is accepted for now (coordinator, 29 Nov 2026).
     val installed = HashMap<String, Long?>()
     val recent = LibraryOrganizer.recentlyAdded(apps.filter { !it.isShortcut }, { app ->
         installed.getOrPut(app.packageName) { runCatching { pm.getPackageInfo(app.packageName, 0).firstInstallTime }.getOrNull() }

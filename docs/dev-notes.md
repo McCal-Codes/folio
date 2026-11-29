@@ -5,6 +5,11 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - App Library, Recently Added: install an app, open the App Library. A Recently Added tile should sit right after Suggestions with the new app first; a phone with nothing installed in 30 days has no such tile.
 - App Library, hold a tile icon: hold one of the large icons in a category tile. The app menu opens from that icon, the same menu the A to Z list gives. A plain tap still opens the app.
 - Change Category: hold an app in the App Library, tap More, then Change Category. The current category has a checkmark; pick another and the app moves to that tile. Pick its old one again to undo. Holding the same app on Home has no Change Category.
+- Drag from a tile: in the App Library, hold a large icon in a category tile and move it. The app comes along to Home and drops where you let go; holding without moving opens its menu.
+- Glass tiles: the category tiles should show the wallpaper softly through them, with every label readable on a light and a dark wallpaper. With Reduce Transparency on they are solid.
+- Category grows from its tile: tap a tile's small cluster. The category grows out of that tile and shrinks back into it when you tap outside or go back. Unfolded, a category opened from the right half stays on the right half; with Reduce Motion it only fades.
+- Move an open category: drag its big title. The card follows, stays on screen and off the fold, and opens at its tile again next time. Apps inside an open category cannot be dragged to Home yet; use Add to Home in their menu.
+- Known limit: restoring a Layout Backup that carries an App Library arrangement replaces the one on the phone, and Undo Restore does not bring the old one back.
 - Small categories: a category with one or two apps should show inside Other instead of as its own tile, unless you moved an app into it.
 - Fold position: on a foldable, swipe to page 3 on the cover, unfold and swipe to page 1, then fold. The cover should be back on page 3, and unfolding again goes back to page 1. A screen you have not used yet keeps the page you were on.
 - Fold with the App Library: open the App Library, open a category or scroll down, then fold or unfold. The library, the open category and the scroll should stay where they were.

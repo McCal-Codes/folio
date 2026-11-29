@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,11 +20,17 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionOnScreen
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,11 +99,24 @@ private fun spokenName(app: AppEntry): String = if (app.kind == ProfileKind.CLON
 @Composable
 internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifier, labelColor: Color = Color.White, onLaunch: (AppEntry) -> Unit,
     /** Holding a large icon opens the app menu, as the A to Z rows do ([FeatureGate.LIBRARY_REVAMP]); null keeps a tap only. */
-    onActions: ((AppEntry) -> Unit)? = null, onOpen: () -> Unit) {
+    onActions: ((AppEntry) -> Unit)? = null,
+    /** With [onActions]: Home's drag, so a large icon is picked up and carried to Home as an A to Z row is. */
+    drag: HomeDragState? = null, page: Int? = null,
+    /** With [onActions]: a glass tile (solid under Reduce Transparency), and where it is, so the open category can grow from it. */
+    onPlaced: ((androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null,
+    onOpen: () -> Unit) {
     val showAllText = stringResource(R.string.show_all_apps_in, apps.size, title)
     val appOptionsLabel = stringResource(R.string.app_options)
+    val revamp = onActions != null
+    // The revamp's tiles are glass over the library's own panel; Reduce Transparency gets the solid card. Before it, today's fill.
+    val surface = when {
+        !revamp -> FolioGlass.card
+        LocalSolidGlass.current -> FolioColors.SurfaceCard
+        else -> FolioGlass.raised
+    }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(FolioGlass.card)
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).then(if (onPlaced != null) Modifier.onGloballyPositioned(onPlaced) else Modifier)
+            .clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(surface)
             .border(FolioGlass.edge, RoundedCornerShape(FolioRadius.PANEL.dp)).padding(FolioSpace.MEDIUM.dp)) {
             val gap = 10.dp
             val cell = ((maxWidth - gap) / 2).coerceAtLeast(0.dp)  // a card measured very narrow mid-resize must not give a negative corner (crash on a window-size change)
@@ -111,13 +131,20 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
                                 val app = big[index]
                                 val place = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
                                 AppIcon(app, spokenName(app), Modifier.size(cell)
-                                    .then(if (onActions == null) Modifier.clickable { onLaunch(app) } else Modifier
-                                        .onGloballyPositioned { place[0] = it }
-                                        // Measured on the hold, not on every frame, so the menu lifts the icon from where it is.
-                                        .combinedClickable(onLongClickLabel = appOptionsLabel, onLongClick = {
-                                            place[0]?.takeIf { it.isAttached }?.let { IconBounds.update(app.id, it.boundsInWindow().toAndroidBounds()) }
-                                            onActions(app)
-                                        }) { onLaunch(app) }), shape = RoundedCornerShape(cell * .24f))
+                                    .then(when {
+                                        onActions == null -> Modifier.clickable { onLaunch(app) }
+                                        // Home's drag owns the hold, exactly as for an A to Z row: a hold opens the menu, a hold and move carries
+                                        // the app to Home. The menu lifts the icon from where it is, so its place is kept as it moves.
+                                        drag != null -> Modifier.onGloballyPositioned { IconBounds.update(app.id, it.boundsInWindow().toAndroidBounds()) }
+                                            .dropRegion(drag, DropTarget.Library(app.id), app.id, page)
+                                            .clickable { onLaunch(app) }.semantics { onLongClick(appOptionsLabel) { onActions(app); true } }
+                                        else -> Modifier.onGloballyPositioned { place[0] = it }
+                                            // Measured on the hold, not on every frame, so the menu lifts the icon from where it is.
+                                            .combinedClickable(onLongClickLabel = appOptionsLabel, onLongClick = {
+                                                place[0]?.takeIf { it.isAttached }?.let { IconBounds.update(app.id, it.boundsInWindow().toAndroidBounds()) }
+                                                onActions(app)
+                                            }) { onLaunch(app) }
+                                    }), shape = RoundedCornerShape(cell * .24f))
                             }
                             index == 3 && rest.isNotEmpty() -> Box(Modifier.size(cell).clip(RoundedCornerShape(cell * .24f))
                                 .clickable(onClick = onOpen).semantics { contentDescription = showAllText }) {
@@ -146,20 +173,44 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
 /** A category opened full size: a simple icon grid with labels. */
 /** An App Library category opened like an iOS folder: big title and a rounded glass card of every app, over a dimmed background. */
 @Composable
-internal fun CategoryFolder(title: String, apps: List<AppEntry>, onDismiss: () -> Unit, onLaunch: (AppEntry) -> Unit, onActions: (AppEntry) -> Unit) {
+internal fun CategoryFolder(title: String, apps: List<AppEntry>, onDismiss: () -> Unit, onLaunch: (AppEntry) -> Unit, onActions: (AppEntry) -> Unit,
+    /** The tile it was opened from ([FeatureGate.LIBRARY_REVAMP]): the card grows from it and goes back to it. Null opens it centered, as before. */
+    tile: (() -> androidx.compose.ui.layout.LayoutCoordinates?)? = null) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val solidGlass = LocalSolidGlass.current
         val appear = rememberEntrance(FolioMotion.pick(old = .82f to 600f, new = FolioMotion.Menu), scenario = PerfScenario.MENU)
         val fade = rememberReducedFade()
+        val hinge = LocalHinge.current
+        // A table-top fold that is bent keeps today's centered card, which the fold-avoiding box moves off the hinge.
+        val grow = tile != null && !(hinge?.active == true && !hinge.vertical)
+        val reduceMotion = LocalReduceMotion.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val leave = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+        var closing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        // Closing goes back into the tile (Reduce Motion: a short fade), then the window goes; a second tap while it does is ignored.
+        val dismiss: () -> Unit = {
+            if (!grow) onDismiss() else if (!closing) {
+                closing = true
+                scope.launch {
+                    if (reduceMotion) leave.animateTo(0f, androidx.compose.animation.core.tween(FolioMotion.FADE_MS))
+                    else appear.animateTo(0f, FolioMotion.spring(FolioMotion.Firm))
+                    onDismiss()
+                }
+            }
+        }
+        androidx.activity.compose.BackHandler(enabled = grow, onBack = dismiss)
+        RequestFastFrames(grow && (appear.isRunning || leave.isRunning))
+        val shown = { appear.value.coerceIn(0f, 1f) * fade.value * leave.value }
         // FolioDialogWindow(dim = 0f, blurRadiusDp = 24) used to blur behind this window, which does nothing where Android has window blur off
         // (battery saver, some emulators). Home's own blur works everywhere and follows Settings, and fades in with this folder (FolderBlur);
         // Reduce Transparency gets the stronger dim and no blur.
         FolioDialogWindow(dim = 0f)
-        RegisterFolderBlur { FolderBackdrop.blurLevel(appear.value * fade.value, solidGlass) }
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = appear.value * fade.value }.background(FolderBackdrop.scrim(solidGlass)).clickable(androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClick = onDismiss)
+        RegisterFolderBlur { FolderBackdrop.blurLevel(shown(), solidGlass) }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown() }.background(FolderBackdrop.scrim(solidGlass)).clickable(androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClick = dismiss)
             .testTag("category-folder-scrim"))
-        FoldAvoidingBox(Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing).padding(FolioSpace.XXL.dp)) {
+        if (grow) GrownCategory(title, apps, tile!!, hinge, appear, shown, onLaunch, onActions)
+        else FoldAvoidingBox(Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing).padding(FolioSpace.XXL.dp)) {
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val width = minOf(maxWidth, 560.dp)
                 val availableHeight = maxHeight
@@ -170,31 +221,87 @@ internal fun CategoryFolder(title: String, apps: List<AppEntry>, onDismiss: () -
                 }) {
                     Text(title, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = FolioSpace.SMALL.dp, bottom = FolioSpace.MEDIUM.dp))
-                    // Lazy, so a category with dozens of apps only builds the rows on screen as it opens.
-                    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                        androidx.compose.foundation.lazy.grid.GridCells.Fixed(columns),
-                        Modifier.fillMaxWidth().heightIn(max = availableHeight - 64.dp).clip(RoundedCornerShape(36.dp))
-                            .background(FolioColors.SheetSurface.copy(alpha = .96f)).border(FolioGlass.edge, RoundedCornerShape(36.dp))
-                            .pointerInput(Unit) { detectTapGestures() }
-                            .edgeFade(gridState).testTag("category-folder"),
-                        state = gridState, contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp)) {
-                        items(apps.size, key = { apps[it].id }) { index ->
-                            val app = apps[index]
-                            Column(Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
-                                .combinedClickable(onLongClick = { onActions(app) }) { onLaunch(app) }.padding(vertical = FolioSpace.TINY.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                AppIcon(app, null, Modifier.size(54.dp), shape = RoundedCornerShape(13.dp))
-                                Text(app.label, color = Color.White, fontSize = FolioType.CAPTION.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = FolioSpace.TINY.dp, start = FolioSpace.HAIR.dp, end = FolioSpace.HAIR.dp))
-                                // A clone sits beside its original with the same name, as in the A to Z list.
-                                if (app.kind == ProfileKind.CLONE && app.iconFrom == null) Text(profileName(app), color = Color.White.copy(alpha = .6f), style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                                    maxLines = 1, modifier = Modifier.testTag("category-profile-${app.id}"))
-                            }
-                        }
-                    }
+                    CategoryGrid(apps, columns, availableHeight - 64.dp, onLaunch, onActions)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The open category placed over its own tile ([categoryCardPlacement]) and grown from it with the menu spring; under Reduce Motion
+ * [appear] is already 1, so only the fade shows. Its title can be dragged to move the card, which stays on screen and off the fold;
+ * the place is not remembered, and closing goes back to the tile.
+ */
+@Composable
+private fun GrownCategory(title: String, apps: List<AppEntry>, tile: () -> androidx.compose.ui.layout.LayoutCoordinates?, hinge: Hinge?,
+    appear: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, shown: () -> Float,
+    onLaunch: (AppEntry) -> Unit, onActions: (AppEntry) -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Read once, when the card opens: the library does not move under it.
+    val from = androidx.compose.runtime.remember { tile()?.takeIf { it.isAttached }?.let { it.positionOnScreen() to it.size } }
+    var area by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Pair<androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize>?>(null) }
+    var cardHeight by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var moved by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    Box(Modifier.fillMaxSize().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+        .onGloballyPositioned { area = it.positionOnScreen() to it.size }) {
+        val (origin, size) = area ?: return@Box
+        // The tile in this area's pixels; without one (it scrolled away) the card opens in the middle.
+        val tileRect = from?.let { (pos, s) -> androidx.compose.ui.geometry.Rect(pos - origin, androidx.compose.ui.geometry.Size(s.width.toFloat(), s.height.toFloat())) }
+            ?: androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f), androidx.compose.ui.geometry.Size(1f, 1f))
+        // The book fold in this area's pixels (the main window starts at the screen's corner on a Fold).
+        val fold = hinge?.takeIf { it.vertical }?.let { (it.startPx - origin.x)..(it.endPx - origin.x) }
+        val px = { dp: androidx.compose.ui.unit.Dp -> with(density) { dp.toPx() } }
+        val where = tileRect.translate(moved)
+        val placement = categoryCardPlacement(where.left, where.top, where.right, where.bottom, size.width.toFloat(), size.height.toFloat(), cardHeight.toFloat(),
+            maxWidth = px(560.dp), minWidth = px(40.dp + 84.dp * 3), margin = px(FolioSpace.XXL.dp), fold = fold)
+        val width = with(density) { placement.width.toDp() }
+        // ~84dp per app; across the fold an even count, so the middle gutter is on the hinge.
+        val columns = evenColumns(((width - 40.dp) / 84.dp).toInt().coerceIn(3, 6), 3, placement.crossesFold)
+        val maxHeight = with(density) { size.height.toDp() } - FolioSpace.XXL.dp * 2
+        Column(Modifier.offset { androidx.compose.ui.unit.IntOffset(placement.left.toInt(), placement.top.toInt()) }.width(width)
+            .onSizeChanged { cardHeight = it.height }
+            .graphicsLayer {
+                val p = appear.value
+                val start = (tileRect.width / placement.width.coerceAtLeast(1f)).coerceIn(.05f, 1f)
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                scaleX = start + (1f - start) * p; scaleY = scaleX
+                translationX = (tileRect.left - placement.left) * (1f - p)
+                translationY = (tileRect.top - placement.top) * (1f - p)
+                alpha = shown()
+            }) {
+            Text(title, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).pointerInput(Unit) {
+                    detectDragGestures { change, amount -> change.consume(); moved += amount }
+                }.padding(start = FolioSpace.SMALL.dp, bottom = FolioSpace.MEDIUM.dp).testTag("category-folder-title"))
+            CategoryGrid(apps, columns, maxHeight - 64.dp, onLaunch, onActions)
+        }
+    }
+}
+
+/** Every app in an open category, lazily, so a category with dozens of apps only builds the rows on screen as it opens. */
+@Composable
+private fun CategoryGrid(apps: List<AppEntry>, columns: Int, maxHeight: androidx.compose.ui.unit.Dp, onLaunch: (AppEntry) -> Unit, onActions: (AppEntry) -> Unit) {
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        androidx.compose.foundation.lazy.grid.GridCells.Fixed(columns),
+        Modifier.fillMaxWidth().heightIn(max = maxHeight).clip(RoundedCornerShape(36.dp))
+            .background(FolioColors.SheetSurface.copy(alpha = .96f)).border(FolioGlass.edge, RoundedCornerShape(36.dp))
+            .pointerInput(Unit) { detectTapGestures() }
+            .edgeFade(gridState).testTag("category-folder"),
+        state = gridState, contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp)) {
+        items(apps.size, key = { apps[it].id }) { index ->
+            val app = apps[index]
+            Column(Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
+                .combinedClickable(onLongClick = { onActions(app) }) { onLaunch(app) }.padding(vertical = FolioSpace.TINY.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                AppIcon(app, null, Modifier.size(54.dp), shape = RoundedCornerShape(13.dp))
+                Text(app.label, color = Color.White, fontSize = FolioType.CAPTION.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = FolioSpace.TINY.dp, start = FolioSpace.HAIR.dp, end = FolioSpace.HAIR.dp))
+                // A clone sits beside its original with the same name, as in the A to Z list.
+                if (app.kind == ProfileKind.CLONE && app.iconFrom == null) Text(profileName(app), color = Color.White.copy(alpha = .6f), style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                    maxLines = 1, modifier = Modifier.testTag("category-profile-${app.id}"))
             }
         }
     }
