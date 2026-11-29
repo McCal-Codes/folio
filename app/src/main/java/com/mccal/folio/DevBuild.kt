@@ -222,13 +222,20 @@ internal fun DevBuildSheet(info: DevBuildInfo, seen: DevBuildSeen, onDismiss: ()
             Text(if (allDone) DevText.ALL_DONE else if (kind == DevBuild.Kind.REOPENED) DevText.DONE else DevText.CONTINUE, color = white, fontSize = FolioType.BODY.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         }
-        TextButton(onClick = {
-            val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            clip.setPrimaryClip(android.content.ClipData.newPlainText(DevText.CLIP_LABEL, DevBuild.summary(info)))
-        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dev-build-copy")) { Text(DevText.COPY, color = FolioColors.Cyan) }
-        TextButton(onClick = { shareScope.launch { Diagnostics.send(context, email = false) } },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dev-build-share-diagnostics")) {
-            Text(androidx.compose.ui.res.stringResource(R.string.share_diagnostics), color = FolioColors.Cyan)
+        // Side by side so the two small actions cost one row of height, and a long translation ellipsizes instead of wrapping the row taller.
+        Row(Modifier.fillMaxWidth()) {
+            TextButton(onClick = {
+                val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clip.setPrimaryClip(android.content.ClipData.newPlainText(DevText.CLIP_LABEL, DevBuild.summary(info)))
+            }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("dev-build-copy")) {
+                Text(DevText.COPY, color = FolioColors.Cyan, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            TextButton(onClick = { shareScope.launch { Diagnostics.send(context, email = false) } },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("dev-build-share-diagnostics")) {
+                Text(androidx.compose.ui.res.stringResource(R.string.share_diagnostics), color = FolioColors.Cyan, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
