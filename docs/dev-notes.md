@@ -12,7 +12,7 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - Edit bar: hold Home, unfolded and on the cover screen. Add, Edit, Undo, Redo and Done should sit at the top with nothing overlapping, and the dock handle under the dock stays clear.
 - Blue dot: Folio now reads the Wi-Fi name once per network. Watch the top right: the location dot should stay off, and the name should still show on the status rail and in Control Center. Join another Wi-Fi and check the new name appears.
 - Undo and redo: move an icon, then tap Undo in the top bar, then Redo.
-- Control Center edit: open Control Center, tap Edit, hold a tile to move it, drag a corner to resize it.
+- Control Center edit: open Control Center, tap Edit, hold a tile to move it, drag a corner to resize it. Hold a tile at the bottom edge of a page for a moment: it moves to the next page (the top edge: the page before), and a pill with an arrow shows it first.
 - Add a Control: tap Add in Control Center's edit mode. Search, and check the sections.
 - Reduce Motion: turn it on in Settings. The Photos widget should switch photos with no fade and show no play button, and the widget menu should fade in and out without growing.
 - Large text: set the phone's font size to the largest. Check the widget menu, its Size and More levels, and Photos options for clipping: labels should wrap and the menu should scroll, with Remove Widget still in view.

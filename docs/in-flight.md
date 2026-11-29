@@ -31,6 +31,7 @@ lock: the real state is `gh pr list` and `git worktree list`. Keep it honest rat
 | feat/wallpaper-customize-smoother | Wallpaper preview Customize: side panel on the open Fold, tighter bottom panel on the cover, animated toggle, smoother slider drags (stacked on fix/wallpaper-preview-pages, PR 705) | CHANGELOG.md, WallpaperPreview.kt, WallpaperTweakPanel.kt, HillsPattern.kt, CustomizationSheet.kt (wallpaper preview call only), docs/dev-notes.md |
 | page-overview | Page overview: hide, show and reorder Home pages (PR 656) | CHANGELOG.md, strings.xml (and values-b+ko, values-b+zh+Hans), what-to-test.json, LauncherModel.kt, LauncherScreen.kt (dots, Edit menu, one overlay), LauncherActionSheet.kt, Focus.kt, new HomePages.kt and PageOverview.kt |
 | dev-build-share-diagnostics | Share Diagnostics button on Folio Dev's build page | CHANGELOG.md, docs/dev-notes.md, DevBuild.kt, this file |
+| `feat/cc-toggle-page-direction` | Control Center edit: a held toggle at the bottom edge carries to the next page, the top edge to the page before | CHANGELOG.md, docs/dev-notes.md, CcDrag.kt, CcSlotGrid.kt, CcDragTest.kt |
 
 Dependabot's open bumps are left out: they touch only `gradle/libs` or `build.gradle.kts`, and
 [REL-27](standards/releases.md) says when to take them.
