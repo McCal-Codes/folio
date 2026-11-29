@@ -9,6 +9,13 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - Glass tiles: the category tiles should show the wallpaper softly through them, with every label readable on a light and a dark wallpaper. With Reduce Transparency on they are solid.
 - Category grows from its tile: tap a tile's small cluster. The category grows out of that tile and shrinks back into it when you tap outside or go back. Unfolded, a category opened from the right half stays on the right half; with Reduce Motion it only fades.
 - Move an open category: drag its big title. The card follows, stays on screen and off the fold, and opens at its tile again next time. Apps inside an open category cannot be dragged to Home yet; use Add to Home in their menu.
+- A to Z on the cover: open the App Library on the cover screen and tap the search field without typing. The tiles give way to the A to Z list; Cancel, or Back, returns to the tiles with the keyboard closed. Typing still filters.
+- Letter index: in that list, tap a letter at the right edge, then drag along it. The list jumps with a light tick per letter, and no app name runs under the letters. At the largest font size the index shows fewer letters with dots between, still A to Z.
+- Letter index with TalkBack: the index is one control that says the current letter; Previous letter and Next letter are in its actions.
+- Two panes unfolded: open the App Library on the unfolded screen. Categories sit on the left half and A to Z on the right, split on the fold; each side scrolls on its own and keeps its place when you fold and unfold.
+- Search results unfolded: type a few letters. Results fill two columns split on the fold, each with its category in grey under the name. Move an app with Change Category and its result shows the new category.
+- Web search buttons: type something; the Google and other choices under it are Folio's own rounded buttons and open the same searches.
+- Known limit: apps inside an open App Library category cannot be dragged to Home; Add to Home in their menu does it.
 - Known limit: restoring a Layout Backup that carries an App Library arrangement replaces the one on the phone, and Undo Restore does not bring the old one back.
 - Small categories: a category with one or two apps should show inside Other instead of as its own tile, unless you moved an app into it.
 - Fold position: on a foldable, swipe to page 3 on the cover, unfold and swipe to page 1, then fold. The cover should be back on page 3, and unfolding again goes back to page 1. A screen you have not used yet keeps the page you were on.

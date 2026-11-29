@@ -993,6 +993,9 @@
     <string name="other">Other</string>
     <string name="recently_added">Recently Added</string>
     <string name="change_category">Change Category</string>
+    <string name="letter_index">Letter index</string>
+    <string name="previous_letter">Previous letter</string>
+    <string name="next_letter">Next letter</string>
     <string name="teal">Teal</string>
     <string name="olive">Olive</string>
     <string name="ios">iOS</string>

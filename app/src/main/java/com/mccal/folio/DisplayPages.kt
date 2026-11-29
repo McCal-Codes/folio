@@ -44,8 +44,11 @@ internal class LibraryPlace {
     var category by mutableStateOf<LibraryCategory?>(null)
     var index = 0
     var offset = 0
+    /** The A to Z pane of a wide library ([FeatureGate.LIBRARY_REVAMP]), which scrolls on its own. */
+    var azIndex = 0
+    var azOffset = 0
     /** What the scroll was last reset for (list, search words): the same again after a rebuild keeps the place. */
     var scrollKey: Any? = null
 
-    fun clear() { work = false; category = null; index = 0; offset = 0; scrollKey = null }
+    fun clear() { work = false; category = null; index = 0; offset = 0; azIndex = 0; azOffset = 0; scrollKey = null }
 }

@@ -997,6 +997,9 @@
     <string name="other">其他</string>
     <string name="recently_added">最近添加</string>
     <string name="change_category">更改类别</string>
+    <string name="letter_index">字母索引</string>
+    <string name="previous_letter">上一个字母</string>
+    <string name="next_letter">下一个字母</string>
     <string name="teal">蓝绿色</string>
     <string name="olive">橄榄色</string>
     <string name="ios">iOS</string>

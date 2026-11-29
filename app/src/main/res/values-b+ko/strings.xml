@@ -996,6 +996,9 @@
     <string name="other">기타</string>
     <string name="recently_added">최근 추가됨</string>
     <string name="change_category">카테고리 변경</string>
+    <string name="letter_index">문자 색인</string>
+    <string name="previous_letter">이전 문자</string>
+    <string name="next_letter">다음 문자</string>
     <string name="teal">청록색</string>
     <string name="olive">올리브색</string>
     <string name="ios">iOS</string>

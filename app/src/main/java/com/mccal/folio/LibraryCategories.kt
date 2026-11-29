@@ -249,12 +249,18 @@ private fun GrownCategory(title: String, apps: List<AppEntry>, tile: () -> andro
         // The tile in this area's pixels; without one (it scrolled away) the card opens in the middle.
         val tileRect = from?.let { (pos, s) -> androidx.compose.ui.geometry.Rect(pos - origin, androidx.compose.ui.geometry.Size(s.width.toFloat(), s.height.toFloat())) }
             ?: androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f), androidx.compose.ui.geometry.Size(1f, 1f))
-        // The book fold in this area's pixels (the main window starts at the screen's corner on a Fold).
+        // The book fold in this area's pixels. This assumes Folio's window starts at the screen's corner, as it does on a Fold; the
+        // hinge is in window pixels and the area in screen pixels.
         val fold = hinge?.takeIf { it.vertical }?.let { (it.startPx - origin.x)..(it.endPx - origin.x) }
         val px = { dp: androidx.compose.ui.unit.Dp -> with(density) { dp.toPx() } }
         val where = tileRect.translate(moved)
         val placement = categoryCardPlacement(where.left, where.top, where.right, where.bottom, size.width.toFloat(), size.height.toFloat(), cardHeight.toFloat(),
             maxWidth = px(560.dp), minWidth = px(40.dp + 84.dp * 3), margin = px(FolioSpace.XXL.dp), fold = fold)
+        // The drag is kept to where the card can go, so after pushing past an edge it follows the finger as soon as it turns back.
+        val slack = androidx.compose.ui.geometry.Offset(where.center.x - (placement.left + placement.width / 2), where.center.y - (placement.top + cardHeight / 2f))
+        androidx.compose.runtime.SideEffect {
+            if (moved != androidx.compose.ui.geometry.Offset.Zero && (kotlin.math.abs(slack.x) > .5f || kotlin.math.abs(slack.y) > .5f)) moved -= slack
+        }
         val width = with(density) { placement.width.toDp() }
         // ~84dp per app; across the fold an even count, so the middle gutter is on the hinge.
         val columns = evenColumns(((width - 40.dp) / 84.dp).toInt().coerceIn(3, 6), 3, placement.crossesFold)
