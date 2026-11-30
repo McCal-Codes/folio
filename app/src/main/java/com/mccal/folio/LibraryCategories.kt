@@ -205,7 +205,8 @@ private fun TileLabel(title: String, color: Color, scale: Float, modifier: Modif
     val style = tileLabelStyle(scale)
     val density = androidx.compose.ui.platform.LocalDensity.current
     val (top, height) = with(density) { tileLabelSlot(style.lineHeight.toDp().value, FolioTouch.MIN.toFloat()) }
-    Box(Modifier.padding(top = FolioSpace.SNUG.dp).fillMaxWidth().height(height.dp).then(modifier), contentAlignment = Alignment.TopCenter) {
+    // heightIn, not height: a fixed height a hair short of two lines would make the text ellipsize after one.
+    Box(Modifier.padding(top = FolioSpace.SNUG.dp).fillMaxWidth().heightIn(min = height.dp).then(modifier), contentAlignment = Alignment.TopCenter) {
         Text(title, color = color, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = top.dp))
     }
