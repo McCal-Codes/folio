@@ -561,6 +561,9 @@ fun LauncherScreen(
         else if (!isDefaultHome && pager.currentPage == 0) launcherActivity.moveTaskToBack(true)
         else { focus.clearFocus(); scope.launch { pager.animateScrollToPage(0) } } }
     val openDiscover = { if (firstHome > 0) scope.launch { pager.animateScrollToPage(-1) } else if (discoverMode) onDiscover(); Unit }
+    // The Discover widget opens the page when Discover is the page left of Home, and the full-screen Discover otherwise.
+    val discoverOpener = remember { DiscoverOpener() }
+    SideEffect { discoverOpener.open = { if (firstHome > 0 && discoverMode) { scope.launch { pager.animateScrollToPage(-1) }; Unit } else onDiscover() } }
     val openLibrary = { scope.launch { pager.animateScrollToPage(homePages) }; Unit }
     // The page controls under Home (and the Preview bar before Folio is the Home app), measured: the old guess
     // of 44dp, 88dp with the Preview bar, left the App Library's panel under the Preview bar sideways.
@@ -849,7 +852,7 @@ fun LauncherScreen(
         // It gives way to the dim rather than darkening the same pixels twice, and stands down where Home's text is dark ink
         // and a dark scrim would take contrast away. See HomeScrim.
         val scrim = HomeScrim.of(state.homeScrim, homeInk.dark, dim)
-        CompositionLocalProvider(LocalOpenMenuId provides overlays.menu, LocalWidgetStacks provides state.widgetStacks, LocalHomeDarkening provides HomeDarkening(dim, scrim), LocalStackRotate provides state.stackRotate, LocalHomeApps provides homeApps,
+        CompositionLocalProvider(LocalOpenMenuId provides overlays.menu, LocalDiscoverOpener provides discoverOpener, LocalWidgetStacks provides state.widgetStacks, LocalHomeDarkening provides HomeDarkening(dim, scrim), LocalStackRotate provides state.stackRotate, LocalHomeApps provides homeApps,
             LocalBigClockStyles provides bigClockStyles,
             LocalHomeInk provides homeInk, LocalDuoPalette provides palette,
             // Remembered so every icon isn't recomposed each time Home recomposes (a new lambda changes the local).
@@ -2014,6 +2017,7 @@ fun LauncherScreen(
                                                 MUSIC_WIDGET -> stringResource(R.string.music)
                                                 PHOTO_WIDGET -> stringResource(R.string.photos_widget)
                                                 SEARCH_WIDGET -> stringResource(R.string.search)
+                                                DISCOVER_WIDGET -> stringResource(R.string.discover)
                                                 else -> stringResource(R.string.widget_panel)
                                             }, color = Ink,
                                             textAlign = TextAlign.Center)
