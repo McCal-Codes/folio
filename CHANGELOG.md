@@ -770,12 +770,10 @@ Folio shows the newest section on the phone after an update, and every version u
 
 ### Added
 - Software Update (Settings › Software Update): check GitHub for a new Folio, download and install it after verifying its checksum and signing key, with optional daily checks, update notifications and automatic installs. Beta Updates lets you try pre-releases.
-- Support Folio in Settings, for buying me a coffee on Ko-fi.
 - Hidden Apps and Work Apps in Settings › Search & App Library.
 
 ### Changed
 - Friendlier setup: Folio's icon on the welcome page, Skip on every step, setup moves on by itself after you allow something, and clearer tips at the end.
-- Turning on Folio gestures explains Android's "Allow restricted settings" step for apps installed from a file, with a button to App Info.
 - Hidden apps no longer appear in the App Library; they're listed in Settings after you unlock with your fingerprint, face or PIN.
 - Choosing a wallpaper no longer restarts the screen.
 
@@ -786,8 +784,6 @@ Folio shows the newest section on the phone after an update, and every version u
 - The App Library on the unfolded screen shows phone-sized category tiles instead of two giant columns (issue #9).
 - Phone-sized screens keep the phone layout when Developer options' Smallest width or Display size is changed.
 - Folders take more than two apps: Create Folder becomes Add to Folder once you have one.
-- App Library folders open without building every app at once, and holding an app there opens its menu.
-- With Dock Magnification on, sliding along the side dock no longer opens Spotlight.
 
 ## [0.5.0] - 2026-09-15
 
@@ -888,7 +884,6 @@ Folio shows the newest section on the phone after an update, and every version u
 - Tweaks with per-screen overrides, Safe Mode after repeated crashes, local crash reports, and the Folio app icon.
 
 ### Changed
-- Everything says Folio now: the README, user guide, troubleshooting, privacy notes, backup file name (folio-layout.json) and release files.
 - Accessibility labels, text moved to string resources, and iOS styling across settings and pickers.
 
 ## [0.1.0] - 2026-09-13
