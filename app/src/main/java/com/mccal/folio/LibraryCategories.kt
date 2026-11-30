@@ -108,6 +108,8 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
     drag: HomeDragState? = null, page: Int? = null,
     /** With [onActions]: a glass tile (solid under Reduce Transparency), and where it is, so the open category can grow from it. */
     onPlaced: ((androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null,
+    /** With [onActions]: the row's label scale ([tileLabelScale]), so every title in the row is set the same. */
+    labelScale: Float = 1f,
     onOpen: () -> Unit) {
     val showAllText = stringResource(R.string.show_all_apps_in, apps.size, title)
     val appOptionsLabel = stringResource(R.string.app_options)
@@ -169,9 +171,43 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
             }
         }
         // iOS sets a category's title on two lines ("Productivity & Finan..." was cut at one, 27 Oct sweep F08); two 12 sp lines still fit the 48 dp target.
-        Text(title, color = labelColor, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        if (revamp) TileLabel(title, labelColor, labelScale, Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen))
+        else Text(title, color = labelColor, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             lineHeight = (FolioType.GROUP_LABEL * 1.25f).sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = FolioSpace.SNUG.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen)
                 .heightIn(min = FolioTouch.MIN.dp).wrapContentHeight(Alignment.CenterVertically))
+    }
+}
+
+/** A tile label's style at [scale] (see [tileLabelScale]): 12 sp semibold on 1.25 lines, as the tiles have always used. */
+internal fun tileLabelStyle(scale: Float = 1f) = androidx.compose.ui.text.TextStyle(fontSize = (FolioType.GROUP_LABEL * scale).sp,
+    fontWeight = FontWeight.SemiBold, lineHeight = (FolioType.GROUP_LABEL * 1.25f * scale).sp)
+
+/**
+ * The scale for every label in one row of tiles [tileWidth] pixels wide, so each title's widest word fits on a line and no word is
+ * split; the same for the whole row, so their lines match. Never smaller than the labels at the phone's normal text size.
+ */
+@Composable
+internal fun tileLabelScale(titles: List<String>, tileWidth: Float): Float {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val style = androidx.compose.material3.LocalTextStyle.current.merge(tileLabelStyle())
+    return androidx.compose.runtime.remember(titles, tileWidth, fontScale, style) {
+        titles.minOfOrNull { wordFitScale(measurer.longestWordWidth(it, style), tileWidth, 1f / fontScale) } ?: 1f
+    }
+}
+
+/**
+ * A tile's title under it ([FeatureGate.LIBRARY_REVAMP]): up to two lines broken between words, an ellipsis only at the end of the
+ * second, and its first line at the same height in every tile of a row ([tileLabelSlot]) whether it takes one line or two.
+ */
+@Composable
+private fun TileLabel(title: String, color: Color, scale: Float, modifier: Modifier = Modifier) {
+    val style = tileLabelStyle(scale)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val (top, height) = with(density) { tileLabelSlot(style.lineHeight.toDp().value, FolioTouch.MIN.toFloat()) }
+    Box(Modifier.padding(top = FolioSpace.SNUG.dp).fillMaxWidth().height(height.dp).then(modifier), contentAlignment = Alignment.TopCenter) {
+        Text(title, color = color, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = top.dp))
     }
 }
 
@@ -180,7 +216,8 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
  * apps' icons. Tapping it asks for the phone's lock, as Settings' Hidden Apps row does; the caller opens the apps after that.
  */
 @Composable
-internal fun HiddenTile(count: Int, modifier: Modifier, labelColor: Color, onPlaced: ((androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null, onUnlock: () -> Unit) {
+internal fun HiddenTile(count: Int, modifier: Modifier, labelColor: Color, onPlaced: ((androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null,
+    labelScale: Float = 1f, onUnlock: () -> Unit) {
     val title = stringResource(R.string.hidden_apps_title)
     val spoken = stringResource(R.string.library_hidden_tile, count)
     val surface = if (LocalSolidGlass.current) FolioColors.SurfaceCard else FolioGlass.frostedTile
@@ -203,9 +240,7 @@ internal fun HiddenTile(count: Int, modifier: Modifier, labelColor: Color, onPla
                     modifier = Modifier.padding(top = FolioSpace.SNUG.dp))
             }
         }
-        Text(title, color = labelColor, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            lineHeight = (FolioType.GROUP_LABEL * 1.25f).sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(top = FolioSpace.SNUG.dp).heightIn(min = FolioTouch.MIN.dp).wrapContentHeight(Alignment.CenterVertically))
+        TileLabel(title, labelColor, labelScale)
     }
 }
 
@@ -254,7 +289,7 @@ internal fun CategoryFolder(title: String, apps: List<AppEntry>, onDismiss: () -
                 val width = minOf(maxWidth, 560.dp)
                 val availableHeight = maxHeight
                 // ~84dp per app: three or four columns on the cover, up to six unfolded.
-                val columns = evenColumnsOnHinge(((width - 40.dp) / 84.dp).toInt().coerceIn(3, 6), 3)
+                val columns = evenColumnsOnHinge(categoryGridColumns(apps, width - 40.dp), 3)
                 Column(Modifier.width(width).graphicsLayer {
                     alpha = appear.value * fade.value; scaleX = .9f + .1f * appear.value; scaleY = scaleX
                 }) {
@@ -302,9 +337,10 @@ private fun GrownCategory(title: String, apps: List<AppEntry>, tile: () -> andro
         }
         val width = with(density) { placement.width.toDp() }
         // ~84dp per app; across the fold an even count, so the middle gutter is on the hinge.
-        val columns = evenColumns(((width - 40.dp) / 84.dp).toInt().coerceIn(3, 6), 3, placement.crossesFold)
+        val columns = evenColumns(categoryGridColumns(apps, width - 40.dp), 3, placement.crossesFold)
         val maxHeight = with(density) { size.height.toDp() } - FolioSpace.XXL.dp * 2
-        Column(Modifier.offset { androidx.compose.ui.unit.IntOffset(placement.left.toInt(), placement.top.toInt()) }.width(width)
+        // absoluteOffset: the placement is in screen pixels from the left, so a right-to-left layout must not mirror it.
+        Column(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(placement.left.toInt(), placement.top.toInt()) }.width(width)
             .onSizeChanged { cardHeight = it.height }
             .graphicsLayer {
                 val p = appear.value
@@ -321,6 +357,25 @@ private fun GrownCategory(title: String, apps: List<AppEntry>, tile: () -> andro
                 }.padding(start = FolioSpace.SMALL.dp, bottom = FolioSpace.MEDIUM.dp).testTag("category-folder-title"))
             CategoryGrid(apps, columns, maxHeight - 64.dp, onLaunch, onActions)
         }
+    }
+}
+
+/**
+ * How many columns an open category's grid of [room] gets: about 84 dp per app, three to six, and fewer (down to two) when large
+ * text makes an app's widest label word wider than its cell, so every label breaks only between words and keeps a gap to the next.
+ */
+@Composable
+private fun categoryGridColumns(apps: List<AppEntry>, room: androidx.compose.ui.unit.Dp): Int {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val style = androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(fontSize = FolioType.CAPTION.sp))
+    val labels = apps.map { it.label }
+    val need = androidx.compose.runtime.remember(labels, style, density) { labels.maxOfOrNull { measurer.longestWordWidth(it, style) } ?: 0f }
+    return with(density) {
+        // Each label has HAIR on both sides inside its cell, and cells sit side by side, so the gap between two labels is 2 x HAIR.
+        val fit = columnsForLabels(room.toPx(), 84.dp.toPx(), need, (FolioSpace.HAIR * 2).dp.toPx(), 2, 6)
+        // At the phone's normal text size this is the 84 dp grid it has always been: never fewer than three.
+        if (need + (FolioSpace.HAIR * 2).dp.toPx() <= 84.dp.toPx()) fit.coerceAtLeast(3) else fit
     }
 }
 
@@ -345,7 +400,9 @@ private fun CategoryGrid(apps: List<AppEntry>, columns: Int, maxHeight: androidx
                 .combinedClickable(onLongClick = { onActions(app) }) { onLaunch(app) }.padding(vertical = FolioSpace.TINY.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 AppIcon(app, null, Modifier.size(54.dp).onGloballyPositioned { place[0] = it }, shape = RoundedCornerShape(13.dp))
-                Text(app.label, color = Color.White, fontSize = FolioType.CAPTION.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // Two lines broken between words ([categoryGridColumns] keeps every widest word on one line), with a gap to the next column.
+                Text(app.label, color = Color.White, fontSize = FolioType.CAPTION.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.padding(top = FolioSpace.TINY.dp, start = FolioSpace.HAIR.dp, end = FolioSpace.HAIR.dp))
                 // A clone sits beside its original with the same name, as in the A to Z list.
                 if (app.kind == ProfileKind.CLONE && app.iconFrom == null) Text(profileName(app), color = Color.White.copy(alpha = .6f), style = androidx.compose.material3.MaterialTheme.typography.labelSmall,

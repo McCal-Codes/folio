@@ -214,11 +214,11 @@ internal fun AppLibrary(
     val heading: @Composable (String) -> Unit = { letter ->
         Row(Modifier.fillMaxWidth().padding(top = FolioSpace.SMALL.dp, bottom = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
             // An opaque small chip prevents text from showing through the sticky letter.
-            Box(Modifier.size(width = 32.dp, height = 28.dp).background(
+            Box(Modifier.defaultMinSize(minWidth = 32.dp, minHeight = 28.dp).background(
                 if (glass) (if (palette.dark) Color(0xFF314852) else Color(0xFFB7CBD3))
                 else MaterialTheme.colorScheme.surfaceContainer,
-                RoundedCornerShape(FolioRadius.CONTROL.dp)), contentAlignment = Alignment.Center) {
-                Text(letter, color = ink, fontWeight = FontWeight.SemiBold, fontSize = FolioType.GROUP_LABEL.sp)
+                RoundedCornerShape(FolioRadius.CONTROL.dp)).padding(horizontal = FolioSpace.HAIR.dp), contentAlignment = Alignment.Center) {
+                Text(letter, color = ink, fontWeight = FontWeight.SemiBold, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1)
             }
             if (glass) HorizontalDivider(Modifier.weight(1f).padding(start = FolioSpace.COMPACT.dp), color = Color.White.copy(alpha = .24f))
         }
@@ -278,14 +278,19 @@ internal fun AppLibrary(
                 // Tiles stay iPhone-sized: more columns on the wide inner screen instead of giant tiles.
                 val columns = libraryColumns(widthDp)
                 items(categorized.entries.toList().chunked(columns), key = { row -> "cat-" + row.first().key.name }) { row ->
+                    val titles = row.map { (cat, _) -> if (cat == LibraryCategory.HIDDEN) stringResource(R.string.hidden_apps_title) else organization.prefs(cat).name ?: stringResource(cat.title) }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // Every title in the row at one size, small enough that no word is split (revamp only; before it, the labels as they were).
+                    val labelScale = if (revamp) with(density) { tileLabelScale(titles, ((maxWidth - FolioSpace.COMFY.dp * (columns - 1)) / columns).toPx()) } else 1f
                     Row(Modifier.fillMaxWidth().padding(bottom = FolioSpace.COMFY.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp)) {
-                        row.forEach { (cat, apps) ->
-                            if (cat == LibraryCategory.HIDDEN) HiddenTile(apps.size, Modifier.weight(1f), ink, onPlaced = { tilePlaces[cat] = it }) { unlockHiddenApps(context) { openCategory = LibraryCategory.HIDDEN } }
-                            else CategoryCard(organization.prefs(cat).name ?: stringResource(cat.title), apps, Modifier.weight(1f), labelColor = ink, onLaunch = { onLaunchFrom(it, null) },
+                        row.forEachIndexed { i, (cat, apps) ->
+                            if (cat == LibraryCategory.HIDDEN) HiddenTile(apps.size, Modifier.weight(1f), ink, onPlaced = { tilePlaces[cat] = it }, labelScale = labelScale) { unlockHiddenApps(context) { openCategory = LibraryCategory.HIDDEN } }
+                            else CategoryCard(titles[i], apps, Modifier.weight(1f), labelColor = ink, onLaunch = { onLaunchFrom(it, null) },
                                 onActions = if (revamp) onActions else null, drag = drag, page = page,
-                                onPlaced = if (revamp) {{ tilePlaces[cat] = it }} else null) { openCategory = cat }
+                                onPlaced = if (revamp) {{ tilePlaces[cat] = it }} else null, labelScale = labelScale) { openCategory = cat }
                         }
                         repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                     }
                 }
             }
@@ -386,12 +391,12 @@ private fun LibraryAppRow(app: AppEntry, isPinned: Boolean, editing: Boolean, dr
             if (app.iconFrom == null) NewAppDot(app.packageName, 7.dp)
             // A clone sits right beside its original with the same name; the line under it tells them apart.
             // Not while Screenshot Mode swaps it: the profile's name would give the swap away.
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(app.label, maxLines = nameLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = FolioType.COMPACT.sp)
                 if (app.kind == ProfileKind.CLONE && app.iconFrom == null) Text(profileName(app), color = ink.copy(alpha = .6f),
                     fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, modifier = Modifier.testTag("library-profile-${app.id}"))
                 // .78 of the panel's ink keeps about 4.5:1 on the light panel (#E8EFF2 behind #243A46 needs .70) and the dark one (.59).
-                categoryLabel?.let { Text(it, color = ink.copy(alpha = .78f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 1,
+                categoryLabel?.let { Text(it, color = ink.copy(alpha = .78f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("library-category-${app.id}")) }
             }
         }
@@ -441,7 +446,16 @@ private fun LetterIndex(sections: List<String>, starts: List<Int>, state: androi
     val next = stringResource(R.string.next_letter)
     BoxWithConstraints(Modifier.width(FolioTouch.MIN.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
         // One mark per line of the index's own text at the phone's text size, so 200% text gets fewer, still readable, letters.
-        val slot = with(density) { (FolioType.FOOTNOTE * 1.35f).sp.toDp() }
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val baseStyle = androidx.compose.ui.text.TextStyle(fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
+        // The widest letter must fit the column with a little room each side; at large text the type shrinks until it does.
+        val widest = remember(sections, density) { sections.maxOfOrNull { measurer.measure(it, baseStyle, maxLines = 1, softWrap = false).size.width.toFloat() } ?: 0f }
+        val scale = with(density) { wordFitScale(widest, (FolioTouch.MIN.dp - FolioSpace.SNUG.dp * 2).toPx(), 0f) }
+        val indexSize = FolioType.FOOTNOTE * scale
+        // Each line is exactly one slot tall (the text's own line height, not the theme's taller one), so nothing is cut.
+        val indexStyle = baseStyle.copy(fontSize = indexSize.sp, lineHeight = (indexSize * 1.35f).sp,
+            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None))
+        val slot = with(density) { (indexSize * 1.35f).sp.toDp() }
         val marks = indexMarks(sections, (maxHeight / slot).toInt())
         Column(Modifier.fillMaxWidth()
             .pointerInput(sections, starts) { detectTapGestures { jump(indexSectionAt(it.y, size.height.toFloat(), sections.size)); touched = -1 } }
@@ -460,7 +474,7 @@ private fun LetterIndex(sections: List<String>, starts: List<Int>, state: androi
             marks.forEach { mark ->
                 Box(Modifier.height(slot), contentAlignment = Alignment.Center) {
                     Text(if (mark is IndexMark.Letter) mark.text else "•", color = ink.copy(alpha = if (mark is IndexMark.Letter) .9f else .5f),
-                        fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        style = indexStyle, maxLines = 1)
                 }
             }
         }
