@@ -145,6 +145,38 @@ const val HOME_PREVIEW_RESERVE_DP = 126f
 fun homeControlsSpace(isDefaultHome: Boolean, measuredDp: Float): Float =
     if (isDefaultHome) maxOf(HOME_STRIP_RESERVE_DP, measuredDp) else maxOf(HOME_PREVIEW_RESERVE_DP, measuredDp + 12f)
 
+/** How far Google Discover's frame beside Home has always stayed in from the pager's edges. */
+const val DISCOVER_FRAME_EDGE_DP = 32f
+/** The gap kept between the bottom of Discover's frame and the page controls (or the dock bar) under it. */
+const val DISCOVER_CONTROLS_GAP_DP = 12f
+
+/**
+ * How far above the pager's bottom edge Google Discover's live frame ends. The feed is another app's window, so Folio's page
+ * controls (and a bottom dock bar, which stays on the Discover page) cannot be layered over it without covering its text: the frame
+ * stops above the space they take, [controlsDp] (see [homeControlsSpace]) plus [dockBarDp] (the bar and its gap, 0 for the side
+ * rail). Never less than the 32 dp the frame always kept.
+ */
+fun discoverFrameBottomInset(controlsDp: Float, dockBarDp: Float): Float =
+    maxOf(DISCOVER_FRAME_EDGE_DP, controlsDp.coerceAtLeast(0f) + dockBarDp.coerceAtLeast(0f) + DISCOVER_CONTROLS_GAP_DP)
+
+/**
+ * The left and right edges, in window pixels, of Google Discover's frame across a pager running from [pagerLeft] to [pagerRight]:
+ * [leadPx] in from the left, [trailPx] in from the right, as it always was. With the dock as a bottom bar the pager spans the whole
+ * window and the side column (the status rail, and Back to Home and Search under it) stands over it; the frame then stops [gapPx]
+ * short of that column ([railLeft] to [railRight], on whichever side it is: left-handed and right-to-left both move it), so the
+ * feed never covers those buttons. A column that does not reach into the frame, or none (railRight <= railLeft), changes nothing.
+ */
+fun discoverFrameEdges(pagerLeft: Float, pagerRight: Float, railLeft: Float, railRight: Float,
+    leadPx: Float, trailPx: Float, gapPx: Float): Pair<Float, Float> {
+    var left = pagerLeft + leadPx
+    var right = pagerRight - trailPx
+    if (railRight > railLeft && railRight > left && railLeft < right) {
+        if ((railLeft + railRight) / 2f >= (pagerLeft + pagerRight) / 2f) right = minOf(right, railLeft - gapPx)
+        else left = maxOf(left, railRight + gapPx)
+    }
+    return left to right
+}
+
 /** What Today View keeps clear under its last widget at least: the room that has always been enough above the page dots. */
 const val TODAY_BOTTOM_PADDING_DP = 96f
 /** The breathing room kept between Today View's last widget and the page controls when the controls need more than that. */

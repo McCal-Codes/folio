@@ -569,6 +569,12 @@ fun LauncherScreen(
     // of 44dp, 88dp with the Preview bar, left the App Library's panel under the Preview bar sideways.
     // Declared here, above the pages, so Today View can stop its last widget above them too.
     var bottomControlsHeight by remember { mutableStateOf(0.dp) }
+    // Where Google Discover's frame ends above the window's bottom: over the page controls and a bottom dock bar (set below,
+    // where the dock is laid out), so the feed's text never runs under them. The pager's last bounds re-place the frame when it changes.
+    var discoverBottomInset by remember { mutableStateOf(DISCOVER_FRAME_EDGE_DP.dp) }
+    val discoverPagerBounds = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    // The side column of Back to Home and Search, in the window: with a bottom dock it stands over the pager, and the frame stops short of it.
+    val discoverRailBounds = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val todayContent: @Composable (Modifier) -> Unit = { pageModifier ->
         TodayView(state, widgets, pageModifier,
             onSearch = { launcherActivity.openSpotlight() }, onLaunch = onLaunch,
@@ -578,7 +584,8 @@ fun LauncherScreen(
     }
     val leftPageContent: @Composable (Modifier) -> Unit = { pageModifier ->
         when {
-            !todayMode -> DiscoverContent(pageModifier.padding(start = FolioSpace.LARGE.dp, top = FolioSpace.LARGE.dp, bottom = FolioSpace.LARGE.dp))
+            !todayMode -> DiscoverContent(pageModifier.padding(start = FolioSpace.LARGE.dp, top = FolioSpace.LARGE.dp,
+                bottom = maxOf(FolioSpace.LARGE.dp, discoverBottomInset)))
             expandedWorkspace && state.todayUnfolded != "PAGE" -> Box(pageModifier)
             else -> todayContent(pageModifier)
         }
@@ -1028,6 +1035,24 @@ fun LauncherScreen(
             // page box and the rows in it agree; the Preview bar gets a clear gap above it.
             val controlsSpace = homeControlsSpace(isDefaultHome, bottomControlsHeight.value).dp
             val bottomSpace = controlsSpace + if (geometry.horizontalDock) (geometry.dockBarHeight + 16f).dp else 0.dp
+            // The bottom dock bar sits above the controls (its own gap and case inset under it) and stays on the Discover page.
+            val discoverInsetNow = discoverFrameBottomInset(controlsSpace.value,
+                if (geometry.horizontalDock) geometry.dockBarHeight + FolioSpace.SMALL + caseFitInset.value else 0f).dp
+            SideEffect { discoverBottomInset = discoverInsetNow }
+            val prepareDiscoverFrame = {
+                val bounds = discoverPagerBounds.value
+                if (bounds != null && firstHome > 0 && !todayMode) {
+                    val padding = DISCOVER_FRAME_EDGE_DP * density.density
+                    val rail = discoverRailBounds.value
+                    val (left, right) = discoverFrameEdges(bounds.left, bounds.right, rail?.left ?: 0f, rail?.right ?: 0f,
+                        padding, 16 * density.density, DISCOVER_CONTROLS_GAP_DP * density.density)
+                    LiveDiscover.prepare(launcherActivity,
+                        android.graphics.Rect(left.toInt(), (bounds.top + padding).toInt(),
+                            right.toInt(), (bounds.bottom - discoverInsetNow.value * density.density).toInt()), bounds.width)
+                }
+            }
+            // The controls' height arrives after the pager is placed (and changes with the text size or the Preview bar): place the frame again.
+            LaunchedEffect(discoverInsetNow, firstHome, todayMode) { prepareDiscoverFrame() }
             val workspaceMotion = if (geometry.expanded) remember(firstHome, visibleHomePages, pagerWidth, homeStride, density) {
                 WorkspacePageMotion(firstHome, visibleHomePages, with(density) { pagerWidth.toPx() }, with(density) { homeStride.toPx() })
             } else null
@@ -1110,10 +1135,8 @@ fun LauncherScreen(
                     if (firstHome > 0 && !todayMode) {
                         val bounds = it.boundsInWindow()
                         LiveDiscover.pagerOrigin = bounds.topLeft
-                        val padding = 32 * density.density
-                        LiveDiscover.prepare(launcherActivity,
-                            android.graphics.Rect((bounds.left + padding).toInt(), (bounds.top + padding).toInt(),
-                                (bounds.right - 16 * density.density).toInt(), (bounds.bottom - padding).toInt()), bounds.width)
+                        discoverPagerBounds.value = bounds
+                        prepareDiscoverFrame()
                     }
                 }
                 .semantics { stateDescription = if (pager.currentPage == -1) launcherActivity.getString(R.string.discover) else if (pager.currentPage == visibleHomePages) launcherActivity.getString(R.string.all_apps) else launcherActivity.getString(R.string.home_page_1_d_of_2_d, pager.currentPage + 1, visibleHomePages)
@@ -1583,7 +1606,10 @@ fun LauncherScreen(
                 }
             }
             if (!inLibrary && !drag.active) OwnMethod { Column(Modifier.align(railBottom(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset).padding(bottom = FolioSpace.SNUG.dp)
-                .width(preset.dockWidth.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                .width(preset.dockWidth.dp).onGloballyPositioned {
+                    val bounds = it.boundsInWindow()
+                    if (bounds != discoverRailBounds.value) { discoverRailBounds.value = bounds; prepareDiscoverFrame() }
+                }, horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                 val controlSize = dockIconSize(geometry.iconSize).dp
                 if (homeEdit.active && editControlsOnRail) {
