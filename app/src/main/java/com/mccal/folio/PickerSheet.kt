@@ -41,12 +41,29 @@ internal fun pickerSheetFrame(windowWidthDp: Float, wideMinDp: Float = WIDE_PICK
 /** The full height: from just below the status area and camera ([topInsetDp]) to the bottom of the screen. */
 internal fun pickerFullHeight(windowHeightDp: Float, topInsetDp: Float): Float = (windowHeightDp - topInsetDp).coerceAtLeast(0f)
 
+/** How much of the first card the half height keeps in view: enough to see there are widgets; the list scrolls inside the sheet for the rest. */
+internal const val PICKER_PEEK_DP = 96f
+/** The gap between the grid's rows (FolioSpace.COMFY), between the first heading and the first card. */
+internal const val PICKER_ROW_GAP_DP = 14f
+/** Half and full closer than this are one height: no handle, no expand or collapse, no drag. */
+internal const val PICKER_MIN_HEIGHT_STEP_DP = 96f
+
 /**
- * The least height the sheet needs to be useful when not full: the handle, the header (title, destination, search, chips) and one row of
- * results, measured at the current text size, with the gesture bar under it.
+ * The least height the sheet needs to be useful when not full: the handle, the header (title, destination, search, chips), the first
+ * heading of the gallery and [PICKER_PEEK_DP] of the first card under it, measured at the current text size, with the gesture bar under it.
  */
-internal fun pickerMinHalfHeight(handleDp: Float, headerDp: Float, firstRowDp: Float, bottomInsetDp: Float): Float =
-    handleDp + headerDp + firstRowDp + bottomInsetDp
+internal fun pickerMinHalfHeight(handleDp: Float, headerDp: Float, headingDp: Float, bottomInsetDp: Float): Float =
+    handleDp + headerDp + headingDp + PICKER_ROW_GAP_DP + PICKER_PEEK_DP + bottomInsetDp
+
+/** Whether the sheet has two heights here; when half and full are under [PICKER_MIN_HEIGHT_STEP_DP] apart it is one height, full. */
+internal fun pickerHasTwoHeights(halfDp: Float, fullDp: Float): Boolean = fullDp - halfDp >= PICKER_MIN_HEIGHT_STEP_DP
+
+/** The narrowest card in the sheet's gallery, so the pane beside the app list on the unfolded screen holds two cards across. */
+internal const val PICKER_SHEET_CARD_MIN_DP = 128f
+
+/** The gallery's column count for a pane [paneDp] wide, the count GridCells.Adaptive(cardMinDp) with [gapDp] between cards arrives at. */
+internal fun pickerGalleryColumns(paneDp: Float, cardMinDp: Float, gapDp: Float = PICKER_ROW_GAP_DP): Int =
+    maxOf(((paneDp + gapDp) / (cardMinDp + gapDp)).toInt(), 1)
 
 /** The half height: 55% of the screen, grown to [minFitDp] when the content would not fit, and never past [fullDp]. */
 internal fun pickerHalfHeight(windowHeightDp: Float, fullDp: Float, minFitDp: Float): Float =
