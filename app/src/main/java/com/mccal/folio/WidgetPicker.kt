@@ -337,15 +337,17 @@ internal fun VisualWidgetPicker(
     val wide = if (sheetMode) frame.widthDp >= PICKER_LIST_MIN_DP else windowWide
     val fullDp = if (sheetMode) pickerFullHeight(maxHeight.value, with(density) { bleed.top.toDp() }.value) else maxHeight.value
     var headerPx by remember { mutableIntStateOf(0) }
-    var firstRowPx by remember { mutableIntStateOf(0) }
+    var headingPx by remember { mutableIntStateOf(0) }
     val halfDp = pickerHalfHeight(maxHeight.value, fullDp, pickerMinHalfHeight(FolioTouch.MIN.toFloat(),
-        with(density) { headerPx.toDp() }.value, with(density) { firstRowPx.toDp() }.value, bleedBottom.value))
+        with(density) { headerPx.toDp() }.value, with(density) { headingPx.toDp() }.value, bleedBottom.value))
+    // Where half would be hardly shorter than full there is one height: no handle, no actions, and the handle's drags are not taken.
+    val twoHeights = sheetMode && pickerHasTwoHeights(halfDp, fullDp)
     var full by remember { mutableStateOf(PickerSheetMemory.full) }
     var animateNext by remember { mutableStateOf(false) }
     // The second step (one widget, its sizes and the page map) needs the room, so it opens full; back in the gallery the sheet returns to
     // the height it was left at.
     LaunchedEffect(gallery) { val next = if (gallery) PickerSheetMemory.full else true; if (next != full) { animateNext = true; full = next } }
-    val targetDp = if (!sheetMode || full) fullDp else halfDp
+    val targetDp = if (!twoHeights || full) fullDp else halfDp
     val sheetHeight = remember { Animatable(targetDp) }
     var dragging by remember { mutableStateOf(false) }
     val reduceMotion = LocalReduceMotion.current
@@ -408,8 +410,10 @@ internal fun VisualWidgetPicker(
         // padding has already used those insets up; as a sheet its top never rises past them.
         shape = RoundedCornerShape(topStart = FolioRadius.SHEET_TOP.dp, topEnd = FolioRadius.SHEET_TOP.dp), color = Color(0xFF111114), contentColor = ink) {
         Column(Modifier.fillMaxSize()) {
-        if (sheetMode) PickerSheetHandle(full, handleDrag, onToggle = { setFull(!full, remembered = true) },
+        if (twoHeights) PickerSheetHandle(full, handleDrag, onToggle = { setFull(!full, remembered = true) },
             onSet = { setFull(it, remembered = true) })
+        // One height and no handle: keep the title clear of the rounded corners.
+        else if (sheetMode) Spacer(Modifier.height(FolioSpace.LARGE.dp))
         Box(Modifier.weight(1f).fillMaxWidth().padding(PaddingValues.Absolute(
             with(density) { (bleed.left - sideInset).coerceAtLeast(0).toDp() }, if (sheetMode) 0.dp else with(density) { bleed.top.toDp() },
             with(density) { (bleed.right - sideInset).coerceAtLeast(0).toDp() }, if (gallery) 0.dp else bleedBottom))) {
@@ -482,16 +486,10 @@ internal fun VisualWidgetPicker(
             }
             }
             val catalogState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-            // One row of results for the half height: the first two rows of the grid (a heading and its cards). A second row the sheet is
-            // too short to lay out counts as one narrow card, so the sheet grows until it is there to measure.
+            // The gallery's first heading (or the loading spinner), for the half height: it keeps that and a peek of the first card in view.
             LaunchedEffect(catalogState) {
-                snapshotFlow {
-                    val info = catalogState.layoutInfo
-                    val rows = info.visibleItemsInfo.filter { it.row <= 1 }.groupBy { it.row }.values.map { row -> row.maxOf { it.size.height } }
-                    val gap = with(density) { FolioSpace.COMFY.dp.roundToPx() } * (rows.size - 1).coerceAtLeast(0)
-                    val missing = if (rows.size < 2 && info.totalItemsCount > info.visibleItemsInfo.size) with(density) { PICKER_CARD_MIN_DP.dp.roundToPx() } else 0
-                    rows.sum() + gap + missing
-                }.collect { firstRowPx = it }
+                snapshotFlow { catalogState.layoutInfo.visibleItemsInfo.filter { it.row == 0 }.maxOfOrNull { it.size.height } ?: 0 }
+                    .collect { headingPx = it }
             }
             val appCounts = remember(entries, builtins.size) { entries.orEmpty().groupingBy { it.appLabel }.eachCount() }
             // Unfolded, the apps stand in a list beside the gallery instead of a row above it: no second step, every widget of the app at once.
@@ -511,9 +509,10 @@ internal fun VisualWidgetPicker(
                 focusManager.clearFocus(); keyboard?.hide()
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-            // The same count GridCells.Adaptive(168.dp) arrives at, so a capped app is exactly one full row.
-            val columns = maxOf(((maxWidth + FolioSpace.COMFY.dp) / (168.dp + FolioSpace.COMFY.dp)).toInt(), 1)
-            LazyVerticalGrid(GridCells.Adaptive(168.dp), Modifier.fillMaxSize().edgeFade(catalogState, bleedBottom + PICKER_FADE_DP.dp).testTag("widget-catalog-list"), state = catalogState,
+            // The count from the pane's real width, so a capped app is exactly one full row. Beside the app list in the unfolded sheet the
+            // pane is narrow, so its cards may be a little narrower to keep two across instead of one huge one.
+            val columns = pickerGalleryColumns(maxWidth.value, if (sheetMode && wide) PICKER_SHEET_CARD_MIN_DP else PICKER_CARD_MIN_DP)
+            LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().edgeFade(catalogState, bleedBottom + PICKER_FADE_DP.dp).testTag("widget-catalog-list"), state = catalogState,
                 horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp),
                 contentPadding = PaddingValues(bottom = bleedBottom + FolioSpace.XXL.dp)) {
                 fun showAll(app: String, count: Int) = item("more-$app", span = { GridItemSpan(maxLineSpan) }) {
@@ -657,12 +656,14 @@ private fun GalleryCard(title: String, subtitle: String, detail: String, modifie
                 Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
-        Text(title, color = Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        // Two lines each, so a narrow card or large text wraps the name and the size line instead of cutting them off.
+        Text(title, color = Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = FolioSpace.COMPACT.dp, start = FolioSpace.HAIR.dp))
         Text(description?.takeIf { it.isNotBlank() } ?: subtitle, color = FolioColors.SecondaryLabel, fontSize = FolioType.FOOTNOTE.sp, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = FolioSpace.HAIR.dp))
         // Secondary, not fainter: at .45 on the picker's near-black the size line read about 4.3:1, under AA.
-        Text(detail, color = FolioColors.SecondaryLabel, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1, modifier = Modifier.padding(start = FolioSpace.HAIR.dp, bottom = FolioSpace.HAIR.dp))
+        Text(detail, color = FolioColors.SecondaryLabel, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = FolioSpace.HAIR.dp, bottom = FolioSpace.HAIR.dp))
     }
 }
 

@@ -25,17 +25,62 @@ class PickerSheetTest {
         assertEquals(unfolded.second * .55f, pickerHalfHeight(unfolded.second, pickerFullHeight(unfolded.second, statusDp), 0f), .01f)
     }
 
-    @Test fun `half height grows to fit the header and a row at large text, but never past full`() {
+    @Test fun `half height grows past 55 percent when the content needs it, but never past full`() {
         val full = pickerFullHeight(cover.second, statusDp)
-        // 200% text on the cover: a tall header and a tall first row no longer fit in 55%.
-        val fit = pickerMinHalfHeight(handleDp = 48f, headerDp = 300f, firstRowDp = 180f, bottomInsetDp = 24f)
-        assertEquals(552f, fit, 0f)
-        assertEquals(552f, pickerHalfHeight(cover.second, full, fit), 0f)
         assertEquals(full, pickerHalfHeight(cover.second, full, 900f), 0f)
     }
 
-    @Test fun `minimum half height adds its parts`() {
-        assertEquals(48f + 150f + 200f + 0f, pickerMinHalfHeight(48f, 150f, 200f, 0f), 0f)
+    @Test fun `minimum half height is the header, the first heading and a peek of the first card`() {
+        assertEquals(48f + 150f + 37f + PICKER_ROW_GAP_DP + PICKER_PEEK_DP + 24f, pickerMinHalfHeight(48f, 150f, 37f, 24f), 0f)
+    }
+
+    /*
+     * The Fold8's real windows. The header and heading heights are what the picker's layout adds up to (title row 6 + 48, destination chip
+     * 8 + text + 16, search row 24 + 20 + text, the cover's app chips, the heading 12 + text); on the phone they are measured, not assumed.
+     * Status area 36 dp unfolded and 40 dp on the cover, gesture bar 24 dp.
+     */
+    private fun heights(window: Pair<Float, Float>, status: Float, header: Float, heading: Float): Pair<Float, Float> {
+        val full = pickerFullHeight(window.second, status)
+        return pickerHalfHeight(window.second, full, pickerMinHalfHeight(48f, header, heading, 24f)) to full
+    }
+
+    @Test fun `unfolded at 1x and 2x text has two clearly different heights`() {
+        val (half1, full1) = heights(unfolded, 36f, header = 162f, heading = 37f)
+        assertEquals(704f * .55f, half1, .01f) // 381 dp of content fits in 55%
+        assertEquals(668f, full1, 0f)
+        assertTrue(pickerHasTwoHeights(half1, full1))
+        val (half2, full2) = heights(unfolded, 36f, header = 230f, heading = 62f)
+        assertEquals(474f, half2, .01f)
+        assertTrue(pickerHasTwoHeights(half2, full2))
+    }
+
+    @Test fun `cover at 1x and 2x text has two heights, the half grown to fit`() {
+        val (half1, full1) = heights(cover, statusDp, header = 252f, heading = 37f)
+        assertEquals(471f, half1, .01f)
+        assertEquals(711f, full1, 0f)
+        assertTrue(pickerHasTwoHeights(half1, full1))
+        val (half2, full2) = heights(cover, statusDp, header = 355f, heading = 62f)
+        assertEquals(599f, half2, .01f)
+        assertTrue(pickerHasTwoHeights(half2, full2))
+    }
+
+    @Test fun `half and full under 96 dp apart are one height`() {
+        assertFalse(pickerHasTwoHeights(650f, 711f))
+        assertFalse(pickerHasTwoHeights(711f, 711f))
+        assertTrue(pickerHasTwoHeights(711f - PICKER_MIN_HEIGHT_STEP_DP, 711f))
+        // A short window at 2x text: the content needs nearly all of it.
+        val (half, full) = heights(932f to 500f, 36f, header = 230f, heading = 62f)
+        assertFalse(pickerHasTwoHeights(half, full))
+    }
+
+    @Test fun `the gallery keeps two cards across beside the app list in the unfolded sheet`() {
+        // The sheet's row is 621 less 18 each side; the gallery starts 12 dp past the crease, at 305 dp.
+        assertEquals(2, pickerGalleryColumns(585f - 305f, PICKER_SHEET_CARD_MIN_DP))
+        assertEquals(2, pickerGalleryColumns(585f - PICKER_LIST_DP, PICKER_SHEET_CARD_MIN_DP)) // no crease
+        // The cover sheet and the old full-screen picker keep their counts.
+        assertEquals(2, pickerGalleryColumns(475f - 36f, PICKER_CARD_MIN_DP))
+        assertEquals(3, pickerGalleryColumns(932f - 36f - PICKER_LIST_DP, PICKER_CARD_MIN_DP))
+        assertEquals(1, pickerGalleryColumns(100f, PICKER_CARD_MIN_DP))
     }
 
     @Test fun `a slow release settles on the nearer height`() {
