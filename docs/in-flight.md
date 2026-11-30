@@ -29,6 +29,7 @@ lock: the real state is `gh pr list` and `git worktree list`. Keep it honest rat
 | beta4-cc-customize | Control Center and Home editing, Tips page, panel fold padding, crash reports (PR 656) | CHANGELOG.md, strings.xml (and values-b+ko, values-b+zh+Hans), app/build.gradle.kts, CustomizationSheet.kt, ControlCenterSettings.kt, FoldAvoidance.kt |
 | better-bug-reports | Bug report form arrives with Screen picked and a short summary; Home state and Market packages in the full report; optional screenshots (PR not opened yet) | CHANGELOG.md, strings.xml (and values-b+ko, values-b+zh+Hans), what-to-test.json, BugReport.kt, Diagnostics.kt, HomeStateReport.kt, ReportAttach.kt, CustomizationSheet.kt (Help report dialog and Crash Reports card only), WhatToTestPage.kt, LauncherScreen.kt (one status hook), bug_report.yml |
 | page-overview | Page overview: hide, show and reorder Home pages (PR 656) | CHANGELOG.md, strings.xml (and values-b+ko, values-b+zh+Hans), what-to-test.json, LauncherModel.kt, LauncherScreen.kt (dots, Edit menu, one overlay), LauncherActionSheet.kt, Focus.kt, new HomePages.kt and PageOverview.kt |
+| widget-picker-rounded | Widgets page (the widget picker) reaches the screen edges with rounded top corners and a soft, padded bottom edge | CHANGELOG.md, docs/dev-notes.md, WidgetPicker.kt, LauncherScreen.kt (one inset hoisted, one argument), PickerBleedTest.kt, this file |
 
 Dependabot's open bumps are left out: they touch only `gradle/libs` or `build.gradle.kts`, and
 [REL-27](standards/releases.md) says when to take them.

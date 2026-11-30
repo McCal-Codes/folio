@@ -60,6 +60,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.layout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.LinkedHashMap
@@ -241,8 +245,17 @@ internal fun VisualWidgetPicker(
     onAddAt: (AppWidgetProviderInfo?, Int?, Int, WidgetSpan) -> Unit = { _, _, _, _ -> },
     /** Told the size chosen in the second step just before [onTap] or [onBuiltin] starts choosing the spot on Home itself (the placement mode). */
     onPlaceSize: (WidgetSpan) -> Unit = {},
+    /**
+     * The system bars, camera and side strip that Home keeps clear of. The picker sits inside Home's padding, so given these it grows
+     * back out to the screen's edges and pads its own content by them (like Settings' full-page sheets); null keeps it inside its parent.
+     */
+    edgeInsets: WindowInsets? = null,
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= WIDE_PICKER_MIN_DP
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val bleed = edgeInsets?.let { PickerBleed(it.getLeft(density, layoutDirection), it.getTop(density), it.getRight(density, layoutDirection), it.getBottom(density)) } ?: PickerBleed.NONE
+    val bleedBottom = with(density) { bleed.bottom.toDp() }
     val widgetPanelLabel = stringResource(R.string.widget_panel_title)
     val suggestionsLabel = stringResource(R.string.suggestions)
     val bigClockLabel = stringResource(R.string.big_clock)
@@ -299,10 +312,15 @@ internal fun VisualWidgetPicker(
     val chosenEntry = chosen?.takeIf { it.startsWith("p:") }?.let { key -> entries.orEmpty().firstOrNull { providerKey(it) == key } }
     val chosenBuiltin = chosen?.takeIf { it.startsWith("b:") }?.drop(2)?.toIntOrNull()?.let { id -> allBuiltins.firstOrNull { it.first == id } }
     androidx.activity.compose.BackHandler(enabled = !hiddenForDrag && (chosenEntry != null || chosenBuiltin != null)) { chosen = null }
-    Surface(Modifier.fillMaxSize().alpha(if (hiddenForDrag) 0f else 1f)
+    Surface(Modifier.pickerBleed(bleed).alpha(if (hiddenForDrag) 0f else 1f)
         .then(if (hiddenForDrag) Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false } else Modifier)
         .testTag("visual-widget-picker"),
-        color = Color(0xFF111114), contentColor = ink) {
+        // A sheet that reaches the top and bottom of the screen: rounded at the top, where Home shows past its corners, and clipped to that
+        // shape. Its content is padded below the status area and cutout by hand, since Home's padding has already used those insets up.
+        shape = RoundedCornerShape(topStart = FolioRadius.SHEET_TOP.dp, topEnd = FolioRadius.SHEET_TOP.dp), color = Color(0xFF111114), contentColor = ink) {
+        val gallery = chosenEntry == null && chosenBuiltin == null
+        Box(Modifier.fillMaxSize().padding(PaddingValues.Absolute(
+            with(density) { bleed.left.toDp() }, with(density) { bleed.top.toDp() }, with(density) { bleed.right.toDp() }, if (gallery) 0.dp else bleedBottom))) {
         if (chosenEntry != null) WidgetDetail(chosenEntry.providerLabel, if (chosenEntry.isWork) "${chosenEntry.appLabel} · ${chosenEntry.profileLabel}" else chosenEntry.appLabel,
             chosenEntry.description, constraintsOf(chosenEntry.provider), footprint(chosenEntry.provider) ?: WidgetSpan(2, 2), placement,
             onBack = { chosen = null },
@@ -370,7 +388,7 @@ internal fun VisualWidgetPicker(
             val appCounts = remember(entries, builtins.size) { entries.orEmpty().groupingBy { it.appLabel }.eachCount() }
             // Unfolded, the apps stand in a list beside the gallery instead of a row above it: no second step, every widget of the app at once.
             Row(Modifier.fillMaxSize()) {
-            if (wide && apps.size > 1) WidgetAppList(apps, selectedApp, labelOf = { if (it == FOLIO_WIDGETS) folioLabel else it },
+            if (wide && apps.size > 1) WidgetAppList(apps, selectedApp, bottomInset = bleedBottom, labelOf = { if (it == FOLIO_WIDGETS) folioLabel else it },
                 countOf = { if (it == FOLIO_WIDGETS) allBuiltins.size else appCounts[it] ?: 0 }, allLabel = stringResource(R.string.all_widgets)) { app ->
                 selectedApp = if (app == null || selectedApp == app) null else app
                 focusManager.clearFocus(); keyboard?.hide()
@@ -380,7 +398,7 @@ internal fun VisualWidgetPicker(
             val columns = maxOf(((maxWidth + FolioSpace.COMFY.dp) / (168.dp + FolioSpace.COMFY.dp)).toInt(), 1)
             LazyVerticalGrid(GridCells.Adaptive(168.dp), Modifier.fillMaxSize().edgeFade(catalogState).testTag("widget-catalog-list"), state = catalogState,
                 horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)) {
+                contentPadding = PaddingValues(bottom = bleedBottom + FolioSpace.XXL.dp)) {
                 fun showAll(app: String, count: Int) = item("more-$app", span = { GridItemSpan(maxLineSpan) }) {
                     Text(pluralStringResource(R.plurals.show_all_widgets, count, count), color = LocalAccent.current.fill,
                         fontSize = FolioType.BODY.sp, modifier = Modifier.heightIn(min = FolioTouch.MIN.dp).wrapContentHeight()
@@ -451,6 +469,7 @@ internal fun VisualWidgetPicker(
             }
             }
             }
+        }
         }
     }
 }
@@ -540,10 +559,11 @@ private fun WidgetAppRow(apps: List<Pair<String, Bitmap?>>, selected: String?, l
  * [WidgetAppRow] a phone shows, so choosing an app works the same; tapping the chosen one again (or All widgets) shows everything.
  */
 @Composable
-private fun WidgetAppList(apps: List<Pair<String, Bitmap?>>, selected: String?, labelOf: (String) -> String, countOf: (String) -> Int,
+private fun WidgetAppList(apps: List<Pair<String, Bitmap?>>, selected: String?, bottomInset: Dp, labelOf: (String) -> String, countOf: (String) -> Int,
     allLabel: String, onSelect: (String?) -> Unit) {
-    androidx.compose.foundation.lazy.LazyColumn(Modifier.width(264.dp).fillMaxHeight().padding(end = FolioSpace.MEDIUM.dp).testTag("widget-app-list"),
-        verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.width(264.dp).fillMaxHeight().padding(end = FolioSpace.MEDIUM.dp).edgeFade(listState).testTag("widget-app-list"),
+        state = listState, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = bottomInset + FolioSpace.XXL.dp)) {
         item(key = "all") {
             Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.ROW.dp))
                 .background(if (selected == null) Color.White.copy(alpha = .16f) else Color.Transparent)
@@ -578,3 +598,22 @@ internal fun matchesWidgetSearch(words: String, vararg texts: String): Boolean =
 /** The "No Widgets Found" message belongs only to a loaded gallery with nothing to show, Folio's own widgets included. */
 internal fun galleryIsEmpty(loaded: Boolean, systemWidgets: Int, folioWidgets: Int): Boolean =
     loaded && systemWidgets == 0 && folioWidgets == 0
+
+/**
+ * How far the picker grows past its parent on each side, in pixels: the system bars, camera and side strip Home's own padding keeps clear of.
+ * Growing back out lets the panel reach the screen's edges, so no strip of Home shows above it or under it.
+ */
+internal data class PickerBleed(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    fun width(parent: Int) = parent + left + right
+    fun height(parent: Int) = parent + top + bottom
+
+    companion object { val NONE = PickerBleed(0, 0, 0, 0) }
+}
+
+/** Sizes the panel to its parent plus [bleed] and places it back over the padding; touches there reach nothing, as the padding is empty. */
+private fun Modifier.pickerBleed(bleed: PickerBleed): Modifier =
+    if (bleed == PickerBleed.NONE) fillMaxSize() else fillMaxSize().layout { measurable, constraints ->
+        val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
+            bleed.width(constraints.maxWidth), bleed.height(constraints.maxHeight)))
+        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-bleed.left, -bleed.top) }
+    }
