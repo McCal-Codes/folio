@@ -319,6 +319,11 @@
     <string name="mark_as_read">읽음으로 표시</string>
     <string name="widgets">위젯</string>
     <string name="search_widgets">위젯 검색</string>
+    <string name="widget_picker_handle">위젯 크기 조절</string>
+    <string name="widget_picker_half_height">절반 높이</string>
+    <string name="widget_picker_full_height">전체 높이</string>
+    <string name="widget_picker_expand">펼치기</string>
+    <string name="widget_picker_collapse">접기</string>
     <string name="turn_on">켜기</string>
     <string name="no_widgets_found">위젯을 찾을 수 없음</string>
     <string name="welcome_to_folio">Folio에 오신 것을 환영합니다</string>
