@@ -396,7 +396,7 @@ internal fun VisualWidgetPicker(
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             // The same count GridCells.Adaptive(168.dp) arrives at, so a capped app is exactly one full row.
             val columns = maxOf(((maxWidth + FolioSpace.COMFY.dp) / (168.dp + FolioSpace.COMFY.dp)).toInt(), 1)
-            LazyVerticalGrid(GridCells.Adaptive(168.dp), Modifier.fillMaxSize().edgeFade(catalogState).testTag("widget-catalog-list"), state = catalogState,
+            LazyVerticalGrid(GridCells.Adaptive(168.dp), Modifier.fillMaxSize().edgeFade(catalogState, bleedBottom + PICKER_FADE_DP.dp).testTag("widget-catalog-list"), state = catalogState,
                 horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp),
                 contentPadding = PaddingValues(bottom = bleedBottom + FolioSpace.XXL.dp)) {
                 fun showAll(app: String, count: Int) = item("more-$app", span = { GridItemSpan(maxLineSpan) }) {
@@ -562,7 +562,7 @@ private fun WidgetAppRow(apps: List<Pair<String, Bitmap?>>, selected: String?, l
 private fun WidgetAppList(apps: List<Pair<String, Bitmap?>>, selected: String?, bottomInset: Dp, labelOf: (String) -> String, countOf: (String) -> Int,
     allLabel: String, onSelect: (String?) -> Unit) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    androidx.compose.foundation.lazy.LazyColumn(Modifier.width(264.dp).fillMaxHeight().padding(end = FolioSpace.MEDIUM.dp).edgeFade(listState).testTag("widget-app-list"),
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.width(264.dp).fillMaxHeight().padding(end = FolioSpace.MEDIUM.dp).edgeFade(listState, bottomInset + PICKER_FADE_DP.dp).testTag("widget-app-list"),
         state = listState, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = bottomInset + FolioSpace.XXL.dp)) {
         item(key = "all") {
             Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.ROW.dp))
@@ -598,6 +598,9 @@ internal fun matchesWidgetSearch(words: String, vararg texts: String): Boolean =
 /** The "No Widgets Found" message belongs only to a loaded gallery with nothing to show, Folio's own widgets included. */
 internal fun galleryIsEmpty(loaded: Boolean, systemWidgets: Int, folioWidgets: Int): Boolean =
     loaded && systemWidgets == 0 && folioWidgets == 0
+
+/** How far above the navigation inset a pane's fade starts, so a row that continues below dissolves well before the gesture bar. */
+private const val PICKER_FADE_DP = 48
 
 /**
  * How far the picker grows past its parent on each side, in pixels: the system bars, camera and side strip Home's own padding keeps clear of.

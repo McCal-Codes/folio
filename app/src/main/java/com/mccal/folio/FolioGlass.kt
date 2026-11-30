@@ -227,23 +227,24 @@ enum class MotionSpeed(@androidx.annotation.StringRes val label: Int, val factor
  * of each fade to show, from 0 to 1, given the fade depth in pixels.
  */
 internal fun androidx.compose.ui.Modifier.edgeFade(top: (Float) -> Float, bottom: (Float) -> Float,
-    size: androidx.compose.ui.unit.Dp = 28.dp): androidx.compose.ui.Modifier =
+    size: androidx.compose.ui.unit.Dp = 28.dp, bottomSize: androidx.compose.ui.unit.Dp = size): androidx.compose.ui.Modifier =
     // An offscreen layer only while an edge is actually fading, so a list at rest draws normally.
     graphicsLayer {
         val px = size.toPx()
-        compositingStrategy = if (top(px) > 0f || bottom(px) > 0f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        compositingStrategy = if (top(px) > 0f || bottom(bottomSize.toPx()) > 0f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
             else androidx.compose.ui.graphics.CompositingStrategy.Auto
     }.drawWithContent {
         drawContent()
         val px = size.toPx().coerceAtMost(this.size.height / 3f)
+        val pxB = bottomSize.toPx().coerceAtMost(this.size.height / 3f)
         val t = top(px).coerceIn(0f, 1f)
-        val b = bottom(px).coerceIn(0f, 1f)
+        val b = bottom(pxB).coerceIn(0f, 1f)
         if (t > 0f) drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*fadeStops(t, towardEnd = false), startY = 0f, endY = px),
             size = androidx.compose.ui.geometry.Size(this.size.width, px), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
         if (b > 0f) drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*fadeStops(b, towardEnd = true),
-            startY = this.size.height - px, endY = this.size.height),
-            topLeft = androidx.compose.ui.geometry.Offset(0f, this.size.height - px),
-            size = androidx.compose.ui.geometry.Size(this.size.width, px), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            startY = this.size.height - pxB, endY = this.size.height),
+            topLeft = androidx.compose.ui.geometry.Offset(0f, this.size.height - pxB),
+            size = androidx.compose.ui.geometry.Size(this.size.width, pxB), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
     }
 
 /** Mask stops for one fade: fully kept away from the edge, easing (smoothstep) down to 1 − [amount] at the edge. */
@@ -259,21 +260,23 @@ private const val FADE_STEPS = 6
 internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.ScrollState) =
     edgeFade({ px -> state.value / px }, { px -> if (state.maxValue == Int.MAX_VALUE) 0f else (state.maxValue - state.value) / px })
 
-internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.LazyListState) =
+internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.LazyListState,
+    bottomSize: androidx.compose.ui.unit.Dp = 28.dp) =
     edgeFade({ px -> if (state.firstVisibleItemIndex > 0) 1f else state.firstVisibleItemScrollOffset / px }, { px ->
         val info = state.layoutInfo
         val last = info.visibleItemsInfo.lastOrNull() ?: return@edgeFade 0f
         if (last.index < info.totalItemsCount - 1) 1f
         else (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset) / px
-    })
+    }, bottomSize = bottomSize)
 
-internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.grid.LazyGridState) =
+internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.grid.LazyGridState,
+    bottomSize: androidx.compose.ui.unit.Dp = 28.dp) =
     edgeFade({ px -> if (state.firstVisibleItemIndex > 0) 1f else state.firstVisibleItemScrollOffset / px }, { px ->
         val info = state.layoutInfo
         val last = info.visibleItemsInfo.lastOrNull() ?: return@edgeFade 0f
         if (last.index < info.totalItemsCount - 1) 1f
         else (last.offset.y + last.size.height + info.afterContentPadding - info.viewportEndOffset) / px
-    })
+    }, bottomSize = bottomSize)
 
 /** Horizontal edge fade for scrollable rows or docks. */
 internal fun androidx.compose.ui.Modifier.horizontalEdgeFade(
