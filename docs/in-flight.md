@@ -39,6 +39,7 @@ lock: the real state is `gh pr list` and `git worktree list`. Keep it honest rat
 | `feat/cc-toggle-page-direction` | Control Center edit: a held toggle at the bottom edge carries to the next page, the top edge to the page before | CHANGELOG.md, docs/dev-notes.md, CcDrag.kt, CcSlotGrid.kt, CcDragTest.kt |
 | `feat/closing-motion-batch` | Closing motion for the Home Edit menu, the app panel and the wallpaper preview (beta 7) | CHANGELOG.md, SurfaceExit.kt, LauncherActionSheet.kt (HomeEditMenu), AppPanel.kt, WallpaperPreview.kt (WallpaperPreviewDialog), LauncherScreen.kt (two open counters and the two call sites), StatusRail.kt (RequestFastFrames internal), SurfaceExitTest.kt, docs/dev-notes.md, this file |
 | widget-picker-rounded | Widgets page (the widget picker) reaches the screen edges with rounded top corners and a soft, padded bottom edge | CHANGELOG.md, docs/dev-notes.md, WidgetPicker.kt, LauncherScreen.kt (one inset hoisted, one argument), PickerBleedTest.kt, this file |
+| feat/home-drop-empty-pages | Leaving Home's edit mode drops empty Home pages, middle ones too; page looks, hidden pages and Focus pages follow (not pushed) | CHANGELOG.md, HomePages.kt, LauncherModel.kt (`dropEmptyPages`), LauncherScreen.kt (edit mode `around` hook, page overview open), new HomePagesPruneTest.kt, this file, docs/dev-notes.md |
 
 Dependabot's open bumps are left out: they touch only `gradle/libs` or `build.gradle.kts`, and
 [REL-27](standards/releases.md) says when to take them.
