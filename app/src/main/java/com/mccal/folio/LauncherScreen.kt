@@ -1996,7 +1996,7 @@ fun LauncherScreen(
                                     // nothing is written over anything else.
                                     else if (session.builtinId != null) {
                                         if (widgetDraft != null) BuiltinLivePreview(session.builtinId, Modifier.fillMaxSize().padding(5.dp)
-                                            .clip(RoundedCornerShape(18.dp)), WidgetContentSize(previewWidth.value - 10f, previewHeight.value - 10f))
+                                            .clip(RoundedCornerShape(FolioRadius.FLOATING.dp)), WidgetContentSize(previewWidth.value - 10f, previewHeight.value - 10f))
                                     }
                                     else if (widgetDraft != null) Column(Modifier.align(Alignment.Center).padding(FolioSpace.MEDIUM.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally) {
