@@ -17,3 +17,4 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - Reduce Motion: turn it on in Settings. The Photos widget should switch photos with no fade and show no play button, and the widget menu should fade in and out without growing.
 - Large text: set the phone's font size to the largest. Check the widget menu, its Size and More levels, and Photos options for clipping: labels should wrap and the menu should scroll, with Remove Widget still in view.
 - Tips: open Settings > General > Tips. Each new feature should have a row, newest version first.
+- Home pages level: unfold, then drag a Home page up a little (not a fling) and let go. It should not move; both pages keep their top rows level, before and after a Home press. A page taller than its screen (a flip's cover) still scrolls.
