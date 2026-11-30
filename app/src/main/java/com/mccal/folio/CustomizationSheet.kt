@@ -430,6 +430,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     }
                     SettingsCard(stringResource(R.string.text_on_home)) {
                         IosMenuRow(stringResource(R.string.text_color), listOf("AUTO" to stringResource(R.string.automatic), "LIGHT" to stringResource(R.string.light), "DARK" to stringResource(R.string.dark)), state.homeInk, model::setHomeInk, tag = "home-ink")
+                        HomeInkSmartHint(state.homeInk)
                         // Beside the text colour it exists for: the scrim is the other half of the same job, for a pale
                         // wallpaper that white text still has to read over.
                         SettingsSwitch(stringResource(R.string.darken_behind_text), state.homeScrim, model::setHomeScrim, "home-scrim-switch")
@@ -3529,6 +3530,17 @@ internal fun layoutSnapshotsShown(layoutHistory: Boolean, layoutDamaged: Boolean
         },
         confirmButton = { TextButton(onClick = { onSave(name) }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } })
+}
+
+/**
+ * Under Text color on Automatic, only when Android shares no colors for its own wallpaper (so Automatic can only use white)
+ * and Smart clock ink is off: turning it on, with the switch just below, lets Automatic follow the wallpaper.
+ */
+@Composable private fun HomeInkSmartHint(setting: String) {
+    val tone = LocalWallpaperTone.current
+    val on by SmartInkService.connected.collectAsStateWithLifecycle()
+    if (homeInkFor(setting, false).automatic && tone.fromAndroid && tone.primary == null && !on)
+        CardNote(stringResource(R.string.home_ink_smart_hint))
 }
 
 /** Before Android's screen saver list opens: the one choice to make there, and what it gives. */

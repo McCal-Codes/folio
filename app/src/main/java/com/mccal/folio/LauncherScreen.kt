@@ -825,7 +825,7 @@ fun LauncherScreen(
             ?.takeIf { it != FolioAction.NONE && sheet.isEmpty() && !homeEdit.active }) { FolioActions.run(launcherActivity, it) }) { ProvideJiggle(homeEdit) {
         val panelWide = androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout()
         val tone = LocalWallpaperTone.current
-        val homeInk = homeInkFor(state.homeInk, tone.prefersDarkText)
+        val homeInk = rememberHomeInk(state.homeInk, tone)
         val basePalette = LocalDuoPalette.current
         val tintAmount = state.glassTintAmount
         val tinted = if (tintAmount > 0f) remember(basePalette, tone.primary, tintAmount) { basePalette.copy(glass = tintedGlass(basePalette.glass, tone.primary, tintAmount)) } else basePalette
