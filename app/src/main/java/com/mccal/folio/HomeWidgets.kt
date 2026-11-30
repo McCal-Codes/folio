@@ -322,10 +322,12 @@ internal fun BuiltinWidgetCard(id: Int, slot: Int, opensApp: Boolean = false, on
         })
         DISCOVER_WIDGET -> {
             val opener = LocalDiscoverOpener.current
-            DiscoverWidgetCard(live = opensApp, onOpen = { state ->
-                // Editing, the gallery, or nothing that could be opened: the tap chooses the widget instead.
-                if (!(opensApp && !edit.active && openDiscoverFromCard(context, state, opener))) onAdd()
-            })
+            ProvideNewsInk {
+                DiscoverWidgetCard(live = opensApp, onOpen = { state ->
+                    // Editing, the gallery, or nothing that could be opened: the tap chooses the widget instead.
+                    if (!(opensApp && !edit.active && openDiscoverFromCard(context, state, opener))) onAdd()
+                })
+            }
         }
         INFO_WIDGET -> if (slot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
             Icon(Icons.Rounded.Widgets, null, tint = Color.White, modifier = Modifier.size(28.dp))
