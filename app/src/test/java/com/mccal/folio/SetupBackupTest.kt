@@ -246,6 +246,15 @@ class SetupBackupTest {
         assertEquals("https://kagi.com/search?q=%s", withoutCredentials("https://kagi.com/search?token=abc.DEF&q=%s"))
         assertEquals("https://example.com/s?q=%s#top", withoutCredentials("https://me:pw@example.com/s?q=%s&api_key=1#top"))
         assertEquals("https://duckduckgo.com/?q=%s&kp=-1", withoutCredentials("https://duckduckgo.com/?q=%s&kp=-1"))
+        // Names that only contain a credential word, the fragment, and path parameters.
+        assertEquals("https://s.example/find?q=%s&keyboard=1",
+            withoutCredentials("https://s.example/find?q=%s&auth_token=1&x-api-key=2&userToken=3&client_secret=4&keyboard=1"))
+        assertEquals("https://s.example/find?q=%s", withoutCredentials("https://s.example/find?q=%s#access_token=5"))
+        assertEquals("https://s.example/find?q=%s#results", withoutCredentials("https://s.example/find?q=%s#results"))
+        assertEquals("https://s.example/find;lang=en?q=%s", withoutCredentials("https://s.example/find;jsessionid=6;lang=en?q=%s"))
+        assertTrue(isPlainSourceUrl("https://repo.example/folio/"))
+        listOf("https://repo.example/?v=1", "https://repo.example/#x", "https://me@repo.example/", "https://repo.example/a;b")
+            .forEach { assertFalse(it, isPlainSourceUrl(it)) }
         val configured = LauncherState(loading = false, searchCustomUrl = "https://kagi.com/search?q=%s&token=secret")
         val sources = listOf(SetupSource("https://repo.example/", "Open"), SetupSource("https://repo.example/private?key=secret", "Private"))
         val text = encodeSetup(configured, emptyMap(), null, null, sources).toString()

@@ -148,13 +148,29 @@ data class SetupSection(
     override fun hashCode() = state.toString().hashCode()
 }
 
-/** Query parameters that sign someone in, by name: a backup never carries their values. */
-private val CREDENTIAL_PARAMETER = Regex(
-    "(?i)(access_?token|token|auth|authorization|api_?key|apikey|key|secret|client_?secret|session|session_?id|sid|sig|signature|password|passwd|pass|pwd|code)")
+/** Words that, anywhere in a parameter's name, mean it signs someone in ("userToken", "client_secret", "x-api-key"). */
+private val CREDENTIAL_WORDS_INSIDE = listOf("token", "secret", "password", "passwd", "apikey", "bearer", "jwt", "credential", "session")
+/** Short words that mean the same only as a whole part of the name ("auth_code", "sig"), not inside another word ("keyboard"). */
+private val CREDENTIAL_PARTS = setOf("key", "auth", "authorization", "sig", "signature", "sid", "pass", "pwd",
+    "code", "otp", "hash")
+
+/** Whether a URL parameter named [raw] (as written, possibly encoded) looks like it holds a credential. */
+internal fun namesCredential(raw: String): Boolean {
+    val name = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+    val squashed = name.lowercase().filter { it.isLetterOrDigit() }
+    if (CREDENTIAL_WORDS_INSIDE.any { it in squashed }) return true
+    val parts = name.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+    return parts.any { it in CREDENTIAL_PARTS } || squashed in CREDENTIAL_PARTS
+}
+
+/** `name=value` pairs joined by [separator], without the ones [namesCredential] flags. */
+private fun withoutCredentialPairs(text: String, separator: Char): String =
+    text.split(separator).filter { it.isNotEmpty() && !namesCredential(it.substringBefore('=')) }.joinToString(separator.toString())
 
 /**
- * [url] without what signs someone in: a user name and password before the host, and query parameters named like a token
- * (a private search link such as Kagi's carries one). The rest, the `%s` a search address uses included, stays as it is.
+ * [url] without what signs someone in: a user name and password before the host, `;name=value` path parameters, and
+ * query or fragment parameters named like a credential (a private search link such as Kagi's carries one). The rest,
+ * the `%s` a search address uses included, stays as it is.
  */
 internal fun withoutCredentials(url: String): String {
     var out = url
@@ -165,13 +181,28 @@ internal fun withoutCredentials(url: String): String {
         val at = out.lastIndexOf('@', hostEnd - 1)
         if (at >= hostStart) out = out.substring(0, hostStart) + out.substring(at + 1)
     }
-    val query = out.indexOf('?').takeIf { it >= 0 } ?: return out
-    val fragment = out.indexOf('#', query).let { if (it < 0) out.length else it }
-    val kept = out.substring(query + 1, fragment).split('&').filter { part ->
-        val name = part.substringBefore('=')
-        part.isNotEmpty() && !CREDENTIAL_PARAMETER.matches(runCatching { java.net.URLDecoder.decode(name, "UTF-8") }.getOrDefault(name))
+    val fragmentStart = out.indexOf('#').let { if (it < 0) out.length else it }
+    val queryStart = out.indexOf('?').let { if (it < 0 || it > fragmentStart) fragmentStart else it }
+    val path = out.substring(0, queryStart).split('/').joinToString("/") { segment ->
+        // `;jsessionid=...` and the like; a segment's own name before the first `;` stays.
+        if (';' !in segment) segment else segment.substringBefore(';') +
+            segment.substringAfter(';').split(';').filter { it.isNotEmpty() && !namesCredential(it.substringBefore('=')) }.joinToString("") { ";$it" }
     }
-    return out.substring(0, query) + (if (kept.isEmpty()) "" else "?" + kept.joinToString("&")) + out.substring(fragment)
+    val query = if (queryStart < fragmentStart) withoutCredentialPairs(out.substring(queryStart + 1, fragmentStart), '&') else ""
+    val fragment = if (fragmentStart < out.length) out.substring(fragmentStart + 1) else null
+    // A fragment that is parameters (`#access_token=...`) is filtered like the query; any other fragment stays.
+    val keptFragment = fragment?.let { if ('=' in it) withoutCredentialPairs(it, '&') else it }
+    return path + (if (query.isEmpty()) "" else "?$query") + (if (keptFragment.isNullOrEmpty()) "" else "#$keptFragment")
+}
+
+/**
+ * A Market source address a backup may carry: nothing after the path and no user name, so no form of sign-in can ride
+ * along, however its parameters are named. Any other source stays on this phone.
+ */
+internal fun isPlainSourceUrl(url: String): Boolean {
+    val afterScheme = url.substringAfter("://", "")
+    val authority = afterScheme.substringBefore('/')
+    return afterScheme.isNotEmpty() && '@' !in authority && url.none { it == '?' || it == '#' || it == ';' }
 }
 
 /** The settings Home saved, cut down to what a backup carries ([SETUP_STATE_KEYS] and [SETUP_SLOT_KEYS]) with the schema. */
@@ -229,8 +260,8 @@ internal fun encodeSetup(
 ): JSONObject = JSONObject().put("version", SETUP_BACKUP_VERSION).put("state", encodeSetupState(withoutHiddenApps(state)))
     .put("prefs", JSONObject().apply { SetupPrefs.STORES.forEach { store -> prefs[store]?.let { put(store, encodeSetupPrefs(store, it)) } } })
     .apply { wallpaper?.let { put("wallpaper", it) } }
-    // A source whose address signs in (a token in it) stays on this phone: without the token it is not the same source.
-    .put("sources", JSONArray().apply { sources.filter { withoutCredentials(it.url) == it.url }
+    // A source whose address could sign in (anything after its path, a user name) stays on this phone.
+    .put("sources", JSONArray().apply { sources.filter { isPlainSourceUrl(it.url) }
         .forEach { put(JSONObject().put("url", it.url).putOpt("name", it.name)) } })
     .apply { photo?.let { put("photo", java.util.Base64.getEncoder().encodeToString(it)) } }
 
