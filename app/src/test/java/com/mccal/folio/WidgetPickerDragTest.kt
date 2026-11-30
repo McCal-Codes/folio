@@ -78,6 +78,40 @@ class WidgetPickerDragTest {
         assertEquals(WidgetDropOutcome.AddProvider(alarmInfo, draft), widgetDropOutcome(session, draft))
     }
 
+    // Keeping a dragged widget inside the grid
+
+    private fun cell(page: Int, row: Int, column: Int) = homeCellIndex(page, row * GRID_COLUMNS + column)
+
+    @Test fun `a 2 by 2 held over the last column lands on the last two`() {
+        assertEquals(cell(1, 2, GRID_COLUMNS - 2), clampWidgetCell(cell(1, 2, GRID_COLUMNS - 1), WidgetSpan(2, 2), rows = 6))
+        assertEquals(cell(1, 2, 1), clampWidgetCell(cell(1, 2, 1), WidgetSpan(2, 2), rows = 6)) // already inside: unchanged
+    }
+
+    @Test fun `a 4 by 1 lands on column 0 wherever it is held`() {
+        (0 until GRID_COLUMNS).forEach { column ->
+            assertEquals(cell(0, 3, 0), clampWidgetCell(cell(0, 3, column), WidgetSpan(GRID_COLUMNS, 1), rows = 6))
+        }
+    }
+
+    @Test fun `the bottom row moves up so the widget fits`() {
+        assertEquals(cell(2, 4, 0), clampWidgetCell(cell(2, 5, 0), WidgetSpan(2, 2), rows = 6))
+        assertEquals(cell(2, 3, 2), clampWidgetCell(cell(2, 5, 3), WidgetSpan(2, 3), rows = 6))
+    }
+
+    @Test fun `a widget bigger than the page is still refused`() {
+        assertNull(clampWidgetCell(cell(0, 0, 0), WidgetSpan(GRID_COLUMNS + 1, 1), rows = 6))
+        assertNull(clampWidgetCell(cell(0, 0, 0), WidgetSpan(2, 7), rows = 6))
+    }
+
+    @Test fun `the size reads width by height in either direction`() {
+        val label = widgetSizeLabel(WidgetSpan(3, 1))
+        val isolate = 0x2066.toChar()
+        val pop = 0x2069.toChar()
+        assertEquals("3 × 1", label.trim { it == isolate || it == pop })
+        assertEquals(isolate, label.first())
+        assertEquals(pop, label.last())
+    }
+
     // The gesture on the cards
 
     private val starts = mutableListOf<WidgetDragSource>()

@@ -136,6 +136,30 @@ internal fun widgetDropOutcome(session: WidgetPickerSession?, draft: WidgetPlace
     return session.builtinId?.let { WidgetDropOutcome.AddBuiltin(draft.copy(id = it)) } ?: WidgetDropOutcome.Refused
 }
 
+/**
+ * The cell a dragged widget's top left goes to when the finger is over [index]: moved left and up as far as it takes to keep the whole
+ * [span] inside the page's [GRID_COLUMNS] columns and [rows] rows, so a 2 x 2 held over the last column lands on the last two. Null when
+ * the widget is bigger than the page in either direction, which no move can fix. Only for a drag; the tap-and-place mode picks its cell itself.
+ */
+internal fun clampWidgetCell(index: Int, span: WidgetSpan, rows: Int): Int? {
+    if (span.width > GRID_COLUMNS || span.height > rows) return null
+    val local = homeCellLocal(index)
+    val column = (local % GRID_COLUMNS).coerceAtMost(GRID_COLUMNS - span.width)
+    val row = (local / GRID_COLUMNS).coerceAtMost(rows - span.height)
+    return homeCellIndex(homeCellPage(index), row * GRID_COLUMNS + column)
+}
+
+/**
+ * A widget's size as "width × height", kept left to right in a right-to-left layout so it reads the same way everywhere it is shown
+ * (the picker's cards, the bar over Home, the dragged preview) instead of being turned around into "height × width".
+ */
+internal fun widgetSizeLabel(span: WidgetSpan): String =
+    LEFT_TO_RIGHT_ISOLATE + "${span.width} × ${span.height}" + POP_DIRECTIONAL_ISOLATE
+
+/** Unicode's isolate marks (U+2066, U+2069), written as numbers so the source shows no invisible characters. */
+private val LEFT_TO_RIGHT_ISOLATE = 0x2066.toChar().toString()
+private val POP_DIRECTIONAL_ISOLATE = 0x2069.toChar().toString()
+
 internal fun widgetCatalog(context: Context, providers: List<AppWidgetProviderInfo>, profile: AppProfile): List<WidgetCatalogEntry> {
     val pm = context.packageManager
     val launcherApps = context.getSystemService(LauncherApps::class.java)
@@ -605,7 +629,7 @@ internal fun VisualWidgetPicker(
                         var origin by remember { mutableStateOf(Offset.Zero) }
                         val sizeName = span?.let { when { it.width <= 2 && it.height <= 2 -> stringResource(R.string.small); it.height <= 2 -> stringResource(R.string.medium); else -> stringResource(R.string.large) } }
                         GalleryCard(entry.providerLabel, if (entry.isWork) "${entry.appLabel} · ${entry.profileLabel}" else entry.appLabel,
-                            span?.let { "$sizeName · ${it.width} × ${it.height}" } ?: stringResource(R.string.doesn_t_fit_this_layout),
+                            span?.let { "$sizeName · ${widgetSizeLabel(it)}" } ?: stringResource(R.string.doesn_t_fit_this_layout),
                             Modifier.testTag("widget-provider-${entry.provider.provider.flattenToString()}${if (entry.isWork) "-profile-${entry.userSerial}" else ""}")
                                 .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
                                 .cardDrag(WidgetDragSource.Provider(entry.provider)) { origin }.clickable(enabled = span != null, onClick = {
@@ -670,7 +694,7 @@ private fun providerKey(entry: WidgetCatalogEntry) = "p:${entry.provider.provide
  * where the glass has something to show against. It does nothing when touched: the card or step around it takes the tap.
  */
 @Composable
-private fun BuiltinLivePreview(id: Int, modifier: Modifier = Modifier, real: WidgetContentSize? = null) {
+internal fun BuiltinLivePreview(id: Int, modifier: Modifier = Modifier, real: WidgetContentSize? = null) {
     CompositionLocalProvider(LocalHomeInk provides HomeInk(dark = false)) {
         BoxWithConstraints(modifier.clearAndSetSemantics { }) {
             // With the size it has on Home, the card is laid out at that size and scaled to the box, so it shows what Home shows; the backdrop follows its corners.
@@ -728,7 +752,8 @@ private fun WidgetAppRow(apps: List<Pair<String, Bitmap?>>, selected: String?, l
         items(apps, key = { it.first }) { (key, icon) ->
             val on = key == selected
             val label = labelOf(key)
-            Column(Modifier.width(72.dp).clip(RoundedCornerShape(FolioRadius.PANEL.dp))
+            // Wider with larger text, and two lines, so "Calendar" is not cut to "Cale..." at 200%.
+            Column(Modifier.width((72f * LocalDensity.current.fontScale.coerceIn(1f, 2f)).dp).clip(RoundedCornerShape(FolioRadius.PANEL.dp))
                 .background(if (on) Color.White.copy(alpha = .16f) else Color.Transparent)
                 .selectable(on, onClick = { onSelect(key) }, role = androidx.compose.ui.semantics.Role.Tab)
                 .padding(vertical = FolioSpace.SMALL.dp).testTag("widget-app-${if (key == FOLIO_WIDGETS) "folio" else key}"),
@@ -737,7 +762,8 @@ private fun WidgetAppRow(apps: List<Pair<String, Bitmap?>>, selected: String?, l
                     icon?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
                         ?: Icon(Icons.Rounded.Widgets, null, tint = Color.White, modifier = Modifier.size(24.dp))
                 }
-                Text(label, color = if (on) Color.White else FolioColors.SecondaryLabel, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1,
+                Text(label, color = if (on) Color.White else FolioColors.SecondaryLabel, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 2,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = FolioSpace.HAIR.dp, start = 2.dp, end = 2.dp))
             }
         }

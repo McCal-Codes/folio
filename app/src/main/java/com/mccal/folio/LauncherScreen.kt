@@ -683,8 +683,11 @@ fun LauncherScreen(
     val visibleRows = visibleHomeRows(homeAppRows)
     fun pageRows(page: Int) = shownHomeRows(homeAppRows, state.layout.slotsForPage(page), state.widgetPlacements.filter { it.page == page })
     fun draftAt(index: Int, span: WidgetSpan, slot: Int) = widgetCandidate(state.layout, slot, index, span.width, span.height, pageRows(homeCellPage(index)))
+    // A widget held from the picker keeps its whole footprint on the page: the cell under the finger, moved back inside the grid.
+    val widgetDragCell = widgetSession?.takeIf { it.dragging && it.targetIndex == null }?.let { session ->
+        widgetRawTarget?.let { clampWidgetCell(it.index, session.span, pageRows(homeCellPage(it.index))) } }
     val widgetDraft = widgetSession?.let { session -> session.candidate ?: widgetRawTarget?.let { cell ->
-        draftAt(session.targetIndex ?: cell.index, session.span, session.slot)
+        (session.targetIndex ?: if (session.dragging) widgetDragCell else cell.index)?.let { draftAt(it, session.span, session.slot) }
     } ?: session.targetIndex?.let { draftAt(it, session.span, session.slot) } }
     val dropHomePage = if (pager.currentPage >= visibleHomePages)
         lastHomePage.coerceIn(0, homePages - 1) else pager.currentPage.coerceIn(0, homePages)
@@ -2064,7 +2067,7 @@ fun LauncherScreen(
                     // no Home-cell address; specialAnchor below is their visual anchor.
                     val candidateIndex = widgetDraft?.takeIf { session.candidate == null }
                         ?.let { homeCellIndex(it.page, it.row * GRID_COLUMNS + it.column) }
-                    val visualIndex = candidateIndex ?: widgetRawTarget?.index ?: session.targetIndex
+                    val visualIndex = candidateIndex ?: widgetDragCell ?: widgetRawTarget?.index ?: session.targetIndex
                     val specialAnchor = session.candidate?.let { drag.regions[DropTarget.Widget(session.slot)]?.bounds }
                     val anchor = specialAnchor ?: visualIndex?.let { drag.regions[DropTarget.Home(it)]?.bounds }
                     Box(Modifier.fillMaxSize().testTag("widget-placement-mode")
@@ -2083,13 +2086,16 @@ fun LauncherScreen(
                             fun pickerRowTop(row: Int): Float = if (row <= 2) row * with(density) { topPitch.dp.toPx() }
                                 else with(density) { (geometry.widgetHeight + 18f + (row - 2) * geometry.rowHeight).dp.toPx() }
                             val candidateRow = homeCellLocal(visualIndex ?: 0) / GRID_COLUMNS
+                            // Never wider than the screen, and never past its edges: a widget too big for the page is still shown whole.
+                            val screenWidthPx = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
                             val previewWidth = specialAnchor?.let { with(density) { it.width.toDp() } }
-                                ?: with(density) { (cellWidthPx * session.span.width - 10.dp.toPx()).toDp() }
+                                ?: with(density) { (cellWidthPx * session.span.width - 10.dp.toPx()).coerceAtMost(screenWidthPx).toDp() }
                             val previewHeight = specialAnchor?.let { with(density) { it.height.toDp() } }
                                 ?: with(density) { (pickerRowTop(candidateRow + session.span.height) -
                                     pickerRowTop(candidateRow) - 18.dp.toPx()).coerceAtLeast(48.dp.toPx()).toDp() }
                             val previewX = if (specialAnchor != null) anchor.left
-                                else anchor.left + with(density) { 5.dp.toPx() }
+                                else (anchor.left + with(density) { 5.dp.toPx() })
+                                    .coerceIn(0f, (screenWidthPx - with(density) { previewWidth.toPx() }).coerceAtLeast(0f))
                             Surface(Modifier.offset { IntOffset(previewX.roundToInt(), anchor.top.roundToInt()) }
                                 .size(previewWidth, previewHeight).testTag("widget-placement-preview")
                                 .semantics { stateDescription = if (widgetDraft != null) launcherActivity.getString(R.string.ready_to_place) else launcherActivity.getString(R.string.no_room_here) },
@@ -2099,33 +2105,30 @@ fun LauncherScreen(
                                 Box(Modifier.fillMaxSize()) {
                                     if (sessionEntry != null) WidgetProviderPreview(sessionEntry, session.span,
                                         Modifier.fillMaxSize().padding(5.dp).clip(RoundedCornerShape(18.dp)))
-                                    else Column(Modifier.align(Alignment.Center).padding(FolioSpace.MEDIUM.dp),
+                                    // One of Folio's own draws itself, as on its picker card; with no room it shows only "No room here", so
+                                    // nothing is written over anything else.
+                                    else if (session.builtinId != null) {
+                                        if (widgetDraft != null) BuiltinLivePreview(session.builtinId, Modifier.fillMaxSize().padding(5.dp)
+                                            .clip(RoundedCornerShape(18.dp)), WidgetContentSize(previewWidth.value - 10f, previewHeight.value - 10f))
+                                    }
+                                    else if (widgetDraft != null) Column(Modifier.align(Alignment.Center).padding(FolioSpace.MEDIUM.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(session.provider?.loadLabel(launcherActivity.packageManager)?.toString()
-                                            ?: when (session.builtinId) {
-                                                CLOCK_WIDGET -> stringResource(R.string.clock)
-                                                DATE_WIDGET -> stringResource(R.string.date)
-                                                UP_NEXT_WIDGET -> stringResource(R.string.up_next)
-                                                SUGGESTIONS_WIDGET -> stringResource(R.string.suggestions)
-                                                BIG_CLOCK_WIDGET -> stringResource(R.string.big_clock)
-                                                MUSIC_WIDGET -> stringResource(R.string.music)
-                                                PHOTO_WIDGET -> stringResource(R.string.photos_widget)
-                                                SEARCH_WIDGET -> stringResource(R.string.search)
-                                                DISCOVER_WIDGET -> stringResource(R.string.discover)
-                                                else -> stringResource(R.string.widget_panel)
-                                            }, color = Ink,
+                                        Text(session.provider?.loadLabel(launcherActivity.packageManager)?.toString().orEmpty(), color = Ink,
                                             textAlign = TextAlign.Center)
-                                        Text("${session.span.width} × ${session.span.height}", color = Ink)
+                                        Text(widgetSizeLabel(session.span), color = Ink)
                                     }
                                     if (widgetDraft == null) Box(Modifier.matchParentSize()
                                         .background(Color(0xFFB83B3B).copy(alpha = .34f)), contentAlignment = Alignment.Center) {
-                                        Text(stringResource(R.string.no_room_here), color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        Text(stringResource(R.string.no_room_here), color = Color.White, fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = FolioSpace.SMALL.dp))
                                     }
                                 }
                             }
                         } else if (session.dragging) {
                             val noRoomHere = stringResource(R.string.no_room_here)
-                            Surface(Modifier.offset { IntOffset((session.pointer.x - 90.dp.toPx()).roundToInt(),
+                            val floatScreenPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
+                            // Kept on screen when the finger is near an edge, so "No room here" is never cut off.
+                            Surface(Modifier.offset { IntOffset((session.pointer.x - 90.dp.toPx()).coerceIn(0f, (floatScreenPx - 180.dp.toPx()).coerceAtLeast(0f)).roundToInt(),
                                 (session.pointer.y - 60.dp.toPx()).roundToInt()) }.size(180.dp, 120.dp)
                                 .testTag("widget-placement-preview").semantics { stateDescription = noRoomHere },
                                 color = Color(0xFFE7B6B6).copy(alpha = .9f), shape = RoundedCornerShape(FolioRadius.PANEL.dp)) {
@@ -2133,15 +2136,20 @@ fun LauncherScreen(
                                     if (sessionEntry != null) WidgetProviderPreview(sessionEntry, session.span,
                                         Modifier.fillMaxSize().padding(5.dp).clip(RoundedCornerShape(18.dp)))
                                     Box(Modifier.matchParentSize().background(Color(0xFFB83B3B).copy(alpha = .34f)),
-                                        contentAlignment = Alignment.Center) { Text(stringResource(R.string.no_room_here), color = Color.White) }
+                                        contentAlignment = Alignment.Center) { Text(stringResource(R.string.no_room_here), color = Color.White,
+                                            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = FolioSpace.SMALL.dp)) }
                                 }
                             }
                         }
                         // Last, so it stays on top of the ghost and Cancel / Place always get the tap.
-                        Row(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.folioSafeTop).padding(top = FolioSpace.SMALL.dp)
+                        // A flow, so at large text the parts wrap between each other instead of breaking a word ("Cance" / "l"), and
+                        // the bar keeps a margin from the screen's sides.
+                        FlowRow(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.folioSafeTop)
+                            .padding(top = FolioSpace.SMALL.dp, start = FolioSpace.LARGE.dp, end = FolioSpace.LARGE.dp)
                             .background(Glass.copy(alpha = .97f), RoundedCornerShape(22.dp))
-                            .testTag("widget-placement-toolbar"), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = widgetPickerBack) { Text(stringResource(R.string.back_to_widgets)) }
+                            .testTag("widget-placement-toolbar"), horizontalArrangement = Arrangement.Center,
+                            itemVerticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = widgetPickerBack, modifier = Modifier.heightIn(min = FolioTouch.MIN.dp)) { Text(stringResource(R.string.back_to_widgets)) }
                             if (session.candidate != null) Text(stringResource(R.string.replace_here), color = Ink,
                                 modifier = Modifier.testTag("widget-replacement-locked"))
                             val targetPage = homeCellPage(session.targetIndex ?: 0)
@@ -2152,7 +2160,7 @@ fun LauncherScreen(
                                 widgetSession = session.copy(targetIndex = homeCellIndex(page, local))
                                 scope.launch { pager.animateScrollToPage(page.coerceAtLeast(0)) }
                             }) { Icon(Icons.Rounded.ChevronLeft, stringResource(R.string.previous_home_page)) }
-                            Text("${session.span.width} × ${session.span.height}", color = Ink)
+                            Text(widgetSizeLabel(session.span), color = Ink, modifier = Modifier.padding(horizontal = FolioSpace.SMALL.dp))
                             if (!session.dragging && session.candidate == null) IconButton(enabled = targetPage < homePages, onClick = {
                                 val local = homeCellLocal(session.targetIndex ?: 0)
                                 val page = (targetPage + 1).coerceAtMost(homePages)
@@ -2168,9 +2176,9 @@ fun LauncherScreen(
                                         ?: session.builtinId?.let { widgets.setBuiltin(draft.copy(id = it)) }
                                     widgetSession = null; sheet = ""; picker.packageName = null
                                 }
-                            }, modifier = Modifier.testTag("widget-placement-apply")) { Text(stringResource(R.string.place)) }
+                            }, modifier = Modifier.heightIn(min = FolioTouch.MIN.dp).testTag("widget-placement-apply")) { Text(stringResource(R.string.place)) }
                             TextButton(onClick = { leaveTemporaryWidgetPage(); widgetSession = null; sheet = ""; picker.packageName = null },
-                                modifier = Modifier.testTag("widget-placement-cancel")) { Text(stringResource(R.string.cancel)) }
+                                modifier = Modifier.heightIn(min = FolioTouch.MIN.dp).testTag("widget-placement-cancel")) { Text(stringResource(R.string.cancel)) }
                         }
                     }
                 }
