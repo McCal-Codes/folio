@@ -1907,19 +1907,23 @@ fun LauncherScreen(
                             launcherActivity.getString(R.string.there_isn_t_room_for_this_card_choose_an) else null
                         scope.launch { pager.scrollToPage(homeCellPage(free ?: requested).coerceIn(0, homePages)) }
                     },
-                    onDragStart = { provider, point ->
-                        if (picker.stackSlot == null && !picker.toToday) footprint(provider)?.let { span ->
-                            widgetSession = WidgetPickerSession(provider, picker.slot, span, point, dragging = true)
+                    onDragStart = { source, point ->
+                        // Another app's widget or one of Folio's own: the same session, so the same preview, bar and drop.
+                        widgetDragSession(source, picker.slot, point, picker.stackSlot != null || picker.toToday, footprint)?.let { started ->
+                            widgetSession = started
                             widgetPlacementMessage = null
                             scope.launch { pager.scrollToPage(lastHomePage.coerceIn(0, homePages - 1)) }
                         }
                     },
                     onDrag = { point -> widgetSession = widgetSession?.copy(pointer = point) },
                     onDrop = {
-                        val session = widgetSession
-                        if (session != null && widgetDraft != null) {
-                            session.provider?.let { widgets.add(widgetDraft, it, pickerSizing) }
-                                ?: session.builtinId?.let { widgets.setBuiltin(widgetDraft.copy(id = it)) }
+                        val outcome = widgetDropOutcome(widgetSession, widgetDraft)
+                        if (outcome != WidgetDropOutcome.Refused) {
+                            when (outcome) {
+                                is WidgetDropOutcome.AddProvider -> widgets.add(outcome.at, outcome.info, pickerSizing)
+                                is WidgetDropOutcome.AddBuiltin -> widgets.setBuiltin(outcome.at)
+                                WidgetDropOutcome.Refused -> Unit
+                            }
                             widgetSession = null; sheet = ""; picker.packageName = null
                         } else {
                             leaveTemporaryWidgetPage(); widgetSession = null
