@@ -104,6 +104,38 @@ internal data class WidgetPickerSession(
     val builtinId: Int? = null,
 )
 
+/** What a held gallery card carries onto Home: another app's widget, or one of Folio's own by id. Both go through the same drag. */
+internal sealed interface WidgetDragSource {
+    data class Provider(val info: AppWidgetProviderInfo) : WidgetDragSource
+    data class Builtin(val id: Int) : WidgetDragSource
+}
+
+/**
+ * The session a drag out of the gallery starts, or null when it starts none: a stack or the Today View takes widgets by tap only (the same
+ * rule the tap path follows), and another app's widget needs a size that fits Home ([footprint]). Folio's own start at their default size.
+ */
+internal fun widgetDragSession(source: WidgetDragSource, slot: Int, pointer: Offset, toStackOrToday: Boolean,
+    footprint: (AppWidgetProviderInfo) -> WidgetSpan?): WidgetPickerSession? {
+    if (toStackOrToday) return null
+    return when (source) {
+        is WidgetDragSource.Provider -> footprint(source.info)?.let { WidgetPickerSession(source.info, slot, it, pointer, dragging = true) }
+        is WidgetDragSource.Builtin -> WidgetPickerSession(null, slot, builtinDefaultSpan(source.id), pointer, dragging = true, builtinId = source.id)
+    }
+}
+
+/** What letting go does: add the widget where [draft] says, or, with no room there (no draft), add nothing and go back to the gallery. */
+internal sealed interface WidgetDropOutcome {
+    data class AddProvider(val info: AppWidgetProviderInfo, val at: WidgetPlacement) : WidgetDropOutcome
+    data class AddBuiltin(val at: WidgetPlacement) : WidgetDropOutcome
+    data object Refused : WidgetDropOutcome
+}
+
+internal fun widgetDropOutcome(session: WidgetPickerSession?, draft: WidgetPlacement?): WidgetDropOutcome {
+    if (session == null || draft == null) return WidgetDropOutcome.Refused
+    session.provider?.let { return WidgetDropOutcome.AddProvider(it, draft) }
+    return session.builtinId?.let { WidgetDropOutcome.AddBuiltin(draft.copy(id = it)) } ?: WidgetDropOutcome.Refused
+}
+
 internal fun widgetCatalog(context: Context, providers: List<AppWidgetProviderInfo>, profile: AppProfile): List<WidgetCatalogEntry> {
     val pm = context.packageManager
     val launcherApps = context.getSystemService(LauncherApps::class.java)
@@ -244,7 +276,7 @@ internal fun VisualWidgetPicker(
     onBack: () -> Unit,
     onTap: (AppWidgetProviderInfo) -> Unit,
     onBuiltin: (Int) -> Unit,
-    onDragStart: (AppWidgetProviderInfo, Offset) -> Unit,
+    onDragStart: (WidgetDragSource, Offset) -> Unit,
     onDrag: (Offset) -> Unit,
     onDrop: () -> Unit,
     onCancelDrag: () -> Unit,
@@ -290,6 +322,19 @@ internal fun VisualWidgetPicker(
     val latestDrag by rememberUpdatedState(onDrag)
     val latestDrop by rememberUpdatedState(onDrop)
     val latestCancelDrag by rememberUpdatedState(onCancelDrag)
+    val focusForDrag = LocalFocusManager.current
+    val keyboardForDrag = LocalSoftwareKeyboardController.current
+    // One hold-and-drag for every card, another app's or Folio's own, so the two kinds cannot behave differently. [origin] is the card's
+    // top left in the root, so the pointer reaches Home in the same coordinates Home's cells use.
+    fun Modifier.cardDrag(source: WidgetDragSource, origin: () -> Offset): Modifier = pointerInput(source) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { point ->
+                focusForDrag.clearFocus(); keyboardForDrag?.hide()
+                latestDragStart(source, origin() + point)
+            },
+            onDrag = { change, _ -> change.consume(); latestDrag(origin() + change.position) },
+            onDragEnd = { latestDrop() }, onDragCancel = { latestCancelDrag() })
+    }
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -539,8 +584,10 @@ internal fun VisualWidgetPicker(
                     val cappedFolio = selectedApp == null && FOLIO_WIDGETS !in expandedApps && builtins.size > columns
                     header("duo-widgets", folioLabel, if (cappedFolio) builtins.size else null)
                     items(if (cappedFolio) builtins.take(columns) else builtins, key = { "builtin-${it.first}" }) { (id, label, _) ->
+                        var origin by remember { mutableStateOf(Offset.Zero) }
                         GalleryCard(label, stringResource(R.string.folio), stringResource(when (id) { BIG_CLOCK_WIDGET, MUSIC_WIDGET, SEARCH_WIDGET, DISCOVER_WIDGET -> R.string.wide; PHOTO_WIDGET -> R.string.tall; else -> R.string.small }), Modifier.testTag("widget-builtin-$id")
-                            .clickable { focusManager.clearFocus(); keyboard?.hide(); chosen = "b:$id" }) {
+                            .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
+                            .cardDrag(WidgetDragSource.Builtin(id)) { origin }.clickable { focusManager.clearFocus(); keyboard?.hide(); chosen = "b:$id" }) {
                             // The widget itself, drawn live at the size it starts at: the Clock shows the time, Up Next the next event.
                             val start = builtinDefaultSpan(id)
                             val real = placement?.contentSize?.invoke(start, 2)
@@ -561,15 +608,7 @@ internal fun VisualWidgetPicker(
                             span?.let { "$sizeName · ${it.width} × ${it.height}" } ?: stringResource(R.string.doesn_t_fit_this_layout),
                             Modifier.testTag("widget-provider-${entry.provider.provider.flattenToString()}${if (entry.isWork) "-profile-${entry.userSerial}" else ""}")
                                 .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
-                                .pointerInput(entry.provider) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = { point ->
-                                            focusManager.clearFocus(); keyboard?.hide()
-                                            latestDragStart(entry.provider, origin + point)
-                                        },
-                                        onDrag = { change, _ -> change.consume(); latestDrag(origin + change.position) },
-                                        onDragEnd = { latestDrop() }, onDragCancel = { latestCancelDrag() })
-                                }.clickable(enabled = span != null, onClick = {
+                                .cardDrag(WidgetDragSource.Provider(entry.provider)) { origin }.clickable(enabled = span != null, onClick = {
                                     focusManager.clearFocus(); keyboard?.hide(); chosen = providerKey(entry)
                                 }),
                             dimmed = span == null,
