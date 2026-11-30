@@ -2930,6 +2930,8 @@
     <string name="restore_wallpaper_not_here">Its wallpaper isn\'t on this phone, so yours stays.</string>
     <string name="restore_settings_not_put_back">Folio couldn\'t put this backup\'s settings back, so only its layout was restored.</string>
     <string name="restore_settings_failed">Folio couldn\'t put this backup\'s settings back, so your Home and settings were left as they were.</string>
+    <string name="restore_failed_not_put_back">Folio couldn\'t put this backup\'s settings back, and couldn\'t put everything back as it was either. Check your Home and settings.</string>
+    <string name="restore_undo_incomplete">Folio couldn\'t undo everything this restore changed. Check your Home and settings.</string>
     <string name="restore_undone_everything">Your Home, settings, wallpaper and Market packages are back as they were.</string>
     <string name="restore_undone_layout_stays">Your settings and wallpaper are back as they were. Home changed after the restore, so the restored layout stays.</string>
     <string name="restore_undone">Your Home, settings and wallpaper are back as they were. Market packages stay as the restore left them.</string>

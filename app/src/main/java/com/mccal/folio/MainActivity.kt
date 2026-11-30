@@ -183,6 +183,10 @@ class MainActivity : ComponentActivity() {
             val state = rememberDisguised(FocusPages.effective(if (safeMode.value) SafeMode.effective(savedState) else savedState)
                 .let { if (solidGlass) it.withSolidGlass() else it })
             androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(31_000); SafeMode.markStable(this@MainActivity) }
+            // A restored backup (or its Undo) rewrote the saved look: Home reads it again, so a later change in Settings
+            // doesn't save the old mode and accent back over it.
+            val appearanceReload = AppearanceReload.revision.intValue
+            androidx.compose.runtime.LaunchedEffect(appearanceReload) { if (appearanceReload > 0) appearance.reloadFromPreferences(systemDark()) }
             // The island and Notification Center show a swapped app by its stand-in while the private view is on.
             val privateView by PrivateRecording.on.collectAsStateWithLifecycle()
             androidx.compose.runtime.LaunchedEffect(state.apps) { PrivateRecording.standIns.value = swappedByPackage(state.apps) }

@@ -38,6 +38,8 @@ internal data class NovaItem(
     val itemType: Int,
     val widgetProvider: String? = null,
     val rank: Int = 0,
+    /** The profile's serial number on the phone Nova ran on; null when the backup has no such column. */
+    val profileId: Long? = null,
 )
 
 internal object NovaItemType {
@@ -57,12 +59,17 @@ private const val MAX_NOVA_WIDGETS = 500
 /** The layout a Nova backup describes, on this phone, and how many of its items had no place in Folio. */
 internal data class NovaLayout(val state: LauncherState, val leftOut: Int)
 
-/** The app an item launches, from the `component=` part of its saved intent. */
-internal fun novaComponent(intent: String?): ComponentName? {
-    val text = intent ?: return null
-    val component = Regex("""(?:^|;)component=([^;]+)""").find(text)?.groupValues?.get(1) ?: return null
-    return ComponentName.unflattenFromString(component)?.takeIf { it.packageName.isNotBlank() && it.className.isNotBlank() }
-}
+/** A saved intent, read the way Android writes it (`#Intent;...;end`, with its values encoded). */
+private fun novaIntent(intent: String?): android.content.Intent? =
+    intent?.let { runCatching { android.content.Intent.parseUri(it, 0) }.getOrNull() }
+
+/** The app an item launches, from the component in its saved intent. */
+internal fun novaComponent(intent: String?): ComponentName? =
+    novaIntent(intent)?.component?.takeIf { it.packageName.isNotBlank() && it.className.isNotBlank() }
+
+/** The app an item belongs to when its intent names only a package, or a component this phone may not have. */
+internal fun novaPackage(intent: String?): String? =
+    novaIntent(intent)?.let { it.component?.packageName ?: it.`package` }?.takeIf { it.isNotBlank() }
 
 /**
  * [items] laid out on Folio's Home: [current] supplies this phone's apps, profiles and look (a Nova backup has none of
@@ -76,14 +83,28 @@ internal fun novaLayout(
     personalLabel: String,
     standIn: (ComponentName, String) -> AppEntry,
 ): NovaLayout {
-    val personal = current.apps.filter { !it.isWork }.associateBy { it.component }
+    val personal = current.apps.filter { !it.isWork && !it.isShortcut }
+    val personalByComponent = personal.associateBy { it.component }
+    val personalByPackage = personal.groupBy { it.component.packageName }
+    val personalSerial = current.profiles.firstOrNull { it.isPersonal }?.userSerial ?: 0L
     val standIns = linkedMapOf<String, AppEntry>()
     var leftOut = 0
+    /** A work app, when Nova saved the item in a profile other than the personal one: that profile here, or else any work profile. */
+    fun workApp(item: NovaItem, component: ComponentName?, pkg: String): AppEntry? {
+        val serial = item.profileId?.takeIf { it != personalSerial && it != 0L } ?: return null
+        val work = current.apps.filter { it.isWork && !it.isShortcut && (component?.let { c -> it.component == c } ?: (it.component.packageName == pkg)) }
+        return work.firstOrNull { it.userSerial == serial } ?: work.firstOrNull()
+    }
     fun appFor(item: NovaItem): String? {
-        val component = novaComponent(item.intent) ?: return null
-        personal[component]?.let { return it.id }
-        val id = component.flattenToString()
-        return standIns.getOrPut(id) { standIn(component, item.title?.takeIf { it.isNotBlank() }?.take(60) ?: component.packageName) }.id
+        val component = novaComponent(item.intent)
+        val pkg = component?.packageName ?: novaPackage(item.intent) ?: return null
+        workApp(item, component, pkg)?.let { return it.id }
+        component?.let { c -> personalByComponent[c]?.let { return it.id } }
+        // The same app under another launcher activity (renamed in an update, or only its package saved): the one this phone lists.
+        personalByPackage[pkg]?.singleOrNull()?.let { return it.id }
+        val missing = component ?: return null
+        val id = missing.flattenToString()
+        return standIns.getOrPut(id) { standIn(missing, item.title?.takeIf { it.isNotBlank() }?.take(60) ?: missing.packageName) }.id
     }
     val folderRows = items.filter { it.itemType == NovaItemType.FOLDER }.associateBy { it.id }
     val folderChildren = items.filter { it.container in folderRows.keys }.groupBy { it.container }
@@ -92,7 +113,7 @@ internal fun novaLayout(
     // The dock first: Folio allows an app on Home and in the dock, but not in a folder and in the dock.
     val dock = mutableListOf<String>()
     val dockFolders = mutableListOf<NovaItem>()
-    items.filter { it.container == NOVA_DOCK }.sortedWith(compareBy({ it.cellX }, { it.screen }, { it.cellY })).forEach { item ->
+    items.filter { it.container == NOVA_DOCK }.sortedWith(compareBy({ it.screen }, { it.cellX }, { it.cellY })).forEach { item ->
         when (item.itemType) {
             NovaItemType.APP -> appFor(item)?.takeIf { it !in dock }?.let { if (dock.size < MAX_DOCK_SLOTS) dock += it else leftOut++ } ?: leftOut++
             // Folio's dock holds apps only, so a docked folder moves to the first page.
@@ -101,7 +122,8 @@ internal fun novaLayout(
         }
     }
 
-    val rows = current.homeAppRows.coerceIn(1, GRID_ROWS)
+    // Every row a page shows: the two half-height widget rows on top, then the app rows.
+    val rows = visibleHomeRows(current.homeAppRows)
     val slots = mutableListOf<String?>()
     val placements = mutableListOf<WidgetPlacement>()
     val restores = mutableListOf<WidgetRestore>()
@@ -139,11 +161,14 @@ internal fun novaLayout(
         used += id
     }
     fun placeFolder(item: NovaItem) {
-        val apps = folderChildren[item.id].orEmpty().mapNotNull { child ->
-            if (child.itemType != NovaItemType.APP) { leftOut++; null } else appFor(child)
-        }.distinct().filter { it !in used && it !in dock }
+        val found = folderChildren[item.id].orEmpty().mapNotNull { child ->
+            if (child.itemType != NovaItemType.APP) { leftOut++; null } else appFor(child) ?: run { leftOut++; null }
+        }
+        val apps = found.distinct().filter { it !in used && it !in dock }
+        // An app already on Home or in the dock stays where it is, and is counted like any other duplicate.
+        leftOut += found.size - apps.size
         when (apps.size) {
-            0 -> leftOut++
+            0 -> if (found.isEmpty()) leftOut++
             1 -> placeApp(apps.single())
             else -> {
                 val folder = FolderEntry(newFolderId(), item.title?.trim()?.takeIf { it.isNotBlank() }?.take(60) ?: folderName, apps)
@@ -157,13 +182,32 @@ internal fun novaLayout(
     val home = items.filter { it.container == NOVA_HOME }
     val novaColumns = (home.maxOfOrNull { it.cellX + it.spanX } ?: GRID_COLUMNS).coerceAtLeast(1)
     val novaRows = (home.maxOfOrNull { it.cellY + it.spanY } ?: rows).coerceAtLeast(1)
-    val personalSerial = current.profiles.firstOrNull { it.isPersonal }?.userSerial ?: 0L
+    /** Folio's page in full-height rows: the two half-height rows on top count as one. */
+    val fullRows = rows - 1
+    /**
+     * The first place with room for a widget [spanX] wide and [full] full rows tall, marked as taken: column, row and the
+     * rows it covers. At the top it takes both half-height rows as its first row; it never starts between them.
+     */
+    fun claimWidget(spanX: Int, full: Int): Triple<Int, Int, Int>? {
+        repeat(2) {
+            for (row in 0 until rows) {
+                if (row == 1) continue
+                val spanY = if (row == 0) full + 1 else full
+                for (column in 0 until GRID_COLUMNS) if (fits(column, row, spanX, spanY)) {
+                    for (r in row until row + spanY) for (c in column until column + spanX) taken[r * GRID_COLUMNS + c] = true
+                    return Triple(column, row, spanY)
+                }
+            }
+            if (!newPage()) return null
+        }
+        return null
+    }
     fun placeWidget(item: NovaItem) {
         val provider = item.widgetProvider?.let(ComponentName::unflattenFromString)
         if (item.itemType != NovaItemType.WIDGET || provider == null || placements.size >= MAX_NOVA_WIDGETS) { leftOut++; return }
         val spanX = Math.round(item.spanX.coerceAtLeast(1) * GRID_COLUMNS / novaColumns.toFloat()).coerceIn(1, GRID_COLUMNS)
-        val spanY = Math.round(item.spanY.coerceAtLeast(1) * rows / novaRows.toFloat()).coerceIn(1, rows)
-        val (column, row) = claim(spanX, spanY) ?: run { leftOut++; return }
+        val full = Math.round(item.spanY.coerceAtLeast(1) * fullRows / novaRows.toFloat()).coerceIn(1, fullRows)
+        val (column, row, spanY) = claimWidget(spanX, full) ?: run { leftOut++; return }
         val slot = placements.size
         placements += WidgetPlacement(slot, NEEDS_BINDING_WIDGET, page, column, row, spanX, spanY)
         val title = current.apps.firstOrNull { it.component.packageName == provider.packageName && !it.isWork }?.label ?: provider.packageName
@@ -216,6 +260,25 @@ internal object NovaBackupReader {
     /** Reading a few thousand rows takes milliseconds; anything still running after this is not a Nova backup. */
     private const val QUERY_LIMIT_MS = 5_000L
     const val NOT_A_NOVA_BACKUP = "Not a Nova Launcher backup"
+    private const val MAX_PAGES_LISTED = 1_000
+
+    /**
+     * Home pages in the order Nova showed them. Launcher3-style databases keep a page's id in `screen` and its place in a
+     * `workspaceScreens` table; without that table, `screen` already is the place. A page the table doesn't list goes last.
+     */
+    private fun inPageOrder(db: SQLiteDatabase, items: List<NovaItem>, cancel: android.os.CancellationSignal): List<NovaItem> {
+        val isTable = db.rawQuery("SELECT type FROM sqlite_master WHERE name = 'workspaceScreens'", null)
+            .use { it.moveToFirst() && it.getString(0) == "table" }
+        if (!isTable) return items
+        val ranks = try {
+            db.rawQuery("SELECT _id, screenRank FROM workspaceScreens LIMIT $MAX_PAGES_LISTED", null, cancel).use { c ->
+                buildMap<Int, Int> { while (c.moveToNext()) if (!c.isNull(0) && !c.isNull(1)) put(c.getLong(0).toInt(), c.getInt(1)) }
+            }
+        } catch (_: android.database.SQLException) { return items } // a table without those columns: `screen` is the order
+        if (ranks.isEmpty()) return items
+        val after = (ranks.values.maxOrNull() ?: 0) + 1
+        return items.map { item -> if (item.container != NOVA_HOME) item else item.copy(screen = ranks[item.screen] ?: (after + item.screen.coerceAtLeast(0))) }
+    }
 
     fun read(context: Context, uri: Uri): List<NovaItem> {
         val database = File(context.cacheDir, "nova-import-${java.util.UUID.randomUUID()}.db")
@@ -268,14 +331,16 @@ internal object NovaBackupReader {
                     val id = column("_id"); val title = column("title"); val intent = column("intent"); val container = column("container")
                     val screen = column("screen"); val cellX = column("cellX"); val cellY = column("cellY"); val spanX = column("spanX")
                     val spanY = column("spanY"); val type = column("itemType"); val provider = column("appWidgetProvider"); val rank = column("rank")
+                    val profile = column("profileId")
                     require(id >= 0 && container >= 0 && type >= 0) { NOT_A_NOVA_BACKUP }
                     fun int(index: Int, default: Int = 0) = if (index < 0 || cursor.isNull(index)) default else cursor.getInt(index)
                     fun text(index: Int) = if (index < 0 || cursor.isNull(index)) null else cursor.getString(index)?.take(2_000)
                     buildList {
                         while (cursor.moveToNext()) add(NovaItem(cursor.getLong(id), text(title), text(intent), cursor.getLong(container),
-                            int(screen), int(cellX), int(cellY), int(spanX, 1), int(spanY, 1), int(type, -1), text(provider), int(rank)))
+                            int(screen), int(cellX), int(cellY), int(spanX, 1), int(spanY, 1), int(type, -1), text(provider), int(rank),
+                            if (profile < 0 || cursor.isNull(profile)) null else cursor.getLong(profile)))
                     }
-                } } catch (_: android.os.OperationCanceledException) {
+                }.let { items -> inPageOrder(db, items, cancel) } } catch (_: android.os.OperationCanceledException) {
                     throw IllegalArgumentException(NOT_A_NOVA_BACKUP)
                 } finally { timer.cancel() }
             }

@@ -98,12 +98,89 @@ class NovaImportTest {
     }
 
     @Test fun `more apps than a page holds spill onto the next page`() {
-        val many = (0 until GRID_COLUMNS * 6 + 2).map { i -> appRow(100L + i, "app$i", x = i % 8, y = i / 8) }
-        val apps = many.map { app(it.title!!) }
-        val (state, leftOut) = novaLayout(many, current.copy(apps = apps), "Folder", "Personal", standIn)
+        // Every row Home shows is used, the two widget rows on top included.
+        for (appRows in listOf(4, 6)) {
+            val perPage = GRID_COLUMNS * visibleHomeRows(appRows)
+            val many = (0 until perPage + 2).map { i -> appRow(100L + i, "app$i", x = i % 8, y = i / 8) }
+            val apps = many.map { app(it.title!!) }
+            val (state, leftOut) = novaLayout(many, current.copy(apps = apps, homeRows = appRows), "Folder", "Personal", standIn)
+            assertEquals(0, leftOut)
+            assertEquals("$appRows app rows", perPage, state.homeSlots.take(HOME_CELLS).count { it != null })
+            assertEquals(2, state.homeSlots.drop(HOME_CELLS).count { it != null })
+        }
+    }
+
+    @Test fun `a widget keeps its share of the page, counting both top rows as one`() {
+        // Nova 5x5: a 4x2 clock is two of five rows; on Folio's 4 app rows (one top band and four rows) that is two full rows.
+        val clock = NovaItem(1, "Clock", null, -100, 0, 0, 0, 4, 2, NovaItemType.WIDGET, widgetProvider = "com.example.clock/.Provider")
+        val corner = appRow(2, "mail", x = 4, y = 4)
+        val (state, _) = novaLayout(listOf(clock, corner), current.copy(homeRows = 4), "Folder", "Personal", standIn)
+        val widget = state.widgetPlacements.single()
+        assertEquals(0, widget.row)
+        assertEquals("the top band and one app row", 3, widget.spanY)
+        assertEquals(3, widget.spanX)
+    }
+
+    @Test fun `an encoded component, a package-only intent and a renamed activity still find the app`() {
+        val alias = AppEntry("com.example.alias/com.example.alias.Main\$Alias", "Alias", icon)
+        val phoneApps = current.apps + alias
+        val items = listOf(
+            NovaItem(1, "Alias", "#Intent;component=com.example.alias/.Main%24Alias;end", -100, 0, 0, 0, 1, 1, NovaItemType.APP),
+            NovaItem(2, "Notes", "#Intent;action=android.intent.action.MAIN;package=com.example.notes;end", -100, 0, 1, 0, 1, 1, NovaItemType.APP),
+            NovaItem(3, "Mail", "#Intent;component=com.example.mail/.OldLauncher;end", -100, 0, 2, 0, 1, 1, NovaItemType.APP),
+        )
+        val (state, leftOut) = novaLayout(items, current.copy(apps = phoneApps), "Folder", "Personal", standIn)
         assertEquals(0, leftOut)
-        assertEquals(GRID_COLUMNS * 6, state.homeSlots.take(HOME_CELLS).count { it != null })
-        assertEquals(2, state.homeSlots.drop(HOME_CELLS).count { it != null })
+        assertEquals(listOf(alias.id, notes.id, mail.id), state.homeSlots.filterNotNull())
+        assertEquals("no stand-ins", phoneApps.size, state.apps.size)
+    }
+
+    @Test fun `a work app stays a work app`() {
+        val workMail = AppEntry(profileAppId(mail.id, 10, 0), "Mail", icon, userSerial = 10, isWork = true)
+        val items = listOf(
+            NovaItem(1, "Mail", intent("mail"), -100, 0, 0, 0, 1, 1, NovaItemType.APP, profileId = 10),
+            NovaItem(2, "Mail", intent("mail"), -100, 0, 1, 0, 1, 1, NovaItemType.APP, profileId = 0),
+        )
+        val (state, leftOut) = novaLayout(items, current.copy(apps = current.apps + workMail), "Folder", "Personal", standIn)
+        assertEquals(0, leftOut)
+        assertEquals(listOf(workMail.id, mail.id), state.homeSlots.filterNotNull())
+    }
+
+    @Test fun `folder contents that can't come across are counted`() {
+        val items = listOf(
+            NovaItem(1, "Mixed", null, -100, 0, 0, 0, 1, 1, NovaItemType.FOLDER),
+            appRow(2, "notes", container = 1), appRow(3, "photos", container = 1),
+            NovaItem(4, "Broken", "#Intent;action=android.intent.action.VIEW;end", 1, 0, 0, 0, 1, 1, NovaItemType.APP),
+            appRow(5, "phone", container = 1), // also in the dock
+            appRow(6, "phone", container = -101),
+        )
+        val (state, leftOut) = novaLayout(items, current, "Folder", "Personal", standIn)
+        assertEquals(listOf(notes.id, photos.id), state.folders.single().appIds)
+        assertEquals("the broken item and the docked app", 2, leftOut)
+    }
+
+    @Test fun `nova's page order wins over its page ids`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = File(context.cacheDir, "ranked-nova.db").apply { delete() }
+        SQLiteDatabase.openOrCreateDatabase(db, null).use { sql ->
+            sql.execSQL("CREATE TABLE favorites (_id INTEGER PRIMARY KEY, title TEXT, intent TEXT, container INTEGER, screen INTEGER, " +
+                "cellX INTEGER, cellY INTEGER, spanX INTEGER, spanY INTEGER, itemType INTEGER)")
+            sql.execSQL("CREATE TABLE workspaceScreens (_id INTEGER PRIMARY KEY, screenRank INTEGER)")
+            sql.execSQL("INSERT INTO workspaceScreens VALUES (7, 1), (9, 0)")
+            listOf(appRow(1, "mail", screen = 7), appRow(2, "maps", screen = 9), appRow(3, "phone", container = -101, screen = 7)).forEach { row ->
+                sql.insert("favorites", null, ContentValues().apply {
+                    put("_id", row.id); put("title", row.title); put("intent", row.intent); put("container", row.container); put("screen", row.screen)
+                    put("cellX", row.cellX); put("cellY", row.cellY); put("spanX", row.spanX); put("spanY", row.spanY); put("itemType", row.itemType)
+                })
+            }
+        }
+        val zip = File(context.cacheDir, "ranked.novabackup")
+        ZipOutputStream(zip.outputStream()).use { out -> out.putNextEntry(ZipEntry("nova.db")); out.write(db.readBytes()); out.closeEntry() }
+        val read = NovaBackupReader.read(context, Uri.fromFile(zip))
+        assertEquals(mapOf(1L to 1, 2L to 0, 3L to 7), read.associate { it.id to it.screen })
+        val (state, _) = novaLayout(read, current, "Folder", "Personal", standIn)
+        assertEquals(maps.id, state.homeSlots.take(HOME_CELLS).filterNotNull().single())
+        assertEquals(mail.id, state.homeSlots.drop(HOME_CELLS).filterNotNull().single())
     }
 
     @Test fun `a nova backup file is read and its database is deleted afterwards`() {

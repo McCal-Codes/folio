@@ -2450,7 +2450,9 @@ fun LauncherScreen(
             launcherActivity.backups.errorMessage != null || launcherActivity.backups.canUndoRestore }?.let { message ->
             AlertDialog(onDismissRequest = launcherActivity.backups::clearMessage,
                 title = { Text(if (launcherActivity.backups.errorMessage != null) stringResource(R.string.layout_backup_problem) else stringResource(R.string.layout_backup)) },
-                text = { Text(message) }, confirmButton = { TextButton(onClick = launcherActivity.backups::clearMessage) { Text(stringResource(R.string.ok)) } },
+                // A full restore's message runs to several sentences; on the cover screen with large text it scrolls.
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(message) } },
+                confirmButton = { TextButton(onClick = launcherActivity.backups::clearMessage) { Text(stringResource(R.string.ok)) } },
                 // A full restore changes settings, theme and wallpaper as well as Home: Undo puts all of it back in one tap.
                 dismissButton = if (launcherActivity.backups.canUndoRestore) ({
                     TextButton(onClick = launcherActivity.backups::undoRestore, modifier = Modifier.testTag("layout-restore-undo")) { Text(stringResource(R.string.undo)) }

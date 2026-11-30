@@ -1100,8 +1100,10 @@ class InstalledStore(internal val keyValue: KeyValueStore) {
      */
     fun restore(backup: Backup) {
         // The changes go first, as in [put]: a record pointing at changes that aren't there is worse than no record.
-        for ((key, text) in backup.changes) keyValue.set(changesKey(key), text)
-        write(backup.records.associate { it.id to it.copy(enabled = false, snapshots = emptyList()) })
+        // A write that fails (a full disk) throws, so the restore puts this phone's own packages back instead of
+        // reporting packages that were never written.
+        for ((key, text) in backup.changes) check(keyValue.set(changesKey(key), text)) { "Package changes could not be saved" }
+        check(write(backup.records.associate { it.id to it.copy(enabled = false, snapshots = emptyList()) })) { "Packages could not be saved" }
     }
 
     fun changesFor(id: String, version: DebVersion): List<PackageChange>? =

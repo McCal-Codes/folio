@@ -2876,6 +2876,8 @@
     <string name="restore_wallpaper_not_here">이 휴대전화에 백업의 배경화면이 없어서 지금 배경화면을 유지합니다.</string>
     <string name="restore_settings_not_put_back">이 백업의 설정을 복원하지 못해 레이아웃만 복원했습니다.</string>
     <string name="restore_settings_failed">이 백업의 설정을 복원하지 못해 홈 화면과 설정을 그대로 두었습니다.</string>
+    <string name="restore_failed_not_put_back">이 백업의 설정을 복원하지 못했고, 모든 것을 원래대로 되돌리지도 못했습니다. 홈 화면과 설정을 확인하세요.</string>
+    <string name="restore_undo_incomplete">이 복원으로 바뀐 내용을 모두 되돌리지 못했습니다. 홈 화면과 설정을 확인하세요.</string>
     <string name="restore_undone_everything">홈 화면, 설정, 배경화면, Market 패키지를 이전 상태로 되돌렸습니다.</string>
     <string name="restore_undone_layout_stays">설정과 배경화면을 이전 상태로 되돌렸습니다. 복원 후 홈 화면이 바뀌어서 복원된 레이아웃은 그대로 유지됩니다.</string>
     <string name="restore_undone">홈 화면, 설정, 배경화면을 이전 상태로 되돌렸습니다. Market 패키지는 복원된 상태로 남아 있습니다.</string>

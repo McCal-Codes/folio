@@ -148,11 +148,38 @@ data class SetupSection(
     override fun hashCode() = state.toString().hashCode()
 }
 
+/** Query parameters that sign someone in, by name: a backup never carries their values. */
+private val CREDENTIAL_PARAMETER = Regex(
+    "(?i)(access_?token|token|auth|authorization|api_?key|apikey|key|secret|client_?secret|session|session_?id|sid|sig|signature|password|passwd|pass|pwd|code)")
+
+/**
+ * [url] without what signs someone in: a user name and password before the host, and query parameters named like a token
+ * (a private search link such as Kagi's carries one). The rest, the `%s` a search address uses included, stays as it is.
+ */
+internal fun withoutCredentials(url: String): String {
+    var out = url
+    val scheme = out.indexOf("://")
+    if (scheme >= 0) {
+        val hostStart = scheme + 3
+        val hostEnd = out.indexOfAny(charArrayOf('/', '?', '#'), hostStart).let { if (it < 0) out.length else it }
+        val at = out.lastIndexOf('@', hostEnd - 1)
+        if (at >= hostStart) out = out.substring(0, hostStart) + out.substring(at + 1)
+    }
+    val query = out.indexOf('?').takeIf { it >= 0 } ?: return out
+    val fragment = out.indexOf('#', query).let { if (it < 0) out.length else it }
+    val kept = out.substring(query + 1, fragment).split('&').filter { part ->
+        val name = part.substringBefore('=')
+        part.isNotEmpty() && !CREDENTIAL_PARAMETER.matches(runCatching { java.net.URLDecoder.decode(name, "UTF-8") }.getOrDefault(name))
+    }
+    return out.substring(0, query) + (if (kept.isEmpty()) "" else "?" + kept.joinToString("&")) + out.substring(fragment)
+}
+
 /** The settings Home saved, cut down to what a backup carries ([SETUP_STATE_KEYS] and [SETUP_SLOT_KEYS]) with the schema. */
 internal fun encodeSetupState(state: LauncherState): JSONObject {
     val full = encodeLauncherState(state)
     val out = JSONObject().put("schema", full.getInt("schema"))
     full.keys().forEach { key -> if (key in SETUP_STATE_KEYS || key in SETUP_SLOT_KEYS) out.put(key, full.get(key)) }
+    out.optString("searchCustomUrl").takeIf { it.isNotEmpty() }?.let { out.put("searchCustomUrl", withoutCredentials(it)) }
     // Folio's own Today widgets only: an Android one is a widget id bound on this phone, which means nothing on another.
     out.optJSONArray("todayWidgets")?.let { all ->
         out.put("todayWidgets", JSONArray().apply { for (i in 0 until all.length()) all.optJSONObject(i)?.takeIf { it.optInt("id", 0) < 0 }?.let(::put) })
@@ -202,7 +229,9 @@ internal fun encodeSetup(
 ): JSONObject = JSONObject().put("version", SETUP_BACKUP_VERSION).put("state", encodeSetupState(withoutHiddenApps(state)))
     .put("prefs", JSONObject().apply { SetupPrefs.STORES.forEach { store -> prefs[store]?.let { put(store, encodeSetupPrefs(store, it)) } } })
     .apply { wallpaper?.let { put("wallpaper", it) } }
-    .put("sources", JSONArray().apply { sources.forEach { put(JSONObject().put("url", it.url).putOpt("name", it.name)) } })
+    // A source whose address signs in (a token in it) stays on this phone: without the token it is not the same source.
+    .put("sources", JSONArray().apply { sources.filter { withoutCredentials(it.url) == it.url }
+        .forEach { put(JSONObject().put("url", it.url).putOpt("name", it.name)) } })
     .apply { photo?.let { put("photo", java.util.Base64.getEncoder().encodeToString(it)) } }
 
 /**

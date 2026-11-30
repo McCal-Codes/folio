@@ -242,5 +242,18 @@ class SetupBackupTest {
         assertNull(restoredSearchHost(decodeSetup(JSONObject(encodeSetup(configured, emptyMap(), null, null, emptyList()).toString()))))
     }
 
+    @Test fun `sign-in tokens stay out of a backup`() {
+        assertEquals("https://kagi.com/search?q=%s", withoutCredentials("https://kagi.com/search?token=abc.DEF&q=%s"))
+        assertEquals("https://example.com/s?q=%s#top", withoutCredentials("https://me:pw@example.com/s?q=%s&api_key=1#top"))
+        assertEquals("https://duckduckgo.com/?q=%s&kp=-1", withoutCredentials("https://duckduckgo.com/?q=%s&kp=-1"))
+        val configured = LauncherState(loading = false, searchCustomUrl = "https://kagi.com/search?q=%s&token=secret")
+        val sources = listOf(SetupSource("https://repo.example/", "Open"), SetupSource("https://repo.example/private?key=secret", "Private"))
+        val text = encodeSetup(configured, emptyMap(), null, null, sources).toString()
+        assertFalse("no token in the file", text.contains("secret"))
+        val section = decodeSetup(JSONObject(text))
+        assertEquals("https://kagi.com/search?q=%s", section.state.getString("searchCustomUrl"))
+        assertEquals(listOf("https://repo.example/"), section.sources.map { it.url })
+    }
+
     private fun <T> assertNotNullAndGet(value: T?): T { assertNotNull(value); return value!! }
 }

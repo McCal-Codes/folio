@@ -1107,7 +1107,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             labels = preview.labels, googleSearch = preview.googleSearch, verticalStatus = preview.verticalStatus,
             // The backup brings its own presets and Side Bar, so what Full-Width Home remembered no longer applies.
             fullWidthRestore = emptyMap(), error = old.error.takeUnless { recovering },
-            editRevision = old.editRevision + 1, canUndoEdit = !recovering)
+            // A full restore changed settings, theme and wallpaper too, which Home's own Undo can't put back: its Undo is
+            // the one on the restore's message ([undoRestore]), and Layout History keeps the Home from before.
+            editRevision = old.editRevision + 1, canUndoEdit = !recovering && settings == null)
         // Checked before anything here changed (decodeSetup), so this only fails on a file damaged in a way no check
         // foresaw; then nothing changes at all, as for any other unreadable backup.
         val final = settings?.let { withRestoredSettings(next, it, newSlots) } ?: next
@@ -1124,25 +1126,32 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         return true
     }
 
-    /**
-     * Puts back what a full restore replaced: the layout through Undo (so widgets keep their bindings), then every setting
-     * [before] had. Used by the restore's Undo, and to put things back when a later step of a restore fails.
-     */
+    /** A restore's settings still waiting behind a theme; Undo cancels it, so they don't go back on after it. */
+    private var settling: kotlinx.coroutines.Job? = null
+
     /**
      * Puts a restore's [settings] (a setup section's state) back over what its Market packages changed as they went
      * back on. Queued behind any theme a package is still applying, since themes go through the same lock in order.
      */
     fun settleRestoredSettings(settings: JSONObject) {
-        viewModelScope.launch { themeLock.withLock {
+        settling = viewModelScope.launch { themeLock.withLock {
             updateSettings(soon = false) { withRestoredSettingsKeepingSlots(it, settings) }
             FocusScheduler.schedule(getApplication(), mutable.value.focusModes)
         } }
     }
 
-    /** Returns whether the layout went back too; it can't once Home has changed since the restore (an app installed). */
+    /**
+     * Puts back what a full restore replaced: the layout through Undo (so widgets keep their bindings), then every setting
+     * [before] had. Used by the restore's Undo, and to put things back when a later step of a restore fails. Returns
+     * whether the layout went back too; it can't once Home has changed since the restore (an app installed).
+     */
     fun undoRestore(before: LauncherState): Boolean {
         if (statePayloadInvalid) return false
-        val layoutBack = undoEdit()
+        settling?.cancel()
+        settling = null
+        val layoutBack = undoEdit(offered = false)
+        // Redo would bring back the restored layout alone, without the settings that came with it.
+        if (layoutBack) redoPair = null
         updateSettings(soon = false) { withSettingsOf(it, before) }
         FocusScheduler.schedule(getApplication(), mutable.value.focusModes)
         return layoutBack
@@ -1481,10 +1490,13 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         return true
     }
 
-    fun undoEdit(): Boolean {
+    fun undoEdit(): Boolean = undoEdit(offered = true)
+
+    /** [offered]: only while Home offers Undo. A full restore's Undo ([undoRestore]) isn't offered on Home, but still undoes. */
+    private fun undoEdit(offered: Boolean): Boolean {
         val (before, after) = undoLayout ?: return false
         val old = mutable.value
-        if (!old.canUndoEdit || old.layout != after) return false
+        if ((offered && !old.canUndoEdit) || old.layout != after) return false
         val installed = (old.apps.map { it.id } + before.folders.map { it.id }).toSet()
         val settings = undoImportSettings
         val side = pageSideUndo?.takeIf { it.third == after }?.first

@@ -175,9 +175,15 @@ class BackupController(
                 // What the Market had, when this restore will change it, so Undo can put the same packages back.
                 val packagesBefore = if (setup != null && marketOpen && imported.packages != null)
                     caught("Backup: noting Market packages for Undo") { market.exportPackagesForUndo() }.getOrNull() else null
+                // From here on the phone changes. A restart part way must not open the review again over a half-restored
+                // Home, where a second Restore would note that Home as the one from before.
+                store.edit().remove(KEY_OPERATION).commit()
                 val putLayoutBack = {
                     changed = caught("Backup: restoring settings with the layout") { model.applyImportedLayout(imported, before, setup?.state) }
-                        .getOrElse { settingsFailed = true; model.applyImportedLayout(imported, before) }
+                        .getOrElse {
+                            settingsFailed = true
+                            caught("Backup: restoring the layout alone") { model.applyImportedLayout(imported, before) }.getOrDefault(false)
+                        }
                 }
                 val packages = if (marketOpen) imported.packages else null
                 val restored = caught("Backup: restoring Market packages") { market.restorePackages(packages, activity.getString(R.string.folio_couldn_t_put_this_package_back), putLayoutBack = putLayoutBack) }.getOrElse {
@@ -188,18 +194,28 @@ class BackupController(
                 // Preferences, the wallpaper and sources follow the packages, so a package's own wallpaper doesn't
                 // cover the one the backup was made with.
                 val packagesChanged = packagesBefore.takeIf { restored != null }
+                // Whether a failed restore was taken back off whole; the message only says "left as they were" if so.
+                var rolledBack = true
                 val applied = if (setup == null || stores == null) null
                 // All or nothing: settings that would not go on take the layout and packages that went with them back off.
-                else if (settingsFailed) { if (!recovering) caught("Backup: taking the restore back off") { putBack(before, null, packagesChanged) }; null }
+                else if (settingsFailed) {
+                    if (!recovering) rolledBack = caught("Backup: taking the restore back off") { putBack(before, null, packagesChanged) }
+                        .getOrNull()?.complete(packagesChanged, changed) == true
+                    null
+                }
                 else caught("Backup: restoring preferences, wallpaper and sources") { applyStores(setup) }.getOrElse {
-                        caught("Backup: putting things back after a failed restore") {
-                            if (recovering) putStoresBack(stores) else putBack(before, stores, packagesChanged)
-                        }
+                        rolledBack = caught("Backup: putting things back after a failed restore") {
+                            if (recovering) { putStoresBack(stores); true } else putBack(before, stores, packagesChanged).complete(packagesChanged, changed)
+                        }.getOrDefault(false)
                         null
                     }
                 if (setup != null && applied == null) {
                     // Over a damaged layout there is no Home to go back to, so the restored layout stays.
-                    errorMessage = activity.getString(if (recovering) R.string.restore_settings_not_put_back else R.string.restore_settings_failed)
+                    errorMessage = activity.getString(when {
+                        recovering -> R.string.restore_settings_not_put_back
+                        rolledBack -> R.string.restore_settings_failed
+                        else -> R.string.restore_failed_not_put_back
+                    })
                     clearTransaction(clearMessages = false)
                     return@onSuccess
                 }
@@ -234,17 +250,23 @@ class BackupController(
             })
             errorMessage = null
         }
-            .onFailure { successMessage = null; errorMessage = failureMessage(it, R.string.restore_settings_failed) }
+            .onFailure { successMessage = null; errorMessage = failureMessage(it, R.string.restore_undo_incomplete) }
+    }
+
+    private class PutBack(val packages: Boolean, val layout: Boolean) {
+        /**
+         * Everything went back: the layout when the restore had changed it ([layoutChanged]), and the packages too when
+         * [packagesBefore] says the restore changed them.
+         */
+        fun complete(packagesBefore: String?, layoutChanged: Boolean = true) = (layout || !layoutChanged) && (packagesBefore == null || packages)
     }
 
     /**
      * Puts back what a restore changed: [packages] (the Market's list from before, or null when it didn't change them)
      * come off and go back on around the layout, as a restore does it, so what each replaced is the Home it was first
      * applied over and a wallpaper package brings its picture back; then the layout and settings; then [stores].
-     * Returns whether the packages went back.
+     * Returns what went back.
      */
-    private class PutBack(val packages: Boolean, val layout: Boolean)
-
     private fun putBack(before: LauncherState, stores: Stores?, packages: String?): PutBack {
         var packagesBack = false
         var layoutBack = false
@@ -298,7 +320,7 @@ class BackupController(
         throw failure ?: IllegalStateException("No backup could be made")
     }
 
-    /** The parts of the setup section that live outside Home's saved state. Read on the main thread, as the layout is. */
+    /** The parts of the setup section that live outside Home's saved state. Read with the backup, off the main thread. */
     private class SetupParts(val prefs: Map<String, Map<String, *>>, val wallpaper: String, val photo: ByteArray?, val sources: List<SetupSource>)
 
     private fun readSetup(): SetupParts {
@@ -360,12 +382,18 @@ class BackupController(
     }
 
     private fun putStoresBack(stores: Stores) {
-        writePrefs(stores.prefs)
-        // The backup's photo is someone's picture: with no photo here before, it doesn't stay behind.
-        if (stores.photo != null) writePhoto(stores.photo, stores.photoId ?: ("restored-" + java.util.UUID.randomUUID()))
-        else launcherPhotoFile(activity).delete()
-        setBackgroundChoice(activity, BackgroundChoice.parse(stores.wallpaper) { BackgroundLibrary.exists(activity, it) })
-        storesChanged()
+        try {
+            writePrefs(stores.prefs)
+            // Only when the restore replaced it: writing the same photo again needs its size in free space once more.
+            val photoReplaced = launcherBackgroundPreferences(activity).getString(PHOTO_ID, null) != stores.photoId
+            // The backup's photo is someone's picture: with no photo here before, it doesn't stay behind.
+            if (stores.photo == null) launcherPhotoFile(activity).delete()
+            else if (photoReplaced) writePhoto(stores.photo, stores.photoId ?: ("restored-" + java.util.UUID.randomUUID()))
+            setBackgroundChoice(activity, BackgroundChoice.parse(stores.wallpaper) { BackgroundLibrary.exists(activity, it) })
+        } finally {
+            // Whatever did go back is shown, even when a later step failed.
+            storesChanged()
+        }
     }
 
     /** Replaces every allowlisted key in each file with [values]: a key the backup doesn't have goes back to its default. */
@@ -396,15 +424,21 @@ class BackupController(
     private fun writePhoto(bytes: ByteArray, id: String) {
         val target = launcherPhotoFile(activity)
         val temporary = java.io.File(activity.filesDir, "launcher-background.restore.tmp")
-        temporary.writeBytes(bytes)
-        java.nio.file.Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-            java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        try {
+            temporary.writeBytes(bytes)
+            java.nio.file.Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            // A write that ran out of room leaves no half photo taking up space.
+            temporary.delete()
+        }
         check(launcherBackgroundPreferences(activity).edit().putBoolean(PHOTO_ENABLED, true).putString(PHOTO_ID, id).commit()) { "Wallpaper could not be saved" }
         setBackgroundChoice(activity, BackgroundChoice.Photo)
     }
 
     /** Tells what is on screen that its preferences changed underneath it. */
     private fun storesChanged() {
+        PrivateRecording.reload(activity)
         IslandLayoutChanges.changed()
         AppearanceReload.revision.intValue++
         LauncherBackgroundCache.changed(null)

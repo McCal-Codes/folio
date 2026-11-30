@@ -2854,6 +2854,8 @@
     <string name="restore_wallpaper_not_here">这台手机上没有它的壁纸，因此保留你当前的壁纸。</string>
     <string name="restore_settings_not_put_back">Folio 无法恢复此备份的设置，因此只恢复了布局。</string>
     <string name="restore_settings_failed">Folio 无法恢复此备份的设置，因此你的主屏幕和设置保持原样。</string>
+    <string name="restore_failed_not_put_back">Folio 无法恢复此备份的设置，也无法将所有内容恢复原样。请检查你的主屏幕和设置。</string>
+    <string name="restore_undo_incomplete">Folio 无法撤销此次恢复所做的全部更改。请检查你的主屏幕和设置。</string>
     <string name="restore_undone_everything">你的主屏幕、设置、壁纸和 Market 软件包已恢复原样。</string>
     <string name="restore_undone_layout_stays">你的设置和壁纸已恢复原样。恢复后主屏幕有了变化，因此保留恢复后的布局。</string>
     <string name="restore_undone">你的主屏幕、设置和壁纸已恢复原样。Market 软件包保持恢复后的状态。</string>
