@@ -156,8 +156,12 @@ const val DISCOVER_CONTROLS_GAP_DP = 12f
  * stops above the space they take, [controlsDp] (see [homeControlsSpace]) plus [dockBarDp] (the bar and its gap, 0 for the side
  * rail). Never less than the 32 dp the frame always kept.
  */
-fun discoverFrameBottomInset(controlsDp: Float, dockBarDp: Float): Float =
-    maxOf(DISCOVER_FRAME_EDGE_DP, controlsDp.coerceAtLeast(0f) + dockBarDp.coerceAtLeast(0f) + DISCOVER_CONTROLS_GAP_DP)
+fun discoverFrameBottomInset(controlsDp: Float, dockBarDp: Float, stripEmpty: Boolean = false, previewBar: Boolean = false,
+    gestureInsetDp: Float = 0f): Float =
+    // The strip shows nothing on Discover and nothing else (a dock bar, the Preview bar) fills that band: the frame comes down
+    // to its own edge, matching its top margin, and no lower than the system gesture bar.
+    if (stripEmpty && !previewBar && dockBarDp <= 0f) maxOf(DISCOVER_FRAME_EDGE_DP, gestureInsetDp.coerceAtLeast(0f))
+    else maxOf(DISCOVER_FRAME_EDGE_DP, controlsDp.coerceAtLeast(0f) + dockBarDp.coerceAtLeast(0f) + DISCOVER_CONTROLS_GAP_DP)
 
 /**
  * The left and right edges, in window pixels, of Google Discover's frame across a pager running from [pagerLeft] to [pagerRight]:

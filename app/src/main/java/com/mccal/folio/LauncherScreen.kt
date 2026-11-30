@@ -1074,8 +1074,19 @@ fun LauncherScreen(
             val controlsSpace = homeControlsSpace(isDefaultHome, bottomControlsHeight.value).dp
             val bottomSpace = controlsSpace + if (geometry.horizontalDock) (geometry.dockBarHeight + 16f).dp else 0.dp
             // The bottom dock bar sits above the controls (its own gap and case inset under it) and stays on the Discover page.
+            // Folded, the Side Bar carries Add and Done in edit mode, but only where its column has the room under the dock for two round
+            // controls: a short window (a phone held sideways) has none, and the controls then sat on the dock's last apps, so the bar
+            // at the top carries them there as it does unfolded. Judged from where the dock ends, not from a size class.
+            val editControlsOnRail = state.verticalStatus && !geometry.expanded &&
+                windowHeightDp - (geometry.dockTop + geometry.dockHeight) >= 2 * (dockIconSize(geometry.iconSize).coerceAtLeast(FolioTouch.MIN.toFloat()) + FolioSpace.SMALL) + 24f
+            // On Google Discover the strip gives way to Back to Home: nothing where the rail has that control, one icon where it
+            // does not, so the page always has exactly one (see discoverStrip). The feed's frame follows the same condition.
+            val stripOnDiscover = discoverStrip(pager.currentPage == -1 && discoverMode,
+                railShowsBackToHome(inLibrary, drag.active, homeEdit.active, editControlsOnRail, geometry.expanded))
             val discoverInsetNow = discoverFrameBottomInset(controlsSpace.value,
-                if (geometry.horizontalDock) geometry.dockBarHeight + FolioSpace.SMALL + caseFitInset.value else 0f).dp
+                if (geometry.horizontalDock) geometry.dockBarHeight + FolioSpace.SMALL + caseFitInset.value else 0f,
+                stripEmpty = stripOnDiscover == DiscoverStrip.EMPTY, previewBar = !isDefaultHome,
+                gestureInsetDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value }).dp
             SideEffect { discoverBottomInset = discoverInsetNow }
             val prepareDiscoverFrame = {
                 val bounds = discoverPagerBounds.value
@@ -1388,15 +1399,6 @@ fun LauncherScreen(
             // over that page's widgets rather than under the Home it belongs to (reported 20 Sep 2026). The extra
             // page's width is held out of the row, leaving it centred on Home on both screens.
             val besideHome = if (geometry.expanded) panelWidth.coerceAtLeast(0.dp) else 0.dp
-            // Folded, the Side Bar carries Add and Done in edit mode, but only where its column has the room under the dock for two round
-            // controls: a short window (a phone held sideways) has none, and the controls then sat on the dock's last apps, so the bar
-            // at the top carries them there as it does unfolded. Judged from where the dock ends, not from a size class.
-            val editControlsOnRail = state.verticalStatus && !geometry.expanded &&
-                windowHeightDp - (geometry.dockTop + geometry.dockHeight) >= 2 * (dockIconSize(geometry.iconSize).coerceAtLeast(FolioTouch.MIN.toFloat()) + FolioSpace.SMALL) + 24f
-            // On Google Discover the strip gives way to Back to Home: nothing where the rail has that control, one icon where it
-            // does not, so the page always has exactly one (see discoverStrip).
-            val stripOnDiscover = discoverStrip(pager.currentPage == -1 && discoverMode,
-                railShowsBackToHome(inLibrary, drag.active, homeEdit.active, editControlsOnRail, geometry.expanded))
             // The strip's height with its usual contents, kept while Discover swaps them out so Home's rows never shift.
             var normalStripHeight by remember { mutableStateOf(FolioTouch.MIN.dp) }
             OwnMethod { Column(Modifier.align(if (state.leftHanded) Alignment.BottomEnd else Alignment.BottomStart).width(pagerWidth)
