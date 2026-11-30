@@ -58,30 +58,55 @@ internal fun LibraryCategoriesPage(organization: LibraryOrganization, model: Lau
             CardNote(stringResource(R.string.library_categories_show_note))
             val order = LibraryOrganizer.pageOrder(organization)
             val movable = order.filter(LibraryOrganizer::movable)
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val nameStyle = androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(fontSize = FolioType.BODY.sp))
+            val density = androidx.compose.ui.platform.LocalDensity.current
             order.forEach { category ->
                 val name = title(category) ?: stringResource(category.title)
-                Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).testTag("library-category-row-${category.name.lowercase()}"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    // Tap the name, with its pencil, to rename it; a long name or large text wraps rather than being cut.
-                    Row(Modifier.weight(1f).heightIn(min = FolioTouch.MIN.dp).then(if (LibraryOrganizer.renamable(category))
+                val renamable = LibraryOrganizer.renamable(category)
+                val canMove = LibraryOrganizer.movable(category)
+                // Tap the name, with its pencil, to rename it; the whole name row is its touch target, at least FolioTouch.MIN tall.
+                val nameRow: @Composable (Modifier) -> Unit = { modifier ->
+                    Row(modifier.heightIn(min = FolioTouch.MIN.dp).then(if (renamable)
                         Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.library_rename_category)) { renaming = category } else Modifier)
                         .padding(vertical = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(name, Modifier.weight(1f, fill = false), fontSize = FolioType.BODY.sp)
-                        if (LibraryOrganizer.renamable(category)) Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = FolioSpace.SNUG.dp).size(16.dp))
+                        if (renamable) Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = FolioSpace.SNUG.dp).size(PENCIL_DP.dp))
                     }
-                    if (LibraryOrganizer.movable(category)) {
+                }
+                val controls: @Composable () -> Unit = {
+                    if (canMove) {
                         val at = movable.indexOf(category)
-                        IconButton({ model.moveLibraryCategory(category, -1) }, enabled = at > 0, modifier = Modifier.testTag("library-category-up-${category.name.lowercase()}")) {
+                        // Each arrow is a full FolioTouch.MIN square at every text size.
+                        IconButton({ model.moveLibraryCategory(category, -1) }, enabled = at > 0, modifier = Modifier.size(FolioTouch.MIN.dp).testTag("library-category-up-${category.name.lowercase()}")) {
                             Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.move_up))
                         }
-                        IconButton({ model.moveLibraryCategory(category, 1) }, enabled = at < movable.lastIndex, modifier = Modifier.testTag("library-category-down-${category.name.lowercase()}")) {
+                        IconButton({ model.moveLibraryCategory(category, 1) }, enabled = at < movable.lastIndex, modifier = Modifier.size(FolioTouch.MIN.dp).testTag("library-category-down-${category.name.lowercase()}")) {
                             Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.move_down))
                         }
                     }
                     val showLabel = stringResource(R.string.library_show_category, name)
                     IosSwitch(!organization.prefs(category).hidden, { model.setLibraryCategoryHidden(category, !it) },
                         Modifier.padding(start = FolioSpace.SMALL.dp).semantics { contentDescription = showLabel }.testTag("library-category-show-${category.name.lowercase()}"))
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth().testTag("library-category-row-${category.name.lowercase()}")) {
+                    // The room the name has beside its controls; when its widest word does not fit there, or it would take more than
+                    // two lines (large text), the controls go on a line of their own under it and the name gets the row's full width.
+                    val controlsWidth = (if (canMove) FolioTouch.MIN.dp * 2 else 0.dp) + FolioSpace.SMALL.dp + SWITCH_DP.dp +
+                        (if (renamable) FolioSpace.SNUG.dp + PENCIL_DP.dp else 0.dp)
+                    val room = with(density) { (maxWidth - controlsWidth).toPx().coerceAtLeast(1f) }
+                    val stack = remember(name, nameStyle, room) {
+                        stackRowControls(measurer.longestWordWidth(name, nameStyle),
+                            measurer.measure(name, nameStyle, constraints = androidx.compose.ui.unit.Constraints(maxWidth = room.toInt())).lineCount, room)
+                    }
+                    if (stack) Column(Modifier.fillMaxWidth()) {
+                        nameRow(Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { controls() }
+                    } else Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp), verticalAlignment = Alignment.CenterVertically) {
+                        nameRow(Modifier.weight(1f))
+                        controls()
+                    }
                 }
             }
             CardNote(stringResource(R.string.library_categories_note))
@@ -133,3 +158,8 @@ private fun RenameCategoryAlert(defaultName: String, current: String, onDismiss:
         confirmButton = { TextButton(onClick = { onRename(name) }) { Text(stringResource(R.string.done)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
+
+/** The rename pencil beside a category's name. */
+private const val PENCIL_DP = 16
+/** How wide an [IosSwitch]'s track is, which does not change with the text size; used to leave a category's name its room. */
+private const val SWITCH_DP = 52

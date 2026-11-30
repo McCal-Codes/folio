@@ -183,7 +183,9 @@ internal fun AppContextMenu(
         var origin by remember { mutableStateOf(Offset.Zero) }
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionOnScreen() }
             .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }.background(Color.Black.copy(alpha = .28f))
-            .clickable(remember { MutableInteractionSource() }, null, onClick = dismiss)) {
+            .clickable(remember { MutableInteractionSource() }, null, onClick = dismiss),
+            // Top left, not top start: the icon and menu are offset in screen pixels from the left, also in right-to-left.
+            contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) {
             val screenW = with(density) { maxWidth.toPx() }
             val screenH = with(density) { maxHeight.toPx() }
             val icon = IconBounds.of(app.id) ?: Rect((screenW / 2 - 80).toInt(), (screenH / 3).toInt(), (screenW / 2 + 80).toInt(), (screenH / 3 + 160).toInt())
@@ -191,8 +193,8 @@ internal fun AppContextMenu(
             val iconTop = icon.top - origin.y
             val iconSize = icon.width().toFloat()
 
-            // Lifted icon, exactly where it was.
-            AppIcon(app, null, Modifier.offset { IntOffset(iconLeft.roundToInt(), iconTop.roundToInt()) }
+            // Lifted icon, exactly where it was. absoluteOffset: these are screen pixels from the left, which a right-to-left layout must not mirror.
+            AppIcon(app, null, Modifier.absoluteOffset { IntOffset(iconLeft.roundToInt(), iconTop.roundToInt()) }
                 .size(with(density) { iconSize.toDp() })
                 .graphicsLayer { if (!still) { val s = 1f + .1f * appear.value; scaleX = s; scaleY = s } }
                 , shape = RoundedCornerShape(with(density) { (iconSize * .24f).toDp() }))
@@ -227,7 +229,7 @@ internal fun AppContextMenu(
             val menuBg = if (tintMenu) mixColor(FolioColors.PopoverSurface, appAccent, 0.45f).copy(alpha = .88f) else FolioColors.PopoverSurface.copy(alpha = .96f)
             val menuBorder: BorderStroke = if (tintMenu) BorderStroke(1.2.dp, appAccent.copy(alpha = 0.45f)) else FolioGlass.edge
 
-            Column(Modifier.offset {
+            Column(Modifier.absoluteOffset {
                     IntOffset(menuLeft.roundToInt(),
                         if (below) (iconTop + iconSize + lift + gap).roundToInt() else (iconTop - lift - gap - menuH).roundToInt())
                 }
