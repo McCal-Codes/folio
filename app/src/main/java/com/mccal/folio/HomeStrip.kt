@@ -40,3 +40,24 @@ internal fun stripView(strip: HomeStrip, idle: Boolean, nothingOpen: Boolean): S
         else -> StripView.DOTS
     }
 }
+
+/** What the bottom strip (the Discover button, the Search pill or page dots, and the library button) shows. */
+internal enum class DiscoverStrip { NORMAL, EMPTY, HOME }
+
+/**
+ * Whether the side rail draws its Back to Home control: the rail is there outside the App Library and while nothing is being
+ * dragged, and while Home is edited it holds Add and Done instead (a rail with the edit controls, or an unfolded window).
+ */
+internal fun railShowsBackToHome(inLibrary: Boolean, dragging: Boolean, editing: Boolean, editOnRail: Boolean, expanded: Boolean): Boolean =
+    !inLibrary && !dragging && !(editing && (editOnRail || expanded))
+
+/**
+ * On Google Discover (the page left of Home, in Discover mode) you are already there, so the Discover button and the page list are
+ * noise: the strip shows nothing when the rail has Back to Home, and a single Back to Home icon when it does not, so the page
+ * always has exactly one. Everywhere else, including Today View on the left, the strip is as it always was.
+ */
+internal fun discoverStrip(onDiscover: Boolean, railHasBack: Boolean): DiscoverStrip = when {
+    !onDiscover -> DiscoverStrip.NORMAL
+    railHasBack -> DiscoverStrip.EMPTY
+    else -> DiscoverStrip.HOME
+}
