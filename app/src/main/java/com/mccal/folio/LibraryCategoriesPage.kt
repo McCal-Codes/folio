@@ -14,7 +14,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -81,7 +80,7 @@ internal fun LibraryCategoriesPage(organization: LibraryOrganization, model: Lau
                         }
                     }
                     val showLabel = stringResource(R.string.library_show_category, name)
-                    Switch(!organization.prefs(category).hidden, { model.setLibraryCategoryHidden(category, !it) },
+                    IosSwitch(!organization.prefs(category).hidden, { model.setLibraryCategoryHidden(category, !it) },
                         Modifier.padding(start = FolioSpace.SMALL.dp).semantics { contentDescription = showLabel }.testTag("library-category-show-${category.name.lowercase()}"))
                 }
             }

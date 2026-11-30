@@ -338,10 +338,13 @@ private fun CategoryGrid(apps: List<AppEntry>, columns: Int, maxHeight: androidx
         verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp)) {
         items(apps.size, key = { apps[it].id }) { index ->
             val app = apps[index]
-            Column(Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
+            val place = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+            // This card is its own window, so the held icon's bounds are taken on screen (the menu sits in Home's window, which starts
+            // at the screen's corner), and on the first finger-down so the menu opens at the copy that was held.
+            Column(Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp)).iconBoundsOnPress(app.id, inScreen = true) { place[0] }
                 .combinedClickable(onLongClick = { onActions(app) }) { onLaunch(app) }.padding(vertical = FolioSpace.TINY.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                AppIcon(app, null, Modifier.size(54.dp), shape = RoundedCornerShape(13.dp))
+                AppIcon(app, null, Modifier.size(54.dp).onGloballyPositioned { place[0] = it }, shape = RoundedCornerShape(13.dp))
                 Text(app.label, color = Color.White, fontSize = FolioType.CAPTION.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = FolioSpace.TINY.dp, start = FolioSpace.HAIR.dp, end = FolioSpace.HAIR.dp))
                 // A clone sits beside its original with the same name, as in the A to Z list.

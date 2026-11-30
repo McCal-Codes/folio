@@ -72,11 +72,14 @@ internal object IconBounds {
  * sits in), without consuming the touch. The App Library shows one app in several places at once (a tile, Suggestions or Recently Added,
  * the A to Z list), so bounds kept as the icons move would be whichever copy moved last; this is always the copy that was held.
  */
-internal fun Modifier.iconBoundsOnPress(appId: String, icon: () -> androidx.compose.ui.layout.LayoutCoordinates?): Modifier =
+internal fun Modifier.iconBoundsOnPress(appId: String, inScreen: Boolean = false, icon: () -> androidx.compose.ui.layout.LayoutCoordinates?): Modifier =
     pointerInput(appId) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-            icon()?.takeIf { it.isAttached }?.let { IconBounds.update(appId, it.boundsInWindow().toAndroidBounds()) }
+            icon()?.takeIf { it.isAttached }?.let {
+                IconBounds.update(appId, if (inScreen) androidx.compose.ui.geometry.Rect(it.positionOnScreen(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())).toAndroidBounds()
+                else it.boundsInWindow().toAndroidBounds())
+            }
         }
     }
 
