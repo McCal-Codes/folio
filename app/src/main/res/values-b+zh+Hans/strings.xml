@@ -320,6 +320,11 @@
     <string name="mark_as_read">标记为已读</string>
     <string name="widgets">小组件</string>
     <string name="search_widgets">搜索小组件</string>
+    <string name="widget_picker_handle">调整小组件大小</string>
+    <string name="widget_picker_half_height">半高</string>
+    <string name="widget_picker_full_height">全高</string>
+    <string name="widget_picker_expand">展开</string>
+    <string name="widget_picker_collapse">收起</string>
     <string name="turn_on">开启</string>
     <string name="no_widgets_found">未找到小组件</string>
     <string name="welcome_to_folio">欢迎使用 Folio</string>

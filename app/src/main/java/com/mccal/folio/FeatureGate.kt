@@ -245,6 +245,13 @@ internal enum class FeatureGate(
     LIBRARY_REVAMP("libraryRevamp", closedSince = "2026-11-29", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
 
     /**
+     * The Widgets page as a sheet over a dimmed Home (the Lab's widget-picker-resize option A, McCal, 30 Nov 2026): a grab handle, a half and a
+     * full height, centered two thirds of the width on the unfolded screen. Supporters and Folio Dev try it in the betas and everyone gets it in
+     * 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut, the Widgets page fills the screen as before.
+     */
+    WIDGET_SHEET("widgetSheet", closedSince = "2026-11-30", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+
+    /**
      * Moving controls in Control Center: in edit mode, press and hold a control and drag it onto another to put it there, on the same
      * page (the first step toward the free grid in the Lab's control-center-options). Supporters and Folio Dev try it in the betas and
      * everyone gets it in 0.6.9: flip [OPEN_IN_0_6_9] to open it. While shut, edit mode only adds and removes, as before.

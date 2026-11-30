@@ -314,6 +314,11 @@
     <string name="mark_as_read">Mark as Read</string>
     <string name="widgets">Widgets</string>
     <string name="search_widgets">Search Widgets</string>
+    <string name="widget_picker_handle">Resize Widgets</string>
+    <string name="widget_picker_half_height">Half height</string>
+    <string name="widget_picker_full_height">Full height</string>
+    <string name="widget_picker_expand">Expand</string>
+    <string name="widget_picker_collapse">Collapse</string>
     <string name="turn_on">Turn on</string>
     <string name="no_widgets_found">No Widgets Found</string>
     <string name="welcome_to_folio">Welcome to Folio</string>
