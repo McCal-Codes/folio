@@ -47,3 +47,4 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - App panel close: flick up on an app icon to open its panel. Close it with Back, a tap outside, Open and a shortcut. It should shrink back toward the icon as it fades, and Home should take a tap while it closes. Flick up again on the same icon mid-close: it should come back from where it was.
 - Wallpaper preview close: Settings > Wallpaper, tap one of Folio's pictures, then Cancel (and again with Back). The preview should fade out and shrink a little, as it opened. Set still closes at once.
 - Reduce Motion: with it on, the Edit menu, an app panel and the wallpaper preview should only fade in and out, nothing grows or shrinks, and nothing flashes.
+- Home pages level: unfold, then drag a Home page up a little (not a fling) and let go. It should not move; both pages keep their top rows level, before and after a Home press. A page taller than its screen (a flip's cover) still scrolls.
