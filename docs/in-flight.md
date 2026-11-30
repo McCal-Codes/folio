@@ -35,6 +35,7 @@ lock: the real state is `gh pr list` and `git worktree list`. Keep it honest rat
 | dev-build-share-diagnostics | Share Diagnostics button on Folio Dev's build page | CHANGELOG.md, docs/dev-notes.md, DevBuild.kt, this file |
 | `feat/cc-toggle-page-direction` | Control Center edit: a held toggle at the bottom edge carries to the next page, the top edge to the page before | CHANGELOG.md, docs/dev-notes.md, CcDrag.kt, CcSlotGrid.kt, CcDragTest.kt |
 | `feat/closing-motion-batch` | Closing motion for the Home Edit menu, the app panel and the wallpaper preview (beta 7) | CHANGELOG.md, SurfaceExit.kt, LauncherActionSheet.kt (HomeEditMenu), AppPanel.kt, WallpaperPreview.kt (WallpaperPreviewDialog), LauncherScreen.kt (two open counters and the two call sites), StatusRail.kt (RequestFastFrames internal), SurfaceExitTest.kt, docs/dev-notes.md, this file |
+| widget-picker-rounded | Widgets page (the widget picker) reaches the screen edges with rounded top corners and a soft, padded bottom edge | CHANGELOG.md, docs/dev-notes.md, WidgetPicker.kt, LauncherScreen.kt (one inset hoisted, one argument), PickerBleedTest.kt, this file |
 
 Dependabot's open bumps are left out: they touch only `gradle/libs` or `build.gradle.kts`, and
 [REL-27](standards/releases.md) says when to take them.
