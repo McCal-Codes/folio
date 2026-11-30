@@ -51,41 +51,63 @@ internal fun homeInkFor(setting: String, wallpaperPrefersDarkText: Boolean, meas
 /**
  * Home's ink from Smart clock ink's measurement must never flip back and forth (WCAG 2.3.1). The brightness behind Home's
  * text (relative luminance, 0 to 1) has to reach [HOME_INK_GO_DARK] to bring dark ink and fall to [HOME_INK_GO_LIGHT] to bring
- * white ink back; anything between keeps the ink there is. White and dark ink hold the same contrast at about 0.19, so each
- * threshold sits well past the point where the other ink is only a little better. After a change the ink also holds for
- * [HOME_INK_HOLD_MS], whatever is measured.
+ * white ink back; anything between keeps the ink there is. White and dark ink (about 0.012) hold the same contrast at about 0.2.
+ * The band is kept narrow so the ink that is kept is never badly unreadable: anywhere in it the kept ink still holds about
+ * 3.2:1 (white at 0.27, dark at 0.15).
+ *
+ * One picture is never trusted alone: one taken while an app is still closing shows the app, not the wallpaper. A reading that
+ * wants the other ink only marks it [MeasuredHomeInk.pendingAt]; the ink changes when a later reading, at least
+ * [HOME_INK_CONFIRM_GAP_MS] after it with none disagreeing between, wants the same. A reading that does not want the change clears
+ * it. After a change the ink also holds for [HOME_INK_HOLD_MS], whatever is measured.
  */
-internal const val HOME_INK_GO_DARK = .3f
-internal const val HOME_INK_GO_LIGHT = .1f
+internal const val HOME_INK_GO_DARK = .27f
+internal const val HOME_INK_GO_LIGHT = .15f
 internal const val HOME_INK_HOLD_MS = 10_000L
-/** How long the fade between inks takes (a snap under Reduce Motion). */
+/** The least time between the reading that wants a change and the one that confirms it. */
+internal const val HOME_INK_CONFIRM_GAP_MS = 2_000L
+/** When a reading wants a change, Home asks for one more picture this long after it, to confirm it. */
+internal const val HOME_INK_CONFIRM_DELAY_MS = 2_500L
+/** Home asks for a picture this long after it comes to the front or the wallpaper changes, once a closing app has gone. */
+internal const val HOME_INK_SETTLE_MS = 700L
+/** How long the fade between inks takes (a snap under Reduce Motion), in [HOME_INK_FADE_STEPS] even steps. */
 internal const val HOME_INK_FADE_MS = 600
-
-/** The ink the measurement chose, and when it last changed it (null: not changed yet). */
-internal data class MeasuredHomeInk(val dark: Boolean, val changedAt: Long? = null)
+internal const val HOME_INK_FADE_STEPS = 8
 
 /**
- * The next ink from a new [luminance] measured at [now]. [current] is null before the first measurement, while Home shows
- * [fallbackDark] (the answer without the service); the first measurement may change that straight away.
+ * The ink the measurement chose, when it last changed it (null: not changed yet), and when a reading that wants the other ink
+ * was taken, waiting for a second one to confirm it (null: none waiting).
+ */
+internal data class MeasuredHomeInk(val dark: Boolean, val changedAt: Long? = null, val pendingAt: Long? = null)
+
+/**
+ * The next state from a new [luminance] measured at [now]. [current] is null before the first measurement, while Home shows
+ * [fallbackDark] (the answer without the service); the first change needs confirming like any other.
  */
 internal fun nextMeasuredHomeInk(current: MeasuredHomeInk?, fallbackDark: Boolean, luminance: Float, now: Long): MeasuredHomeInk {
-    val dark = current?.dark ?: fallbackDark
+    val base = current ?: MeasuredHomeInk(fallbackDark)
     val wanted = when {
         luminance >= HOME_INK_GO_DARK -> true
         luminance <= HOME_INK_GO_LIGHT -> false
-        else -> dark
+        else -> base.dark
     }
-    if (wanted == dark) return current ?: MeasuredHomeInk(dark)
-    val last = current?.changedAt
-    if (current != null && last != null && now - last < HOME_INK_HOLD_MS) return current
-    return MeasuredHomeInk(wanted, now)
+    if (wanted == base.dark) return base.copy(pendingAt = null)
+    val pending = base.pendingAt ?: return base.copy(pendingAt = now)
+    val held = base.changedAt?.let { now - it < HOME_INK_HOLD_MS } ?: false
+    if (now - pending < HOME_INK_CONFIRM_GAP_MS || held) return base
+    return MeasuredHomeInk(wanted, changedAt = now)
 }
+
+/** [blend] in [HOME_INK_FADE_STEPS] even steps, so a fade recomposes Home a few times rather than every frame. */
+internal fun steppedBlend(blend: Float): Float =
+    kotlin.math.round(blend.coerceIn(0f, 1f) * HOME_INK_FADE_STEPS) / HOME_INK_FADE_STEPS
 
 /**
  * Home's ink for [setting] over [tone]. With Text color on Automatic, Android's own wallpaper behind Home and Smart clock
  * ink on, it follows what is really behind Home's text ([SmartClockInk.sampleHome]) on the clock's terms: only while Folio's
  * Home is in front with nothing of Folio's over it, never in Safe Mode, from pictures taken at most once every two seconds.
- * Otherwise it is exactly [homeInkFor] from the wallpaper's tone, as before. A change of ink fades gently.
+ * Home asks for a picture itself only [HOME_INK_SETTLE_MS] after it comes to the front, the wallpaper's tone changes or following
+ * starts, plus the one picture [HOME_INK_CONFIRM_DELAY_MS] after a reading that wants a change; the Big Clock's own pictures feed
+ * it too. Otherwise it is exactly [homeInkFor] from the wallpaper's tone, as before. A change of ink fades gently in steps.
  */
 @Composable
 internal fun rememberHomeInk(setting: String, tone: WallpaperTone): HomeInk {
@@ -94,7 +116,6 @@ internal fun rememberHomeInk(setting: String, tone: WallpaperTone): HomeInk {
     val follows = smart && tone.fromAndroid && setting != "DARK" && setting != "LIGHT"
     val foreground by FolioForeground.visible.collectAsStateWithLifecycle()
     val inFront = shouldSampleClockInk(foreground, LocalHomeCovered.current, SafeMode.active)
-    val tick by rememberMinuteTick()
     val displayId = context.display?.displayId ?: 0
     var measured by remember { mutableStateOf<MeasuredHomeInk?>(null) }
     val reading by SmartClockInk.homeReading.collectAsStateWithLifecycle()
@@ -102,16 +123,29 @@ internal fun rememberHomeInk(setting: String, tone: WallpaperTone): HomeInk {
         if (!follows) { measured = null; SmartClockInk.stopHome() }
         onDispose { if (follows) SmartClockInk.stopHome() }
     }
-    LaunchedEffect(follows, tone, tick, inFront) {
-        if (follows && inFront) SmartClockInk.sampleHome(displayId)
+    // Coming to the front, a new wallpaper tone or following starting: one picture once a closing app has gone. Leaving Home
+    // cancels it.
+    LaunchedEffect(follows, tone, inFront) {
+        if (!follows || !inFront) return@LaunchedEffect
+        kotlinx.coroutines.delay(HOME_INK_SETTLE_MS)
+        SmartClockInk.sampleHome(displayId)
+    }
+    // A reading wants a change: exactly one more picture to confirm it, never a loop (a pending change keeps its time).
+    val pendingAt = measured?.pendingAt
+    LaunchedEffect(pendingAt, follows, inFront) {
+        if (pendingAt == null || !follows || !inFront) return@LaunchedEffect
+        kotlinx.coroutines.delay(HOME_INK_CONFIRM_DELAY_MS)
+        SmartClockInk.sampleHome(displayId)
     }
     LaunchedEffect(reading, follows) {
         val r = reading ?: return@LaunchedEffect
         if (follows) measured = nextMeasuredHomeInk(measured, tone.prefersDarkText, r.luminance, r.at)
     }
     val ink = homeInkFor(setting, tone.prefersDarkText, if (follows) measured?.dark else null)
-    val blend by animateFloatAsState(if (ink.dark) 1f else 0f,
+    val fade = animateFloatAsState(if (ink.dark) 1f else 0f,
         if (LocalReduceMotion.current) snap() else tween(HOME_INK_FADE_MS), label = "home ink")
+    // LocalHomeInk is static, so each new value recomposes Home: only the steps are read here, never each frame.
+    val blend by remember(fade) { derivedStateOf { steppedBlend(fade.value) } }
     return ink.copy(blend = blend)
 }
 

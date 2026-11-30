@@ -51,7 +51,9 @@ Accessibility) can take a picture of the screen, and does nothing else: it obser
 cannot tap or type. Folio uses it only when Android's own wallpaper is behind Home, to choose light or dark text from what is
 really behind it: for the Big Clock, and for Home's text (labels, status and page controls) when Customize › Text color is
 Automatic. It is used only while Folio's Home is in front. The picture is measured beside the clock and behind Home's text and
-thrown away at once, at most one every two seconds; only a few brightness numbers are kept in memory, nothing is saved or
+thrown away at once, at most one every two seconds. For Home's text Folio asks for a picture only shortly after Home comes to
+the front, when the wallpaper changes or Home's text starts following it, and once more a few seconds later to confirm a change; the Big Clock's pictures are
+measured for it too. Only a few brightness numbers are kept in memory, nothing is saved or
 sent (`SmartInkService.kt`, `SmartClockInk.kt`, `HomeInk.kt`). With Text color set to Light or Dark, the measurement is not
 used for Home's text. It is a separate switch from the gestures service above. Both hold the
 screenshot capability; the gestures service uses its own only for the panel blur described there. Without it, the clock's and Home's text color come from Android's wallpaper colors, as before.

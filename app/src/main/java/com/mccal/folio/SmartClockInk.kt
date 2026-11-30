@@ -35,8 +35,9 @@ internal object SmartClockInk {
      * Home's text (labels, status, page controls) with Text color on Automatic: while [rememberHomeInk] wants it, every picture
      * taken here, the clock's included, is also measured where Home's text sits, and the result lands in [homeReading]. With a
      * Big Clock on Home no extra picture is taken; without one this asks for a picture on the same terms as the clock (Home in
-     * front, at most one every two seconds, the one shared interval), and only when Home asks (it does on the clock's minute tick,
-     * on coming back to Home and when the wallpaper changes).
+     * front, at most one every two seconds, the one shared interval), and only when Home asks: shortly after it comes to the
+     * front, when the wallpaper's tone changes or following starts, and once more to confirm a reading that wants a change
+     * ([rememberHomeInk]).
      */
     suspend fun sampleHome(displayId: Int) {
         homeWanted = true
