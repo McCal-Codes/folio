@@ -319,7 +319,9 @@ private fun GrownCategory(title: String, apps: List<AppEntry>, tile: () -> andro
     var cardHeight by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var moved by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Box(Modifier.fillMaxSize().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
-        .onGloballyPositioned { area = it.positionOnScreen() to it.size }) {
+        .onGloballyPositioned { area = it.positionOnScreen() to it.size },
+        // Top left, not top start: the card is offset in screen pixels from the left, also in right-to-left.
+        contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) {
         val (origin, size) = area ?: return@Box
         // The tile in this area's pixels; without one (it scrolled away) the card opens in the middle.
         val tileRect = from?.let { (pos, s) -> androidx.compose.ui.geometry.Rect(pos - origin, androidx.compose.ui.geometry.Size(s.width.toFloat(), s.height.toFloat())) }

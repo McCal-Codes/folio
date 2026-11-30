@@ -183,7 +183,9 @@ internal fun AppContextMenu(
         var origin by remember { mutableStateOf(Offset.Zero) }
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionOnScreen() }
             .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }.background(Color.Black.copy(alpha = .28f))
-            .clickable(remember { MutableInteractionSource() }, null, onClick = dismiss)) {
+            .clickable(remember { MutableInteractionSource() }, null, onClick = dismiss),
+            // Top left, not top start: the icon and menu are offset in screen pixels from the left, also in right-to-left.
+            contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) {
             val screenW = with(density) { maxWidth.toPx() }
             val screenH = with(density) { maxHeight.toPx() }
             val icon = IconBounds.of(app.id) ?: Rect((screenW / 2 - 80).toInt(), (screenH / 3).toInt(), (screenW / 2 + 80).toInt(), (screenH / 3 + 160).toInt())

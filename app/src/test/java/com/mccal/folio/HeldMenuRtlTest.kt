@@ -30,7 +30,9 @@ class HeldMenuRtlTest {
         val menu = source("AppContextMenu.kt")
         assertTrue(menu.contains("AppIcon(app, null, Modifier.absoluteOffset {"))
         assertTrue(menu.contains("Column(Modifier.absoluteOffset {"))
+        assertTrue(menu.contains("contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft"))
         val card = source("LibraryCategories.kt")
+        assertTrue(card.contains("contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft"))
         assertTrue(card.contains("Column(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(placement.left.toInt(), placement.top.toInt()) }"))
         assertFalse(card.contains("Modifier.offset { androidx.compose.ui.unit.IntOffset(placement.left"))
     }
