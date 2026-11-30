@@ -50,3 +50,9 @@ internal fun tileLabelSlot(lineHeight: Float, minHeight: Float, lines: Int = 2):
     val top = ((minHeight - lineHeight) / 2f).coerceAtLeast(0f)
     return top to maxOf(minHeight, top + lineHeight * lines)
 }
+
+/**
+ * The share of a line a shrunk word is fitted to. Glyph widths do not scale exactly with the type size (hinting, rounding), so a
+ * word fitted to the full line can come out a pixel too wide and still be split; fitting it to slightly less leaves room for that.
+ */
+internal const val WORD_FIT_SLACK = .94f

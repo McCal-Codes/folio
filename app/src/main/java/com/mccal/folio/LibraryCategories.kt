@@ -192,7 +192,7 @@ internal fun tileLabelScale(titles: List<String>, tileWidth: Float): Float {
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     val style = androidx.compose.material3.LocalTextStyle.current.merge(tileLabelStyle())
     return androidx.compose.runtime.remember(titles, tileWidth, fontScale, style) {
-        titles.minOfOrNull { wordFitScale(measurer.longestWordWidth(it, style), tileWidth, 1f / fontScale) } ?: 1f
+        titles.minOfOrNull { wordFitScale(measurer.longestWordWidth(it, style), tileWidth * WORD_FIT_SLACK, 1f / fontScale) } ?: 1f
     }
 }
 
@@ -372,10 +372,10 @@ private fun categoryGridColumns(apps: List<AppEntry>, room: androidx.compose.ui.
     val labels = apps.map { it.label }
     val need = androidx.compose.runtime.remember(labels, style, density) { labels.maxOfOrNull { measurer.longestWordWidth(it, style) } ?: 0f }
     return with(density) {
-        // Each label has HAIR on both sides inside its cell, and cells sit side by side, so the gap between two labels is 2 x HAIR.
-        val fit = columnsForLabels(room.toPx(), 84.dp.toPx(), need, (FolioSpace.HAIR * 2).dp.toPx(), 2, 6)
+        // A clear gap between neighbors' labels (HAIR inside each cell would leave them nearly touching at large text).
+        val fit = columnsForLabels(room.toPx(), 84.dp.toPx(), need, FolioSpace.COMFY.dp.toPx(), 2, 6)
         // At the phone's normal text size this is the 84 dp grid it has always been: never fewer than three.
-        if (need + (FolioSpace.HAIR * 2).dp.toPx() <= 84.dp.toPx()) fit.coerceAtLeast(3) else fit
+        if (need + FolioSpace.COMFY.dp.toPx() <= 84.dp.toPx()) fit.coerceAtLeast(3) else fit
     }
 }
 

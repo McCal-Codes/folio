@@ -396,8 +396,7 @@ private fun LibraryAppRow(app: AppEntry, isPinned: Boolean, editing: Boolean, dr
                 if (app.kind == ProfileKind.CLONE && app.iconFrom == null) Text(profileName(app), color = ink.copy(alpha = .6f),
                     fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, modifier = Modifier.testTag("library-profile-${app.id}"))
                 // .78 of the panel's ink keeps about 4.5:1 on the light panel (#E8EFF2 behind #243A46 needs .70) and the dark one (.59).
-                categoryLabel?.let { Text(it, color = ink.copy(alpha = .78f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("library-category-${app.id}")) }
+                categoryLabel?.let { WordFitLine(it, ink.copy(alpha = .78f), FolioType.FOOTNOTE.toFloat(), Modifier.testTag("library-category-${app.id}")) }
             }
         }
         if (editing) IconButton(onClick = { onPin(app.id, !isPinned) }, Modifier.testTag("pin-${app.id}")) {
@@ -407,6 +406,22 @@ private fun LibraryAppRow(app: AppEntry, isPinned: Boolean, editing: Boolean, dr
                 tint = if (isPinned) LocalAccent.current.ink else ink.copy(alpha = .35f),
                 modifier = Modifier.size(24.dp))
         }
+    }
+}
+
+/**
+ * A result's category under its name: the row's full width, two lines broken between words, an ellipsis only at the end of the
+ * second. With large text its type shrinks (never below the normal size) until its widest word fits a line, so no word is split.
+ */
+@Composable
+private fun WordFitLine(text: String, color: Color, size: Float, modifier: Modifier = Modifier) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val style = androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(fontSize = size.sp))
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val room = with(density) { maxWidth.toPx() }
+        val scale = remember(text, style, room) { wordFitScale(measurer.longestWordWidth(text, style), room * WORD_FIT_SLACK, 1f / density.fontScale) }
+        Text(text, color = color, fontSize = (size * scale).sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
