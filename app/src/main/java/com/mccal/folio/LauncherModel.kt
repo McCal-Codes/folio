@@ -1511,6 +1511,24 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             pageStyles = it.pageStyles.filterKeys { p -> p < left }, canUndoEdit = false) }; persist(); return true }
 
     /**
+     * Drops the Home pages with nothing on them, as editing ends (iOS does the same); later pages move down and everything holding a
+     * page number follows its page. Returns what was done, so the screen can keep the page it was on, or null when nothing changed.
+     * Like [addPage] it ends Undo: Undo puts back cells, not the page count and page side, so it could not put this back whole.
+     */
+    internal fun dropEmptyPages(): PagePrune? {
+        if (statePayloadInvalid) return null
+        val old = mutable.value
+        if (FocusPages.lockingFocus(old) != null) return null
+        val prune = HomePages.pruneEmptyPages(old.layout, PageSide(old.pageStyles, old.hiddenPages, old.focusModes)) ?: return null
+        undoLayout = null; redoPair = null; undoImportSettings = null; pageSideUndo = null; lastMoveOrder = null
+        mutable.value = old.copy(homeSlots = prune.layout.slots, widgetPlacements = prune.layout.widgetPlacements,
+            minPages = prune.layout.minPages, pageStyles = prune.side.pageStyles, hiddenPages = prune.side.hiddenPages,
+            focusModes = prune.side.focusModes, editRevision = old.editRevision + 1, canUndoEdit = false)
+        persist()
+        return prune
+    }
+
+    /**
      * Moves Home page [from] to place [to] (the Page overview's drag, or a TalkBack move). Every holder of a page number follows the
      * page: widgets, page looks, the hidden set and each Focus's pages. Returns the order (`order[new] = old`) so the screen can
      * carry the page each display rested on, or null when nothing moved. One Undo puts all of it back.

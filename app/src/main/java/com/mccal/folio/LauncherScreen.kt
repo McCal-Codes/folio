@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -310,23 +311,58 @@ fun LauncherScreen(
         else {
             val shown = focusLock?.shown ?: List(homePages) { it }
             overviewReal = shown.getOrNull(pager.currentPage.coerceIn(0, maxOf(0, shown.size - 1))) ?: 0
-            homeEdit.stop(); overlays.emptyCell = null; pageOverview = true
+            // The overview is set first so ending editing for it keeps the empty pages: it is where pages are added and moved.
+            pageOverview = true; overlays.emptyCell = null; homeEdit.stop()
         }
     }
     // Editing shows the pages the person hid and ending it hides them again, so the pages Home draws change with it: the page Home was
     // on, and the ones remembered, follow it, and the pager lands on it once it has its new count.
     var revealJump by remember { mutableStateOf<Int?>(null) }
+    val pruneScope = rememberCoroutineScope()
+    val pruneReduceMotion = LocalReduceMotion.current
+    // Ending editing drops the Home pages left with nothing on them, like iOS; never in the middle of a drag, a widget placement or a resize.
+    fun mayDropPages() = !homeEdit.active && !pageOverview && !drag.active && widgetSession == null && !resize.active &&
+        widgets.pendingPlacement == null
     homeEdit.around = { change ->
         val before = FocusPages.shown(model.state.value)
         val onPage = pager.currentPage
+        val ending = homeEdit.active
         change()
+        // Resting on a page that is about to go, Home first moves to the nearest page that stays (the empty one is dropped after).
+        val onReal = before.getOrNull(onPage)
+        val leaving = ending && mayDropPages() && onReal != null && HomePages.isEmptyPage(model.state.value.layout, onReal) &&
+            HomePages.pruneEmptyPages(model.state.value.layout, PageSide(emptyMap(), emptySet(), emptyList()))?.kept?.contains(onReal) == false
+        val pruned = if (ending && !leaving && mayDropPages()) model.dropEmptyPages() else null
         val after = FocusPages.shown(model.state.value)
-        if (before != after) {
-            fun follow(index: Int) = if (index < 0) index else HomePages.followShownIndex(index, before, null, after)
+        if (before != after || pruned != null) {
+            fun follow(index: Int) = if (index < 0) index
+                else if (pruned != null) HomePages.followPrunedIndex(index, before, pruned, after)
+                else HomePages.followShownIndex(index, before, null, after)
             savedPage = follow(savedPage); lastHomePage = follow(lastHomePage)
             homeMemory = HomePageMemory(follow(homeMemory.cover), follow(homeMemory.inner))
             // Past the last Home page is the Library, which stays the Library however many pages show before it.
-            revealJump = if (onPage >= before.size) after.size else follow(onPage)
+            val target = if (onPage >= before.size) after.size else follow(onPage)
+            // Pages were dropped: the pager takes its new place in the same frame as the new page count, so nothing jumps.
+            if (pruned != null) { revealJump = null; pager.requestScrollToPage(target) } else revealJump = target
+        }
+        if (leaving && onReal != null) pruneScope.launch {
+            // Let the pager first land where hiding pages again put it.
+            snapshotFlow { revealJump }.first { it == null }
+            val prune = HomePages.pruneEmptyPages(model.state.value.layout, PageSide(emptyMap(), emptySet(), emptyList())) ?: return@launch
+            val shown = FocusPages.shown(model.state.value)
+            val stay = prune.kept[prune.follow(onReal)]
+            val index = shown.indexOf(stay).takeIf { it >= 0 } ?: shown.indices.minByOrNull { kotlin.math.abs(shown[it] - stay) } ?: 0
+            if (pruneReduceMotion) pager.scrollToPage(index) else pager.animateScrollToPage(index)
+            // Editing may have started again, or something else begun, while Home moved: then the pages stay for now.
+            if (!mayDropPages()) return@launch
+            val ahead = FocusPages.shown(model.state.value)
+            val resting = pager.currentPage
+            val done = model.dropEmptyPages() ?: return@launch
+            val now = FocusPages.shown(model.state.value)
+            fun follow(i: Int) = if (i < 0) i else HomePages.followPrunedIndex(i, ahead, done, now)
+            savedPage = follow(savedPage); lastHomePage = follow(lastHomePage)
+            homeMemory = HomePageMemory(follow(homeMemory.cover), follow(homeMemory.inner))
+            pager.requestScrollToPage(if (resting >= ahead.size) now.size else follow(resting))
         }
     }
     LaunchedEffect(revealJump) { revealJump?.let { pager.scrollToPage(it); revealJump = null } }
