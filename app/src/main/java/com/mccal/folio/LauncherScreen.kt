@@ -963,6 +963,12 @@ fun LauncherScreen(
             val measuresRows = !geometry.splitColumns && maxHeight.value * classScale >= HOME_REGULAR_MIN_HEIGHT_DP &&
                 !launcherActivity.isInMultiWindowMode
             LaunchedEffect(measuresRows, layoutScreen, geometry.fitAppRows) { if (measuresRows) model.recordHomeFit(layoutScreen, geometry.fitAppRows) }
+            // Dev builds only: one trail line whenever what places Home's page changes. On 29 Nov 2026 the right page was seen
+            // 8 dp higher than the left one on a Fold with no known cause; this says which input moved the next time it happens.
+            if (DevBuild.isDevApp(launcherActivity)) {
+                val layoutLine = "Home layout ${maxWidth.value.roundToInt()}x${maxHeight.value.roundToInt()} top ${geometry.contentTop.roundToInt()} rows $homeAppRows fit ${geometry.fitAppRows} controls ${bottomControlsHeight.value.roundToInt()} status ${statusHeight.roundToInt()} $layoutScreen $currentScreen page ${pager.currentPage}" // english-only
+                LaunchedEffect(layoutLine) { Diagnostics.event(layoutLine) }
+            }
             SideEffect {
                 resize.pitchX = with(density) { geometry.cellWidth.dp.toPx() }
                 resize.pitchY = with(density) { minOf((geometry.widgetHeight + 18f) / 2f, geometry.rowHeight).dp.toPx() }
