@@ -202,6 +202,9 @@ android {
         getByName("debug") {
             applicationIdSuffix = ".dev"
             manifestPlaceholders["appLabel"] = "Folio Debug"
+            // Android's pseudolocales: en-XA (accented, about 30% longer) and ar-XB (right-to-left), so any debug build can
+            // be checked for long text and mirrored layout from system settings. Debug only; release and fast never get them.
+            isPseudoLocalesEnabled = true
         }
     }
     // "fast" uses release's no-op tracing/diagnostic sources.
@@ -220,6 +223,11 @@ android {
     // The Mockup Lab parity tests find the lab's own clone through this (MockupLab in the unit tests says more).
     providers.gradleProperty("folio.labDir").orNull?.let { lab ->
         testOptions.unitTests.all { it.systemProperty("folio.labDir", lab) }
+    }
+    // The UI matrix writes its PNGs only when asked: ./gradlew :app:testDebugUnitTest --tests "*UiMatrix*" -Pfolio.captureUi
+    // (CI does, and uploads them). Without it Roborazzi's capture is a no-op, so the normal run stays fast.
+    if (providers.gradleProperty("folio.captureUi").isPresent) {
+        testOptions.unitTests.all { it.systemProperty("roborazzi.test.record", "true") }
     }
     // Android 13's per-app language picker: AGP builds locales_config.xml from the values-* folders a translation adds.
     androidResources { generateLocaleConfig = true }
@@ -256,6 +264,9 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.compose.ui:ui-test-manifest")
+    // The UI matrix (UiMatrix.kt): Roborazzi saves each configuration as a PNG under Robolectric. Images are only written
+    // when -Pfolio.captureUi is set; nothing is compared against goldens.
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.79.0")
     testImplementation(platform("androidx.compose:compose-bom:2025.06.01"))
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.06.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
