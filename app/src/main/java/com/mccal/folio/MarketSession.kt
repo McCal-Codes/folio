@@ -468,8 +468,8 @@ internal class MarketSession(
         var console = MarketConsole.start(res.getQuantityString(R.plurals.market_console_making_n, total, total))
         fun put(next: MarketConsole) { console = next; onConsole(next) }
         put(console)
-        fun nothingChanged(why: String) {
-            var c = console.stopped(appContext.getString(R.string.market_console_nothing_changed), why)
+        fun nothingChanged(why: String, title: Int = R.string.market_console_nothing_changed) {
+            var c = console.stopped(appContext.getString(title), why)
             if (keepsQueue) c = c.line(appContext.getString(R.string.market_console_queue_kept))
             put(c)
         }
@@ -519,10 +519,15 @@ internal class MarketSession(
             }
             is com.mccal.folio.market.PackageBatch.Outcome.RolledBack -> {
                 Diagnostics.event("Market: a batch stopped at ${outcome.failed} and was put back (${outcome.notBack.size} not back)")
-                val said = appContext.getString(R.string.market_batch_rolled_back, outcome.failed, reasonOf(outcome.why))
-                if (outcome.notBack.isEmpty()) put(console.line(appContext.getString(R.string.market_console_home_as_it_was), MarketConsole.Kind.OK))
-                val message = if (outcome.notBack.isEmpty()) said else said + " " + notBack(outcome.notBack)
-                nothingChanged(message)
+                // Only a rollback that put everything back may say nothing changed; one that couldn't says so.
+                val allBack = outcome.notBack.isEmpty()
+                val message = if (allBack) {
+                    appContext.getString(R.string.market_batch_rolled_back, outcome.failed, reasonOf(outcome.why))
+                } else {
+                    appContext.getString(R.string.market_batch_partly_back, outcome.failed, reasonOf(outcome.why)) + " " + notBack(outcome.notBack)
+                }
+                if (allBack) put(console.line(appContext.getString(R.string.market_console_home_as_it_was), MarketConsole.Kind.OK))
+                nothingChanged(message, stoppedTitle(outcome.notBack))
                 BatchEnd.NotDone(message)
             }
         }

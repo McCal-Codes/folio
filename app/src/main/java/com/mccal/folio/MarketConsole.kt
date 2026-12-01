@@ -99,7 +99,8 @@ data class MarketConsole(
 }
 
 /**
- * The console sheet. [onHide] closes it without stopping anything; the banner then shows the step and a Show button.
+ * The console sheet. [onHide] closes it without stopping anything; the banner then shows the step and a Show button,
+ * and keeps Show once the batch has finished. [onDone] is the Done button, which is finished with the log.
  * Nothing in it moves on its own except the log, which follows the newest line, and under Reduce Motion it jumps
  * there instead of scrolling. There is no cursor and nothing blinks or flashes.
  */
@@ -109,6 +110,7 @@ internal fun MarketConsoleSheet(
     canUndo: Boolean,
     backToReview: Boolean,
     onHide: () -> Unit,
+    onDone: () -> Unit = onHide,
     onCopy: () -> Unit,
     onUndo: () -> Unit,
     onBackToReview: () -> Unit,
@@ -174,12 +176,12 @@ internal fun MarketConsoleSheet(
                 MarketConsole.State.DONE -> {
                     ConsoleButton(stringResource(R.string.market_console_copy_log), filled = false, tag = "market-console-copy", onClick = onCopy)
                     if (canUndo) ConsoleButton(stringResource(R.string.undo), filled = false, tag = "market-console-undo", onClick = onUndo)
-                    ConsoleButton(stringResource(R.string.done), filled = true, tag = "market-console-done", onClick = onHide)
+                    ConsoleButton(stringResource(R.string.done), filled = true, tag = "market-console-done", onClick = onDone)
                 }
                 MarketConsole.State.STOPPED -> {
                     ConsoleButton(stringResource(R.string.market_console_copy_log), filled = false, tag = "market-console-copy", onClick = onCopy)
                     if (backToReview) ConsoleButton(stringResource(R.string.market_console_back_to_review), filled = true, tag = "market-console-review", onClick = onBackToReview)
-                    else ConsoleButton(stringResource(R.string.done), filled = true, tag = "market-console-done", onClick = onHide)
+                    else ConsoleButton(stringResource(R.string.done), filled = true, tag = "market-console-done", onClick = onDone)
                 }
             }
         }
@@ -245,3 +247,7 @@ private fun ConsoleButton(label: String, filled: Boolean, tag: String, enabled: 
             .testTag(tag),
     )
 }
+
+/** The title of a batch that stopped: "Nothing changed" only when everything it changed came back. */
+internal fun stoppedTitle(notBack: List<String>): Int =
+    if (notBack.isEmpty()) R.string.market_console_nothing_changed else R.string.market_console_not_all_back

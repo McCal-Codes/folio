@@ -71,6 +71,7 @@ internal object MarketWork {
      */
     fun install(id: String, name: String, failed: String, work: suspend () -> InstallResult): Boolean {
         if (busy) return false
+        closeConsole() // A new job: the last batch's log is no longer what the banner is about.
         busyId = id
         progress = MarketProgress(MarketProgress.Phase.APPLYING)
         scope.launch {
@@ -97,6 +98,18 @@ internal object MarketWork {
 
     /** Whether the console sheet is open. Hiding it stops nothing; the banner shows the step and a Show button. */
     var consoleShown by mutableStateOf(false)
+
+    /**
+     * A finished log that was hidden rather than closed, so the banner can still offer Show: hiding it while it ran
+     * shouldn't cost its checks, warnings and Copy Log. Null while it runs, while it is open, and once it is closed.
+     */
+    val hiddenLog: MarketConsole? get() = console?.takeIf { !it.running && !consoleShown }
+
+    /** Done, Undo or Back to Review: the log is finished with, so the banner goes back to its own message. */
+    fun closeConsole() {
+        consoleShown = false
+        if (console?.running == false) console = null
+    }
 
     /** What a batch is doing now, as "2 of 3: Blur Kit", for the banner and TalkBack. Null when no batch is running. */
     val batchWords: String? get() = console?.takeIf { it.running }?.now
@@ -145,6 +158,7 @@ internal object MarketWork {
      */
     fun run(id: String, work: suspend () -> Unit): Boolean {
         if (busy) return false
+        closeConsole() // A new job: the last batch's log is no longer what the banner is about.
         busyId = id
         progress = MarketProgress(MarketProgress.Phase.APPLYING)
         scope.launch {

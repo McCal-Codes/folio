@@ -2870,6 +2870,7 @@
     <string name="market_batch_applying">%1$d/%2$d: %3$s</string>
     <string name="market_batch_not_staged">%1$s을(를) 다운로드하고 확인하지 못해(%2$s) 아무것도 바뀌지 않았습니다.</string>
     <string name="market_batch_rolled_back">%1$s을(를) 켜지 못해(%2$s) 아무것도 바뀌지 않았습니다.</string>
+    <string name="market_batch_partly_back">%1$s을(를) 켜지 못했고(%2$s) 일부는 되돌리지 못했습니다.</string>
     <string name="market_batch_not_back">Folio가 %1$s을(를) 되돌리지 못했습니다. 설치됨에서 제거하거나 켜세요.</string>
     <string name="review">검토</string>
     <string name="confirm">확인</string>
@@ -2931,6 +2932,7 @@
         <item quantity="other">변경 %1$d개 완료</item>
     </plurals>
     <string name="market_console_nothing_changed">변경된 내용 없음</string>
+    <string name="market_console_not_all_back">일부를 되돌리지 못함</string>
     <string name="market_console_queue_kept">대기열은 그대로 남아 있습니다.</string>
     <string name="market_console_reading">읽는 중 %1$d/%2$d: %3$s</string>
     <string name="market_console_checking">%1$s 확인 중</string>

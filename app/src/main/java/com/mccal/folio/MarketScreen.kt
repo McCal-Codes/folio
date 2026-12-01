@@ -712,8 +712,10 @@ internal fun MarketScreen(
             // it's dismissed or replaced, because dismissing it is what ends the chance to undo. The time is
             // Android's recommended one, which is longer for someone using TalkBack or a longer timeout setting.
             val a11y = remember { context.getSystemService(android.view.accessibility.AccessibilityManager::class.java) }
-            LaunchedEffect(message, undo, said) {
-                if (message != null && undo == null && batchUndo == null && offer == null) {
+            // A batch log hidden before it finished keeps its banner, with Show, until it is dismissed.
+            val hiddenLog = MarketWork.hiddenLog
+            LaunchedEffect(message, undo, said, hiddenLog) {
+                if (message != null && undo == null && batchUndo == null && offer == null && hiddenLog == null) {
                     val wait = a11y?.getRecommendedTimeoutMillis(
                         MESSAGE_MILLIS, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT,
                     ) ?: MESSAGE_MILLIS
@@ -744,11 +746,17 @@ internal fun MarketScreen(
                             refresh()
                         }
                     }
-                } ?: batchUndo?.let { done -> { undoWholeBatch(done) } }
+                }
+                // A log hidden before it finished opens again from here, and carries the batch's Undo itself.
+                val showLog: Pair<String, () -> Unit>? = hiddenLog?.let { stringResource(R.string.market_console_show) to { MarketWork.consoleShown = true } }
+                val batchUndoAction: (() -> Unit)? = batchUndo?.let { done -> { undoWholeBatch(done) } }
                 MarketMessage(
                     text = text,
-                    action = undoAction?.let { stringResource(R.string.undo) to it } ?: offer,
-                    onDismiss = { message = null; offer = null },
+                    action = undoAction?.let { stringResource(R.string.undo) to it }
+                        ?: showLog
+                        ?: batchUndoAction?.let { stringResource(R.string.undo) to it }
+                        ?: offer,
+                    onDismiss = { message = null; offer = null; if (hiddenLog != null) MarketWork.closeConsole() },
                 )
             }
             MarketQueueBar(if (MarketWork.busy || reviewing) 0 else MarketQueueHolder.queue.size, onReview = { reviewing = true })
@@ -965,6 +973,7 @@ internal fun MarketScreen(
                         canUndo = batchUndo != null,
                         backToReview = !MarketQueueHolder.queue.isEmpty(),
                         onHide = { MarketWork.consoleShown = false },
+                        onDone = { MarketWork.closeConsole() },
                         onCopy = {
                             // Android 13 and later confirm a copy themselves; before that, a short toast does.
                             context.getSystemService(android.content.ClipboardManager::class.java)
@@ -975,10 +984,10 @@ internal fun MarketScreen(
                         },
                         onUndo = {
                             batchUndo?.let { undoWholeBatch(it) }
-                            MarketWork.consoleShown = false
+                            MarketWork.closeConsole()
                         },
                         onBackToReview = {
-                            MarketWork.consoleShown = false
+                            MarketWork.closeConsole()
                             reviewing = true
                         },
                     )

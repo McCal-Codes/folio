@@ -2923,6 +2923,7 @@
     <string name="market_batch_applying">%1$d of %2$d: %3$s</string>
     <string name="market_batch_not_staged">%1$s couldn\'t be downloaded and checked (%2$s), so nothing changed.</string>
     <string name="market_batch_rolled_back">%1$s couldn\'t go on (%2$s), so nothing changed.</string>
+    <string name="market_batch_partly_back">%1$s couldn\'t go on (%2$s), and not everything came back.</string>
     <string name="market_batch_not_back">Folio couldn\'t put back %1$s. Remove it or turn it on from Installed.</string>
     <string name="review">Review</string>
     <string name="confirm">Confirm</string>
@@ -2991,6 +2992,7 @@
         <item quantity="other">%1$d changes made</item>
     </plurals>
     <string name="market_console_nothing_changed">Nothing changed</string>
+    <string name="market_console_not_all_back">Not everything came back</string>
     <string name="market_console_queue_kept">Your queue is kept.</string>
     <string name="market_console_reading">Reading %1$d of %2$d: %3$s</string>
     <string name="market_console_checking">Checking %1$s</string>

@@ -2848,6 +2848,7 @@
     <string name="market_batch_applying">%1$d/%2$d：%3$s</string>
     <string name="market_batch_not_staged">无法下载并检查 %1$s（%2$s），所以没有任何更改。</string>
     <string name="market_batch_rolled_back">无法启用 %1$s（%2$s），所以没有任何更改。</string>
+    <string name="market_batch_partly_back">无法启用 %1$s（%2$s），且部分内容未能恢复。</string>
     <string name="market_batch_not_back">Folio 无法恢复 %1$s。请在“已安装”中移除或开启它。</string>
     <string name="review">查看</string>
     <string name="confirm">确认</string>
@@ -2909,6 +2910,7 @@
         <item quantity="other">已完成 %1$d 项更改</item>
     </plurals>
     <string name="market_console_nothing_changed">未做任何更改</string>
+    <string name="market_console_not_all_back">部分内容未能恢复</string>
     <string name="market_console_queue_kept">你的队列已保留。</string>
     <string name="market_console_reading">正在读取 %1$d/%2$d：%3$s</string>
     <string name="market_console_checking">正在检查 %1$s</string>

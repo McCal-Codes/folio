@@ -125,6 +125,46 @@ class MarketConsoleTest {
         compose.onNodeWithContentDescription("Download, done, Check, done, Apply, stopped here, Done, not yet").assertIsDisplayed()
     }
 
+    @Test fun `Done is finished with the log, which is not the same as hiding it`() {
+        var hidden = 0
+        var closed = 0
+        compose.setContent {
+            MarketConsoleSheet(running().finished("2 changes made"), canUndo = false, backToReview = false, onHide = { hidden++ }, onDone = { closed++ }, onCopy = {}, onUndo = {}, onBackToReview = {})
+        }
+        compose.onNodeWithTag("market-console-done").performClick()
+        assertEquals(1, closed)
+        assertEquals(0, hidden)
+    }
+
+    @Test fun `a rollback that couldn't put everything back never says nothing changed`() {
+        assertEquals(R.string.market_console_nothing_changed, stoppedTitle(emptyList()))
+        assertEquals(R.string.market_console_not_all_back, stoppedTitle(listOf("Glass Dock")))
+    }
+
+    @Test fun `a log hidden before it finished stays offered until it is closed or the next job starts`() {
+        val finished = MarketConsole.start("Making 1 change").finished("1 change made")
+        try {
+            MarketWork.batch("dev.test.one", "failed") { put ->
+                put(MarketConsole.start("Making 1 change"))
+                MarketWork.consoleShown = false // Hidden while it ran.
+                put(finished)
+                MarketSession.BatchEnd.NotDone("test")
+            }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertFalse(MarketWork.busy)
+            assertEquals(finished, MarketWork.hiddenLog)
+            MarketWork.consoleShown = true
+            assertEquals("open, it is not hidden", null, MarketWork.hiddenLog)
+            MarketWork.consoleShown = false
+            MarketWork.closeConsole()
+            assertEquals(null, MarketWork.hiddenLog)
+            assertEquals(null, MarketWork.console)
+        } finally {
+            MarketWork.takenBatch()
+            MarketWork.closeConsole()
+        }
+    }
+
     @Test fun `under Reduce Motion the log still shows the newest line`() {
         var c = MarketConsole.start("Making 1 change")
         repeat(80) { c = c.line("line $it") }
