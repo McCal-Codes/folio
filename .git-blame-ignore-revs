@@ -1,0 +1,9 @@
+# Commits that changed formatting only. `git blame` can skip them so a line shows the commit that wrote it.
+#
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs     once per clone; GitHub's blame view reads this file by itself
+#   git blame --ignore-revs-file .git-blame-ignore-revs <file>  one time, without the setting
+#
+# Add a commit here only when it changes line endings or formatting and nothing else.
+
+# Store the 24 CRLF files with LF (line endings only, no content changes)
+dd1c0fbba7149e611d7ed45774871a364993665d
