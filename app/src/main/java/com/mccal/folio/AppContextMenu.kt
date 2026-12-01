@@ -63,8 +63,15 @@ import kotlin.math.roundToInt
 /** Last on-screen bounds of each app icon, so a long-press menu can lift the icon in place. */
 internal object IconBounds {
     private val bounds = HashMap<String, Rect>()
-    fun update(id: String, rect: Rect) { if (!rect.isEmpty) bounds[id] = Rect(rect) }
+    private var held: String? = null
+    fun update(id: String, rect: Rect) { if (id != held && !rect.isEmpty) bounds[id] = Rect(rect) }
     fun of(id: String): Rect? = bounds[id]
+    /**
+     * Keeps [id]'s bounds as they are until [hold] is called with another id or null. The App Library holds the icon its menu opened
+     * from: the same app's icon in the dock or on Home reports its own place again whenever Home lays out, which it does as the menu
+     * opens, and the menu then opened over the dock (seen on a Fold).
+     */
+    fun hold(id: String?) { held = id }
 }
 
 /**

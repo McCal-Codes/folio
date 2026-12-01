@@ -41,8 +41,15 @@ internal class HomeOverlays(
     /** The icon whose context menu is showing. */
     var menu by mutableStateOf(menu)
 
-    /** The app whose menu was opened from the App Library, which adds Change Category ([FeatureGate.LIBRARY_REVAMP]). Cleared with [menu]. */
-    var libraryMenu by mutableStateOf<String?>(null)
+    /**
+     * The app whose menu was opened from the App Library, which adds Change Category ([FeatureGate.LIBRARY_REVAMP]). Cleared with [menu].
+     * While it is set the held icon's place is kept ([IconBounds.hold]), so the menu stays at the library icon when the same app is
+     * also in the dock or on Home.
+     */
+    var libraryMenu: String?
+        get() = libraryMenuState
+        set(value) { libraryMenuState = value; IconBounds.hold(value) }
+    private var libraryMenuState by mutableStateOf<String?>(null)
 
     /** The app being given a name of your own. */
     var rename by mutableStateOf(rename)
