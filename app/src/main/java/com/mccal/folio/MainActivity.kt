@@ -474,8 +474,10 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(startupSheet) {
                     if (!startupSheet && shadeSetupWaiting) { shadeSetupWaiting = false; showShadeSetup() }
                 }
-                // After What's New, not on top of it: the build page waits until that sheet has been closed.
-                if (!simpleQuiet && (showDevBuild.value || DevBuild.reopen.intValue > 0) && !showWhatsNew.value && !whatsNewRequested.value) DevBuild.load(this@MainActivity)?.let { dev ->
+                // After What's New, not on top of it: the build page waits until that sheet has been closed. It waits the
+                // same way for a backup's picker, review or restore message, which a new build often comes back to.
+                if (!simpleQuiet && (showDevBuild.value || DevBuild.reopen.intValue > 0) && !showWhatsNew.value && !whatsNewRequested.value &&
+                    !backups.onScreen) DevBuild.load(this@MainActivity)?.let { dev ->
                     val before = androidx.compose.runtime.remember { DevBuild.seen(this@MainActivity) }
                     DevBuildSheet(dev, before) { showDevBuild.value = false; DevBuild.reopen.intValue = 0; DevBuild.markSeen(this@MainActivity, dev) }
                 }
@@ -644,7 +646,7 @@ class MainActivity : ComponentActivity() {
 
     /** The build page or What's New is up, or about to be: the same conditions that show them in the content above. */
     private fun startupSheetUp() = showWhatsNew.value || whatsNewRequested.value ||
-        ((showDevBuild.value || DevBuild.reopen.intValue > 0) && DevBuild.load(this) != null)
+        ((showDevBuild.value || DevBuild.reopen.intValue > 0) && !backups.onScreen && DevBuild.load(this) != null)
 
     private fun showShadeSetup() {
         if (shadeSetupDialog?.isShowing == true) return

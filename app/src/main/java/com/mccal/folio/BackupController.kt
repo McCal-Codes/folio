@@ -43,7 +43,13 @@ class BackupController(
     private val market by lazy { MarketSession(activity, ModelLauncher(model, activity)) }
     /** Whether this phone has the Market. A package it can't show is one nobody could turn off or remove. */
     private val marketOpen by lazy { runCatching { MarketAccess.isOpen(activity) }.getOrDefault(false) }
-    private var operation: String? = null
+    // Observed, so what waits on [onScreen] (the build page) shows again once a backup step is over.
+    private var operation by mutableStateOf<String?>(null)
+    /**
+     * A backup step owns the screen: a picker is open or about to come back, the review is up, or a restore's message
+     * is waiting to be read. Other startup pages wait until it is over rather than open on top of it.
+     */
+    val onScreen get() = operation != null || pickerPending || preview != null || errorMessage != null || successMessage != null
     private var generation = 0
     private var importRaw: String? = null
     private val createDocument = activity.activityResultRegistry.register(
