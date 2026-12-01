@@ -299,13 +299,88 @@ internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.found
     edgeFade({ px -> state.value / px }, { px -> if (state.maxValue == Int.MAX_VALUE) 0f else (state.maxValue - state.value) / px })
 
 internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.LazyListState, size: androidx.compose.ui.unit.Dp = 28.dp,
-    bottomSize: androidx.compose.ui.unit.Dp = size) =
-    edgeFade({ px -> if (state.firstVisibleItemIndex > 0) 1f else state.firstVisibleItemScrollOffset / px }, { px ->
+    bottomSize: androidx.compose.ui.unit.Dp = size,
+    /** False where the top edge is drawn another way ([topEdgeBlur]). */
+    fadeTop: Boolean = true) =
+    edgeFade({ px -> if (fadeTop) scrolledPast(state, px) else 0f }, { px ->
         val info = state.layoutInfo
         val last = info.visibleItemsInfo.lastOrNull() ?: return@edgeFade 0f
         if (last.index < info.totalItemsCount - 1) 1f
         else (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset) / px
     }, size, bottomSize = bottomSize)
+
+/** How far a list has scrolled past its top, as a share of [px]: 0 at the top, 1 once that much has gone by. */
+private fun scrolledPast(state: androidx.compose.foundation.lazy.LazyListState, px: Float): Float =
+    if (state.firstVisibleItemIndex > 0) 1f else if (px <= 0f) 0f else (state.firstVisibleItemScrollOffset / px).coerceIn(0f, 1f)
+
+/** The blur of [topEdgeBlur], and the share of its band, from the top, over which the blurred rows then fade away. */
+internal const val EDGE_BLUR_DP = 10
+internal const val EDGE_BLUR_FADE_PART = .45f
+/** Above this share of the band (from the top) rows are fully blurred; below it they ease back to sharp at the band's lower end. */
+internal const val EDGE_BLUR_FULL_PART = .4f
+
+/**
+ * How much of the blurred picture shows at [fromTop] (0 at the list's top edge, 1 at the band's lower end) once the list has
+ * scrolled [amount] (0 to 1) past its top: all of it near the edge, easing (smoothstep) to none where the band ends.
+ */
+internal fun edgeBlurLevel(fromTop: Float, amount: Float): Float {
+    val s = ((1f - fromTop.coerceIn(0f, 1f)) / (1f - EDGE_BLUR_FULL_PART)).coerceIn(0f, 1f)
+    return amount.coerceIn(0f, 1f) * s * s * (3f - 2f * s)
+}
+
+private fun blurStops(amount: Float): Array<Pair<Float, Color>> = Array(FADE_STEPS + 1) { i ->
+    val s = i / FADE_STEPS.toFloat()
+    s to Color.Black.copy(alpha = edgeBlurLevel(s, amount))
+}
+
+/**
+ * A scrolling list's top edge without the see-through rows of [edgeFade]: rows blur as they leave, the way the iPhone's App
+ * Library does it, and only the last part, already fully blurred, fades away. With the list at its top nothing is drawn
+ * differently and there is no extra layer. Only a strip [band] tall is blurred, so scrolling costs a strip, not the list.
+ * Reduce Transparency keeps the plain fade, and so does a phone that cannot blur (the blurred picture is then the sharp one).
+ */
+@androidx.compose.runtime.Composable
+internal fun androidx.compose.ui.Modifier.topEdgeBlur(state: androidx.compose.foundation.lazy.LazyListState,
+    band: androidx.compose.ui.unit.Dp): androidx.compose.ui.Modifier {
+    if (LocalSolidGlass.current) return edgeFade({ px -> scrolledPast(state, px) }, { 0f }, band)
+    val content = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val blurred = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val masked = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val blurPx = with(androidx.compose.ui.platform.LocalDensity.current) { EDGE_BLUR_DP.dp.toPx() }
+    val effect = androidx.compose.runtime.remember(blurPx) {
+        androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Clamp)
+    }
+    return graphicsLayer {
+        // An offscreen layer only while the edge is at work, so a list at its top draws normally.
+        compositingStrategy = if (scrolledPast(state, band.toPx()) > 0f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            else androidx.compose.ui.graphics.CompositingStrategy.Auto
+    }.drawWithContent {
+        val px = band.toPx().coerceAtMost(size.height / 3f)
+        val amount = scrolledPast(state, px)
+        if (amount <= 0f || px < 1f) { drawContent(); return@drawWithContent }
+        content.record { this@drawWithContent.drawContent() }
+        drawLayer(content)
+        val strip = androidx.compose.ui.geometry.Size(size.width, px)
+        val stops = blurStops(amount)
+        // The sharp rows give way over the band by exactly as much as the blurred ones come in, so no sharp edge shows through.
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*stops, startY = 0f, endY = px), size = strip,
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstOut)
+        // Blurred a little past the band, so the blur's own edge falls where the mask has already let go.
+        blurred.renderEffect = effect; blurred.clip = true
+        blurred.record(size = androidx.compose.ui.unit.IntSize(size.width.toInt(), (px + blurPx * 2).toInt())) { drawLayer(content) }
+        masked.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen; masked.clip = true
+        masked.record(size = androidx.compose.ui.unit.IntSize(size.width.toInt(), px.toInt())) {
+            drawLayer(blurred)
+            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*stops, startY = 0f, endY = px),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }
+        drawLayer(masked)
+        // The last part, where every row is already fully blurred, fades away, so the list has no cut line at its top.
+        val fade = px * EDGE_BLUR_FADE_PART
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*fadeStops(amount, towardEnd = false), startY = 0f, endY = fade),
+            size = androidx.compose.ui.geometry.Size(size.width, fade), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }
+}
 
 internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.grid.LazyGridState,
     bottomSize: androidx.compose.ui.unit.Dp = 28.dp) =

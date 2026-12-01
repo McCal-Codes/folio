@@ -304,7 +304,7 @@ internal fun AppLibrary(
                 when {
                     // Wide, browsing: the categories on one side and A to Z with its index on the other, split on the fold.
                     split != null && query.isBlank() -> Row(Modifier.fillMaxSize()) {
-                        LazyColumn(Modifier.width(paneWidth(split.start)).fillMaxHeight().edgeFade(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
+                        LazyColumn(Modifier.width(paneWidth(split.start)).fillMaxHeight().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
                             contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) {
                             listTop()
                             if (browsing && categorized.isNotEmpty()) tiles(paneWidth(split.start).value)
@@ -318,7 +318,7 @@ internal fun AppLibrary(
                     split != null -> {
                         val columns = resultColumns(libraryWidth.value, LIBRARY_RESULT_DP, split, folded)
                         val ordered = remember(groups) { groups.values.flatten() }
-                        LazyColumn(Modifier.fillMaxSize().edgeFade(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) {
+                        LazyColumn(Modifier.fillMaxSize().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) {
                             listTop()
                             if (ordered.isEmpty()) empty()
                             items(ordered.chunked(columns), key = { "results-" + it.first().id }) { cells ->
@@ -344,7 +344,7 @@ internal fun AppLibrary(
                             else if (!browsing) azItems()
                         }
                         if (indexed) IndexedList(listState, sections, sectionStarts(lead), ink, Modifier.fillMaxSize().testTag("all-apps-list"), content)
-                        else LazyColumn(Modifier.fillMaxSize().edgeFade(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
+                        else LazyColumn(Modifier.fillMaxSize().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
                             contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) { content() }
                     }
                 }
@@ -434,7 +434,7 @@ private fun IndexedList(state: androidx.compose.foundation.lazy.LazyListState, s
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     // The end edge: the right, and the left in right-to-left, where the Row puts it by itself.
     Row(modifier) {
-        LazyColumn(Modifier.weight(1f).fillMaxHeight().edgeFade(state, LIBRARY_FADE_DP.dp), state = state, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp), content = content)
+        LazyColumn(Modifier.weight(1f).fillMaxHeight().edgeFade(state, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(state, LIBRARY_FADE_DP.dp), state = state, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp), content = content)
         LetterIndex(sections, starts, state, ink)
     }
 }
