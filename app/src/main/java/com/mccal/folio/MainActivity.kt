@@ -243,8 +243,17 @@ class MainActivity : ComponentActivity() {
                     while (true) { kotlinx.coroutines.delay(30_000); Diagnostics.checkpoint(this@MainActivity, visible = true) }
                 }
             }
-            val overlayProgress by rememberSettlingProgress(if (overlayOpen) 1f else 0f,
+            // What the overlay spring blurs Home for: everything above except a window that fades the blur itself (the held-icon menu).
+            val overlayBlurs = topPanel.value != null || spotlightVisible.value || LauncherSheets.wantsHomeBlur(this@MainActivity) ||
+                (lockCoverVisible.value && state.lockCover)
+            val overlayProgress by rememberSettlingProgress(if (overlayBlurs) 1f else 0f,
                 MotionSpeed.spring(.86f, androidx.compose.animation.core.Spring.StiffnessMediumLow))
+            // A menu row that opens a sheet (Rename, Remove App) swaps the menu's own blur for the overlay's in one composition: the
+            // overlay's blur is on from that frame instead of a few frames into its spring, so Home is never sharp in between.
+            val ownBlurOpen = LauncherSheets.isOpen(this@MainActivity) && !LauncherSheets.wantsHomeBlur(this@MainActivity)
+            val ownBlurWasOpen = androidx.compose.runtime.remember { booleanArrayOf(false) }
+            val blurFromStart = androidx.compose.runtime.remember(overlayBlurs) { overlayBlursFromStart(overlayBlurs, ownBlurWasOpen[0]) }
+            androidx.compose.runtime.SideEffect { ownBlurWasOpen[0] = ownBlurOpen }
             // Something of Folio's own is over Home, or still fading off it; the clock ink sample must not look at that.
             val overlayOpenNow by androidx.compose.runtime.rememberUpdatedState(overlayOpen)
             val homeCovered by androidx.compose.runtime.remember {
@@ -402,7 +411,7 @@ class MainActivity : ComponentActivity() {
                     // Fixed radius while any overlay is showing: a constant blur is cached by the RenderThread,
                     // whereas animating the radius re-blurred the whole Home every frame (~14ms of GPU per
                     // frame). The overlay's scrim fades in over it, which hides the switch.
-                    renderEffect = if (p > .02f && backdropBlurPx >= 2f && !LauncherPages.isOpen(this@MainActivity) && SettingsPeek.value == null &&
+                    renderEffect = if ((p > .02f || blurFromStart) && backdropBlurPx >= 2f && !LauncherPages.isOpen(this@MainActivity) && SettingsPeek.value == null &&
                         (!panelSession || panelSnapshotFailed)) backdropBlur else null
                 }
                     // Home is recorded into a layer of its own so a panel can take its picture; the effect above sits outside it.

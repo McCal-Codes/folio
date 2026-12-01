@@ -79,29 +79,42 @@ internal val FolioSheetColors = androidx.compose.material3.darkColorScheme(
  * Closing an entry twice does nothing, and [closeAllOf] clears whatever an instance leaves when it goes.
  */
 internal class OpenWindows {
-    class Entry internal constructor(internal val owner: Any?)
+    class Entry internal constructor(internal val owner: Any?, internal val ownBlur: Boolean)
 
     private val entries = androidx.compose.runtime.mutableStateListOf<Entry>()
 
-    /** Something belonging to [owner] (the activity showing it) is now open; hand the result to [close] when it is not. */
-    fun open(owner: Any?): Entry = Entry(owner).also { entries.add(it) }
+    /**
+     * Something belonging to [owner] (the activity showing it) is now open; hand the result to [close] when it is not.
+     * [ownBlur] is for a window that fades Home's blur with its own opening (see [FolderBlur]): it still counts as open, but Home
+     * does not also blur for it on the overlay spring, which would arrive after the window and outlast it.
+     */
+    fun open(owner: Any?, ownBlur: Boolean = false): Entry = Entry(owner, ownBlur).also { entries.add(it) }
     fun close(entry: Entry) { entries.remove(entry) }
     fun closeAllOf(owner: Any?) { entries.removeAll { it.owner === owner } }
     fun isOpen(owner: Any?): Boolean = entries.any { it.owner === owner }
+    /** True while [owner] has a window open that leaves Home's blur to the overlay spring. */
+    fun wantsHomeBlur(owner: Any?): Boolean = entries.any { it.owner === owner && !it.ownBlur }
     fun anyOpen(): Boolean = entries.isNotEmpty()
 }
 
 /**
- * How much of Home's blurred picture an open folder wants (0 to 1), per activity. The folder hands over a function that reads its own
- * open progress, and Home reads it while it draws, so the blur moves in the same frame as the folder's dim and card instead of one
- * frame after a state change and a spring of its own (see [FolderBackdrop.blurLevel]).
+ * How much of Home's blurred picture an open folder or held-icon menu wants (0 to 1), per activity. Each hands over a function that
+ * reads its own open progress, and Home reads it while it draws, so the blur moves in the same frame as the dim and the card instead
+ * of one frame after a state change and a spring of its own (see [FolderBackdrop.blurLevel]). With several open at once (a menu over
+ * an open folder) the highest level wins, and each lets go of its own only.
  */
 internal object FolderBlur {
-    private val sources = androidx.compose.runtime.mutableStateMapOf<Any, () -> Float>()
-    fun level(owner: Any?): Float = owner?.let { sources[it] }?.invoke()?.coerceIn(0f, 1f) ?: 0f
+    private class Source(val owner: Any, val level: () -> Float)
+    private val sources = androidx.compose.runtime.mutableStateListOf<Source>()
+    fun level(owner: Any?): Float {
+        var highest = 0f
+        if (owner != null) for (s in sources) if (s.owner === owner) highest = maxOf(highest, s.level())
+        return highest.coerceIn(0f, 1f)
+    }
     internal fun register(owner: Any, source: () -> Float): () -> Unit {
-        sources[owner] = source
-        return { if (sources[owner] === source) sources.remove(owner) }
+        val entry = Source(owner, source)
+        sources.add(entry)
+        return { sources.remove(entry) }
     }
 }
 
@@ -130,6 +143,12 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFolderBlur(
     }
 }
 
+/**
+ * True when the overlay's blur starts fully on instead of a few frames into its spring: an overlay that [blurs] Home has just
+ * replaced a window that was fading the blur itself ([ownBlurWasOpen], the held-icon menu), so the blur carries straight over.
+ */
+internal fun overlayBlursFromStart(blurs: Boolean, ownBlurWasOpen: Boolean): Boolean = blurs && ownBlurWasOpen
+
 /** Open while any launcher sheet is up, so Home blurs behind it like the other overlays. */
 internal val LauncherSheets = OpenWindows()
 
@@ -138,10 +157,10 @@ internal val LauncherPages = OpenWindows()
 
 /** Holds an entry in [windows] for the activity showing this composition while the caller is on screen. */
 @androidx.compose.runtime.Composable
-internal fun RegisterOpenWindow(windows: OpenWindows, active: Boolean = true) {
+internal fun RegisterOpenWindow(windows: OpenWindows, active: Boolean = true, ownBlur: Boolean = false) {
     val owner = androidx.compose.ui.platform.LocalContext.current.asActivity()
     androidx.compose.runtime.DisposableEffect(owner, active) {
-        val entry = if (active) windows.open(owner) else null
+        val entry = if (active) windows.open(owner, ownBlur) else null
         onDispose { entry?.let(windows::close) }
     }
 }

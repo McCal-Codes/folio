@@ -76,6 +76,32 @@ class FolderBackdropTest {
         assertEquals(0f, FolderBlur.level(null), 0f)
     }
 
+    @Test fun aMenuOverAFolderKeepsTheFoldersBlurWhenItCloses() {
+        val owner = Any()
+        val releaseFolder = FolderBlur.register(owner) { 1f }
+        var menu = 0f
+        val releaseMenu = FolderBlur.register(owner) { menu }
+        assertEquals("the highest level wins", 1f, FolderBlur.level(owner), 0f)
+        menu = 1f; releaseMenu()
+        assertEquals("the folder is still blurred behind", 1f, FolderBlur.level(owner), 0f)
+        releaseFolder(); releaseFolder()
+        assertEquals(0f, FolderBlur.level(owner), 0f)
+    }
+
+    @Test fun theHeldIconMenusBlurFollowsItsOpening() {
+        val owner = Any()
+        var appear = 0f
+        val release = FolderBlur.register(owner) { FolderBackdrop.blurLevel(appear, solid = false) }
+        assertEquals("sharp before the menu shows", 0f, FolderBlur.level(owner), 0f)
+        appear = .3f
+        assertTrue("already blurring in the menu's first frames", FolderBlur.level(owner) > .3f)
+        appear = 1f
+        assertEquals(1f, FolderBlur.level(owner), 0f)
+        appear = 0f
+        assertEquals("sharp again the moment the menu has closed", 0f, FolderBlur.level(owner), 0f)
+        release()
+    }
+
     @Test fun anOldFolderCannotReleaseTheNewOnesBlur() {
         val owner = Any()
         val releaseOld = FolderBlur.register(owner) { .4f }
