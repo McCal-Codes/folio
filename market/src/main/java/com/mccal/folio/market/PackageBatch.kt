@@ -50,22 +50,37 @@ class PackageBatch(private val installer: PackageInstaller) {
      * put first, so a package that replaces one being removed finds it gone.
      */
     fun run(steps: List<Step>, onStep: (index: Int, total: Int, name: String) -> Unit = { _, _, _ -> }): Outcome {
-        val done = mutableListOf<Done>()
-        for ((i, step) in steps.withIndex()) {
-            onStep(i + 1, steps.size, step.name)
-            val failure: InstallResult? = when (step) {
-                is Step.Install -> when (val result = installer.applyStaged(step.staged)) {
-                    is InstallResult.Installed -> { done += Done.Installed(result); null }
-                    else -> result
-                }
-                is Step.Remove -> when (val removed = installer.removeKeeping(step.id)) {
-                    null -> InstallResult.Failed(InstallResult.Reason.APPLY, "Folio couldn't remove ${step.name}")
-                    else -> { done += Done.Removed(removed); null }
-                }
-            }
-            if (failure != null) return Outcome.RolledBack(step.name, failure, undo(done))
+        // Written down before anything changes, step by step, so if Android ends the process part way the steps that
+        // went through are taken back at the next start ([PackageInstaller.recoverInterruptedBatch]).
+        if (!installer.batchBegin()) {
+            val first = steps.firstOrNull()?.name.orEmpty()
+            return Outcome.RolledBack(first, InstallResult.Failed(InstallResult.Reason.APPLY, "Folio couldn't write down what it was about to change"), emptyList())
         }
-        return Outcome.Finished(done)
+        val done = mutableListOf<Done>()
+        try {
+            for ((i, step) in steps.withIndex()) {
+                onStep(i + 1, steps.size, step.name)
+                val failure: InstallResult? = when (step) {
+                    is Step.Install -> if (!installer.batchWillInstall(step.staged)) {
+                        InstallResult.Failed(InstallResult.Reason.APPLY, "Folio couldn't write down ${step.name}")
+                    } else {
+                        when (val result = installer.applyStaged(step.staged)) {
+                            is InstallResult.Installed -> { done += Done.Installed(result); null }
+                            else -> result
+                        }
+                    }
+                    is Step.Remove -> when (val removed = if (installer.batchWillRemove(step.id)) installer.removeKeeping(step.id) else null) {
+                        null -> InstallResult.Failed(InstallResult.Reason.APPLY, "Folio couldn't remove ${step.name}")
+                        else -> { done += Done.Removed(removed); null }
+                    }
+                }
+                if (failure != null) return Outcome.RolledBack(step.name, failure, undo(done)).also { installer.batchEnd() }
+            }
+            return Outcome.Finished(done).also { installer.batchEnd() }
+        } finally {
+            // Ended above, or something threw part way: then the journal stays, and the next start takes the batch back.
+            installer.batchAbandoned()
+        }
     }
 
     /** Takes [done] back, newest first. Returns the names of any that could not come back as they were. */

@@ -93,7 +93,8 @@ class MarketQueueUiTest {
         }
         compose.onNodeWithText("Installs".uppercase()).assertIsDisplayed()
         compose.onNodeWithText("Also installs".uppercase()).assertIsDisplayed()
-        compose.onNodeWithText("Dock needs it").assertIsDisplayed()
+        // Who needs it, and the source it comes from: that can be one other than the package's own.
+        compose.onNodeWithText("Dock needs it · Ava's Source").assertIsDisplayed()
         compose.onNodeWithText("Removals".uppercase()).assertIsDisplayed()
         // The title and each group are headings, so TalkBack can jump between them.
         assertEquals(4, compose.onAllNodes(headings).fetchSemanticsNodes().size)

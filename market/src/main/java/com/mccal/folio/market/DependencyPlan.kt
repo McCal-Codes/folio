@@ -149,6 +149,12 @@ private class Resolver(
     private fun visit(listing: PlanListing, neededBy: String?, depth: Int) {
         val id = listing.id
         planned[id]?.let { step ->
+            // The person picked one listing of this id and something in the plan already needs another (another
+            // source, or a version their pick doesn't fit). Which one goes on is theirs to say, never swapped quietly.
+            if (neededBy == null && step.listing.key != listing.key) {
+                problems += PlanProblem.Conflict(step.neededBy ?: step.name, "${listing.name} ${listing.version}")
+                return
+            }
             // Asked for after something else already pulled it in: it is the person's own choice now, not an extra.
             if (neededBy == null && step.alsoInstalled) planned[id] = step.copy(neededBy = null)
             return
@@ -167,7 +173,8 @@ private class Resolver(
             problems += PlanProblem.Unavailable(PackageRelation(id, null, null), neededBy ?: listing.name, listing.listing.needs.joinToString())
             return
         }
-        if (planned.size >= DependencyPlan.MAX_STEPS) {
+        // What is planned plus the chain being walked, each of which will be planned too.
+        if (planned.size + visiting.size >= DependencyPlan.MAX_STEPS) {
             if (!tooMany) problems += PlanProblem.TooMany
             tooMany = true
             return
@@ -175,12 +182,13 @@ private class Resolver(
         visiting += id
         val name = listing.name
         for (relation in manifest.depends) {
-            if (staying.any { it.id == relation.id && it.enabled && relation.matches(it.version) }) continue
+            // A version the plan puts on wins over the one on the phone now: that one is being replaced.
             val already = planned[relation.id]
             if (already != null) {
                 if (!relation.matches(already.listing.version)) problems += PlanProblem.Conflict(name, "${already.name} ${already.listing.version}")
                 continue
             }
+            if (staying.any { it.id == relation.id && it.enabled && relation.matches(it.version) }) continue
             if (relation.id in removing) {
                 // Taken off in the same batch: say so rather than quietly putting it back on.
                 problems += PlanProblem.StillNeeded(context.installed.firstOrNull { it.id == relation.id }?.name ?: relation.id, name)
@@ -271,6 +279,22 @@ private class Resolver(
                         problems += PlanProblem.CannotInstall(step.id, step.name, it)
                     }
                 }
+            }
+        }
+        // Needs, against the versions the plan puts on: a step met by the version on the phone now, before a later
+        // target replaced it, or a package staying that needs a version the plan updates away from.
+        for (step in planned.values) {
+            val manifest = step.listing.listing.manifest ?: continue
+            for (relation in manifest.depends) {
+                val next = planned[relation.id] ?: continue
+                if (!relation.matches(next.listing.version)) problems += PlanProblem.Conflict(step.name, "${next.name} ${next.listing.version}")
+            }
+        }
+        for (installed in staying.filter { it.enabled && it.id !in planned }) {
+            val manifest = installedManifest(installed) ?: continue
+            for (relation in manifest.depends) {
+                val next = planned[relation.id] ?: continue
+                if (!relation.matches(next.listing.version)) problems += PlanProblem.Conflict(installed.name, "${next.name} ${next.listing.version}")
             }
         }
         // The other way round: a package staying on the phone that says it can't sit beside one the plan puts on.

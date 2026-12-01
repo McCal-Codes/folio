@@ -198,11 +198,19 @@ internal fun MarketScreen(
 
     fun refresh() { revision++ }
 
+    /** A batch's Undo went away unused: the wallpaper pictures it kept for that can go. */
+    fun releaseKeptArt() = MarketWork.background { session.releaseKeptArt() }
+    // Leaving the Market loses a batch's Undo, as it does a single install's.
+    DisposableEffect(Unit) { onDispose { if (batchUndo != null) releaseKeptArt() } }
+
     /**
      * Says something in the banner. Undo belongs to the install it came from, so any other message takes it away:
      * an Undo left over from an earlier install would remove a package the user is happy with.
      */
-    fun say(text: String?) { message = text; undo = null; batchUndo = null; offer = null; said++ }
+    fun say(text: String?) {
+        if (batchUndo != null) releaseKeptArt()
+        message = text; undo = null; batchUndo = null; offer = null; said++
+    }
 
     /** The tweak [manifest]'s package is an add-on to, by the name Settings shows, and whether it's on the phone. */
     fun hostFor(manifest: com.mccal.folio.market.PackageManifest?): HostTweak? =
@@ -249,27 +257,37 @@ internal fun MarketScreen(
     var turningOn by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     /**
-     * Puts a whole plan on as one change, in the same one-at-a-time slot as an install. [fromQueue] empties the queue
-     * once it has all gone on; if anything fails nothing changes, and the queue stays to be fixed and confirmed again.
+     * Puts a whole plan on as one change, in the same one-at-a-time slot as an install. [confirmed] is the queue that was
+     * confirmed, taken out of the queue once it has all gone on; if anything fails nothing changes, and the queue stays
+     * to be fixed and confirmed again. Null for a Get with Also installs.
      */
-    fun runPlan(plan: com.mccal.folio.market.DependencyPlan.Ready, rowId: String, fromQueue: Boolean) {
-        MarketWork.batch(rowId, context.getString(R.string.folio_couldn_t_finish_that_install)) { onWords ->
-            session.runPlan(plan, onWords).also { if (fromQueue && it is MarketSession.BatchEnd.Done) MarketQueueHolder.queue = MarketQueueHolder.queue.clear() }
+    fun runPlan(plan: com.mccal.folio.market.DependencyPlan.Ready, rowId: String, confirmed: com.mccal.folio.market.MarketQueue?) {
+        val started = MarketWork.batch(rowId, context.getString(R.string.folio_couldn_t_finish_that_install)) { onWords ->
+            session.runPlan(plan, onWords).also {
+                // Only what was confirmed comes out of the queue: a change added while the batch ran stays.
+                if (confirmed != null && it is MarketSession.BatchEnd.Done) MarketQueueHolder.queue = MarketQueueHolder.queue.without(confirmed)
+            }
         }
+        // An automatic update or another install holds the one slot: say so rather than close the sheet on nothing.
+        if (!started) say(context.getString(R.string.market_busy_try_again))
     }
 
-    fun apply(entry: MarketEntry) {
+    /**
+     * Get. [shown] is the plan the sheet showed, so what goes on is what the person saw: Also installs as listed, or
+     * the package alone when the sheet listed nothing. Callers without a sheet plan here and now.
+     */
+    fun apply(entry: MarketEntry, shown: com.mccal.folio.market.DependencyPlan? = session.plan(listOf(entry))) {
         confirming = null
         // What it needs comes with it, all checked before anything changes. A package that needs nothing goes on
         // exactly as it always has.
-        val plan = session.plan(listOf(entry))
-        if (plan is com.mccal.folio.market.DependencyPlan.Ready && plan.alsoInstalls.isNotEmpty()) {
-            runPlan(plan, entry.id, fromQueue = false)
+        if (shown is com.mccal.folio.market.DependencyPlan.Ready && shown.alsoInstalls.isNotEmpty()) {
+            runPlan(shown, entry.id, confirmed = null)
             return
         }
         // One at a time. Two installs at once would each write the list of what's installed from a copy read before
         // the other started, so one package would be applied to Home and forgotten, with no way left to remove it.
-        MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install)) { session.get(entry) }
+        val started = MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install)) { session.get(entry) }
+        if (!started) say(context.getString(R.string.market_busy_try_again))
     }
 
     /** Lines [entry] up instead of getting it now: an update if a version of it is installed, an install otherwise. */
@@ -740,7 +758,11 @@ internal fun MarketScreen(
                 MarketMessage(
                     text = text,
                     action = undoAction?.let { stringResource(R.string.undo) to it } ?: offer,
-                    onDismiss = { message = null; offer = null },
+                    onDismiss = {
+                        // Dismissing a batch's message ends its Undo.
+                        if (batchUndo != null) { batchUndo = null; releaseKeptArt() }
+                        message = null; offer = null
+                    },
                 )
             }
             MarketQueueBar(if (MarketWork.busy || reviewing) 0 else MarketQueueHolder.queue.size, onReview = { reviewing = true })
@@ -894,12 +916,13 @@ internal fun MarketScreen(
                         // What it needs, from sources the person has. Only planned when something is missing: most packages need nothing.
                         val sheetChecks = remember(entry, installed) { entry.entry.manifest?.let { session.compatibility(it) }.orEmpty() }
                         val needsMore = sheetChecks.any { it is com.mccal.folio.market.CompatCheck.Needs && it.missing.isNotEmpty() }
-                        val sheetPlan = remember(entry, installed, needsMore) { if (needsMore) session.plan(listOf(entry)) else null }
+                        // Planned again when a source refresh changes the listings, so the sheet never shows an older plan than Get runs.
+                        val sheetPlan = remember(entry, installed, needsMore, entries) { if (needsMore) session.plan(listOf(entry)) else null }
                         val nameOf = remember(entries, installed) { { id: String -> entries.firstOrNull { it.id == id }?.name ?: installed[id]?.name ?: id } }
                         MarketInstallSheet(
                             entry = entry.entry,
                             builtIn = entry.source.kind == Source.Kind.BUILT_IN,
-                            onGet = { apply(entry) },
+                            onGet = { apply(entry, sheetPlan) },
                             onCancel = { confirming = null },
                             host = sheetHost,
                             onGetHost = { confirming = null; sheetHost?.let { getHost(it.id, it.name) } },
@@ -936,7 +959,7 @@ internal fun MarketScreen(
                         onClear = { MarketQueueHolder.queue = MarketQueueHolder.queue.clear(); reviewing = false },
                         onConfirm = { ready ->
                             reviewing = false
-                            runPlan(ready, ready.steps.lastOrNull()?.id ?: ready.removing.firstOrNull()?.id ?: "queue", fromQueue = true)
+                            runPlan(ready, ready.steps.lastOrNull()?.id ?: ready.removing.firstOrNull()?.id ?: "queue", confirmed = queue)
                         },
                     )
                 }
