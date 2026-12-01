@@ -318,6 +318,40 @@ class DiscoverWidgetTest {
         assertEquals("the lead sits directly above the first row", lead.bottom, second.top - 1f, 2f)
     }
 
+    // ---- Right to left: the outlet and time line reads in its outlet's direction ----
+
+    @Test fun `a name starts right to left only when its first letter does`() {
+        assertFalse(startsRightToLeft("NPR"))
+        assertFalse(startsRightToLeft("  3 CNN"))
+        assertFalse(startsRightToLeft(""))
+        assertTrue(startsRightToLeft("الجزيرة"))
+        assertTrue(startsRightToLeft("חדשות"))
+        assertFalse("a Latin name with Arabic after it", startsRightToLeft("BBC عربي"))
+    }
+
+    private fun outletAndTimeBounds(direction: androidx.compose.ui.unit.LayoutDirection, outlet: String): Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Rect> {
+        savedAt(now - 60_000L, outlet, "Lead story")
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides direction, LocalDiscoverOpener provides DiscoverOpener(),
+            ) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(330.dp, 300.dp)) { BuiltinWidgetCard(DISCOVER_WIDGET, 0, true) { chosen++ } } }
+        }
+        compose.waitForIdle()
+        val name = compose.onAllNodesWithText(outlet, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
+        val time = compose.onAllNodesWithText("3h", substring = true, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
+        return name to time
+    }
+
+    @Test fun `on a right-to-left phone an English outlet still reads name then time, with the time to its right`() {
+        val (name, time) = outletAndTimeBounds(androidx.compose.ui.unit.LayoutDirection.Rtl, "Outlet")
+        assertTrue("the time (${time.left}) follows the name (${name.right}) on its right", time.left >= name.right - 1f)
+    }
+
+    @Test fun `on a right-to-left phone an Arabic outlet reads from the right, the time to its left`() {
+        val (name, time) = outletAndTimeBounds(androidx.compose.ui.unit.LayoutDirection.Rtl, "الجزيرة")
+        assertTrue("the time (${time.right}) follows the name (${name.left}) on its left", time.right <= name.left + 1f)
+    }
+
     // ---- Pictures: one thumbnail size in every row, and a clear gap between a picture and the hairlines ----
 
     /** Saves [count] stories that each carry a picture address and have a picture file on the phone, with Feed pictures on (so the style is Photos). */

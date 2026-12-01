@@ -70,7 +70,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -801,12 +803,15 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
         }.padding(vertical = FolioSpace.TINY.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).then(if (wraps) Modifier else Modifier.fillMaxHeight()), verticalArrangement = if (look.top) Arrangement.Top else Arrangement.Center) {
                 // The outlet leads in semibold and the time follows lighter, as in iOS's news widgets; the title sits under them.
-                if (story.outlet.isNotBlank() || time.isNotEmpty()) Row {
+                // The line reads in its outlet's own direction (an English name stays "NPR · 32m ago" on a right-to-left phone), not the screen's.
+                val appDirection = LocalLayoutDirection.current
+                val lineDirection = if (story.outlet.isBlank()) appDirection else if (startsRightToLeft(story.outlet)) LayoutDirection.Rtl else LayoutDirection.Ltr
+                if (story.outlet.isNotBlank() || time.isNotEmpty()) CompositionLocalProvider(LocalLayoutDirection provides lineDirection) { Row {
                     if (story.outlet.isNotBlank()) Text(story.outlet, color = ink.secondary, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (time.isNotEmpty()) Text(if (story.outlet.isNotBlank()) " · $time" else time, color = ink.secondary,
                         fontSize = FolioType.CAPTION.sp, maxLines = 1, softWrap = false)
-                }
+                } }
                 Spacer(Modifier.height(FolioSpace.HAIR.dp))
                 Text(story.title, color = if (read) ink.primary.copy(alpha = NEWS_READ_TITLE_ALPHA) else ink.primary, fontSize = look.size.sp,
                     fontWeight = look.weight, maxLines = look.lines, overflow = TextOverflow.Ellipsis)
@@ -833,6 +838,20 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
             MenuRow(stringResource(R.string.news_edit_widget), Icons.Rounded.Edit, tag = "news-story-edit") { onMenuOpen(false); menu.edit() }
         }
     }
+}
+
+/** Whether [text] starts with a letter that reads right to left (Arabic, Hebrew); false for Latin letters or when it has no letters. */
+internal fun startsRightToLeft(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        when (Character.getDirectionality(cp)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+        }
+        i += Character.charCount(cp)
+    }
+    return false
 }
 
 /** How long a picture takes to come in once it is read from the phone, in milliseconds. */
