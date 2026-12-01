@@ -102,7 +102,12 @@ internal fun MarketQueueBar(count: Int, onReview: () -> Unit, modifier: Modifier
                 .testTag("market-queue-bar"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(28.dp).clip(CircleShape).background(LocalAccent.current.fill), contentAlignment = Alignment.Center) {
+            // At least a 28 dp circle, and a pill when large text needs more room, so "24" never clips.
+            Box(
+                Modifier.sizeIn(minWidth = 28.dp, minHeight = 28.dp).clip(CircleShape).background(LocalAccent.current.fill)
+                    .padding(horizontal = FolioSpace.SMALL.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text("$count", color = Color.White, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.Bold)
             }
             Text(
@@ -200,7 +205,9 @@ internal fun MarketReviewSheet(
             SheetHeading(stringResource(R.string.also_installs))
             SheetGroup(Modifier.testTag("market-review-also")) {
                 extras.forEach { step ->
-                    QueueRow("${step.name} ${step.listing.version}", step.neededBy?.let { stringResource(R.string.market_1_s_needs_it, it) }, null, null)
+                    // Where it comes from, as the install sheet says: it can be a source other than the package's own.
+                    val needs = step.neededBy?.let { stringResource(R.string.market_1_s_needs_it, it) }
+                    QueueRow("${step.name} ${step.listing.version}", listOfNotNull(needs, step.listing.sourceLabel).joinToString(" · "), null, null)
                 }
             }
         }

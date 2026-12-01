@@ -45,6 +45,9 @@ data class MarketQueue(val changes: List<QueuedChange> = emptyList()) {
 
     fun clear(): MarketQueue = MarketQueue()
 
+    /** This queue less the changes in [done] that are still here as they were: one changed or added since stays. */
+    fun without(done: MarketQueue): MarketQueue = copy(changes = changes.filterNot { it in done.changes })
+
     val installs: List<QueuedChange> get() = changes.filter { it.op == Op.INSTALL }
     val updates: List<QueuedChange> get() = changes.filter { it.op == Op.UPDATE }
     val removals: List<QueuedChange> get() = changes.filter { it.op == Op.REMOVE }

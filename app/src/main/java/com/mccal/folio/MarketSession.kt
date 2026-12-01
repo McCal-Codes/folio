@@ -100,6 +100,14 @@ internal class MarketSession(
         knownRevocations = { source.revocations() },
     )
 
+    private companion object {
+        /**
+         * Packages a finished batch removed whose wallpaper art stays on disk while that batch's Undo is offered. Kept
+         * for the process, because Home's session prunes too.
+         */
+        @Volatile var artKept: Set<String> = emptySet()
+    }
+
     /** The package list, or null when the bundled files are unreadable, which only a broken build can cause. */
     fun index(): RepoIndex? = source.index()
 
@@ -266,7 +274,17 @@ internal class MarketSession(
      * apart, and it is known here rather than there.
      */
     private fun pruneArt() {
-        Diagnostics.artPruned(BackgroundLibrary.prune(appContext, store.installed().map { it.id }.toSet()))
+        Diagnostics.artPruned(BackgroundLibrary.prune(appContext, store.installed().map { it.id }.toSet() + artKept))
+    }
+
+    /**
+     * The Undo a finished batch offered is gone (replaced, dismissed, or the Market closed), so the pictures of the
+     * wallpapers it removed can go too.
+     */
+    fun releaseKeptArt() {
+        if (artKept.isEmpty()) return
+        artKept = emptySet()
+        pruneArt()
     }
 
     // Undo removes through the installer directly, past remove() above, so it prunes for itself.
@@ -281,6 +299,19 @@ internal class MarketSession(
      */
     fun recoverInterrupted(): PackageInstaller.Interrupted? = installer.recoverInterrupted()?.also {
         Diagnostics.event("Market: put back an install that did not finish: ${it.id}")
+    }
+
+    /**
+     * Called right after [recoverInterrupted]: if the last process died part way through a batch, the steps of it that
+     * had gone through are taken back, so a queue is all or nothing even then. What to say, or null when there was none.
+     */
+    fun recoverInterruptedBatch(): String? {
+        val batch = installer.recoverInterruptedBatch() ?: return null
+        Diagnostics.event("Market: put back a batch that did not finish (${batch.putBack.size} back, ${batch.notBack.size} not back)")
+        pruneArt()
+        if (batch.putBack.isEmpty() && batch.notBack.isEmpty()) return null
+        val said = appContext.getString(R.string.market_batch_put_back_after_stop)
+        return if (batch.notBack.isEmpty()) said else said + ". " + notBack(batch.notBack)
     }
 
     /**
@@ -506,6 +537,9 @@ internal class MarketSession(
         val steps = plan.removing.map { com.mccal.folio.market.PackageBatch.Step.Remove(it.id, it.name) } +
             staged.map { com.mccal.folio.market.PackageBatch.Step.Install(it) }
         val outcome = com.mccal.folio.market.PackageBatch(installer).run(steps) { event -> put(logged(console, event)) }
+        // A finished batch offers Undo, and putting a removed wallpaper back needs its picture: keep those until the
+        // Undo is used or gone ([releaseKeptArt]). A batch that was put back has nothing to keep.
+        artKept = if (outcome is com.mccal.folio.market.PackageBatch.Outcome.Finished) plan.removing.map { it.id }.toSet() else emptySet()
         pruneArt()
         when (outcome) {
             is com.mccal.folio.market.PackageBatch.Outcome.Finished -> {
@@ -583,6 +617,7 @@ internal class MarketSession(
     suspend fun undoBatch(done: com.mccal.folio.market.PackageBatch.Outcome.Finished): String? = withContext(io) {
         val left = com.mccal.folio.market.PackageBatch(installer).undo(done)
         Diagnostics.event("Market: a batch was undone (${left.size} not back)")
+        artKept = emptySet()
         pruneArt()
         left.takeIf { it.isNotEmpty() }?.let(::notBack)
     }

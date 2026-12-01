@@ -231,13 +231,17 @@ fun LauncherScreen(
     val recoveryContext = LocalContext.current
     LaunchedEffect(marketSession) {
         var pulled = emptyList<com.mccal.folio.market.InstalledPackage>()
+        var batchPutBack: String? = null
         val interrupted = withContext(Dispatchers.IO) {
             marketSession.recoverInterrupted().also {
+                batchPutBack = marketSession.recoverInterruptedBatch()
                 if (SafeMode.takeCrashedLastRun()) marketSession.noteCrash()
                 pulled = marketSession.turnOffPulled()
             }
         }
-        interrupted?.let { IslandEvents.notice(recoveryContext, recoveryContext.getString(R.string.market_install_put_back, it.name)) }
+        // A batch that was cut short is said once, as a batch; the one package it was applying is part of it.
+        batchPutBack?.let { IslandEvents.notice(recoveryContext, it) }
+            ?: interrupted?.let { IslandEvents.notice(recoveryContext, recoveryContext.getString(R.string.market_install_put_back, it.name)) }
         pulled.forEach { IslandEvents.notice(recoveryContext, recoveryContext.getString(R.string.text_1_s_was_pulled_so_it_s_off, it.name)) }
     }
     // Keyd's source, offered once to anyone with the Market open. Apart from recovery above so Home never waits on the network.
@@ -1808,9 +1812,11 @@ fun LauncherScreen(
                     },
                     onBack = widgetPickerBack,
                     onTap = tap@{ provider ->
+                        // The size chosen in the picker's second step, taken once so it cannot carry over into the next widget added.
+                        val pickedSpan = placeSpan
+                        placeSpan = null
                         if (picker.toToday) {
-                            val span = widgets.sizing(provider, pickerSizing)?.preferred
-                            widgets.addToToday(provider, span?.let { TodaySize.forSpan(it.width, it.height) } ?: TodaySize.MEDIUM, pickerSizing)
+                            widgets.addToToday(provider, TodaySize.forChoice(pickedSpan, widgets.sizing(provider, pickerSizing), TodaySize.MEDIUM), pickerSizing)
                             picker.toToday = false; sheet = ""; picker.packageName = null
                             return@tap
                         }
@@ -1829,8 +1835,7 @@ fun LauncherScreen(
                             val existing = model.placement(picker.slot)
                             val constraints = widgets.sizing(provider, pickerSizing)
                             // A size chosen in the picker's second step wins over the old footprint and the widget's own.
-                            val chosenSpan = placeSpan?.takeIf { constraints == null || constraints.accepts(it) }
-                            placeSpan = null
+                            val chosenSpan = pickedSpan?.takeIf { constraints == null || constraints.accepts(it) }
                             val span = chosenSpan ?: existing?.let { placement ->
                                 WidgetSpan(placement.spanX, placement.spanY).takeIf {
                                     constraints != null && it.width in constraints.minimum.width..constraints.maximum.width &&
@@ -1865,7 +1870,12 @@ fun LauncherScreen(
                         }
                     },
                     onBuiltin = builtin@{ builtinId ->
-                        if (picker.toToday) { model.addTodayWidget(builtinId, TodaySize.SMALL); picker.toToday = false; sheet = ""; return@builtin }
+                        val pickedSpan = placeSpan
+                        placeSpan = null
+                        if (picker.toToday) {
+                            model.addTodayWidget(builtinId, TodaySize.forChoice(pickedSpan, builtinWidgetConstraints(builtinId), TodaySize.SMALL))
+                            picker.toToday = false; sheet = ""; return@builtin
+                        }
                         picker.stackSlot?.let { stackSlot ->
                             model.addToStack(stackSlot, builtinId); picker.stackSlot = null; sheet = ""; picker.packageName = null
                             return@builtin
@@ -1876,8 +1886,7 @@ fun LauncherScreen(
                         val limits = builtinWidgetConstraints(builtinId)
                         // Replacing keeps the old footprint only when the new widget accepts it: a narrow Suggestions slot is
                         // too small for the Music widget, which then starts at its own preferred size.
-                        val chosenSpan = placeSpan?.takeIf { limits == null || limits.accepts(it) }
-                        placeSpan = null
+                        val chosenSpan = pickedSpan?.takeIf { limits == null || limits.accepts(it) }
                         val span = chosenSpan ?: existing?.let { WidgetSpan(it.spanX, it.spanY) }?.takeIf { limits == null || limits.accepts(it) }
                             ?: builtinDefaultSpan(builtinId)
                         if (special != null) {

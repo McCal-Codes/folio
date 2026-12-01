@@ -156,4 +156,59 @@ class PackageBatchTest {
         assertEquals(2, events.count { it is PackageBatch.Event.Applied })
         assertTrue(events.none { it is PackageBatch.Event.PuttingBack || it is PackageBatch.Event.PutBack })
     }
+
+    /** What Android ending the process looks like from inside: the batch stops between steps and never ends. */
+    private class Killed : RuntimeException("process ended")
+
+    private fun runUntilKilled(steps: List<PackageBatch.Step>, killedAt: Int) {
+        try {
+            batch.run(steps, onEvent = { if (it is PackageBatch.Event.Starting && it.index == killedAt) throw Killed() })
+            throw AssertionError("the batch should have been cut short")
+        } catch (_: Killed) {
+        }
+    }
+
+    /** The next start: a new installer over the same list and the same Home. */
+    private fun nextStart() = PackageInstaller(store, host, clock = { 1_789_000_000L })
+
+    @Test fun `a batch cut short by the process ending is taken back at the next start`() {
+        runUntilKilled(listOf(install(pkg("dev.a.one")), install(pkg("dev.a.two")), install(pkg("dev.a.three"))), killedAt = 3)
+        assertEquals(setOf("dev.a.one", "dev.a.two"), store.installed().map { it.id }.toSet())
+
+        val recovered = nextStart().recoverInterruptedBatch()
+        assertEquals(listOf("two", "one"), recovered?.putBack)
+        assertTrue(recovered!!.notBack.isEmpty())
+        assertTrue(store.installed().isEmpty())
+        assertEquals("home", host.state)
+        // Once only: the journal is gone.
+        assertNull(nextStart().recoverInterruptedBatch())
+    }
+
+    @Test fun `after a cut short batch an update goes back to its old version and a removal comes back`() {
+        installNow(pkg("dev.a.kept", "1.0"))
+        installNow(pkg("dev.a.old"))
+        runUntilKilled(listOf(PackageBatch.Step.Remove("dev.a.old", "old"), install(pkg("dev.a.kept", "2.0")), install(pkg("dev.a.new"))), killedAt = 3)
+        assertNull(store.find("dev.a.old"))
+
+        assertTrue(nextStart().recoverInterruptedBatch()!!.notBack.isEmpty())
+        assertEquals(mapOf("dev.a.kept" to "1.0", "dev.a.old" to "1.0"), store.installed().associate { it.id to it.version.toString() })
+        assertTrue(store.installed().all { it.enabled })
+        assertTrue(host.state.contains("kept@1.0") && host.state.contains("old@1.0") && !host.state.contains("kept@2.0"))
+    }
+
+    @Test fun `a batch that ended, either way, leaves nothing to recover, and one still running is left alone`() {
+        finished(batch.run(listOf(install(pkg("dev.a.one")))))
+        assertNull(nextStart().recoverInterruptedBatch())
+        host.failOn = "two"
+        batch.run(listOf(install(pkg("dev.a.two"))))
+        assertNull(nextStart().recoverInterruptedBatch())
+        host.failOn = null
+
+        var whileRunning: PackageInstaller.InterruptedBatch? = PackageInstaller.InterruptedBatch(emptyList(), emptyList())
+        finished(batch.run(listOf(install(pkg("dev.a.three")), install(pkg("dev.a.four"))), onEvent = {
+            if (it is PackageBatch.Event.Starting && it.index == 2) whileRunning = nextStart().recoverInterruptedBatch()
+        }))
+        assertNull("a fold mid-batch must not take back a batch that is still going", whileRunning)
+        assertEquals(setOf("dev.a.one", "dev.a.three", "dev.a.four"), store.installed().map { it.id }.toSet())
+    }
 }

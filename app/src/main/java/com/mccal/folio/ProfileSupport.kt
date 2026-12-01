@@ -125,6 +125,23 @@ fun removedAppIds(
 }
 
 /**
+ * The profiles whose app list came back empty while Home still holds apps from them ([listedCounts] is how many
+ * launcher activities each profile's successful query returned). An empty answer is not "every app was uninstalled":
+ * right after a restart or a system update the package manager can answer before it is ready, and Folio's own entry is
+ * always in the personal list while Folio runs. Trusting it once would clear Home and save the empty layout, so such a
+ * list removes nothing and a later refresh (the next time Home is opened, or the next package change) settles it.
+ *
+ * Only a completely empty list is held back. An uninstall Android reported and a profile that is gone still remove
+ * their apps, because neither depends on this list, and a quiet or locked profile is never queried in the first place.
+ */
+fun emptyListsToDistrust(listedCounts: Map<Long, Int>, trackedIds: Collection<String>, personalSerial: Long): Set<Long> {
+    val trackedSerials = trackedIds.mapNotNullTo(mutableSetOf()) { id ->
+        if (isReservedFolderId(id)) null else parseProfileAppId(id)?.let { it.userSerial ?: personalSerial }
+    }
+    return listedCounts.filterTo(mutableMapOf()) { (serial, count) -> count == 0 && serial in trackedSerials }.keys
+}
+
+/**
  * The kind of a profile Folio isn't running in. API 35 names its user type exactly; earlier LauncherApps exposed only
  * associated managed profiles, so there every one is Work, as before. A profile claiming to be a full user is skipped.
  */

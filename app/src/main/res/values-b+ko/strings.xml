@@ -2872,6 +2872,8 @@
     <string name="market_batch_rolled_back">%1$s을(를) 켜지 못해(%2$s) 아무것도 바뀌지 않았습니다.</string>
     <string name="market_batch_partly_back">%1$s을(를) 켜지 못했고(%2$s) 일부는 되돌리지 못했습니다.</string>
     <string name="market_batch_not_back">Folio가 %1$s을(를) 되돌리지 못했습니다. 설치됨에서 제거하거나 켜세요.</string>
+    <string name="market_busy_try_again">다른 항목을 설치하는 중입니다. 끝나면 다시 시도하세요.</string>
+    <string name="market_batch_put_back_after_stop">변경 묶음이 끝나지 않아 Folio가 이전 상태로 되돌렸습니다</string>
     <string name="review">검토</string>
     <string name="confirm">확인</string>
     <string name="market_confirm_n">%1$d개 확인</string>

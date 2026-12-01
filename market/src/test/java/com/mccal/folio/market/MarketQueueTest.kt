@@ -47,4 +47,13 @@ class MarketQueueTest {
         val partly = """[{"op":"install","id":"dev.a.one","name":"one","key":"k"},{"op":"explode","id":"dev.a.two"},{"op":"remove"}]"""
         assertEquals(listOf("dev.a.one"), MarketQueue.decode(partly).changes.map { it.id })
     }
+
+    @Test fun `after Confirm only what was confirmed comes out, and a change made meanwhile stays`() {
+        val confirmed = MarketQueue().add(change(MarketQueue.Op.INSTALL, "dev.a.one")).add(change(MarketQueue.Op.INSTALL, "dev.a.two"))
+        // While the batch ran: a new package queued, and one of the confirmed ones changed to a removal.
+        val now = confirmed.add(change(MarketQueue.Op.INSTALL, "dev.a.three")).add(change(MarketQueue.Op.REMOVE, "dev.a.two"))
+        val left = now.without(confirmed)
+        assertEquals(listOf("dev.a.two" to MarketQueue.Op.REMOVE, "dev.a.three" to MarketQueue.Op.INSTALL), left.changes.map { it.id to it.op })
+        assertTrue(confirmed.without(confirmed).isEmpty())
+    }
 }

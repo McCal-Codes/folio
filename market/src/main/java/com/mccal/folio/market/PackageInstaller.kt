@@ -122,6 +122,65 @@ class PackageInstaller(
     private val androidSdk: Int? = null,
 ) {
     private val journal = ApplyJournal(store)
+    private val batchJournal = BatchJournal(store)
+
+    /** A batch that was cut short and taken back: what came off or went back on, and what couldn't come back. */
+    data class InterruptedBatch(val putBack: List<String>, val notBack: List<String>)
+
+    /** A batch starts ([PackageBatch]). False when it can't be written down, and then it must not go on. */
+    internal fun batchBegin(): Boolean {
+        batchInFlight = true
+        return batchJournal.begin().also { if (!it) batchInFlight = false }
+    }
+
+    /** Written before [staged] goes on, with the version it replaces. */
+    internal fun batchWillInstall(staged: Staged): Boolean =
+        batchJournal.add(BatchJournal.Step.Install(staged.id, staged.name, staged.version.text, store.find(staged.id)))
+
+    /** Written before [id] comes off, with its record and changes. False when there is nothing to write down. */
+    internal fun batchWillRemove(id: String): Boolean {
+        val record = store.find(id) ?: return false
+        val changes = store.changesFor(record.id, record.version) ?: return false
+        return batchJournal.add(BatchJournal.Step.Remove(record, changes))
+    }
+
+    /** The batch ended in this process, finished or put back: nothing is left to recover. */
+    internal fun batchEnd() {
+        batchJournal.clear()
+        batchInFlight = false
+    }
+
+    /** Only [PackageBatch]'s own failure path: the batch stopped without ending, so the journal stays for [recoverInterruptedBatch]. */
+    internal fun batchAbandoned() { batchInFlight = false }
+
+    /**
+     * Called at start, after [recoverInterrupted]: if the last process died part way through a batch, every step of it
+     * that had gone through is taken back, newest first, so the phone is as it was before Confirm. Null when no batch
+     * was cut short, or one is running in this process.
+     */
+    fun recoverInterruptedBatch(): InterruptedBatch? = synchronized(LOCK) {
+        if (inFlight || batchInFlight) return null
+        val steps = batchJournal.read() ?: return null
+        val putBack = mutableListOf<String>()
+        val notBack = mutableListOf<String>()
+        for (step in steps.reversed()) {
+            when (step) {
+                is BatchJournal.Step.Install -> {
+                    // Went on only if the phone has that version now; a step cut off mid-apply was put back by [recoverInterrupted].
+                    val now = store.find(step.id)?.takeIf { it.version.text == step.version && step.replaced?.version?.text != step.version }
+                        ?: continue
+                    if (runCatching { undo(InstallResult.Installed(now, step.replaced, emptyList())) }.getOrDefault(false)) putBack += now.name else notBack += now.name
+                }
+                is BatchJournal.Step.Remove -> {
+                    if (store.find(step.record.id) != null) continue
+                    if (runCatching { restoreRemoved(Removed(step.record, step.changes)) }.getOrDefault(false)) putBack += step.record.name
+                    else notBack += step.record.name
+                }
+            }
+        }
+        batchJournal.clear()
+        InterruptedBatch(putBack, notBack)
+    }
 
     /** An install that was cut short and put back. */
     data class Interrupted(val id: String, val name: String)
@@ -946,6 +1005,9 @@ class PackageInstaller(
         val LOCK = Any()
         @Volatile var inFlight = false
 
+        /** A [PackageBatch] is running in this process, so [recoverInterruptedBatch] must leave its journal alone. */
+        @Volatile var batchInFlight = false
+
         val ANDROID_PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+\\z")
 
         /** What a wallpaper picture can be, matching the archive's own list of allowed types. */
@@ -1062,6 +1124,59 @@ internal class ApplyJournal(private val store: InstalledStore) {
     }
 
     private companion object { const val KEY = "market:apply-journal" }
+}
+
+/**
+ * What a batch is doing, step by step, written before each step and cleared when the batch ends. A single install's
+ * [ApplyJournal] puts back the one package a killed process was applying; this one puts back the steps of the batch
+ * that had already gone through, so a batch is all or nothing even when Android ends the process part way.
+ */
+internal class BatchJournal(private val store: InstalledStore) {
+    sealed interface Step {
+        /** [id] at [version] was about to go on, over [replaced] (the version on the phone then, or null). */
+        data class Install(val id: String, val name: String, val version: String, val replaced: InstalledPackage?) : Step
+
+        /** [record] was about to come off, with what it changed, so it can be put back as it was. */
+        data class Remove(val record: InstalledPackage, val changes: List<PackageChange>) : Step
+    }
+
+    fun begin(): Boolean = store.keyValue.set(KEY, JSONObject().put("steps", JSONArray()).toString())
+
+    fun add(step: Step): Boolean {
+        val json = store.keyValue.get(KEY)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return false
+        val entry = when (step) {
+            is Step.Install -> JSONObject().put("op", "install").put("id", step.id).put("name", step.name).put("version", step.version)
+                .also { e -> step.replaced?.let { e.put("replaced", store.recordJson(it)) } }
+            is Step.Remove -> JSONObject().put("op", "remove").put("record", store.recordJson(step.record))
+                .put("changes", store.encodeChanges(step.changes))
+        }
+        json.getJSONArray("steps").put(entry)
+        return store.keyValue.set(KEY, json.toString())
+    }
+
+    fun clear() { store.keyValue.set(KEY, null) }
+
+    /** The steps written down, oldest first, or null when no batch was cut short. A step Folio can't read is skipped. */
+    fun read(): List<Step>? {
+        val json = store.keyValue.get(KEY)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        val steps = json.optJSONArray("steps") ?: return emptyList()
+        return (0 until steps.length()).mapNotNull { i ->
+            val e = steps.optJSONObject(i) ?: return@mapNotNull null
+            when (e.optString("op")) {
+                "install" -> e.optString("id").takeIf { it.isNotEmpty() }?.let { id ->
+                    Step.Install(id, e.optString("name", id), e.optString("version"), e.optJSONObject("replaced")?.let(store::recordFrom))
+                }
+                "remove" -> {
+                    val record = e.optJSONObject("record")?.let(store::recordFrom)
+                    val changes = store.decodeChanges(e.optString("changes"))
+                    if (record != null && changes != null) Step.Remove(record, changes) else null
+                }
+                else -> null
+            }
+        }
+    }
+
+    private companion object { const val KEY = "market:batch-journal" }
 }
 
 /** What's installed, what each package changed, and what it replaced. */
@@ -1181,34 +1296,34 @@ class InstalledStore(internal val keyValue: KeyValueStore) {
 
     /** The records in [array], skipping any Folio can't read. Used for the store's own list and for a backup's. */
     private fun parse(array: JSONArray): List<InstalledPackage> =
-        (0 until array.length()).mapNotNull { i ->
-            val json = array.optJSONObject(i) ?: return@mapNotNull null
-            val version = DebVersion.parse(json.optString("version")) ?: return@mapNotNull null
-            InstalledPackage(
-                id = json.optString("id"),
-                version = version,
-                name = json.optString("name"),
-                origin = InstalledPackage.Origin.from(json.optString("origin")),
-                sourceUrl = json.optString("sourceUrl").takeIf { it.isNotEmpty() },
-                installedAt = json.optLong("installedAt"),
-                snapshots = json.optJSONArray("snapshots")?.let { a -> (0 until a.length()).map(a::optString) }.orEmpty(),
-                enabled = json.optBoolean("enabled", true),
-                disabledReason = json.optString("disabledReason").takeIf { it.isNotEmpty() },
-                offCause = InstalledPackage.OffCause.from(json.optString("offCause")),
-            ).takeIf { it.id.isNotEmpty() }
-        }
+        (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let(::recordFrom) }
+
+    /** One record as the store writes it, or null when it can't be read. Also how the batch journal keeps one. */
+    internal fun recordFrom(json: JSONObject): InstalledPackage? {
+        val version = DebVersion.parse(json.optString("version")) ?: return null
+        return InstalledPackage(
+            id = json.optString("id"),
+            version = version,
+            name = json.optString("name"),
+            origin = InstalledPackage.Origin.from(json.optString("origin")),
+            sourceUrl = json.optString("sourceUrl").takeIf { it.isNotEmpty() },
+            installedAt = json.optLong("installedAt"),
+            snapshots = json.optJSONArray("snapshots")?.let { a -> (0 until a.length()).map(a::optString) }.orEmpty(),
+            enabled = json.optBoolean("enabled", true),
+            disabledReason = json.optString("disabledReason").takeIf { it.isNotEmpty() },
+            offCause = InstalledPackage.OffCause.from(json.optString("offCause")),
+        ).takeIf { it.id.isNotEmpty() }
+    }
+
+    internal fun recordJson(p: InstalledPackage): JSONObject = JSONObject()
+        .put("id", p.id).put("version", p.version.text).put("name", p.name)
+        .put("origin", p.origin.id).put("sourceUrl", p.sourceUrl).put("installedAt", p.installedAt)
+        .put("snapshots", JSONArray(p.snapshots)).put("enabled", p.enabled).put("disabledReason", p.disabledReason)
+        .put("offCause", p.offCause?.id)
 
     private fun write(all: Map<String, InstalledPackage>): Boolean {
         val array = JSONArray()
-        for (p in all.values) {
-            array.put(
-                JSONObject()
-                    .put("id", p.id).put("version", p.version.text).put("name", p.name)
-                    .put("origin", p.origin.id).put("sourceUrl", p.sourceUrl).put("installedAt", p.installedAt)
-                    .put("snapshots", JSONArray(p.snapshots)).put("enabled", p.enabled).put("disabledReason", p.disabledReason)
-                    .put("offCause", p.offCause?.id),
-            )
-        }
+        for (p in all.values) array.put(recordJson(p))
         return keyValue.set(KEY, array.toString())
     }
 

@@ -2925,6 +2925,8 @@
     <string name="market_batch_rolled_back">%1$s couldn\'t go on (%2$s), so nothing changed.</string>
     <string name="market_batch_partly_back">%1$s couldn\'t go on (%2$s), and not everything came back.</string>
     <string name="market_batch_not_back">Folio couldn\'t put back %1$s. Remove it or turn it on from Installed.</string>
+    <string name="market_busy_try_again">Something else is installing. Try again when it’s done.</string>
+    <string name="market_batch_put_back_after_stop">A batch of changes didn’t finish, so Folio put things back</string>
     <string name="review">Review</string>
     <string name="confirm">Confirm</string>
     <string name="market_confirm_n">Confirm %1$d</string>

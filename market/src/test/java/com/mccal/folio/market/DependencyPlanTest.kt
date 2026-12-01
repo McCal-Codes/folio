@@ -245,4 +245,56 @@ class DependencyPlanTest {
         val plan = DependencyPlan.resolveAll(listOf(target), listOf(base, target), context(listOf(installed("dev.a.base"))), removing = setOf("dev.a.base"))
         assertEquals(PlanProblem.StillNeeded("base", "target"), blocked(plan).single())
     }
+
+    @Test fun `a dependency on the phone that a later target replaces doesn't count as met`() {
+        // B needs C below 2, A needs C 2 or newer, and C 1.0 is on the phone. In either order the plan says so.
+        val c2 = listing(manifest("dev.a.c", "2.0"))
+        val b = listing(manifest("dev.a.b", depends = listOf("dev.a.c (<< 2.0)")))
+        val a = listing(manifest("dev.a.a", depends = listOf("dev.a.c (>= 2.0)")))
+        val ctx = context(listOf(installed("dev.a.c", "1.0")))
+        for (order in listOf(listOf(b, a), listOf(a, b))) {
+            val problems = blocked(DependencyPlan.resolveAll(order, listOf(c2, a, b), ctx))
+            assertTrue("$order: $problems", PlanProblem.Conflict("b", "c 2.0") in problems)
+        }
+    }
+
+    @Test fun `an update a package staying on the phone can't use is stopped and named`() {
+        val pins = manifest("dev.a.user", depends = listOf("dev.a.base (<< 2.0)"))
+        val update = listing(manifest("dev.a.base", "2.0"))
+        val ctx = context(listOf(installed("dev.a.base", "1.0"), installed("dev.a.user")))
+        val problems = blocked(DependencyPlan.resolveAll(listOf(update), listOf(update), ctx) { if (it.id == "dev.a.user") pins else null })
+        assertEquals(listOf(PlanProblem.Conflict("user", "base 2.0")), problems)
+    }
+
+    @Test fun `a target the person picked is never swapped for another listing of the same id`() {
+        // A from community needs X 2 or newer; the person also queued X 1.0 from another source.
+        val x2 = listing(manifest("dev.a.x", "2.0"))
+        val x1 = listing(manifest("dev.a.x", "1.0"), source = other)
+        val a = listing(manifest("dev.a.a", depends = listOf("dev.a.x (>= 2.0)")))
+        val problems = blocked(DependencyPlan.resolveAll(listOf(a, x1), listOf(x2, x1, a), context()))
+        assertEquals(listOf(PlanProblem.Conflict("a", "x 1.0")), problems)
+        // The same listing asked for twice is still one step, the person's own.
+        val plan = ready(DependencyPlan.resolveAll(listOf(a, x2), listOf(x2, a), context()))
+        assertEquals(listOf("dev.a.x", "dev.a.a"), plan.steps.map { it.id })
+        assertTrue(plan.alsoInstalls.isEmpty())
+    }
+
+    @Test fun `a plan never goes past the step limit, counting the chain still being walked`() {
+        // Singles planned first, then a chain of six whose links are only planned on the way back up: the limit counts them.
+        fun singles(count: Int) = (0 until count).map { listing(manifest("dev.a.s$it")) }
+        val chain = (0 until 6).map { i -> listing(manifest("dev.a.c$i", depends = if (i < 5) listOf("dev.a.c${i + 1}") else emptyList())) }
+        val over = singles(DependencyPlan.MAX_STEPS - 4) + chain.first()
+        assertEquals(listOf(PlanProblem.TooMany), blocked(DependencyPlan.resolveAll(over, over + chain, context())))
+        val fits = singles(DependencyPlan.MAX_STEPS - 6) + chain.first()
+        assertEquals(DependencyPlan.MAX_STEPS, ready(DependencyPlan.resolveAll(fits, fits + chain, context())).steps.size)
+    }
+
+    @Test fun `a diamond whose second branch is met by what's on the phone adds the shared dependency once`() {
+        val base = listing(manifest("dev.a.base", "2.0"))
+        val left = listing(manifest("dev.a.left", depends = listOf("dev.a.base (>= 2.0)")))
+        val right = listing(manifest("dev.a.right", depends = listOf("dev.a.base (>= 1.0)")))
+        val plan = ready(DependencyPlan.resolveAll(listOf(left, right), listOf(base, left, right), context(listOf(installed("dev.a.base", "1.0")))))
+        assertEquals(listOf("dev.a.base", "dev.a.left", "dev.a.right"), plan.steps.map { it.id })
+        assertEquals("1.0", plan.steps.first().replaces?.version.toString())
+    }
 }
