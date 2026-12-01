@@ -115,7 +115,7 @@ internal fun Modifier.widgetTap(onClick: () -> Unit): Modifier {
 }
 
 @Composable
-internal fun GlassCard(modifier: Modifier = Modifier, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun GlassCard(modifier: Modifier = Modifier, onClick: () -> Unit, contentPadding: PaddingValues = PaddingValues(FolioSpace.LARGE.dp), content: @Composable ColumnScope.() -> Unit) {
     val look = LocalGlassLook.current
     Surface(modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.PANEL.dp)).widgetTap(onClick),
         color = Glass.copy(alpha = look.widget), shape = RoundedCornerShape(FolioRadius.PANEL.dp),
@@ -127,7 +127,7 @@ internal fun GlassCard(modifier: Modifier = Modifier, onClick: () -> Unit, conte
             val density = LocalDensity.current
             // A11Y-13: a card never grows, so its text follows the system font scale only to 130% (at 200% "LOCAL TIME" wrapped and the day line was squeezed away).
             CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE))) {
-                Column(Modifier.fillMaxSize().padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.SpaceBetween, content = content)
+                Column(Modifier.fillMaxSize().padding(contentPadding), verticalArrangement = Arrangement.SpaceBetween, content = content)
             }
         }
     }
