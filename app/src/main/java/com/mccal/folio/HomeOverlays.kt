@@ -10,6 +10,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 /**
+ * The id Home's own icons and the dock compare against to lift and show their menu, given the open menu ([menu]) and the
+ * app whose menu the App Library opened ([libraryMenu]). A hold in the library opens the library's menu at the held icon;
+ * the same app on Home or in the dock must not lift or claim it, so the library's menu hands Home nothing.
+ */
+internal fun homeLiftedMenuId(menu: String?, libraryMenu: String?): String? = menu.takeUnless { it != null && it == libraryMenu }
+
+/**
  * What is open over Home: the context menu on an icon, the rename alert, an App Panel, an Icon Stack's fan or its
  * editor, a folder, the "which folder?" alert a new folder starts with, and the menu an empty cell opens.
  *

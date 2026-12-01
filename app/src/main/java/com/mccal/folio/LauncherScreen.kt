@@ -873,8 +873,8 @@ fun LauncherScreen(
             drag.source?.let { src ->
                 if (!homeEdit.active && src.appId != null && !isFolderId(src.appId) && src.folderId == null && src.target !is DropTarget.Widget) {
                     overlays.menu = src.appId
-                    // Held in the App Library (a row or a tile's icon): the menu offers Change Category.
-                    if (src.target is DropTarget.Library) overlays.libraryMenu = src.appId
+                    // Held in the App Library (a row or a tile's icon): the menu offers Change Category, and Home's icons stay put.
+                    overlays.libraryMenu = if (src.target is DropTarget.Library) src.appId else null
                 }
             }
             if (drag.source?.folderId != null) overlays.folder = null
@@ -903,7 +903,7 @@ fun LauncherScreen(
         // It gives way to the dim rather than darkening the same pixels twice, and stands down where Home's text is dark ink
         // and a dark scrim would take contrast away. See HomeScrim.
         val scrim = HomeScrim.of(state.homeScrim, homeInk.dark, dim)
-        CompositionLocalProvider(LocalOpenMenuId provides overlays.menu, LocalDiscoverOpener provides discoverOpener, LocalWidgetStacks provides state.widgetStacks, LocalHomeDarkening provides HomeDarkening(dim, scrim), LocalStackRotate provides state.stackRotate, LocalHomeApps provides homeApps,
+        CompositionLocalProvider(LocalOpenMenuId provides homeLiftedMenuId(overlays.menu, overlays.libraryMenu), LocalDiscoverOpener provides discoverOpener, LocalWidgetStacks provides state.widgetStacks, LocalHomeDarkening provides HomeDarkening(dim, scrim), LocalStackRotate provides state.stackRotate, LocalHomeApps provides homeApps,
             LocalBigClockStyles provides bigClockStyles,
             LocalHomeInk provides homeInk, LocalDuoPalette provides palette,
             // Remembered so every icon isn't recomposed each time Home recomposes (a new lambda changes the local).
