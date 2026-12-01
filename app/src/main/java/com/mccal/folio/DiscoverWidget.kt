@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,7 +70,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -700,7 +701,7 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
         NewsShape.HEADLINE -> {
             row(stories[0], NewsLook.BIG, Modifier.fillMaxWidth().weight(1f))
             stories.drop(1).forEach { story ->
-                HorizontalDivider(color = line, thickness = .5.dp)
+                HorizontalDivider(Modifier.testTag("news-divider"), color = line, thickness = .5.dp)
                 row(story, NewsLook.ROW, Modifier.fillMaxWidth().weight(.5f))
             }
         }
@@ -710,7 +711,7 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
             Box(Modifier.padding(horizontal = FolioSpace.COMPACT.dp, vertical = FolioSpace.TINY.dp).width(.5.dp).fillMaxHeight().background(line))
             Column(Modifier.weight(.46f).fillMaxHeight()) {
                 stories.drop(1).forEachIndexed { index, story ->
-                    if (index > 0) HorizontalDivider(color = line, thickness = .5.dp)
+                    if (index > 0) HorizontalDivider(Modifier.testTag("news-divider"), color = line, thickness = .5.dp)
                     row(story, NewsLook.SIDE, Modifier.fillMaxWidth().weight(1f))
                 }
             }
@@ -718,7 +719,7 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
         // A larger lead story over compact rows, each set off by a hairline.
         // The lead is as tall as its own text (or its picture), so a one-line lead leaves no empty band under it; the rows share what is left evenly.
         NewsShape.STACK -> stories.forEachIndexed { index, story ->
-            if (index > 0) HorizontalDivider(color = line, thickness = .5.dp)
+            if (index > 0) HorizontalDivider(Modifier.testTag("news-divider"), color = line, thickness = .5.dp)
             row(story, if (index == 0) NewsLook.STACK_LEAD else NewsLook.ROW, if (index == 0) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f))
         }
     }
@@ -762,15 +763,23 @@ private fun ColumnScope.NewsEmptyState(kind: NewsEmpty, roomy: Boolean, onRetry:
     }
 }
 
+/**
+ * Every story picture is this square, in every shape, the lead included. It is the height of the shortest row the layout plans for
+ * ([NEWS_ROW_DP], 60 dp) less [NEWS_THUMB_GAP_DP] above and below, so a picture always keeps a clear gap from the hairlines.
+ */
+internal const val NEWS_THUMB_DP = 44
+/** The clear space between a picture and the hairline (or the card edge) above and below it. */
+internal const val NEWS_THUMB_GAP_DP = 8
+
 /** How a story's text is set: the title's size and weight, how many lines it may take, and where it sits in its box. */
 private enum class NewsLook(val size: Int, val weight: FontWeight, val lines: Int, val top: Boolean, val picture: Int? = null) {
-    STRIP(FolioType.SUBHEAD, FontWeight.SemiBold, 2, false, picture = 44),
+    STRIP(FolioType.SUBHEAD, FontWeight.SemiBold, 2, false, picture = NEWS_THUMB_DP),
     HERO(FolioType.SUBHEAD, FontWeight.SemiBold, 5, true),
     BIG(FolioType.TITLE3, FontWeight.SemiBold, 5, true),
     SPLIT_LEAD(FolioType.BODY, FontWeight.SemiBold, 4, true),
     SIDE(FolioType.FOOTNOTE, FontWeight.Medium, 2, true),
-    STACK_LEAD(FolioType.BODY, FontWeight.SemiBold, 3, true, picture = 72),
-    ROW(FolioType.SUBHEAD, FontWeight.Medium, 2, false, picture = 48),
+    STACK_LEAD(FolioType.BODY, FontWeight.SemiBold, 3, true, picture = NEWS_THUMB_DP),
+    ROW(FolioType.SUBHEAD, FontWeight.Medium, 2, false, picture = NEWS_THUMB_DP),
 }
 
 /** A story already opened in the last day is drawn at this share of its ink, so what is new stands out; its outlet and time keep full strength. */
@@ -794,20 +803,25 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
         }.padding(vertical = FolioSpace.TINY.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).then(if (wraps) Modifier else Modifier.fillMaxHeight()), verticalArrangement = if (look.top) Arrangement.Top else Arrangement.Center) {
                 // The outlet leads in semibold and the time follows lighter, as in iOS's news widgets; the title sits under them.
-                if (story.outlet.isNotBlank() || time.isNotEmpty()) Row {
+                // The line reads in its outlet's own direction (an English name stays "NPR · 32m ago" on a right-to-left phone), not the screen's.
+                val appDirection = LocalLayoutDirection.current
+                val lineDirection = if (story.outlet.isBlank()) appDirection else if (startsRightToLeft(story.outlet)) LayoutDirection.Rtl else LayoutDirection.Ltr
+                if (story.outlet.isNotBlank() || time.isNotEmpty()) CompositionLocalProvider(LocalLayoutDirection provides lineDirection) { Row {
                     if (story.outlet.isNotBlank()) Text(story.outlet, color = ink.secondary, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (time.isNotEmpty()) Text(if (story.outlet.isNotBlank()) " · $time" else time, color = ink.secondary,
                         fontSize = FolioType.CAPTION.sp, maxLines = 1, softWrap = false)
-                }
+                } }
                 Spacer(Modifier.height(FolioSpace.HAIR.dp))
                 Text(story.title, color = if (read) ink.primary.copy(alpha = NEWS_READ_TITLE_ALPHA) else ink.primary, fontSize = look.size.sp,
                     fontWeight = look.weight, maxLines = look.lines, overflow = TextOverflow.Ellipsis)
             }
-            // The picture sits at the end, square and no taller than the row. It is a decoration, so a screen reader reads the story as before.
+            // The picture sits at the end at one fixed square size, centered in its row, with its own gap from the hairlines (the row's
+            // padding plus a little more makes it NEWS_THUMB_GAP_DP). A row too short for that gives the picture less height, never less gap.
+            // It is a decoration, so a screen reader reads the story as before.
             if (picture != null && look.picture != null) {
                 Spacer(Modifier.width(FolioSpace.MEDIUM.dp))
-                NewsThumb(picture, if (wraps) Modifier.size(look.picture.dp) else Modifier.fillMaxHeight().heightIn(max = look.picture.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
+                NewsThumb(picture, Modifier.padding(vertical = (NEWS_THUMB_GAP_DP - FolioSpace.TINY).dp).size(look.picture.dp))
             }
         }
         // The Recent Activity trail says how a story menu closed when nothing the person picked closed it, so a menu that
@@ -826,6 +840,20 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
     }
 }
 
+/** Whether [text] starts with a letter that reads right to left (Arabic, Hebrew); false for Latin letters or when it has no letters. */
+internal fun startsRightToLeft(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        when (Character.getDirectionality(cp)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+        }
+        i += Character.charCount(cp)
+    }
+    return false
+}
+
 /** How long a picture takes to come in once it is read from the phone, in milliseconds. */
 private const val NEWS_PICTURE_FADE_MS = 250
 
@@ -841,7 +869,8 @@ private fun NewsThumb(file: File, modifier: Modifier) {
     }
     val still = LocalReduceMotion.current
     val alpha by animateFloatAsState(if (bitmap != null) 1f else 0f, if (still) snap() else tween(NEWS_PICTURE_FADE_MS), label = "news picture")
-    Box(modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(ink.secondary.copy(alpha = .12f))) {
-        bitmap?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }, contentScale = ContentScale.Crop) }
+    // One corner radius for every picture; the crop is centered, so a wide picture loses equal strips from both sides.
+    Box(modifier.testTag("news-thumb").clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(ink.secondary.copy(alpha = .12f))) {
+        bitmap?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }, contentScale = ContentScale.Crop, alignment = Alignment.Center) }
     }
 }

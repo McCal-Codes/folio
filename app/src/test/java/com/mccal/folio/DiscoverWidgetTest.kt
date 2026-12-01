@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -316,6 +317,84 @@ class DiscoverWidgetTest {
         assertEquals("the rows share the rest equally", second.height, third.height, 1f)
         assertEquals("the lead sits directly above the first row", lead.bottom, second.top - 1f, 2f)
     }
+
+    // ---- Right to left: the outlet and time line reads in its outlet's direction ----
+
+    @Test fun `a name starts right to left only when its first letter does`() {
+        assertFalse(startsRightToLeft("NPR"))
+        assertFalse(startsRightToLeft("  3 CNN"))
+        assertFalse(startsRightToLeft(""))
+        assertTrue(startsRightToLeft("الجزيرة"))
+        assertTrue(startsRightToLeft("חדשות"))
+        assertFalse("a Latin name with Arabic after it", startsRightToLeft("BBC عربي"))
+    }
+
+    private fun outletAndTimeBounds(direction: androidx.compose.ui.unit.LayoutDirection, outlet: String): Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Rect> {
+        savedAt(now - 60_000L, outlet, "Lead story")
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides direction, LocalDiscoverOpener provides DiscoverOpener(),
+            ) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(330.dp, 300.dp)) { BuiltinWidgetCard(DISCOVER_WIDGET, 0, true) { chosen++ } } }
+        }
+        compose.waitForIdle()
+        val name = compose.onAllNodesWithText(outlet, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
+        val time = compose.onAllNodesWithText("3h", substring = true, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
+        return name to time
+    }
+
+    @Test fun `on a right-to-left phone an English outlet still reads name then time, with the time to its right`() {
+        val (name, time) = outletAndTimeBounds(androidx.compose.ui.unit.LayoutDirection.Rtl, "Outlet")
+        assertTrue("the time (${time.left}) follows the name (${name.right}) on its right", time.left >= name.right - 1f)
+    }
+
+    @Test fun `on a right-to-left phone an Arabic outlet reads from the right, the time to its left`() {
+        val (name, time) = outletAndTimeBounds(androidx.compose.ui.unit.LayoutDirection.Rtl, "الجزيرة")
+        assertTrue("the time (${time.right}) follows the name (${name.left}) on its left", time.right <= name.left + 1f)
+    }
+
+    // ---- Pictures: one thumbnail size in every row, and a clear gap between a picture and the hairlines ----
+
+    /** Saves [count] stories that each carry a picture address and have a picture file on the phone, with Feed pictures on (so the style is Photos). */
+    private fun savedWithPictures(count: Int) {
+        val stories = (1..count).map { i ->
+            val title = if (i == 1) "A long lead headline that needs three lines to be read in a card this narrow, so the lead is tall" else "Story number $i"
+            NewsStory(title, "Outlet", "https://news.example/pic-$i", now - i * 3_600_000L, "https://img.example/$i.jpg")
+        }
+        app.getSharedPreferences("folio_discover_news", 0).edit().putString("stories_top", encodeStories(stories)).putLong("updated_top", now).commit()
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        DiscoverNews.setPictureMode(app, NewsPictureMode.FEEDS)
+        stories.forEach { NewsPictures.file(app, it.url).apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(0)) } }
+        assertEquals(NewsStyle.PHOTOS, DiscoverNews.state.value.style)
+    }
+
+    private fun boundsOf(tag: String) =
+        compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }.sortedBy { it.top }
+
+    private fun checkPictureSpacing(height: Int) {
+        savedWithPictures(6)
+        showSized(330, height)
+        compose.waitForIdle()
+        val density = app.resources.displayMetrics.density
+        val thumbs = boundsOf("news-thumb")
+        val dividers = boundsOf("news-divider")
+        assertTrue("the card at $height dp shows at least two pictures (${thumbs.size})", thumbs.size >= 2)
+        for (thumb in thumbs) {
+            assertEquals("every picture is the same square (${thumb.width} by ${thumb.height} px)", NEWS_THUMB_DP * density, thumb.width, 1f)
+            assertEquals(NEWS_THUMB_DP * density, thumb.height, 1f)
+        }
+        val gap = NEWS_THUMB_GAP_DP * density - 1f
+        assertEquals("a hairline sits between each pair of rows", thumbs.size - 1, dividers.size)
+        dividers.forEachIndexed { i, line ->
+            assertTrue("the picture above hairline $i keeps ${NEWS_THUMB_GAP_DP} dp (is ${(line.top - thumbs[i].bottom) / density} dp)", line.top - thumbs[i].bottom >= gap)
+            assertTrue("the picture below hairline $i keeps ${NEWS_THUMB_GAP_DP} dp (is ${(thumbs[i + 1].top - line.bottom) / density} dp)", thumbs[i + 1].top - line.bottom >= gap)
+        }
+    }
+
+    @Test fun `in a tall card every picture is one size and keeps its distance from the hairlines`() = checkPictureSpacing(380)
+
+    @Test fun `in a card with no footer every picture is one size and keeps its distance from the hairlines`() = checkPictureSpacing(299)
+
+    @Test fun `in the shortest list card every picture is one size and keeps its distance from the hairlines`() = checkPictureSpacing(NEWS_STACK_FROM_DP.toInt() + 4)
 
     @Test fun `the menu is short, with a topic row, a style switch and the updated line, and the section list one step in`() {
         savedAt(now - 5 * 60_000L, "Outlet", "First story")
