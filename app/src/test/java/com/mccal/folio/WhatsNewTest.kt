@@ -5,6 +5,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WhatsNewTest {
+    private val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
+
+    /**
+     * The changelog the app bundles: CHANGELOG.md with changelog.d/'s waiting notes folded in by the bundleChangelog task
+     * (ADR 0014). Gradle writes it before any test runs, so these tests read the same text What's New does.
+     */
+    private fun bundled(): String {
+        val file = java.io.File(root, "app/build/generated/changelog/CHANGELOG.md")
+        assertTrue("Run the tests through Gradle: it writes ${file.path} first", file.isFile)
+        return file.readText()
+    }
+
+    @Test fun `every note waiting in changelog_d is in the bundled Unreleased section`() {
+        val notes = java.io.File(root, "changelog.d").listFiles { f -> f.name.endsWith(".md") && f.name != "README.md" }.orEmpty()
+        val newest = WhatsNew.parse(bundled()).first()
+        val lines = newest.sections.flatMap { it.second }
+        notes.flatMap { it.readLines() }.filter { it.startsWith("- ") }.forEach { line ->
+            val text = line.removePrefix("- ").replace(Regex("""\s*<!--\s*beta\s+\d+\s*-->\s*$"""), "").trim()
+            assertTrue("Not bundled: $text", text in lines)
+        }
+    }
+
     @Test fun `parses version sections and ignores other headings`() {
         val md = """
             # Changelog
@@ -28,14 +50,13 @@ class WhatsNewTest {
         assertEquals(listOf("" to listOf("Loose item")), notes[1].sections)
     }
     @Test fun `the bundled changelog's newest section matches the app version`() {
-        val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
-        val newest = WhatsNew.parse(java.io.File(root, "CHANGELOG.md").readText()).first()
+        val newest = WhatsNew.parse(bundled()).first()
         val gradle = java.io.File(root, "app/build.gradle.kts").readText()
         // A beta carries its release's notes, so the section to match is the version without the suffix.
         val version = Regex("""val folioVersion = "([^"]+)"""").find(gradle)!!.groupValues[1].substringBefore('-')
         // Notes for the next version are written under "Unreleased" before its bump (REL-7, REL-13), so until then
         // the app is still the newest dated release.
-        val notes = WhatsNew.parse(java.io.File(root, "CHANGELOG.md").readText())
+        val notes = WhatsNew.parse(bundled())
         val shipped = if (newest.date == "Unreleased" && newest.version != version) notes[1] else newest
         assertEquals(version, shipped.version)
     }
@@ -55,8 +76,7 @@ class WhatsNewTest {
     }
 
     @Test fun `every new feature in the current release has a short bold title`() {
-        val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
-        val latest = WhatsNew.parse(java.io.File(root, "CHANGELOG.md").readText()).first()
+        val latest = WhatsNew.parse(bundled()).first()
         // A hotfix (x.y.z.n) may carry only fixes; a feature release must have something under Added.
         val section = latest.sections.firstOrNull { it.first == "Added" }
         if (section == null) { assertTrue("${latest.version} has no Added section", latest.version.count { it == '.' } == 3); return }
@@ -144,8 +164,7 @@ class WhatsNewTest {
     }
 
     @Test fun `every line still unreleased carries a beta tag no newer than the next beta`() {
-        val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
-        val newest = WhatsNew.parse(java.io.File(root, "CHANGELOG.md").readText()).first()
+        val newest = WhatsNew.parse(bundled()).first()
         if (!newest.date.equals("Unreleased", true)) return
         val gradle = java.io.File(root, "app/build.gradle.kts").readText()
         val version = Regex("""val folioVersion = "([^"]+)"""").find(gradle)!!.groupValues[1]

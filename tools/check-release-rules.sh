@@ -18,11 +18,12 @@
 #   REL-5   No AI attribution: no co-author, credit line or robot footer in a commit or the description, and no
 #           branch named after a tool. Not waivable.
 #
-#   REL-7   A change to what ships adds its own line to the Unreleased section of CHANGELOG.md, in the same pull
-#           request. Notes written later, or on a branch of their own, are how one version ends up meaning two
-#           different things.
+#   REL-7   A change to what ships adds its own line to the Unreleased notes, in the same pull request: a file under
+#           changelog.d/ (ADR 0014) or a line in the Unreleased section of CHANGELOG.md, either counts. Notes written
+#           later, or on a branch of their own, are how one version ends up meaning two different things. Every note
+#           waiting in changelog.d/ must also pass `tools/changelog.py check`.
 #   REL-13  The version bump is its own commit and touches only the version, the notes, the roadmap and the release
-#           doc. A pull request that moves folioVersion and changes code at the same time hides the release in a
+#           doc, and nothing is left waiting in changelog.d/ (collect it first, so the tag's CHANGELOG.md holds it all). A pull request that moves folioVersion and changes code at the same time hides the release in a
 #           feature diff.
 #
 # REL-7, REL-13 and REL-4b can be waived by labelling the pull request, so the escape hatch is visible in the pull
@@ -78,18 +79,14 @@ fi
 
 has_label() { [[ ",$labels," == *",$1,"* ]]; }
 
-# Bullet lines inside the "## [x.y.z] - Unreleased" section of a CHANGELOG, from a given revision.
 # `grep -q` closes the pipe early, which makes `git show` die of SIGPIPE, which `pipefail` reads as failure. So read
 # each file into a variable first and match against that.
 changelog_at() { git show "$1:CHANGELOG.md" 2>/dev/null || true; }
 
-unreleased_bullets() {
-    awk '
-        /^## \[/ { inside = ($0 ~ /Unreleased/) ; next }
-        inside && /^- / { count++ }
-        END { print count + 0 }
-    ' <<< "$(changelog_at "$1")"
-}
+# The Unreleased notes at a revision: lines in the "## [x.y.z] - Unreleased" section of CHANGELOG.md plus lines in
+# changelog.d/, counted by the one tool that knows the format (tools/changelog.py, ADR 0014).
+unreleased_bullets() { python3 tools/changelog.py count --ref "$1"; }
+pending_notes() { git ls-tree --name-only "$1:changelog.d" 2>/dev/null | grep -E '\.md$' | grep -vx 'README.md' || true; }
 has_unreleased() {
     grep -qE '^## \[[^]]+\] - Unreleased' <<< "$(changelog_at "$1")"
 }
@@ -123,8 +120,21 @@ else
     else
         fail "REL-7  this changes what ships but adds no line to the Unreleased notes.
         Changed: $(echo "$ships" | head -3 | tr '\n' ' ')$([[ $(echo "$ships" | wc -l) -gt 3 ]] && echo '…')
-        Write what a person will see, or label the pull request no-changelog if they will see nothing."
+        Add a file under changelog.d/ (see changelog.d/README.md) or a line to the Unreleased section of
+        CHANGELOG.md saying what a person will see, or label the pull request no-changelog if they will see nothing."
     fi
+fi
+
+# REL-7 also: every waiting note is well formed and written once, whatever this change touched, since a broken note
+# breaks What's New in every dev build made after it.
+if [[ -z "$(pending_notes HEAD)" ]]; then
+    skip "REL-7  no notes waiting in changelog.d/"
+elif problems=$(python3 tools/changelog.py check 2>&1); then
+    pass "REL-7  the notes in changelog.d/ are well formed and written once"
+else
+    fail "REL-7  a note in changelog.d/ needs fixing:
+$(echo "$problems" | head -6 | sed 's/^/          /')
+        Fix it as the message says; python3 tools/changelog.py check runs this alone."
 fi
 
 # REL-13: the version bump is its own commit.
@@ -133,8 +143,13 @@ if [[ "$version_changed" != yes ]]; then
 elif has_label release-exception; then
     skip "REL-13 waived by the release-exception label"
 else
-    stray=$(echo "$changed" | grep -vE '^(app/build\.gradle\.kts|CHANGELOG\.md|app/src/main/assets/roadmap\.json|docs/)' || true)
-    if [[ -z "$stray" ]]; then
+    stray=$(echo "$changed" | grep -vE '^(app/build\.gradle\.kts|CHANGELOG\.md|changelog\.d/|app/src/main/assets/roadmap\.json|docs/)' || true)
+    waiting=$(pending_notes HEAD)
+    if [[ -n "$waiting" ]]; then
+        fail "REL-13 folioVersion moves to $new_version while notes still wait in changelog.d/:
+$(echo "$waiting" | head -5 | sed 's/^/          changelog.d\//')
+        Run python3 tools/changelog.py collect before the bump, so the tagged CHANGELOG.md holds every line."
+    elif [[ -z "$stray" ]]; then
         pass "REL-13 version bump $old_version to $new_version, and nothing else"
     else
         fail "REL-13 folioVersion moves to $new_version in a pull request that also changes:
