@@ -69,4 +69,18 @@ class NewsInkTest {
         val b = newsInkFor(HomeInk(dark = false, automatic = true), white, .26f, paleWallpaper)
         assertEquals(a, b)
     }
+
+    @Test fun theTwoStandAloneLabelsAreHomesOwnInkAtAHigherStrengthAndContrastMoreThanSecondary() {
+        for (dark in listOf(false, true)) {
+            val ink = HomeInk(dark = dark, automatic = true)
+            val label = ink.newsLabel
+            assertEquals("same color as Home's ink", ink.primary.copy(alpha = 1f), label.copy(alpha = 1f))
+            assertTrue("stronger than secondary", label.alpha > ink.secondary.alpha)
+            // Over a busy wallpaper's mid tone, the label reads clearer than the secondary tint did.
+            val behind = white.copy(alpha = .26f).compositeOver(Color(midWallpaper))
+            val labelRatio = contrastRatio(label.compositeOver(behind).luminance(), behind.luminance())
+            val secondaryRatio = contrastRatio(ink.secondary.compositeOver(behind).luminance(), behind.luminance())
+            assertTrue("dark=$dark label $labelRatio vs secondary $secondaryRatio", labelRatio > secondaryRatio)
+        }
+    }
 }

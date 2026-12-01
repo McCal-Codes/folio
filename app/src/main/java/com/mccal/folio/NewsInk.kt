@@ -30,6 +30,13 @@ internal fun newsInkFor(ink: HomeInk, glass: Color, glassAlpha: Float, wallpaper
     return if (alternative >= NEWS_INK_MIN_CONTRAST && alternative > own) other else ink
 }
 
+/**
+ * The ink of the card's two small labels that stand alone over the wallpaper (the topic name and the updated line). Home's secondary
+ * ink is a fainter tint and was hard to read over busy wallpapers; this is the same ink at a higher strength, still Home's own
+ * color (so it follows Text color) and never a new one.
+ */
+internal val HomeInk.newsLabel get() = primary.copy(alpha = if (dark) .85f else .9f)
+
 /** Gives the Discover card's text [newsInkFor] in place of Home's ink. */
 @Composable
 internal fun ProvideNewsInk(content: @Composable () -> Unit) {
