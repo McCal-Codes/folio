@@ -4,8 +4,8 @@ import android.app.Application
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -276,7 +276,7 @@ class DiscoverWidgetTest {
         assertTrue(topics.all { app.getString(it).isNotBlank() })
         assertEquals("Top stories", app.getString(newsTopicLabel(NewsTopic.TOP)))
         assertEquals(NewsStyle.entries.size, NewsStyle.entries.map { newsStyleLabel(it) }.toSet().size)
-        assertEquals(listOf(NewsStyle.LIST, NewsStyle.HEADLINE), NEWS_MENU_STYLES)
+        assertEquals(listOf(NewsStyle.LIST, NewsStyle.HEADLINE), newsMenuStyles(NewsPictureMode.TEXT_ONLY))
     }
 
     @Test fun `only an https story address is opened`() {

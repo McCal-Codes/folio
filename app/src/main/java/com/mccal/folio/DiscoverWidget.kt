@@ -218,8 +218,9 @@ internal fun newsStyleLabel(style: NewsStyle): Int = when (style) {
     NewsStyle.PHOTOS -> R.string.news_style_photos
 }
 
-/** The styles the menu offers. Photos waits for feeds that carry pictures; Google News has none. */
-internal val NEWS_MENU_STYLES = listOf(NewsStyle.LIST, NewsStyle.HEADLINE)
+/** The styles the menu offers: Photos, which draws the pictures, only while a picture mode is on. */
+internal fun newsMenuStyles(mode: NewsPictureMode): List<NewsStyle> =
+    if (mode == NewsPictureMode.TEXT_ONLY) listOf(NewsStyle.LIST, NewsStyle.HEADLINE) else listOf(NewsStyle.LIST, NewsStyle.HEADLINE, NewsStyle.PHOTOS)
 
 /** How often the card asks for fresh stories while Home is open. The stories themselves are only fetched again once [NEWS_MAX_AGE_MS] old. */
 internal const val NEWS_REFRESH_EVERY_MS = 5 * 60_000L
@@ -349,10 +350,11 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
         edit = { hold?.invoke() ?: edit.start() },
     ) else null
     val readKeys = news.read.keys
-    // A story shows a picture only when "Show pictures" is on, the card is live and the phone already holds that story picture,
-    // so the picture space of a row is settled before it is drawn and the text never moves when a picture appears.
+    // A story shows a picture only in the Photos style with a picture mode on, on a live card, and when the phone already holds that
+    // story picture, so the picture space of a row is settled before it is drawn and the text never moves when a picture appears.
+    val showPictures = live && news.pictures && news.style == NewsStyle.PHOTOS
     val pictureFile: (NewsStory) -> File? = { story ->
-        if (live && news.pictures && story.imageUrl != null) NewsPictures.file(context, story.url).takeIf { it.exists() } else null
+        if (showPictures && story.imageUrl != null) NewsPictures.file(context, story.url).takeIf { it.exists() } else null
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val layout = newsLayout(news.style, maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
@@ -375,10 +377,10 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
                             onRefresh = refreshNow,
                             onUnhide = { outlet -> DiscoverNews.unhide(context, outlet) },
                             onUnhideAll = { DiscoverNews.unhideAll(context) },
-                            onPictures = { on ->
-                                DiscoverNews.setPictures(context, on)
-                                // Turning it on fetches nothing by itself; this asks for the pictures now, and off forgets them at once.
-                                if (on) scope.launch { DiscoverNews.refresh(context, force = true) }
+                            onPictures = { mode ->
+                                DiscoverNews.setPictureMode(context, mode)
+                                // Picking a mode fetches nothing by itself; this asks for the pictures now, and Text only forgets them at once.
+                                if (mode != NewsPictureMode.TEXT_ONLY) scope.launch { DiscoverNews.refresh(context, force = true) }
                             },
                             onPicturesWifi = { wifiOnly ->
                                 DiscoverNews.setPicturesWifiOnly(context, wifiOnly)
@@ -403,7 +405,7 @@ private enum class NewsMenuPage { MAIN, TOPICS, SOURCES, PICTURES }
 @Composable
 private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardState, interact: Boolean, compact: Boolean, offlineMark: Boolean,
     onOpen: () -> Unit, onTopic: (NewsTopic) -> Unit, onStyle: (NewsStyle) -> Unit, onRefresh: () -> Unit,
-    onUnhide: (String) -> Unit, onUnhideAll: () -> Unit, onPictures: (Boolean) -> Unit, onPicturesWifi: (Boolean) -> Unit) {
+    onUnhide: (String) -> Unit, onUnhideAll: () -> Unit, onPictures: (NewsPictureMode) -> Unit, onPicturesWifi: (Boolean) -> Unit) {
     val ink = LocalHomeInk.current
     var menu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(NewsMenuPage.MAIN) }
@@ -453,8 +455,8 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
                 when (shownPage) {
                     NewsMenuPage.MAIN -> {
                         NewsMenuValueRow(stringResource(R.string.news_menu_topic), topicName, chevron = true, tag = "news-menu-topic") { page = NewsMenuPage.TOPICS }
-                        NewsStyleSwitch(news.style) { style -> close(); onStyle(style) }
-                        NewsMenuValueRow(stringResource(R.string.news_menu_pictures), stringResource(if (news.pictures) R.string.on else R.string.off),
+                        NewsStyleSwitch(news.style, newsMenuStyles(news.pictureMode)) { style -> close(); onStyle(style) }
+                        NewsMenuValueRow(stringResource(R.string.news_menu_pictures), stringResource(newsPictureModeValue(news.pictureMode)),
                             chevron = true, tag = "news-menu-pictures") { page = NewsMenuPage.PICTURES }
                         if (news.hidden.isNotEmpty()) NewsMenuValueRow(stringResource(R.string.news_menu_hidden_sources), news.hidden.size.toString(),
                             chevron = true, tag = "news-menu-sources") { page = NewsMenuPage.SOURCES }
@@ -475,11 +477,13 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
                     NewsMenuPage.PICTURES -> {
                         NewsMenuBack(stringResource(R.string.news_menu_pictures)) { page = NewsMenuPage.MAIN }
                         MenuDivider()
-                        MenuRow(stringResource(R.string.news_pictures_show), tag = "news-pictures-show", checked = news.pictures) { onPictures(!news.pictures) }
-                        MenuRow(stringResource(R.string.news_pictures_wifi), tag = "news-pictures-wifi", enabled = news.pictures,
-                            checked = news.picturesWifiOnly) { onPicturesWifi(!news.picturesWifiOnly) }
-                        Text(stringResource(R.string.news_pictures_note), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,
-                            modifier = Modifier.width(NEWS_MENU_WIDTH_DP.dp).padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp))
+                        Column(Modifier.width(NEWS_MENU_WIDTH_DP.dp)) {
+                            for (mode in NewsPictureMode.entries) NewsPictureOption(mode, selected = mode == news.pictureMode) { onPictures(mode) }
+                        }
+                        MenuDivider()
+                        // Fetch article pages is always Wi-Fi only (shown on and fixed); Text only has nothing to limit.
+                        MenuRow(stringResource(R.string.news_pictures_wifi), tag = "news-pictures-wifi", enabled = news.pictureMode == NewsPictureMode.FEEDS,
+                            checked = news.wifiOnly && news.pictures) { onPicturesWifi(!news.picturesWifiOnly) }
                     }
                     NewsMenuPage.SOURCES -> {
                         NewsMenuBack(stringResource(R.string.news_menu_hidden_sources)) { page = NewsMenuPage.MAIN }
@@ -512,6 +516,59 @@ private fun NewsMenuValueRow(title: String, value: String, chevron: Boolean, tag
     }
 }
 
+/** While a finger is down on this part, Home leaves the hold to it ([HomeHoldClaim]), so only the story menu opens. */
+private fun Modifier.holdClaim(): Modifier = pointerInput(Unit) {
+    awaitEachGesture { HomeHoldClaim.downTime = awaitFirstDown(requireUnconsumed = false).uptimeMillis }
+}
+
+/**
+ * The button of an empty card, drawn in the card's own ink so it reads on any wallpaper: the shared tonal button is made for dark
+ * glass and its light accent text disappears on a pale card.
+ */
+@Composable
+private fun NewsActionButton(text: String, ink: Color, onClick: () -> Unit, tag: String) {
+    Box(Modifier.heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(ink.copy(alpha = .14f))
+        .clickable(role = Role.Button, onClick = onClick).testTag(tag).padding(horizontal = FolioSpace.LARGE.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** The short name of a picture mode, shown as the value on the menu's Pictures row. */
+internal fun newsPictureModeValue(mode: NewsPictureMode): Int = when (mode) {
+    NewsPictureMode.TEXT_ONLY -> R.string.news_pictures_value_text
+    NewsPictureMode.FEEDS -> R.string.news_pictures_value_feeds
+    NewsPictureMode.ARTICLES -> R.string.news_pictures_value_articles
+}
+
+internal fun newsPictureModeLabel(mode: NewsPictureMode): Int = when (mode) {
+    NewsPictureMode.TEXT_ONLY -> R.string.news_pictures_mode_text
+    NewsPictureMode.FEEDS -> R.string.news_pictures_mode_feeds
+    NewsPictureMode.ARTICLES -> R.string.news_pictures_mode_articles
+}
+
+/** What a picture mode does, in plain words: shown under its name so the choice is made knowing who is contacted. */
+internal fun newsPictureModeNote(mode: NewsPictureMode): Int = when (mode) {
+    NewsPictureMode.TEXT_ONLY -> R.string.news_pictures_note_text
+    NewsPictureMode.FEEDS -> R.string.news_pictures_note_feeds
+    NewsPictureMode.ARTICLES -> R.string.news_pictures_note_articles
+}
+
+/** One choice on the Pictures page: a checkmark column, its name, and under it what it does and who it contacts. */
+@Composable
+private fun NewsPictureOption(mode: NewsPictureMode, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).selectable(selected, role = Role.RadioButton, onClick = onClick)
+        .testTag("news-pictures-" + mode.key).padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SNUG.dp)) {
+        Box(Modifier.width(20.dp).padding(top = 2.dp), contentAlignment = Alignment.TopStart) {
+            if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(newsPictureModeLabel(mode)), color = Color.White, fontSize = FolioType.CALLOUT.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Text(stringResource(newsPictureModeNote(mode)), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp)
+        }
+    }
+}
+
 /** The row at the top of a second menu page: a back chevron and the page's name. */
 @Composable
 private fun NewsMenuBack(title: String, onBack: () -> Unit) {
@@ -534,11 +591,11 @@ private fun NewsTopicCell(label: String, selected: Boolean, modifier: Modifier, 
     }
 }
 
-/** The style as a two-way switch (List or Headline), the way iOS sets a view in a menu; each half is a full-size touch target. */
+/** The style as a switch (List, Headline and, with pictures on, Photos), the way iOS sets a view in a menu; each part is a full-size touch target. */
 @Composable
-private fun NewsStyleSwitch(style: NewsStyle, onStyle: (NewsStyle) -> Unit) {
+private fun NewsStyleSwitch(style: NewsStyle, options: List<NewsStyle>, onStyle: (NewsStyle) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.MEDIUM.dp)) {
-        for (option in NEWS_MENU_STYLES) {
+        for (option in options) {
             val selected = option == style
             Box(Modifier.weight(1f).heightIn(min = FolioTouch.MIN.dp).selectable(selected, role = Role.RadioButton) { onStyle(option) }
                 .padding(horizontal = 2.dp, vertical = FolioSpace.SNUG.dp), contentAlignment = Alignment.Center) {
@@ -662,28 +719,11 @@ private fun ColumnScope.NewsEmptyState(kind: NewsEmpty, roomy: Boolean, onRetry:
     }
 }
 
-/** While a finger is down on this part, Home leaves the hold to it ([HomeHoldClaim]), so only the story menu opens. */
-private fun Modifier.holdClaim(): Modifier = pointerInput(Unit) {
-    awaitEachGesture { HomeHoldClaim.downTime = awaitFirstDown(requireUnconsumed = false).uptimeMillis }
-}
-
-/**
- * The button of an empty card, drawn in the card's own ink so it reads on any wallpaper: the shared tonal button is made for dark
- * glass and its light accent text disappears on a pale card.
- */
-@Composable
-private fun NewsActionButton(text: String, ink: Color, onClick: () -> Unit, tag: String) {
-    Box(Modifier.heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(ink.copy(alpha = .14f))
-        .clickable(role = Role.Button, onClick = onClick).testTag(tag).padding(horizontal = FolioSpace.LARGE.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
 /** How a story's text is set: the title's size and weight, how many lines it may take, and where it sits in its box. */
 private enum class NewsLook(val size: Int, val weight: FontWeight, val lines: Int, val top: Boolean, val picture: Int? = null) {
     STRIP(FolioType.SUBHEAD, FontWeight.SemiBold, 2, false, picture = 44),
     HERO(FolioType.SUBHEAD, FontWeight.SemiBold, 5, true),
-    BIG(FolioType.TITLE3, FontWeight.SemiBold, 5, true, picture = 80),
+    BIG(FolioType.TITLE3, FontWeight.SemiBold, 5, true),
     SPLIT_LEAD(FolioType.BODY, FontWeight.SemiBold, 4, true),
     SIDE(FolioType.FOOTNOTE, FontWeight.Medium, 2, true),
     STACK_LEAD(FolioType.BODY, FontWeight.SemiBold, 3, true, picture = 72),

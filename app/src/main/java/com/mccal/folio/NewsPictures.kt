@@ -25,8 +25,10 @@ import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 
 /*
- * Pictures for the Discover card, only when the person turns "Show pictures" on (off until then; with it off none of this runs and
- * nothing is fetched). Google News has no pictures, so each story's own publisher is asked for the one it sets for sharing:
+ * Pictures for the Discover card, by the Pictures setting ([NewsPictureMode]). Text only is the default and runs none of this: nothing
+ * extra is ever fetched. Feed pictures only downloads the picture a news feed already names for a story (step 3 below). Fetch article
+ * pages also covers a story whose feed names none, which Google News never does, by asking the story's own publisher for the one picture
+ * it sets for sharing:
  *
  *   1. news.google.com: the story's link is an address Google News keeps, and the publisher's page is found through it (older links hold
  *      the address inside them and need no request at all).
@@ -262,24 +264,33 @@ internal sealed interface PictureOutcome {
 
 /** Where pictures come from: the network, or a test's stand-in. */
 internal fun interface PictureSource {
-    fun lookup(link: String, ceid: String): PictureOutcome
+    /** The picture of [story]: the one its feed names, else (only when [articles]) the one its publisher's page names. */
+    fun lookup(story: NewsStory, ceid: String, articles: Boolean): PictureOutcome
 }
 
 internal object NetworkPictureSource : PictureSource {
-    override fun lookup(link: String, ceid: String): PictureOutcome = try {
-        val page = publisherPage(link, ceid)
-        if (page == null) PictureOutcome.None else {
-            val html = NewsPictureHttp.get(page, NEWS_PAGE_HEAD_MAX_BYTES, "text/html", failIfOver = false, stop = NewsPictureHttp.HEAD_END)
-            val image = if (html.contentType.contains("html", ignoreCase = true) || html.contentType.isEmpty())
-                OgImage.find(String(html.bytes, Charsets.UTF_8), html.finalUrl) else null
-            if (image == null) PictureOutcome.None else {
-                val picture = NewsPictureHttp.get(image, NEWS_IMAGE_MAX_BYTES, "image/jpeg, image/png, image/webp", failIfOver = true)
-                val jpeg = if (picture.contentType.startsWith("image/", ignoreCase = true) && !picture.contentType.contains("svg", ignoreCase = true))
-                    shrinkPicture(picture.bytes) else null
-                if (jpeg == null) PictureOutcome.None else PictureOutcome.Found(image.toString(), jpeg)
+    override fun lookup(story: NewsStory, ceid: String, articles: Boolean): PictureOutcome = try {
+        val fromFeed = story.imageUrl?.let(::publicHttpsUrl)
+        if (fromFeed != null) download(fromFeed)
+        else if (!articles) PictureOutcome.None
+        else {
+            val page = publisherPage(story.url, ceid)
+            if (page == null) PictureOutcome.None else {
+                val html = NewsPictureHttp.get(page, NEWS_PAGE_HEAD_MAX_BYTES, "text/html", failIfOver = false, stop = NewsPictureHttp.HEAD_END)
+                val image = if (html.contentType.contains("html", ignoreCase = true) || html.contentType.isEmpty())
+                    OgImage.find(String(html.bytes, Charsets.UTF_8), html.finalUrl) else null
+                if (image == null) PictureOutcome.None else download(image)
             }
         }
     } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { PictureOutcome.Error }
+
+    /** One picture: capped, checked to be a raster image, shrunk. */
+    private fun download(image: URL): PictureOutcome {
+        val picture = NewsPictureHttp.get(image, NEWS_IMAGE_MAX_BYTES, "image/jpeg, image/png, image/webp", failIfOver = true)
+        val jpeg = if (picture.contentType.startsWith("image/", ignoreCase = true) && !picture.contentType.contains("svg", ignoreCase = true))
+            shrinkPicture(picture.bytes) else null
+        return if (jpeg == null) PictureOutcome.None else PictureOutcome.Found(image.toString(), jpeg)
+    }
 
     private fun publisherPage(link: String, ceid: String): URL? {
         val id = GoogleNewsLink.articleId(link) ?: return publicHttpsUrl(link)?.takeIf { !it.host.endsWith("news.google.com") }
@@ -340,17 +351,20 @@ internal object NewsPictures {
     fun stripped(stories: List<NewsStory>): List<NewsStory> = stories.map { if (it.imageUrl == null) it else it.copy(imageUrl = null) }
 
     /**
-     * Gives each story its picture address when the phone has its picture, and looks up the pictures of the first [NEWS_PICTURE_STORIES]
-     * visible stories that have none yet (in parallel, within [budgetMs], only on a connection [networkOk] allows). A story whose lookup
-     * fails or finds nothing goes without and is asked again later ([NEWS_PICTURE_ERROR_RETRY_MS], [NEWS_PICTURE_NONE_RETRY_MS]).
+     * Gives each story its picture address when the phone has its picture, and fetches the pictures of the first [NEWS_PICTURE_STORIES]
+     * visible stories that have none yet: those whose feed names one, and with [NewsPictureMode.ARTICLES] the others too (in parallel,
+     * within [budgetMs], only on a connection [networkOk] allows). A story whose lookup fails or finds nothing goes without and is
+     * asked again later ([NEWS_PICTURE_ERROR_RETRY_MS], [NEWS_PICTURE_NONE_RETRY_MS]). Text only fetches nothing and keeps nothing.
      */
-    suspend fun fill(context: Context, stories: List<NewsStory>, hidden: List<String>, ceid: String, nowMs: Long,
+    suspend fun fill(context: Context, stories: List<NewsStory>, hidden: List<String>, ceid: String, nowMs: Long, mode: NewsPictureMode,
         networkOk: Boolean, source: PictureSource = NetworkPictureSource, budgetMs: Long = NEWS_PICTURE_BUDGET_MS): List<NewsStory> {
+        if (mode == NewsPictureMode.TEXT_ONLY) return stripped(stories)
+        val articles = mode == NewsPictureMode.ARTICLES
         val prefs = prefs(context)
         val found = decodeStrings(prefs.getString("pictures_found", null)).toMutableMap()
         val retry = decodeLongs(prefs.getString("pictures_retry", null)).toMutableMap()
         val todo = visibleStories(stories, hidden).take(NEWS_PICTURE_STORIES).filter { story ->
-            !file(context, story.url).exists() && (retry[keyOf(story.url)] ?: 0L) <= nowMs
+            (articles || story.imageUrl != null) && !file(context, story.url).exists() && (retry[keyOf(story.url)] ?: 0L) <= nowMs
         }
         if (todo.isNotEmpty() && networkOk) {
             dir(context).mkdirs()
@@ -363,7 +377,7 @@ internal object NewsPictures {
                                 ensureActive()
                                 val key = keyOf(story.url)
                                 // Interruptible, so the budget ends a lookup that is still waiting rather than letting it finish and be kept.
-                                val outcome = try { runInterruptible { source.lookup(story.url, ceid) } }
+                                val outcome = try { runInterruptible { source.lookup(story, ceid, articles) } }
                                     catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { PictureOutcome.Error }
                                 ensureActive()
                                 when (outcome) {
@@ -385,7 +399,8 @@ internal object NewsPictures {
         val result = stories.map { story ->
             val key = keyOf(story.url)
             val address = found[key]
-            if (address != null && file(context, story.url).exists()) story.copy(imageUrl = address) else if (story.imageUrl == null) story else story.copy(imageUrl = null)
+            // A story keeps the picture address its feed named; one found through its page gets that address; neither shows without its file.
+            if (address != null && file(context, story.url).exists()) story.copy(imageUrl = address) else story
         }
         saveLookups(context, result, found, retry)
         return result

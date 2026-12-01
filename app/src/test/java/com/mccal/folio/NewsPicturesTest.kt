@@ -215,11 +215,12 @@ class NewsPicturesTest {
     private fun found(n: Int) = PictureOutcome.Found("https://img.example.com/$n.jpg", jpeg)
 
     private suspend fun fill(stories: List<NewsStory>, source: PictureSource, nowMs: Long = 10_000_000L, network: Boolean = true, hidden: List<String> = emptyList(),
-        budgetMs: Long = 5_000L) = NewsPictures.fill(context, stories, hidden, "US:en", nowMs, network, source, budgetMs)
+        budgetMs: Long = 5_000L, mode: NewsPictureMode = NewsPictureMode.ARTICLES) =
+        NewsPictures.fill(context, stories, hidden, "US:en", nowMs, mode, network, source, budgetMs)
 
     @Test fun `a found picture is kept on the phone and given to its story`() = runBlocking {
         val stories = listOf(story(1), story(2))
-        val result = fill(stories, { link, _ -> if (link.contains("CBMi1")) found(1) else PictureOutcome.None })
+        val result = fill(stories, { story, _, _ -> if (story.url.contains("CBMi1")) found(1) else PictureOutcome.None })
         assertEquals("https://img.example.com/1.jpg", result[0].imageUrl)
         assertNull("no picture found: the story stays text only", result[1].imageUrl)
         assertTrue(NewsPictures.file(context, stories[0].url).exists())
@@ -228,7 +229,7 @@ class NewsPicturesTest {
 
     @Test fun `a story with a kept picture is not asked for again, one with none waits six hours, one that failed waits half an hour`() = runBlocking {
         val calls = AtomicInteger()
-        val source = PictureSource { link, _ -> calls.incrementAndGet(); if (link.contains("CBMi1")) found(1) else if (link.contains("CBMi2")) PictureOutcome.None else PictureOutcome.Error }
+        val source = PictureSource { story, _, _ -> calls.incrementAndGet(); if (story.url.contains("CBMi1")) found(1) else if (story.url.contains("CBMi2")) PictureOutcome.None else PictureOutcome.Error }
         val stories = listOf(story(1), story(2), story(3))
         fill(stories, source, nowMs = 1_000_000L)
         assertEquals(3, calls.get())
@@ -242,7 +243,7 @@ class NewsPicturesTest {
 
     @Test fun `no lookup happens on a connection the setting does not allow`() = runBlocking {
         val calls = AtomicInteger()
-        val result = fill(listOf(story(1)), { _, _ -> calls.incrementAndGet(); found(1) }, network = false)
+        val result = fill(listOf(story(1)), { _, _, _ -> calls.incrementAndGet(); found(1) }, network = false)
         assertEquals(0, calls.get())
         assertNull(result[0].imageUrl)
     }
@@ -250,7 +251,7 @@ class NewsPicturesTest {
     @Test fun `only the first six visible stories are looked up, and never one from a hidden outlet`() = runBlocking {
         val asked = mutableListOf<String>()
         val stories = (1..10).map { story(it, outlet = if (it == 2) "Hidden Outlet" else "Outlet $it") }
-        fill(stories, { link, _ -> synchronized(asked) { asked += link }; PictureOutcome.None }, hidden = listOf("hidden outlet"))
+        fill(stories, { story, _, _ -> synchronized(asked) { asked += story.url }; PictureOutcome.None }, hidden = listOf("hidden outlet"))
         assertEquals(6, asked.size)
         assertFalse(asked.any { it.contains("CBMi2?") })
         assertTrue(asked.any { it.contains("CBMi7?") })
@@ -258,71 +259,148 @@ class NewsPicturesTest {
     }
 
     @Test fun `a lookup that outlasts the budget is given up on and the story stays text only`() = runBlocking {
-        val result = fill(listOf(story(1)), { _, _ -> Thread.sleep(3_000); found(1) }, budgetMs = 200L)
+        val result = fill(listOf(story(1)), { _, _, _ -> Thread.sleep(3_000); found(1) }, budgetMs = 200L)
         assertNull(result[0].imageUrl)
         assertFalse(NewsPictures.file(context, story(1).url).exists())
     }
 
     @Test fun `pictures of stories no saved section lists any more are dropped`() = runBlocking {
         val first = (1..6).map { story(it) }
-        fill(first, { _, _ -> found(1) })
+        fill(first, { _, _, _ -> found(1) })
         assertEquals(6, NewsPictures.file(context, first[0].url).parentFile!!.listFiles()!!.size)
         val second = (11..16).map { story(it) }
-        fill(second, { _, _ -> found(2) })
+        fill(second, { _, _, _ -> found(2) })
         assertFalse("a story that left the feed loses its picture", NewsPictures.file(context, first[0].url).exists())
         assertTrue(NewsPictures.file(context, second[0].url).exists())
     }
 
-    // ---- the switch ----
+    // ---- the three modes ----
 
-    @Test fun `the switch starts off with Wi-Fi only on`() {
-        assertFalse(DiscoverNews.state.value.pictures)
-        assertTrue(DiscoverNews.state.value.picturesWifiOnly)
+    private fun withFeedPicture(n: Int) = story(n).copy(imageUrl = "https://img.example.com/feed-$n.jpg")
+
+    @Test fun `text only fetches nothing and strips every picture address`() = runBlocking {
+        val calls = AtomicInteger()
+        val result = fill(listOf(withFeedPicture(1), story(2)), { _, _, _ -> calls.incrementAndGet(); found(1) }, mode = NewsPictureMode.TEXT_ONLY)
+        assertEquals(0, calls.get())
+        assertTrue(result.all { it.imageUrl == null })
+        assertFalse(context.filesDir.resolve("discover_pictures").exists())
     }
 
-    @Test fun `with the switch off a refresh never asks any publisher`() = runBlocking {
+    @Test fun `feed pictures only looks up just the stories whose feed carries a picture, and says it is not allowed to open articles`() = runBlocking {
+        val asked = mutableListOf<Pair<String, Boolean>>()
+        val result = fill(listOf(withFeedPicture(1), story(2)), { story, _, articles ->
+            synchronized(asked) { asked += story.url to articles }
+            found(1)
+        }, mode = NewsPictureMode.FEEDS)
+        assertEquals(1, asked.size)
+        assertTrue(asked.single().first.contains("CBMi1"))
+        assertFalse("feeds mode never opens an article page", asked.single().second)
+        assertEquals("https://img.example.com/1.jpg", result[0].imageUrl)
+        assertNull("a story whose feed carries none stays text", result[1].imageUrl)
+    }
+
+    @Test fun `fetch article pages looks up every visible story and allows opening articles`() = runBlocking {
+        val asked = mutableListOf<Pair<String, Boolean>>()
+        fill(listOf(withFeedPicture(1), story(2)), { story, _, articles ->
+            synchronized(asked) { asked += story.url to articles }
+            PictureOutcome.None
+        }, mode = NewsPictureMode.ARTICLES)
+        assertEquals(2, asked.size)
+        assertTrue(asked.all { it.second })
+    }
+
+    @Test fun `a story keeps the picture address its feed named when the picture could not be fetched`() = runBlocking {
+        val result = fill(listOf(withFeedPicture(1)), { _, _, _ -> PictureOutcome.None }, mode = NewsPictureMode.FEEDS)
+        assertEquals("the address is kept, the card shows nothing without the file", "https://img.example.com/feed-1.jpg", result[0].imageUrl)
+        assertFalse(NewsPictures.file(context, story(1).url).exists())
+    }
+
+    // ---- the setting ----
+
+    @Test fun `the setting starts as text only with Wi-Fi only on`() {
+        assertEquals(NewsPictureMode.TEXT_ONLY, DiscoverNews.state.value.pictureMode)
+        assertFalse(DiscoverNews.state.value.pictures)
+        assertTrue(DiscoverNews.state.value.picturesWifiOnly)
+        assertTrue(DiscoverNews.state.value.wifiOnly)
+    }
+
+    @Test fun `fetch article pages is always Wi-Fi only, feed pictures only follows the switch`() {
+        DiscoverNews.setPicturesWifiOnly(context, false)
+        DiscoverNews.setPictureMode(context, NewsPictureMode.FEEDS)
+        assertFalse(DiscoverNews.state.value.wifiOnly)
+        DiscoverNews.setPictureMode(context, NewsPictureMode.ARTICLES)
+        assertTrue("articles never go over mobile data", DiscoverNews.state.value.wifiOnly)
+    }
+
+    @Test fun `in text only a refresh never asks anyone for a picture`() = runBlocking {
         val calls = AtomicInteger()
-        DiscoverNews.pictureSource = PictureSource { _, _ -> calls.incrementAndGet(); found(1) }
+        DiscoverNews.pictureSource = PictureSource { _, _, _ -> calls.incrementAndGet(); found(1) }
         DiscoverNews.pictureNetwork = { _, _ -> true }
-        DiscoverNews.refresh(context, force = true, fetch = { listOf(story(1), story(2)) })
+        DiscoverNews.refresh(context, force = true, fetch = { listOf(story(1), withFeedPicture(2)) })
         assertEquals(0, calls.get())
         assertTrue(DiscoverNews.state.value.stories.all { it.imageUrl == null })
         assertFalse(context.filesDir.resolve("discover_pictures").exists())
     }
 
-    @Test fun `turning it on changes nothing until a refresh, and the refresh brings the pictures`() = runBlocking {
+    @Test fun `choosing a mode changes nothing until a refresh, and the refresh brings the pictures`() = runBlocking {
         val calls = AtomicInteger()
-        DiscoverNews.pictureSource = PictureSource { _, _ -> calls.incrementAndGet(); found(1) }
+        DiscoverNews.pictureSource = PictureSource { _, _, _ -> calls.incrementAndGet(); found(1) }
         DiscoverNews.pictureNetwork = { _, _ -> true }
-        DiscoverNews.setPictures(context, true)
-        assertEquals("turning it on fetches nothing by itself", 0, calls.get())
+        DiscoverNews.setPictureMode(context, NewsPictureMode.ARTICLES)
+        assertEquals("choosing it fetches nothing by itself", 0, calls.get())
         DiscoverNews.refresh(context, force = true, fetch = { listOf(story(1)) })
         assertEquals(1, calls.get())
         assertEquals("https://img.example.com/1.jpg", DiscoverNews.state.value.stories.single().imageUrl)
         DiscoverNews.load(context)
-        assertTrue("the setting and the picture address survive a restart", DiscoverNews.state.value.pictures)
+        assertEquals("the mode and the picture address survive a restart", NewsPictureMode.ARTICLES, DiscoverNews.state.value.pictureMode)
         assertEquals("https://img.example.com/1.jpg", DiscoverNews.state.value.stories.single().imageUrl)
     }
 
-    @Test fun `turning it off forgets every picture at once, on the card and on the phone`() = runBlocking {
-        DiscoverNews.pictureSource = PictureSource { _, _ -> found(1) }
+    @Test fun `going back to text only forgets every picture at once, on the card and on the phone`() = runBlocking {
+        DiscoverNews.pictureSource = PictureSource { _, _, _ -> found(1) }
         DiscoverNews.pictureNetwork = { _, _ -> true }
-        DiscoverNews.setPictures(context, true)
+        DiscoverNews.setPictureMode(context, NewsPictureMode.ARTICLES)
         DiscoverNews.refresh(context, force = true, fetch = { listOf(story(1)) })
         val picture = NewsPictures.file(context, story(1).url)
         assertTrue(picture.exists())
-        DiscoverNews.setPictures(context, false)
+        DiscoverNews.setPictureMode(context, NewsPictureMode.TEXT_ONLY)
         assertFalse(picture.exists())
         assertNull(DiscoverNews.state.value.stories.single().imageUrl)
         DiscoverNews.load(context)
-        assertFalse(DiscoverNews.state.value.pictures)
+        assertEquals(NewsPictureMode.TEXT_ONLY, DiscoverNews.state.value.pictureMode)
         assertNull("the saved stories carry no picture address either", DiscoverNews.state.value.stories.single().imageUrl)
     }
 
+    @Test fun `a picture mode brings in the Photos style from the list, and text only takes it away`() {
+        assertEquals(NewsStyle.LIST, DiscoverNews.state.value.style)
+        DiscoverNews.setPictureMode(context, NewsPictureMode.FEEDS)
+        assertEquals(NewsStyle.PHOTOS, DiscoverNews.state.value.style)
+        DiscoverNews.setPictureMode(context, NewsPictureMode.TEXT_ONLY)
+        assertEquals(NewsStyle.LIST, DiscoverNews.state.value.style)
+    }
+
+    @Test fun `a person who chose Headline keeps it when a picture mode comes in`() {
+        DiscoverNews.setStyle(context, NewsStyle.HEADLINE)
+        DiscoverNews.setPictureMode(context, NewsPictureMode.FEEDS)
+        assertEquals(NewsStyle.HEADLINE, DiscoverNews.state.value.style)
+    }
+
+    @Test fun `the menu offers Photos only with a picture mode on`() {
+        assertEquals(listOf(NewsStyle.LIST, NewsStyle.HEADLINE), newsMenuStyles(NewsPictureMode.TEXT_ONLY))
+        assertEquals(listOf(NewsStyle.LIST, NewsStyle.HEADLINE, NewsStyle.PHOTOS), newsMenuStyles(NewsPictureMode.FEEDS))
+        assertEquals(listOf(NewsStyle.LIST, NewsStyle.HEADLINE, NewsStyle.PHOTOS), newsMenuStyles(NewsPictureMode.ARTICLES))
+    }
+
+    @Test fun `a saved mode that is unknown reads as text only`() {
+        assertEquals(NewsPictureMode.TEXT_ONLY, NewsPictureMode.fromKey(null))
+        assertEquals(NewsPictureMode.TEXT_ONLY, NewsPictureMode.fromKey("garbage"))
+        for (mode in NewsPictureMode.entries) assertEquals(mode, NewsPictureMode.fromKey(mode.key))
+    }
+
     @Test fun `a failed picture lookup never fails the refresh, the stories still arrive`() = runBlocking {
-        DiscoverNews.pictureSource = PictureSource { _, _ -> throw IllegalStateException("boom") }
+        DiscoverNews.pictureSource = PictureSource { _, _, _ -> throw IllegalStateException("boom") }
         DiscoverNews.pictureNetwork = { _, _ -> true }
-        DiscoverNews.setPictures(context, true)
+        DiscoverNews.setPictureMode(context, NewsPictureMode.ARTICLES)
         DiscoverNews.refresh(context, force = true, fetch = { listOf(story(1)) })
         assertEquals(1, DiscoverNews.state.value.stories.size)
         assertFalse(DiscoverNews.state.value.failed)
