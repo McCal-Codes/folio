@@ -272,6 +272,10 @@ internal data class NewsState(
     val hidden: List<String> = emptyList(),
     /** Stories the person opened (see [newsStoryKey]) and when, so the card can dim them. Forgotten after [NEWS_READ_FORGET_MS]. */
     val read: Map<Long, Long> = emptyMap(),
+    /** "Show pictures": off until the person turns it on. Only then does anything ask a publisher for a picture ([NewsPictures]). */
+    val pictures: Boolean = false,
+    /** With pictures on, fetch them only on unmetered Wi-Fi (or Ethernet). On until the person turns it off. */
+    val picturesWifiOnly: Boolean = true,
 )
 
 /** What the line under the stories says about their freshness. */
@@ -334,7 +338,36 @@ internal object DiscoverNews {
         mutable.value = NewsState(topic, NewsStyle.fromKey(prefs.getString("style", null)),
             decodeStories(prefs.getString("stories_${topic.key}", null)), prefs.getLong("updated_${topic.key}", 0L),
             hidden = decodeHidden(prefs.getString("hidden", null)),
-            read = pruneRead(decodeRead(prefs.getString("read", null)), System.currentTimeMillis()))
+            read = pruneRead(decodeRead(prefs.getString("read", null)), System.currentTimeMillis()),
+            pictures = prefs.getBoolean("pictures", false), picturesWifiOnly = prefs.getBoolean("pictures_wifi", true))
+    }
+
+    /** Where [refresh] gets a story's picture unless it is handed another source: the publisher, or a test's stand-in. */
+    @Volatile internal var pictureSource: PictureSource = NetworkPictureSource
+
+    /** Whether pictures may be fetched on the current connection; a test's stand-in answers for the phone's network. */
+    @Volatile internal var pictureNetwork: (Context, Boolean) -> Boolean = ::picturesNetworkOk
+
+    /**
+     * Turns "Show pictures" on or off. Off forgets every picture and lookup at once, on the phone and on the card; on changes nothing until the
+     * next refresh (the caller asks for one), so turning it on never fetches by itself.
+     */
+    fun setPictures(context: Context, on: Boolean) {
+        val prefs = prefs(context)
+        prefs.edit().putBoolean("pictures", on).apply()
+        if (!on) {
+            NewsPictures.clear(context)
+            for (topic in NewsTopic.entries) {
+                val saved = decodeStories(prefs.getString("stories_${topic.key}", null))
+                if (saved.any { it.imageUrl != null }) prefs.edit().putString("stories_${topic.key}", encodeStories(NewsPictures.stripped(saved))).apply()
+            }
+        }
+        mutable.update { it.copy(pictures = on, stories = if (on) it.stories else NewsPictures.stripped(it.stories)) }
+    }
+
+    fun setPicturesWifiOnly(context: Context, wifiOnly: Boolean) {
+        prefs(context).edit().putBoolean("pictures_wifi", wifiOnly).apply()
+        mutable.update { it.copy(picturesWifiOnly = wifiOnly) }
     }
 
     private fun setHidden(context: Context, hidden: List<String>) {
@@ -381,14 +414,28 @@ internal object DiscoverNews {
     ) {
         var topic = NewsTopic.TOP
         var started = false
+        var pictures = false
+        var wifiOnly = true
+        var hidden = emptyList<String>()
         mutable.update { before ->
             if (before.loading || (!force && !newsIsStale(before.updatedMs, nowMs))) before
-            else { topic = before.topic; started = true; before.copy(loading = true, failed = false) }
+            else {
+                topic = before.topic; pictures = before.pictures; wifiOnly = before.picturesWifiOnly; hidden = before.hidden
+                started = true; before.copy(loading = true, failed = false)
+            }
         }
         if (!started) return
         val locale = Locale.getDefault()
+        val edition = newsLocale(locale.language, locale.country)
         val stories = try {
-            withContext(Dispatchers.IO) { runCatching { fetch(newsFeedUrl(topic, newsLocale(locale.language, locale.country))) }.getOrNull().orEmpty() }
+            val fetched = withContext(Dispatchers.IO) { runCatching { fetch(newsFeedUrl(topic, edition)) }.getOrNull().orEmpty() }
+            // Only with "Show pictures" on: the card's own stories get their pictures before they are drawn, so a row's picture space is settled
+            // when it appears. With it off, nothing here runs and nothing is asked of any publisher.
+            // A picture problem never costs the stories: whatever goes wrong, they arrive as text.
+            if (pictures && fetched.isNotEmpty()) try {
+                NewsPictures.fill(context, fetched, hidden, edition.ceid, nowMs, networkOk = pictureNetwork(context, wifiOnly), source = pictureSource)
+            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { fetched }
+            else fetched
         } catch (cancelled: CancellationException) {
             // The card left the screen mid-fetch. Without this the state would stay "loading" and nothing would ever fetch again.
             mutable.update { it.copy(loading = false) }

@@ -777,6 +777,10 @@
     <string name="news_menu_hidden_sources">已隐藏的来源</string>
     <string name="news_menu_show">显示</string>
     <string name="news_menu_show_all">全部显示</string>
+    <string name="news_menu_pictures">图片</string>
+    <string name="news_pictures_show">显示图片</string>
+    <string name="news_pictures_wifi">仅在 Wi-Fi 下</string>
+    <string name="news_pictures_note">开启前一直保持关闭。开启后，Folio 会向 Google 新闻和每篇报道的发布方请求图片，并保存在此手机上。</string>
     <string name="news_share">分享</string>
     <string name="news_copy_link">复制链接</string>
     <string name="news_link_copied">链接已复制</string>

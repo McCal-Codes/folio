@@ -776,6 +776,10 @@
     <string name="news_menu_hidden_sources">숨긴 출처</string>
     <string name="news_menu_show">표시</string>
     <string name="news_menu_show_all">모두 표시</string>
+    <string name="news_menu_pictures">사진</string>
+    <string name="news_pictures_show">사진 표시</string>
+    <string name="news_pictures_wifi">Wi-Fi에서만</string>
+    <string name="news_pictures_note">켜기 전까지는 꺼져 있습니다. 켜면 Folio가 Google 뉴스와 각 기사의 발행처에 사진을 요청하고, 이 휴대전화에 보관합니다.</string>
     <string name="news_share">공유</string>
     <string name="news_copy_link">링크 복사</string>
     <string name="news_link_copied">링크를 복사했습니다</string>

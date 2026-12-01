@@ -2,6 +2,8 @@ package com.mccal.folio
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,13 +47,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -75,7 +86,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.launch
 
 /** How the Discover card reads: ready, the Google app turning Folio away, or no Google app at all. */
@@ -332,6 +346,11 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
         edit = { hold?.invoke() ?: edit.start() },
     ) else null
     val readKeys = news.read.keys
+    // A story shows a picture only when "Show pictures" is on, the card is live and the phone already holds that story picture,
+    // so the picture space of a row is settled before it is drawn and the text never moves when a picture appears.
+    val pictureFile: (NewsStory) -> File? = { story ->
+        if (live && news.pictures && story.imageUrl != null) NewsPictures.file(context, story.url).takeIf { it.exists() } else null
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val layout = newsLayout(news.style, maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
         val narrow = maxWidth.value < NEWS_NARROW_BELOW_DP
@@ -352,8 +371,17 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
                             onStyle = { style -> DiscoverNews.setStyle(context, style) },
                             onRefresh = refreshNow,
                             onUnhide = { outlet -> DiscoverNews.unhide(context, outlet) },
-                            onUnhideAll = { DiscoverNews.unhideAll(context) })
-                        NewsBody(visible, empty, layout, roomy, nowMs, { story -> newsStoryKey(story.url) in readKeys }, menu, openStory,
+                            onUnhideAll = { DiscoverNews.unhideAll(context) },
+                            onPictures = { on ->
+                                DiscoverNews.setPictures(context, on)
+                                // Turning it on fetches nothing by itself; this asks for the pictures now, and off forgets them at once.
+                                if (on) scope.launch { DiscoverNews.refresh(context, force = true) }
+                            },
+                            onPicturesWifi = { wifiOnly ->
+                                DiscoverNews.setPicturesWifiOnly(context, wifiOnly)
+                                if (!wifiOnly && news.pictures) scope.launch { DiscoverNews.refresh(context, force = true) }
+                            })
+                        NewsBody(visible, empty, layout, roomy, nowMs, { story -> newsStoryKey(story.url) in readKeys }, pictureFile, menu, openStory,
                             onRetry = { if (interact) refreshNow() else onOpen(state) },
                             onShowHidden = { if (interact) DiscoverNews.unhideAll(context) else onOpen(state) })
                         if (layout.footer && footer.freshness != NewsFreshness.NONE) NewsFooterLine(footer, interact, refreshNow) { onOpen(state) }
@@ -367,12 +395,12 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
     }
 }
 
-private enum class NewsMenuPage { MAIN, TOPICS, SOURCES }
+private enum class NewsMenuPage { MAIN, TOPICS, SOURCES, PICTURES }
 
 @Composable
 private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardState, interact: Boolean, compact: Boolean, offlineMark: Boolean,
     onOpen: () -> Unit, onTopic: (NewsTopic) -> Unit, onStyle: (NewsStyle) -> Unit, onRefresh: () -> Unit,
-    onUnhide: (String) -> Unit, onUnhideAll: () -> Unit) {
+    onUnhide: (String) -> Unit, onUnhideAll: () -> Unit, onPictures: (Boolean) -> Unit, onPicturesWifi: (Boolean) -> Unit) {
     val ink = LocalHomeInk.current
     var menu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(NewsMenuPage.MAIN) }
@@ -423,6 +451,8 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
                     NewsMenuPage.MAIN -> {
                         NewsMenuValueRow(stringResource(R.string.news_menu_topic), topicName, chevron = true, tag = "news-menu-topic") { page = NewsMenuPage.TOPICS }
                         NewsStyleSwitch(news.style) { style -> close(); onStyle(style) }
+                        NewsMenuValueRow(stringResource(R.string.news_menu_pictures), stringResource(if (news.pictures) R.string.on else R.string.off),
+                            chevron = true, tag = "news-menu-pictures") { page = NewsMenuPage.PICTURES }
                         if (news.hidden.isNotEmpty()) NewsMenuValueRow(stringResource(R.string.news_menu_hidden_sources), news.hidden.size.toString(),
                             chevron = true, tag = "news-menu-sources") { page = NewsMenuPage.SOURCES }
                         MenuDivider()
@@ -438,6 +468,15 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
+                    }
+                    NewsMenuPage.PICTURES -> {
+                        NewsMenuBack(stringResource(R.string.news_menu_pictures)) { page = NewsMenuPage.MAIN }
+                        MenuDivider()
+                        MenuRow(stringResource(R.string.news_pictures_show), tag = "news-pictures-show", checked = news.pictures) { onPictures(!news.pictures) }
+                        MenuRow(stringResource(R.string.news_pictures_wifi), tag = "news-pictures-wifi", enabled = news.pictures,
+                            checked = news.picturesWifiOnly) { onPicturesWifi(!news.picturesWifiOnly) }
+                        Text(stringResource(R.string.news_pictures_note), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,
+                            modifier = Modifier.width(NEWS_MENU_WIDTH_DP.dp).padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp))
                     }
                     NewsMenuPage.SOURCES -> {
                         NewsMenuBack(stringResource(R.string.news_menu_hidden_sources)) { page = NewsMenuPage.MAIN }
@@ -543,7 +582,7 @@ private fun NewsUndoBar(outlet: String, modifier: Modifier, onUndo: () -> Unit) 
 /** The stories, or what stands in for them: gray bars while the first fetch runs, a short explanation when it failed or every source is hidden. */
 @Composable
 private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layout: NewsLayout, roomy: Boolean, nowMs: Long,
-    isRead: (NewsStory) -> Boolean, menu: StoryMenu?, onStory: (NewsStory) -> Unit, onRetry: () -> Unit, onShowHidden: () -> Unit) {
+    isRead: (NewsStory) -> Boolean, pictureFile: (NewsStory) -> File?, menu: StoryMenu?, onStory: (NewsStory) -> Unit, onRetry: () -> Unit, onShowHidden: () -> Unit) {
     val ink = LocalHomeInk.current
     if (empty != NewsEmpty.NONE) {
         NewsEmptyState(empty, roomy, onRetry, onShowHidden)
@@ -551,7 +590,7 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
     }
     val stories = shown.take(layout.stories)
     val line = ink.secondary.copy(alpha = .2f)
-    @Composable fun row(story: NewsStory, look: NewsLook, modifier: Modifier) = NewsRow(story, nowMs, look, modifier, isRead(story), menu) { onStory(story) }
+    @Composable fun row(story: NewsStory, look: NewsLook, modifier: Modifier) = NewsRow(story, nowMs, look, modifier, isRead(story), pictureFile(story), menu) { onStory(story) }
     when (layout.shape) {
         NewsShape.STRIP -> row(stories[0], NewsLook.STRIP, Modifier.fillMaxWidth().weight(1f))
         NewsShape.HERO -> row(stories[0], NewsLook.HERO, Modifier.fillMaxWidth().weight(1f))
@@ -621,21 +660,21 @@ private fun ColumnScope.NewsEmptyState(kind: NewsEmpty, roomy: Boolean, onRetry:
 }
 
 /** How a story's text is set: the title's size and weight, how many lines it may take, and where it sits in its box. */
-private enum class NewsLook(val size: Int, val weight: FontWeight, val lines: Int, val top: Boolean) {
-    STRIP(FolioType.SUBHEAD, FontWeight.SemiBold, 2, false),
+private enum class NewsLook(val size: Int, val weight: FontWeight, val lines: Int, val top: Boolean, val picture: Int? = null) {
+    STRIP(FolioType.SUBHEAD, FontWeight.SemiBold, 2, false, picture = 44),
     HERO(FolioType.SUBHEAD, FontWeight.SemiBold, 5, true),
-    BIG(FolioType.TITLE3, FontWeight.SemiBold, 5, true),
+    BIG(FolioType.TITLE3, FontWeight.SemiBold, 5, true, picture = 80),
     SPLIT_LEAD(FolioType.BODY, FontWeight.SemiBold, 4, true),
     SIDE(FolioType.FOOTNOTE, FontWeight.Medium, 2, true),
-    STACK_LEAD(FolioType.BODY, FontWeight.SemiBold, 3, true),
-    ROW(FolioType.SUBHEAD, FontWeight.Medium, 2, false),
+    STACK_LEAD(FolioType.BODY, FontWeight.SemiBold, 3, true, picture = 72),
+    ROW(FolioType.SUBHEAD, FontWeight.Medium, 2, false, picture = 48),
 }
 
 /** A story already opened in the last day is drawn at this share of its ink, so what is new stands out; its outlet and time keep full strength. */
 private const val NEWS_READ_TITLE_ALPHA = .65f
 
 @Composable
-private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Modifier, read: Boolean, menu: StoryMenu?, onClick: () -> Unit) {
+private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Modifier, read: Boolean, picture: File?, menu: StoryMenu?, onClick: () -> Unit) {
     val ink = LocalHomeInk.current
     val time = newsAgeText(newsAge(story.publishedMs, nowMs))
     val open = stringResource(R.string.news_open_story)
@@ -645,19 +684,26 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
     val tap = if (menu != null) Modifier.combinedClickable(onLongClickLabel = stringResource(R.string.news_story_options),
         onLongClick = { showMenu = true }, onClick = onClick) else Modifier.widgetTap(onClick)
     Box(modifier) {
-        Column(Modifier.fillMaxSize().then(tap).semantics(mergeDescendants = true) {
+        Row(Modifier.fillMaxSize().then(tap).semantics(mergeDescendants = true) {
             role = Role.Button; onClick(label = open, action = null); if (read) stateDescription = readLabel
-        }.padding(vertical = FolioSpace.TINY.dp), verticalArrangement = if (look.top) Arrangement.Top else Arrangement.Center) {
-            // The outlet leads in semibold and the time follows lighter, as in iOS's news widgets; the title sits under them.
-            if (story.outlet.isNotBlank() || time.isNotEmpty()) Row {
-                if (story.outlet.isNotBlank()) Text(story.outlet, color = ink.secondary, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (time.isNotEmpty()) Text(if (story.outlet.isNotBlank()) " · $time" else time, color = ink.secondary,
-                    fontSize = FolioType.CAPTION.sp, maxLines = 1, softWrap = false)
+        }.padding(vertical = FolioSpace.TINY.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = if (look.top) Arrangement.Top else Arrangement.Center) {
+                // The outlet leads in semibold and the time follows lighter, as in iOS's news widgets; the title sits under them.
+                if (story.outlet.isNotBlank() || time.isNotEmpty()) Row {
+                    if (story.outlet.isNotBlank()) Text(story.outlet, color = ink.secondary, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (time.isNotEmpty()) Text(if (story.outlet.isNotBlank()) " · $time" else time, color = ink.secondary,
+                        fontSize = FolioType.CAPTION.sp, maxLines = 1, softWrap = false)
+                }
+                Spacer(Modifier.height(FolioSpace.HAIR.dp))
+                Text(story.title, color = if (read) ink.primary.copy(alpha = NEWS_READ_TITLE_ALPHA) else ink.primary, fontSize = look.size.sp,
+                    fontWeight = look.weight, maxLines = look.lines, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.height(FolioSpace.HAIR.dp))
-            Text(story.title, color = if (read) ink.primary.copy(alpha = NEWS_READ_TITLE_ALPHA) else ink.primary, fontSize = look.size.sp,
-                fontWeight = look.weight, maxLines = look.lines, overflow = TextOverflow.Ellipsis)
+            // The picture sits at the end, square and no taller than the row. It is a decoration, so a screen reader reads the story as before.
+            if (picture != null && look.picture != null) {
+                Spacer(Modifier.width(FolioSpace.MEDIUM.dp))
+                NewsThumb(picture, Modifier.fillMaxHeight().heightIn(max = look.picture.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
+            }
         }
         if (menu != null) FolioMenuPopup(showMenu, onDismiss = { showMenu = false }, tag = "news-story") {
             MenuRow(stringResource(R.string.news_open_story), Icons.Rounded.OpenInBrowser, tag = "news-story-open") { showMenu = false; menu.open(story) }
@@ -668,5 +714,25 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
             MenuDivider()
             MenuRow(stringResource(R.string.news_edit_widget), Icons.Rounded.Edit, tag = "news-story-edit") { showMenu = false; menu.edit() }
         }
+    }
+}
+
+/** How long a picture takes to come in once it is read from the phone, in milliseconds. */
+private const val NEWS_PICTURE_FADE_MS = 250
+
+/**
+ * A story picture, drawn into the space its row already set aside for it. It is read from the phone own copy, off the main thread, and
+ * comes in with one slow fade (no fade under Reduce Motion); until then the space is a quiet tint, not an empty box.
+ */
+@Composable
+private fun NewsThumb(file: File, modifier: Modifier) {
+    val ink = LocalHomeInk.current
+    val bitmap by produceState<ImageBitmap?>(null, file.path) {
+        value = withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull() }
+    }
+    val still = LocalReduceMotion.current
+    val alpha by animateFloatAsState(if (bitmap != null) 1f else 0f, if (still) snap() else tween(NEWS_PICTURE_FADE_MS), label = "news picture")
+    Box(modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(ink.secondary.copy(alpha = .12f))) {
+        bitmap?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }, contentScale = ContentScale.Crop) }
     }
 }

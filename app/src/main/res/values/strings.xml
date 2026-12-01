@@ -771,6 +771,10 @@
     <string name="news_menu_hidden_sources">Hidden sources</string>
     <string name="news_menu_show">Show</string>
     <string name="news_menu_show_all">Show all</string>
+    <string name="news_menu_pictures">Pictures</string>
+    <string name="news_pictures_show">Show pictures</string>
+    <string name="news_pictures_wifi">Only on Wi-Fi</string>
+    <string name="news_pictures_note">Off until you turn it on. Folio then asks Google News and each story\'s publisher for its picture, and keeps them on this phone.</string>
     <string name="news_share">Share</string>
     <string name="news_copy_link">Copy link</string>
     <string name="news_link_copied">Link copied</string>
