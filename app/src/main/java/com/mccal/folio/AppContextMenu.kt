@@ -157,11 +157,10 @@ internal fun AppContextMenu(
             }
         }
     }
-    // Home counts as covered while the menu is up, and its blur follows the menu's own opening and closing in the frame it draws
-    // (FolderBlur), as a folder's does. On the overlay spring the blur switched on 4 frames after the menu's dim began and stayed
-    // about 200 ms after the menu had gone (measured on a Fold at 120 Hz).
+    // Home counts as covered while the menu is up, and its blur follows the menu's own opening and closing (MenuBlur). On the
+    // overlay spring the blur stayed about 200 ms after the menu had gone and then switched off in one frame (a Fold at 120 Hz).
     RegisterOpenWindow(LauncherSheets, ownBlur = true)
-    RegisterFolderBlur { FolderBackdrop.blurLevel(appear.value, solid = false) }
+    RegisterHomeBlur(MenuBlur) { FolderBackdrop.blurLevel(appear.value, solid = false) }
     // Opening Change Category scrolls its checked row into view, a row above it showing that the list goes on.
     LaunchedEffect(picking) {
         if (!picking) return@LaunchedEffect

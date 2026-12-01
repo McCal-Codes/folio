@@ -24,6 +24,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -272,6 +273,7 @@ class MainActivity : ComponentActivity() {
             val homeLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val smallLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val folderBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+            val menuBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val pictureDensity = androidx.compose.ui.platform.LocalDensity.current
             val pictureDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
             var panelSession by androidx.compose.runtime.remember { mutableStateOf(false) }
@@ -436,6 +438,19 @@ class MainActivity : ComponentActivity() {
                     onFinishFirstRun = ::finishFirstRun,
                     onShadeSetup = ::showShadeSetup, onShowWelcome = { SetupReplay.active = true; showFirstRun.value = true }, onShowWhatsNew = { whatsNewRequested.value = true })
                 }
+                // The held-icon menu's blur: Home's blurred picture over the sharp one, on a layer of its own. The picture is recorded once
+                // when the menu registers; after that only this layer's opacity follows the menu (MenuBlur), so Home is not drawn again.
+                if (backdropBlurPx >= 2f) androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        alpha = menuBlurAlpha(MenuBlur.active(this@MainActivity), MenuBlur.level(this@MainActivity),
+                            hidden = LauncherPages.isOpen(this@MainActivity) || SettingsPeek.value != null)
+                    }
+                    .drawBehind {
+                        if (!MenuBlur.active(this@MainActivity)) return@drawBehind
+                        menuBlurLayer.renderEffect = backdropBlur
+                        menuBlurLayer.record(size = homeLayer.size) { drawLayer(homeLayer) }
+                        drawLayer(menuBlurLayer)
+                    })
                 // StandBy's ways in (Settings › Fold & Displays): half-open as before, and behind the 0.6.8 gate,
                 // charging on its side and a tent on the cover.
                 val standByMore = androidx.compose.runtime.remember { FeatureGate.STANDBY_CHARGING.isOpen(this@MainActivity) }

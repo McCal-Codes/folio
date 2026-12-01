@@ -85,7 +85,7 @@ internal class OpenWindows {
 
     /**
      * Something belonging to [owner] (the activity showing it) is now open; hand the result to [close] when it is not.
-     * [ownBlur] is for a window that fades Home's blur with its own opening (see [FolderBlur]): it still counts as open, but Home
+     * [ownBlur] is for a window that fades Home's blur with its own opening (see [MenuBlur]): it still counts as open, but Home
      * does not also blur for it on the overlay spring, which would arrive after the window and outlast it.
      */
     fun open(owner: Any?, ownBlur: Boolean = false): Entry = Entry(owner, ownBlur).also { entries.add(it) }
@@ -98,32 +98,51 @@ internal class OpenWindows {
 }
 
 /**
- * How much of Home's blurred picture an open folder or held-icon menu wants (0 to 1), per activity. Each hands over a function that
- * reads its own open progress, and Home reads it while it draws, so the blur moves in the same frame as the dim and the card instead
- * of one frame after a state change and a spring of its own (see [FolderBackdrop.blurLevel]). With several open at once (a menu over
- * an open folder) the highest level wins, and each lets go of its own only.
+ * How much of Home's blurred picture something open over it wants (0 to 1), per activity. It hands over a function that reads its own
+ * open progress, and Home reads it while it draws, so the blur moves in the same frame as the dim and the card instead of one
+ * frame after a state change and a spring of its own (see [FolderBackdrop.blurLevel]).
  */
-internal object FolderBlur {
-    private class Source(val owner: Any, val level: () -> Float)
-    private val sources = androidx.compose.runtime.mutableStateListOf<Source>()
-    fun level(owner: Any?): Float {
-        var highest = 0f
-        if (owner != null) for (s in sources) if (s.owner === owner) highest = maxOf(highest, s.level())
-        return highest.coerceIn(0f, 1f)
-    }
+internal class HomeBlurLevels {
+    private val sources = androidx.compose.runtime.mutableStateMapOf<Any, () -> Float>()
+    fun level(owner: Any?): Float = owner?.let { sources[it] }?.invoke()?.coerceIn(0f, 1f) ?: 0f
+    /** True while something of [owner]'s is registered, whatever its level. */
+    fun active(owner: Any?): Boolean = owner != null && sources.containsKey(owner)
     internal fun register(owner: Any, source: () -> Float): () -> Unit {
-        val entry = Source(owner, source)
-        sources.add(entry)
-        return { sources.remove(entry) }
+        sources[owner] = source
+        return { if (sources[owner] === source) sources.remove(owner) }
     }
 }
 
+/** An open folder's blur. Home reads it inside its own drawing, so Home redraws on each frame of the folder's opening. */
+internal val FolderBlur = HomeBlurLevels()
+
+/**
+ * The held-icon menu's blur. Home lays its blurred picture over itself on a layer of its own and reads this only for that layer's
+ * opacity, so the menu's 120 Hz opening changes one number a frame and Home is not drawn again (reading it inside Home's drawing,
+ * as [FolderBlur] is, halved the menu's frame rate on a Fold).
+ */
+internal val MenuBlur = HomeBlurLevels()
+
+/**
+ * The opacity of Home's blurred picture for the held-icon menu. From the moment the menu registers ([active]) the picture is drawn at
+ * one step of 255, too faint to see, so the phone has blurred Home once before the menu's first frame and the fade starts with the
+ * menu's dim rather than a few frames after it. [hidden] is a full page or a Settings peek over Home, which show Home sharp or not at all.
+ */
+internal fun menuBlurAlpha(active: Boolean, level: Float, hidden: Boolean): Float =
+    if (!active || hidden) 0f else level.coerceIn(MENU_BLUR_READY, 1f)
+
+internal const val MENU_BLUR_READY = 1f / 255f
+
 /** Gives the activity showing this composition [level] as the blur an open folder wants, for as long as the caller is on screen. */
 @androidx.compose.runtime.Composable
-internal fun RegisterFolderBlur(level: () -> Float) {
+internal fun RegisterFolderBlur(level: () -> Float) = RegisterHomeBlur(FolderBlur, level)
+
+/** Gives the activity showing this composition [level] in [levels], for as long as the caller is on screen. */
+@androidx.compose.runtime.Composable
+internal fun RegisterHomeBlur(levels: HomeBlurLevels, level: () -> Float) {
     val owner = androidx.compose.ui.platform.LocalContext.current.asActivity() ?: return
     val latest = androidx.compose.runtime.rememberUpdatedState(level)
-    androidx.compose.runtime.DisposableEffect(owner) { onDispose(FolderBlur.register(owner) { latest.value() }) }
+    androidx.compose.runtime.DisposableEffect(owner) { onDispose(levels.register(owner) { latest.value() }) }
 }
 
 /**
