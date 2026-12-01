@@ -40,6 +40,9 @@ import com.mccal.folio.market.IndexPackage
 import com.mccal.folio.market.PackageCompatibility
 import com.mccal.folio.market.stopsGet
 import com.mccal.folio.market.PackageSafety
+import com.mccal.folio.market.PlanStep
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.semantics
 
 /**
  * What you agree to before a package is applied: what it changes, what it can't reach, and where it came from.
@@ -51,6 +54,7 @@ import com.mccal.folio.market.PackageSafety
 internal fun MarketInstallSheet(
     entry: IndexPackage, builtIn: Boolean, onGet: () -> Unit, onCancel: () -> Unit,
     host: HostTweak? = null, onGetHost: () -> Unit = {}, checks: List<CompatCheck> = emptyList(),
+    alsoInstalls: List<PlanStep> = emptyList(), blocked: List<String> = emptyList(), onQueue: (() -> Unit)? = null,
 ) {
     val manifest = entry.manifest ?: return
     MarketInstallSheet(
@@ -65,6 +69,9 @@ internal fun MarketInstallSheet(
         host = host,
         onGetHost = onGetHost,
         checks = checks,
+        alsoInstalls = alsoInstalls,
+        blocked = blocked,
+        onQueue = onQueue,
     )
 }
 
@@ -116,6 +123,7 @@ internal fun NeedsHostNote(host: HostTweak, packageName: String, onGetHost: () -
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun MarketInstallSheet(
     manifest: com.mccal.folio.market.PackageManifest,
@@ -126,13 +134,19 @@ internal fun MarketInstallSheet(
     onGetHost: () -> Unit = {},
     /** What [com.mccal.folio.market.PackageCompatibility] made of this package here: the sheet and the installer read one answer. */
     checks: List<CompatCheck> = emptyList(),
+    /** The dependencies Get adds, from sources the person already has ([com.mccal.folio.market.DependencyPlan]). */
+    alsoInstalls: List<PlanStep> = emptyList(),
+    /** Why the plan can't go ahead, one sentence each. Get is off while there is anything here. */
+    blocked: List<String> = emptyList(),
+    /** Adds it to the queue instead of getting it now. Null where there is no queue (a file someone opened). */
+    onQueue: (() -> Unit)? = null,
 ) {
     val safety = PackageSafety.of(manifest)
     val name = manifest.name.english
     val verdict = remember(checks) { PackageCompatibility.verdict(checks) }
     val hostMissing = host != null && !host.onPhone
     // Off while something is in the way, whatever it is; a missing host tweak is off too, and has its own note.
-    val getOff = hostMissing || verdict.stopsGet
+    val getOff = hostMissing || verdict.stopsGet || blocked.isNotEmpty()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = FolioSpace.XL.dp).testTag("market-install-sheet")) {
         Text(stringResource(R.string.get_1_s, name), color = Color.White, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = FolioSpace.TINY.dp))
         Text(
@@ -144,6 +158,15 @@ internal fun MarketInstallSheet(
         // Why it can't be had, or what to know first. Lines that are simply fine are left to the package page.
         val said = compatLines(checks).filter { it.state != CompatState.OK }
         if (said.isNotEmpty()) CompatibilityCard(said, Modifier.padding(bottom = FolioSpace.MEDIUM.dp).testTag("install-compat"))
+        if (blocked.isNotEmpty()) {
+            Column(
+                Modifier.padding(bottom = FolioSpace.MEDIUM.dp).fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp))
+                    .background(FolioColors.Warning.copy(alpha = .14f)).padding(FolioSpace.COMFY.dp).testTag("install-blocked"),
+                verticalArrangement = Arrangement.spacedBy(FolioSpace.TINY.dp),
+            ) {
+                blocked.forEach { Text(it, color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp) }
+            }
+        }
         // Said before Get, because it's part of deciding: the author declared AI helped make this.
         manifest.aiAssisted?.let { ai ->
             Row(Modifier.padding(bottom = FolioSpace.MEDIUM.dp).testTag("install-ai-assisted"), verticalAlignment = Alignment.Top) {
@@ -158,6 +181,29 @@ internal fun MarketInstallSheet(
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(FolioColors.SheetSurface).padding(FolioSpace.COMFY.dp)) {
             Icon(Icons.Rounded.Shield, contentDescription = null, tint = FolioColors.Green, modifier = Modifier.size(20.dp))
             Text(safety.summary, color = Color.White.copy(alpha = .85f), fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.padding(start = FolioSpace.COMPACT.dp))
+        }
+
+        // What comes with it, said before Get: Folio adds nothing the person hasn't seen named here.
+        if (alsoInstalls.isNotEmpty() && blocked.isEmpty()) {
+            SheetHeading(stringResource(R.string.also_installs))
+            SheetGroup(Modifier.testTag("install-also")) {
+                Column(Modifier.padding(FolioSpace.COMFY.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp)) {
+                    alsoInstalls.forEach { step ->
+                        Column(Modifier.semantics(mergeDescendants = true) {}) {
+                            Text("${step.name} ${step.listing.version}", color = Color.White, fontSize = FolioType.SUBHEAD.sp)
+                            Text(
+                                listOfNotNull(step.neededBy?.let { stringResource(R.string.market_1_s_needs_it, it) }, step.listing.sourceLabel).joinToString(" · "),
+                                color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                stringResource(R.string.market_also_installs_note),
+                color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+                modifier = Modifier.padding(start = FolioSpace.LARGE.dp, end = FolioSpace.LARGE.dp, top = FolioSpace.TINY.dp),
+            )
         }
 
         SheetGroupLabel(stringResource(if (safety.changes.isEmpty()) R.string.changes else R.string.what_it_changes))
@@ -193,17 +239,29 @@ internal fun MarketInstallSheet(
         }
 
         Spacer(Modifier.height(16.dp))
-        val getName = stringResource(R.string.get_1_s, name)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        val extras = alsoInstalls.size.takeIf { blocked.isEmpty() } ?: 0
+        val getName = if (extras > 0) pluralStringResource(R.plurals.market_get_1_s_and_n_it_needs, extras, name, extras) else stringResource(R.string.get_1_s, name)
+        // Three buttons can't always share a line on a cover screen or at a large text size: Get drops below rather than clipping.
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.cancel),
                 color = LocalAccent.current.ink, fontSize = FolioType.CALLOUT.sp,
                 modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp)).clickable(onClick = onCancel)
                     .heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.MEDIUM.dp),
             )
+            if (onQueue != null) {
+                Text(
+                    stringResource(R.string.add_to_queue),
+                    color = LocalAccent.current.ink.copy(alpha = if (getOff) .4f else 1f), fontSize = FolioType.CALLOUT.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
+                        .clickable(enabled = !getOff, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.add_1_s_to_the_queue, name), onClick = onQueue)
+                        .heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.MEDIUM.dp)
+                        .testTag("market-install-queue"),
+                )
+            }
             // Off while the tweak it adds to is missing: the note above says why, and offers the tweak.
             Text(
-                stringResource(R.string.get),
+                if (extras > 0) stringResource(R.string.market_get_n, extras + 1) else stringResource(R.string.get),
                 color = Color.White.copy(alpha = if (getOff) .4f else 1f), fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
                     .background(if (getOff) Color.White.copy(alpha = .12f) else LocalAccent.current.fill)
