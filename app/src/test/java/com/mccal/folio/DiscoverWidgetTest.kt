@@ -3,6 +3,8 @@ package com.mccal.folio
 import android.app.Application
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -78,7 +80,7 @@ class DiscoverWidgetTest {
 
     private var chosen = 0
 
-    @Before fun noNetwork() { DiscoverNews.fetcher = { emptyList() }; DiscoverNews.load(app) }
+    @Before fun noNetwork() { DiscoverNews.fetcher = { emptyList() }; DiscoverNews.load(app); HomeHoldClaim.downTime = -1L }
     @After fun restoreFetcher() { DiscoverNews.fetcher = NewsFetcher::fetch; DiscoverNews.undoMs = NEWS_UNDO_MS }
 
     private fun show(opensApp: Boolean, opener: DiscoverOpener?, edit: HomeEditMode = HomeEditMode()) = compose.setContent {
@@ -420,6 +422,42 @@ class DiscoverWidgetTest {
         compose.onNodeWithText(app.getString(R.string.news_show_less, "Outlet")).assertIsDisplayed()
         compose.onNodeWithTag("news-story-edit").assertIsDisplayed()
         assertNull("the hold did not open the story", shadowOf(app).nextStartedActivity)
+    }
+
+    /** The card as Home draws it: inside Home's own drag root, which picks a widget up on a hold; [starts] counts the pick-ups Home began. */
+    private fun showOnHome(starts: java.util.concurrent.atomic.AtomicInteger) = compose.setContent {
+        val drag = remember { HomeDragState() }
+        ProvideJiggle(HomeEditMode()) {
+            CompositionLocalProvider(LocalDiscoverOpener provides DiscoverOpener()) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(411.dp, 600.dp).testTag("home-root")
+                    .homeDragInput(drag, enabled = true, page = 0, onStart = { starts.incrementAndGet() }, onFinish = {})) {
+                    androidx.compose.runtime.SideEffect {
+                        drag.register(this, DragRegion(DropTarget.Widget(0), androidx.compose.ui.geometry.Rect(0f, 0f, 5000f, 5000f), null, 0, widgetId = DISCOVER_WIDGET))
+                    }
+                    BuiltinWidgetCard(DISCOVER_WIDGET, 0, true) { chosen++ }
+                }
+            }
+        }
+    }
+
+    @Test fun `holding a story opens only the story menu, Home does not also pick the widget up`() {
+        savedAt(now, "Outlet", "First story")
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        showOnHome(starts)
+        compose.onNodeWithText("First story").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-open").assertIsDisplayed()
+        compose.waitForIdle()
+        assertEquals("Home's own hold stayed out of it", 0, starts.get())
+    }
+
+    @Test fun `holding the card away from a story still hands the hold to Home`() {
+        savedAt(now, "Outlet", "First story")
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        showOnHome(starts)
+        compose.onNodeWithTag("home-root").performTouchInput { longClick(androidx.compose.ui.geometry.Offset(width / 2f, height * 0.9f)) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("news-story-open").assertDoesNotExist()
+        assertEquals("a hold anywhere but on a story is still Home's", 1, starts.get())
     }
 
     @Test fun `the menu's Share hands the headline and link to the system sheet`() {

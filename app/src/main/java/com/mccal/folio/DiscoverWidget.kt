@@ -7,6 +7,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -645,8 +648,8 @@ private fun ColumnScope.NewsEmptyState(kind: NewsEmpty, roomy: Boolean, onRetry:
                 Text(stringResource(if (failed) R.string.news_empty_failed_body else R.string.news_all_hidden_body), color = ink.secondary,
                     fontSize = FolioType.FOOTNOTE.sp, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(FolioSpace.SMALL.dp))
-                FolioButton(stringResource(if (failed) R.string.news_try_again else R.string.news_show_hidden), if (failed) onRetry else onShowHidden,
-                    style = FolioButtonStyle.TONAL, tag = if (failed) "news-retry" else "news-show-hidden")
+                NewsActionButton(stringResource(if (failed) R.string.news_try_again else R.string.news_show_hidden), ink.primary,
+                    if (failed) onRetry else onShowHidden, tag = if (failed) "news-retry" else "news-show-hidden")
             }
         }
         kind == NewsEmpty.FAILED -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -656,6 +659,23 @@ private fun ColumnScope.NewsEmptyState(kind: NewsEmpty, roomy: Boolean, onRetry:
             contentAlignment = Alignment.CenterStart) {
             Text(stringResource(R.string.news_all_hidden_short), color = ink.secondary, fontSize = FolioType.FOOTNOTE.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/** While a finger is down on this part, Home leaves the hold to it ([HomeHoldClaim]), so only the story menu opens. */
+private fun Modifier.holdClaim(): Modifier = pointerInput(Unit) {
+    awaitEachGesture { HomeHoldClaim.downTime = awaitFirstDown(requireUnconsumed = false).uptimeMillis }
+}
+
+/**
+ * The button of an empty card, drawn in the card's own ink so it reads on any wallpaper: the shared tonal button is made for dark
+ * glass and its light accent text disappears on a pale card.
+ */
+@Composable
+private fun NewsActionButton(text: String, ink: Color, onClick: () -> Unit, tag: String) {
+    Box(Modifier.heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(ink.copy(alpha = .14f))
+        .clickable(role = Role.Button, onClick = onClick).testTag(tag).padding(horizontal = FolioSpace.LARGE.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -681,7 +701,7 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
     val readLabel = stringResource(R.string.news_read)
     var showMenu by remember { mutableStateOf(false) }
     // On a card that is live, holding a story opens its menu; elsewhere the hold stays the widget's own (Home picks it up, Today View edits).
-    val tap = if (menu != null) Modifier.combinedClickable(onLongClickLabel = stringResource(R.string.news_story_options),
+    val tap = if (menu != null) Modifier.holdClaim().combinedClickable(onLongClickLabel = stringResource(R.string.news_story_options),
         onLongClick = { showMenu = true }, onClick = onClick) else Modifier.widgetTap(onClick)
     Box(modifier) {
         Row(Modifier.fillMaxSize().then(tap).semantics(mergeDescendants = true) {
