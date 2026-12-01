@@ -90,10 +90,15 @@ Not yet:
 - What it cost in layout: Home's page-indicator row grew from 32 to 48 dp, the folder panel's swatch row from 30 to
   48, the widget picker's header by 8, and an app panel's media row by 14. Nothing changed size on screen.
 - Widget picker secondary text scores 2.59:1 (`WidgetPicker.kt:228`).
-- 51 ellipses and 68 `maxLines = 1`; no 200% pass yet, except Home: its app labels and the built-in widget cards follow the font scale only to
+- The UI matrix (testing.md, TST-12 to TST-14) checks Home's Edit menu, the app hold menu and Search & App Library's
+  rows at 200% text and in `ar-XB` right-to-left on the cover and inner windows, on every pull request; what it finds on
+  main is listed in `KNOWN_GAPS`. Other screens: 51 ellipses and 68 `maxLines = 1`; no 200% pass yet, except Home: its app labels and the built-in widget cards follow the font scale only to
   130% (A11Y-13, `glanceFontFactor` in `FolioTokens.kt`), the Preview bar measures its close button first, Spotlight's web chips wrap, and
   App Library category names take two lines (27 Oct sweep, F04 to F08). The Market sidebar grows with its tab names (180 dp up to 234 dp, `marketSidebarWidthDp`), a folder's name on Home takes its line height from the Home label cap like an app's, and `IosSegmented` grows with its labels (27 Oct, Fold 8 inner screen).
-- 3 live regions; no focus rings; no RTL check; `Role.Switch` used once.
+- 3 live regions; no focus rings; RTL is checked only by the UI matrix's `ar-XB` runs (text and bounds, not where a
+  popover opens); `Role.Switch` used once.
+- Debug builds include Android's pseudolocales (`en-XA`, `ar-XB`), so a long-text or right-to-left pass on a phone needs
+  only Developer options and the phone's language list.
 
 ## Gaps
 
@@ -104,5 +109,5 @@ Not yet:
 | 3 | 200% font scale: ~~text in fixed-height rows~~ (done: seven rows are a minimum height now, the same at the normal size). Left: the 68 `maxLines = 1` labels that end in "…", and the rows in `CustomizationSheet.kt` and `MarketScreen.kt`, open in other pull requests | M |
 | 4 | ~~Live regions for island notices and page changes~~ (done) | S |
 | 5 | ~~TalkBack labels for the editor~~ (done: every jiggle-mode pill has one; Today View's "Add widget" was hard-coded English and is a string now; the page dots have one per slice since #144) | S |
-| 6 | `enableAccessibilityChecks()` in Compose UI tests. Blocked: Compose BOM 2025.06.01 does not expose it on `createComposeRule()`; revisit when the BOM bump (Dependabot #5) lands | S |
+| 6 | `enableAccessibilityChecks()` in Compose UI tests. Blocked: Compose BOM 2025.06.01 has it on `createAndroidComposeRule()` (`ui-test-junit4-accessibility`), but under Robolectric 4.17 it passed a 20 dp unlabeled button (1 Dec 2026), so it checks nothing there; needs `roborazzi-accessibility-check` or an emulator job | S |
 | 7 | RTL: ~~back and disclosure chevrons~~ (done: `Modifier.mirroredForRtl()`). Left: the six chevrons in `CustomizationSheet.kt` and `MarketScreen.kt` (open in other pull requests), and a product decision: whether Home's page order (Discover and Today View to the left) flips in a right-to-left language the way iOS's does. The Home page arrows and Discover's arrow follow that order, so they stay as they are until it is decided | M |
