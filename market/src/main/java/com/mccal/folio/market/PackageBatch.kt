@@ -45,11 +45,30 @@ class PackageBatch(private val installer: PackageInstaller) {
         data class RolledBack(val failed: String, val why: InstallResult, val notBack: List<String>) : Outcome
     }
 
+    /** What a batch does, step by step, for the Market console: every line it shows comes from one of these. */
+    sealed interface Event {
+        /** [name] is next, as "2 of 3". */
+        data class Starting(val index: Int, val total: Int, val name: String) : Event
+
+        /** A step went through. */
+        data class Applied(val done: Done) : Event
+
+        /** [name] did not go through, for [why]. What came before it is put back next. */
+        data class Stopped(val name: String, val why: InstallResult) : Event
+
+        /** Putting back is starting, newest first. Only sent when there is something to put back. */
+        data object PuttingBack : Event
+
+        /** One step was taken back. [back] is false when it could not come back exactly as it was. */
+        data class PutBack(val done: Done, val back: Boolean) : Event
+    }
+
     /**
-     * Applies [steps] in order. [onStep] is told before each one, as "2 of 3", for the progress line. Removals are best
-     * put first, so a package that replaces one being removed finds it gone.
+     * Applies [steps] in order. [onEvent] hears each step before it starts ("2 of 3"), whether it went through, and,
+     * when one fails, each step put back. Removals are best put first, so a package that replaces one being removed
+     * finds it gone.
      */
-    fun run(steps: List<Step>, onStep: (index: Int, total: Int, name: String) -> Unit = { _, _, _ -> }): Outcome {
+    fun run(steps: List<Step>, onEvent: (Event) -> Unit = {}): Outcome {
         // Written down before anything changes, step by step, so if Android ends the process part way the steps that
         // went through are taken back at the next start ([PackageInstaller.recoverInterruptedBatch]).
         if (!installer.batchBegin()) {
@@ -59,7 +78,7 @@ class PackageBatch(private val installer: PackageInstaller) {
         val done = mutableListOf<Done>()
         try {
             for ((i, step) in steps.withIndex()) {
-                onStep(i + 1, steps.size, step.name)
+                onEvent(Event.Starting(i + 1, steps.size, step.name))
                 val failure: InstallResult? = when (step) {
                     is Step.Install -> if (!installer.batchWillInstall(step.staged)) {
                         InstallResult.Failed(InstallResult.Reason.APPLY, "Folio couldn't write down ${step.name}")
@@ -74,7 +93,11 @@ class PackageBatch(private val installer: PackageInstaller) {
                         else -> { done += Done.Removed(removed); null }
                     }
                 }
-                if (failure != null) return Outcome.RolledBack(step.name, failure, undo(done)).also { installer.batchEnd() }
+                if (failure != null) {
+                    onEvent(Event.Stopped(step.name, failure))
+                    return Outcome.RolledBack(step.name, failure, undo(done, onEvent)).also { installer.batchEnd() }
+                }
+                onEvent(Event.Applied(done.last()))
             }
             return Outcome.Finished(done).also { installer.batchEnd() }
         } finally {
@@ -84,14 +107,18 @@ class PackageBatch(private val installer: PackageInstaller) {
     }
 
     /** Takes [done] back, newest first. Returns the names of any that could not come back as they were. */
-    fun undo(done: List<Done>): List<String> = done.reversed().mapNotNull { step ->
-        val back = runCatching {
-            when (step) {
-                is Done.Installed -> installer.undo(step.result)
-                is Done.Removed -> installer.restoreRemoved(step.removed)
-            }
-        }.getOrDefault(false)
-        step.name.takeUnless { back }
+    fun undo(done: List<Done>, onEvent: (Event) -> Unit = {}): List<String> {
+        if (done.isNotEmpty()) onEvent(Event.PuttingBack)
+        return done.reversed().mapNotNull { step ->
+            val back = runCatching {
+                when (step) {
+                    is Done.Installed -> installer.undo(step.result)
+                    is Done.Removed -> installer.restoreRemoved(step.removed)
+                }
+            }.getOrDefault(false)
+            onEvent(Event.PutBack(step, back))
+            step.name.takeUnless { back }
+        }
     }
 
     fun undo(outcome: Outcome.Finished): List<String> = undo(outcome.done)

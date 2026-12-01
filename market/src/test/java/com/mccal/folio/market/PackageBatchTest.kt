@@ -83,17 +83,26 @@ class PackageBatchTest {
 
     @Test fun `when one step fails, the steps before it come back off and the failure is named`() {
         host.failOn = "target"
-        val steps = mutableListOf<String>()
+        val events = mutableListOf<String>()
         val outcome = batch.run(
             listOf(install(pkg("dev.a.base")), install(pkg("dev.a.target", depends = listOf("dev.a.base")))),
-            onStep = { i, total, name -> steps += "$i of $total $name" },
+            onEvent = { e ->
+                events += when (e) {
+                    is PackageBatch.Event.Starting -> "${e.index} of ${e.total} ${e.name}"
+                    is PackageBatch.Event.Applied -> "on ${e.done.name}"
+                    is PackageBatch.Event.Stopped -> "stopped ${e.name}"
+                    PackageBatch.Event.PuttingBack -> "putting back"
+                    is PackageBatch.Event.PutBack -> "back ${e.done.name} ${e.back}"
+                }
+            },
         )
         val rolled = outcome as PackageBatch.Outcome.RolledBack
         assertEquals("target", rolled.failed)
         assertTrue(rolled.notBack.isEmpty())
         assertTrue(store.installed().isEmpty())
         assertEquals("home", host.state)
-        assertEquals(listOf("1 of 2 base", "2 of 2 target"), steps)
+        // Every line the console shows comes from one of these, in the order it happened.
+        assertEquals(listOf("1 of 2 base", "on base", "2 of 2 target", "stopped target", "putting back", "back base true"), events)
     }
 
     @Test fun `out of order, the installer still refuses a package before its dependency, and the batch rolls back`() {
@@ -140,12 +149,20 @@ class PackageBatchTest {
         assertEquals(false, store.find("dev.a.old")?.enabled)
     }
 
+    @Test fun `a batch that goes through tells each step once, and puts nothing back`() {
+        val events = mutableListOf<PackageBatch.Event>()
+        finished(batch.run(listOf(install(pkg("dev.a.one")), install(pkg("dev.a.two"))), onEvent = { events += it }))
+        assertEquals(2, events.count { it is PackageBatch.Event.Starting })
+        assertEquals(2, events.count { it is PackageBatch.Event.Applied })
+        assertTrue(events.none { it is PackageBatch.Event.PuttingBack || it is PackageBatch.Event.PutBack })
+    }
+
     /** What Android ending the process looks like from inside: the batch stops between steps and never ends. */
     private class Killed : RuntimeException("process ended")
 
     private fun runUntilKilled(steps: List<PackageBatch.Step>, killedAt: Int) {
         try {
-            batch.run(steps, onStep = { i, _, _ -> if (i == killedAt) throw Killed() })
+            batch.run(steps, onEvent = { if (it is PackageBatch.Event.Starting && it.index == killedAt) throw Killed() })
             throw AssertionError("the batch should have been cut short")
         } catch (_: Killed) {
         }
@@ -188,8 +205,8 @@ class PackageBatchTest {
         host.failOn = null
 
         var whileRunning: PackageInstaller.InterruptedBatch? = PackageInstaller.InterruptedBatch(emptyList(), emptyList())
-        finished(batch.run(listOf(install(pkg("dev.a.three")), install(pkg("dev.a.four"))), onStep = { i, _, _ ->
-            if (i == 2) whileRunning = nextStart().recoverInterruptedBatch()
+        finished(batch.run(listOf(install(pkg("dev.a.three")), install(pkg("dev.a.four"))), onEvent = {
+            if (it is PackageBatch.Event.Starting && it.index == 2) whileRunning = nextStart().recoverInterruptedBatch()
         }))
         assertNull("a fold mid-batch must not take back a batch that is still going", whileRunning)
         assertEquals(setOf("dev.a.one", "dev.a.three", "dev.a.four"), store.installed().map { it.id }.toSet())
