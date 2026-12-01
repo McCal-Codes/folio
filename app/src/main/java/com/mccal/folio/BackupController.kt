@@ -76,6 +76,8 @@ class BackupController(
     }
 
     fun restore() {
+        // A restore that Folio was closed in the middle of (killed, or the phone restarted) left its journal behind.
+        if (!restoreRunning && journalFile().isFile) putBackInterruptedRestore()
         val saved = runCatching { store.getString(KEY_OPERATION, null) to store.getString(KEY_URI, null) }.getOrNull()
         operation = saved?.first
         if (operation != null) onExternalResultChanged(true)
@@ -178,63 +180,81 @@ class BackupController(
                 // What the Market had, when this restore will change it, so Undo can put the same packages back.
                 val packagesBefore = if (marketOpen && imported.packages != null)
                     caught("Backup: noting Market packages for Undo") { market.exportPackagesForUndo() }.getOrNull() else null
-                // From here on the phone changes. A restart part way must not open the review again over a half-restored
-                // Home, where a second Restore would note that Home as the one from before.
-                store.edit().remove(KEY_OPERATION).commit()
-                val putLayoutBack = {
-                    changed = caught("Backup: restoring settings with the layout") { model.applyImportedLayout(imported, before, setup?.state) }
-                        .getOrElse {
-                            settingsFailed = true
-                            caught("Backup: restoring the layout alone") { model.applyImportedLayout(imported, before) }.getOrDefault(false)
-                        }
-                }
-                val packages = if (marketOpen) imported.packages else null
-                val restored = caught("Backup: restoring Market packages") { market.restorePackages(packages, activity.getString(R.string.folio_couldn_t_put_this_package_back), putLayoutBack = putLayoutBack) }.getOrElse {
-                    // The Market failing is no reason to lose the layout the user asked for.
-                    if (!changed) putLayoutBack()
-                    null
-                }
-                // Preferences, the wallpaper and sources follow the packages, so a package's own wallpaper doesn't
-                // cover the one the backup was made with.
-                val packagesChanged = packagesBefore.takeIf { restored != null }
-                // Whether a failed restore was taken back off whole; the message only says "left as they were" if so.
-                var rolledBack = true
-                val applied = if (setup == null || stores == null) null
-                // All or nothing: settings that would not go on take the layout and packages that went with them back off.
-                else if (settingsFailed) {
-                    if (!recovering) rolledBack = caught("Backup: taking the restore back off") { putBack(before, null, packagesChanged) }
-                        .getOrNull()?.complete(packagesChanged, changed) == true
-                    null
-                }
-                else caught("Backup: restoring preferences, wallpaper and sources") { applyStores(setup) }.getOrElse {
-                        rolledBack = caught("Backup: putting things back after a failed restore") {
-                            if (recovering) { putStoresBack(stores); true } else putBack(before, stores, packagesChanged).complete(packagesChanged, changed)
-                        }.getOrDefault(false)
-                        null
-                    }
-                if (setup != null && applied == null) {
-                    // Over a damaged layout there is no Home to go back to, so the restored layout stays.
-                    errorMessage = activity.getString(when {
-                        recovering -> R.string.restore_settings_not_put_back
-                        rolledBack -> R.string.restore_settings_failed
-                        else -> R.string.restore_failed_not_put_back
-                    })
+                // What the restore will replace goes to disk first, so if Folio is closed part way, its next start puts the
+                // settings, preferences and wallpaper back. Without that record nothing changes.
+                if (stores != null) caught("Backup: noting what the restore replaces") {
+                    writeJournal(before.takeIf { !recovering }, stores, photoReplaced = setup?.wallpaper == BackgroundChoice.PHOTO && setup?.photo != null)
+                }.onFailure {
+                    // A photo copy written before the failure is someone's picture: it doesn't stay behind.
+                    withContext(Dispatchers.IO) { clearJournal() }
+                    errorMessage = activity.getString(R.string.restore_settings_failed)
                     clearTransaction(clearMessages = false)
                     return@onSuccess
                 }
-                // The packages went on over the restored settings and may have changed some (a theme sets icons and
-                // colors), so the backup's own settings go back on top, as they were when it was made.
-                if (applied != null && restored != null) setup?.let { model.settleRestoredSettings(it.state) }
-                successMessage = restoredMessage(changed, imported.packages, restored, applied, imported.setupFromNewerFolio)
-                // A backup with no settings (a Nova import, or one made before Folio saved them) gets an Undo for its layout
-                // and packages, so every restore can be taken back from its message.
-                lastRestore = when {
-                    recovering -> null
-                    applied != null && stores != null -> RestoreUndo(before, stores, applied.addedSources, packagesChanged)
-                    setup == null && (changed || packagesChanged != null) -> RestoreUndo(before, null, emptyList(), packagesChanged)
-                    else -> null
+                restoreRunning = true
+                try {
+                    // From here on the phone changes. A restart part way must not open the review again over a half-restored
+                    // Home, where a second Restore would note that Home as the one from before.
+                    store.edit().remove(KEY_OPERATION).commit()
+                    val putLayoutBack = {
+                        changed = caught("Backup: restoring settings with the layout") { model.applyImportedLayout(imported, before, setup?.state) }
+                            .getOrElse {
+                                settingsFailed = true
+                                caught("Backup: restoring the layout alone") { model.applyImportedLayout(imported, before) }.getOrDefault(false)
+                            }
+                    }
+                    val packages = if (marketOpen) imported.packages else null
+                    val restored = caught("Backup: restoring Market packages") { market.restorePackages(packages, activity.getString(R.string.folio_couldn_t_put_this_package_back), putLayoutBack = putLayoutBack) }.getOrElse {
+                        // The Market failing is no reason to lose the layout the user asked for.
+                        if (!changed) putLayoutBack()
+                        null
+                    }
+                    // Preferences, the wallpaper and sources follow the packages, so a package's own wallpaper doesn't
+                    // cover the one the backup was made with.
+                    val packagesChanged = packagesBefore.takeIf { restored != null }
+                    // Whether a failed restore was taken back off whole; the message only says "left as they were" if so.
+                    var rolledBack = true
+                    val applied = if (setup == null || stores == null) null
+                    // All or nothing: settings that would not go on take the layout and packages that went with them back off.
+                    else if (settingsFailed) {
+                        if (!recovering) rolledBack = caught("Backup: taking the restore back off") { putBack(before, null, packagesChanged) }
+                            .getOrNull()?.complete(packagesChanged, changed) == true
+                        null
+                    }
+                    else caught("Backup: restoring preferences, wallpaper and sources") { applyStores(setup) }.getOrElse {
+                            rolledBack = caught("Backup: putting things back after a failed restore") {
+                                if (recovering) { putStoresBack(stores); true } else putBack(before, stores, packagesChanged).complete(packagesChanged, changed)
+                            }.getOrDefault(false)
+                            null
+                        }
+                    if (setup != null && applied == null) {
+                        // Over a damaged layout there is no Home to go back to, so the restored layout stays.
+                        errorMessage = activity.getString(when {
+                            recovering -> R.string.restore_settings_not_put_back
+                            rolledBack -> R.string.restore_settings_failed
+                            else -> R.string.restore_failed_not_put_back
+                        })
+                        clearTransaction(clearMessages = false)
+                        return@onSuccess
+                    }
+                    // The packages went on over the restored settings and may have changed some (a theme sets icons and
+                    // colors), so the backup's own settings go back on top, as they were when it was made.
+                    if (applied != null && restored != null) setup?.let { model.settleRestoredSettings(it.state) }
+                    successMessage = restoredMessage(changed, imported.packages, restored, applied, imported.setupFromNewerFolio)
+                    // A backup with no settings (a Nova import, or one made before Folio saved them) gets an Undo for its layout
+                    // and packages, so every restore can be taken back from its message.
+                    lastRestore = when {
+                        recovering -> null
+                        applied != null && stores != null -> RestoreUndo(before, stores, applied.addedSources, packagesChanged)
+                        setup == null && (changed || packagesChanged != null) -> RestoreUndo(before, null, emptyList(), packagesChanged)
+                        else -> null
+                    }
+                    clearTransaction(clearMessages = false)
+                } finally {
+                    // The restore is over: done, or put back here. Either way there is nothing left for a next start to undo.
+                    restoreRunning = false
+                    if (stores != null) withContext(Dispatchers.IO) { clearJournal() }
                 }
-                clearTransaction(clearMessages = false)
             }.onFailure { errorMessage = failureMessage(it, R.string.this_layout_backup_is_no_longer_valid) } }
         }
         return true
@@ -580,7 +600,8 @@ class BackupController(
                 val standInIcon = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
                 val nova = novaLayout(items, state, activity.getString(R.string.new_folder_name), activity.getString(R.string.personal)) { component, label -> AppEntry(component.flattenToString(), label, standInIcon) }
                 org.json.JSONObject(encodeLayoutBackup(nova.state, emptyList(), scope))
-                    .put("importedFrom", org.json.JSONObject().put("app", "nova").put("leftOut", nova.leftOut)).toString(2)
+                    .put("importedFrom", org.json.JSONObject().put("app", "nova").put("leftOut", nova.leftOut)
+                        .put("leftOutNames", org.json.JSONArray(nova.leftOutNames))).toString(2)
                     .also { keepPayload(KEY_PREVIEW, it) }
             } }
             result.rethrowCancellation()
@@ -658,6 +679,54 @@ class BackupController(
      * Folio being closed. It used to sit inside the preferences, which Android reads whole on the main thread; at up
      * to 8 MB (a backup with its photo) that would hold up the start.
      */
+    private fun journalDir() = java.io.File(activity.filesDir, JOURNAL_DIR)
+    private fun journalFile() = java.io.File(journalDir(), JOURNAL_FILE)
+    private fun clearJournal() { journalDir().deleteRecursively() }
+
+    /**
+     * Notes on disk what a restore is about to replace: the allowlisted preferences, the wallpaper, the photo when the
+     * restore will write another one, and [before]'s settings (null over a damaged layout, which has none of its own).
+     * Written whole and then moved into place, so a half-written journal is never read.
+     */
+    private suspend fun writeJournal(before: LauncherState?, stores: Stores, photoReplaced: Boolean) = withContext(Dispatchers.IO) {
+        val dir = journalDir().apply { deleteRecursively(); check(mkdirs()) { "No room for the restore journal" } }
+        if (photoReplaced && stores.photo != null) java.io.File(dir, JOURNAL_PHOTO).writeBytes(stores.photo)
+        val journal = RestoreJournal(stores.prefs, stores.wallpaper, stores.photo != null, stores.photoId, before?.let(::encodeSetupState))
+        val temporary = java.io.File(dir, "$JOURNAL_FILE.tmp")
+        temporary.writeText(encodeRestoreJournal(journal).toString())
+        java.nio.file.Files.move(temporary.toPath(), journalFile().toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    /**
+     * Puts back what a restore that never finished had replaced: preferences, wallpaper and settings. The restored layout
+     * stays (Layout History has the one from before), and so do Market packages, which the Market keeps track of itself.
+     */
+    private fun putBackInterruptedRestore() {
+        restoreRunning = true
+        activity.lifecycleScope.launch { withContext(NonCancellable) {
+            try {
+                val read = withContext(Dispatchers.IO) { runCatching {
+                    val journal = decodeRestoreJournal(org.json.JSONObject(journalFile().readText()))
+                    // A photo the restore didn't replace is still the one in place.
+                    val photo = if (!journal.hadPhoto) null
+                        else java.io.File(journalDir(), JOURNAL_PHOTO).takeIf { it.isFile }?.readBytes() ?: launcherPhotoFile(activity).readBytes()
+                    Stores(journal.prefs, journal.wallpaper, photo, journal.photoId) to journal.settings
+                } }
+                read.rethrowCancellation()
+                model.state.first { !it.loading }
+                caught("Backup: putting back a restore that was stopped") {
+                    val (stores, settings) = read.getOrThrow()
+                    putStoresBack(stores)
+                    settings?.let { model.settleRestoredSettings(it) }
+                }.onSuccess { errorMessage = activity.getString(R.string.restore_interrupted_put_back) }
+                    .onFailure { errorMessage = activity.getString(R.string.restore_interrupted_not_put_back) }
+            } finally {
+                withContext(Dispatchers.IO) { clearJournal() }
+                restoreRunning = false
+            }
+        } }
+    }
+
     private fun payloadFile(key: String) = java.io.File(java.io.File(activity.filesDir, PAYLOAD_DIR).apply { mkdirs() }, "$key.json")
     private fun keepPayload(key: String, text: String) = payloadFile(key).writeText(text)
     private fun payload(key: String): String? = payloadFile(key).takeIf { it.isFile }?.readText()
@@ -684,6 +753,14 @@ class BackupController(
         private const val KEY_PREVIEW = "preview"
         private const val KEY_EXPORT = "export"
         private const val PAYLOAD_DIR = "layout-backup-pending"
+        private const val JOURNAL_DIR = "layout-restore-journal"
+        private const val JOURNAL_FILE = "journal.json"
+        private const val JOURNAL_PHOTO = "photo.jpg"
+        /**
+         * A restore is running in this process. It outlives its activity (a fold or dark mode recreates it), and the
+         * new activity must not take its journal for one left by a restore that was stopped.
+         */
+        @Volatile private var restoreRunning = false
         private const val KEY_URI = "uri"
         private const val OP_EXPORT = "export"
         private const val OP_IMPORT = "import"

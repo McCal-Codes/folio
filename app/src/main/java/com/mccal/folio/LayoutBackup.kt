@@ -55,6 +55,8 @@ data class LayoutImportPreview(
     val fromNova: Boolean = false,
     /** Items the other launcher had that Folio has no place for (shortcuts, items that didn't fit). */
     val leftOutOnImport: Int = 0,
+    /** Names of some of those items (Nova's titles), for the review to list. */
+    val leftOutNamesOnImport: List<String> = emptyList(),
 )
 
 /** The widgets Folio draws itself, which a backup carries by id. A kind missing here is dropped on export and skipped on import. */
@@ -326,6 +328,9 @@ fun decodeLayoutBackup(raw: String, currentApps: List<AppEntry>, currentProfiles
     val imported = root.optJSONObject("importedFrom")
     val fromNova = imported?.optString("app") == "nova"
     val leftOutOnImport = imported?.optInt("leftOut", 0)?.coerceIn(0, 100_000) ?: 0
+    val leftOutNamesOnImport = imported?.optJSONArray("leftOutNames")?.let { names ->
+        (0 until minOf(names.length(), MAX_LEFT_OUT_NAMES)).mapNotNull { names.opt(it) as? String }.mapNotNull(::novaLabel).distinct()
+    }.orEmpty()
     return LayoutImportPreview(layout, missing.toList(), profileIssues.toList(),
         appCount = (slots + leadingSlots).count { it != null && !isReservedFolderId(it) } +
             dock.count { it != null } + folders.sumOf { it.appIds.size },
@@ -333,7 +338,8 @@ fun decodeLayoutBackup(raw: String, currentApps: List<AppEntry>, currentProfiles
         compact = compact, expanded = expanded, portrait = portrait, labels = labels, googleSearch = googleSearch, verticalStatus = verticalStatus,
         packages = packages, appNames = appNames, appIconStyles = appIconStylesFromJson(root.optJSONObject("appIconStyles")),
         iconActions = iconActionsFromJson(root.optJSONObject("iconActions")), skippedWidgets = skippedWidgets,
-        setup = setup, setupFromNewerFolio = setupFromNewerFolio, fromNova = fromNova, leftOutOnImport = leftOutOnImport)
+        setup = setup, setupFromNewerFolio = setupFromNewerFolio, fromNova = fromNova, leftOutOnImport = leftOutOnImport,
+        leftOutNamesOnImport = leftOutNamesOnImport)
 }
 
 internal fun validBackupPlacement(value: WidgetPlacement): Boolean {

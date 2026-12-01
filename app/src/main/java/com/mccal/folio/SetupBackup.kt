@@ -293,6 +293,36 @@ internal fun encodeSetup(
  * Keys that are on no allowlist are dropped here, so a hand-made file cannot slip a Hidden Apps list or a supporter
  * code onto the phone.
  */
+/**
+ * What a restore is about to replace, kept in Folio's own storage only until the restore is over, so that a restore
+ * Folio is closed in the middle of can be put back at the next start. [settings] is an [encodeSetupState] of the Home
+ * from before, or null over a damaged layout; [hadPhoto] says whether a photo was behind Home.
+ */
+internal class RestoreJournal(
+    val prefs: Map<String, Map<String, Any?>>,
+    val wallpaper: String,
+    val hadPhoto: Boolean,
+    val photoId: String?,
+    val settings: JSONObject?,
+)
+
+internal fun encodeRestoreJournal(journal: RestoreJournal): JSONObject = JSONObject()
+    .put("prefs", JSONObject().apply { SetupPrefs.STORES.forEach { store -> put(store, encodeSetupPrefs(store, journal.prefs[store].orEmpty())) } })
+    .put("wallpaper", journal.wallpaper)
+    .put("hadPhoto", journal.hadPhoto)
+    .putOpt("photoId", journal.photoId)
+    .putOpt("settings", journal.settings)
+
+internal fun decodeRestoreJournal(json: JSONObject): RestoreJournal = RestoreJournal(
+    prefs = json.getJSONObject("prefs").let { all ->
+        SetupPrefs.STORES.associateWith { store -> all.optJSONObject(store)?.let { decodeSetupPrefs(store, it) }.orEmpty() }
+    },
+    wallpaper = json.getString("wallpaper"),
+    hadPhoto = json.getBoolean("hadPhoto"),
+    photoId = json.optString("photoId").takeIf { it.isNotEmpty() },
+    settings = json.optJSONObject("settings"),
+)
+
 internal fun decodeSetup(section: JSONObject): SetupSection {
     val version = (section.get("version") as? Number)?.toInt() ?: error("version must be an integer")
     require(version in 1..SETUP_BACKUP_VERSION) { SETUP_NEWER_VERSION }

@@ -127,6 +127,29 @@ class SetupBackupTest {
         assertEquals("art:moon-hills", section.wallpaper)
     }
 
+    @Test fun `a restore's journal reads back what the restore replaced, types and all`() {
+        val prefs = mapOf(
+            SetupPrefs.APPEARANCE to mapOf("mode" to "DARK"),
+            SetupPrefs.FOLIO to mapOf("island_extra_cover" to 12.5f, "fold_motion_ripple" to false),
+            SetupPrefs.LAUNCHER to mapOf(SettingKeys.PRIVATE_WHILE_RECORDING to true),
+        )
+        val before = LauncherState(loading = false, labels = false)
+        val journal = RestoreJournal(prefs, "photo", hadPhoto = true, photoId = "photo-7", settings = encodeSetupState(before))
+        val read = decodeRestoreJournal(JSONObject(encodeRestoreJournal(journal).toString()))
+        assertEquals(prefs, read.prefs.filterValues { it.isNotEmpty() })
+        assertTrue("a store with nothing allowlisted in it is still listed, so its keys go back to their defaults",
+            SetupPrefs.STORES.all { it in read.prefs })
+        assertEquals("photo", read.wallpaper)
+        assertTrue(read.hadPhoto)
+        assertEquals("photo-7", read.photoId)
+        assertEquals(encodeSetupState(before).toString(), read.settings.toString())
+        // Over a damaged layout there are no settings to put back, and no photo.
+        val bare = decodeRestoreJournal(JSONObject(encodeRestoreJournal(RestoreJournal(emptyMap(), "none", false, null, null)).toString()))
+        assertNull(bare.settings)
+        assertNull(bare.photoId)
+        assertFalse(bare.hadPhoto)
+    }
+
     @Test fun `sources travel without keys and only over https`() {
         val raw = encodeSetup(LauncherState(loading = false), emptyMap(), null, null, listOf(SetupSource("https://example.github.io/pkgs/", "Example")))
         assertEquals(listOf(SetupSource("https://example.github.io/pkgs/", "Example")), decodeSetup(JSONObject(raw.toString())).sources)

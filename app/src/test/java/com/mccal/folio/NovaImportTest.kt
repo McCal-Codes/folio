@@ -59,7 +59,7 @@ class NovaImportTest {
     }
 
     @Test fun `pages, folders, the dock and widgets come across`() {
-        val (state, leftOut) = novaLayout(rows, current, "Folder", "Personal", standIn)
+        val (state, leftOut, leftOutNames) = novaLayout(rows, current, "Folder", "Personal", standIn)
         val page0 = state.homeSlots.take(HOME_CELLS)
         val page1 = state.homeSlots.drop(HOME_CELLS).take(HOME_CELLS)
         assertEquals(1, state.folders.size)
@@ -78,6 +78,7 @@ class NovaImportTest {
         assertEquals(GRID_COLUMNS, widget.spanX)
         assertEquals("com.example.weather/com.example.weather.Provider", state.widgetRestores.single().providerComponent)
         assertEquals("the shortcut and the duplicate", 2, leftOut)
+        assertEquals("the review names the shortcut, not the app that is on Home anyway", listOf("Call Mom"), leftOutNames)
         // Apps never cover a widget's cells.
         val covered = widget.coveredIndices()
         assertTrue(covered.none { state.homeSlots.getOrNull(it) != null })
@@ -95,6 +96,13 @@ class NovaImportTest {
         // The review keeps this phone's own look.
         assertEquals(current.compact, preview.compact)
         assertEquals(current.expanded, preview.expanded)
+        // What Import from Nova adds beside the layout: the review names what was left out, cleaned and capped.
+        val named = JSONObject(raw).put("importedFrom", JSONObject().put("app", "nova").put("leftOut", 30)
+            .put("leftOutNames", org.json.JSONArray(listOf("Call Mom", "Call\u202E Mom", 7) + List(40) { "Item $it" }))).toString()
+        val namedPreview = decodeLayoutBackup(named, current.apps, emptyList(), "this-phone")
+        assertEquals(30, namedPreview.leftOutOnImport)
+        assertEquals("Call Mom", namedPreview.leftOutNamesOnImport.first())
+        assertTrue(namedPreview.leftOutNamesOnImport.size <= MAX_LEFT_OUT_NAMES)
     }
 
     @Test fun `a folder of apps this phone doesn't have leaves its cell empty instead of refusing the file`() {
@@ -167,9 +175,10 @@ class NovaImportTest {
             appRow(5, "phone", container = 1), // also in the dock
             appRow(6, "phone", container = -101),
         )
-        val (state, leftOut) = novaLayout(items, current, "Folder", "Personal", standIn)
+        val (state, leftOut, leftOutNames) = novaLayout(items, current, "Folder", "Personal", standIn)
         assertEquals(listOf(notes.id, photos.id), state.folders.single().appIds)
         assertEquals("the broken item and the docked app", 2, leftOut)
+        assertEquals(listOf("Broken"), leftOutNames)
     }
 
     @Test fun `nova's page order wins over its page ids`() {
@@ -201,8 +210,10 @@ class NovaImportTest {
         val db = File(context.cacheDir, "fixture-nova.db").apply { delete() }
         SQLiteDatabase.openOrCreateDatabase(db, null).use { sql ->
             sql.execSQL("CREATE TABLE favorites (_id INTEGER PRIMARY KEY, title TEXT, intent TEXT, container INTEGER, screen INTEGER, " +
-                "cellX INTEGER, cellY INTEGER, spanX INTEGER, spanY INTEGER, itemType INTEGER, appWidgetProvider TEXT)")
+                "cellX INTEGER, cellY INTEGER, spanX INTEGER, spanY INTEGER, itemType INTEGER, appWidgetProvider TEXT, icon BLOB)")
             rows.forEach { row -> sql.insert("favorites", null, ContentValues().apply {
+                // Launcher3's icon column, which the reader never selects.
+                put("icon", ByteArray(4096) { it.toByte() })
                 put("_id", row.id); put("title", row.title); put("intent", row.intent); put("container", row.container); put("screen", row.screen)
                 put("cellX", row.cellX); put("cellY", row.cellY); put("spanX", row.spanX); put("spanY", row.spanY); put("itemType", row.itemType)
                 put("appWidgetProvider", row.widgetProvider)
@@ -243,6 +254,12 @@ class NovaImportTest {
         val zip = File(context.cacheDir, "view.novabackup")
         ZipOutputStream(zip.outputStream()).use { out -> out.putNextEntry(ZipEntry("nova.db")); out.write(db.readBytes()); out.closeEntry() }
         assertThrows(IllegalArgumentException::class.java) { NovaBackupReader.read(context, Uri.fromFile(zip)) }
+    }
+
+    @Test fun `names from the file are shown as one plain line`() {
+        assertEquals("Mail", novaLabel("\u202EMa\nil\u0000 "))
+        assertEquals(null, novaLabel(" \u200B\t"))
+        assertEquals(60, novaLabel("x".repeat(500))?.length)
     }
 
     @Test fun `a file that is not a nova backup is refused`() {

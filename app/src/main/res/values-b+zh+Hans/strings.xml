@@ -2862,6 +2862,8 @@
     <string name="restore_undone_home">你的主屏幕已恢复原样。</string>
     <string name="restore_undone_home_and_packages">你的主屏幕和 Market 软件包已恢复原样。</string>
     <string name="restore_undone_home_stays">恢复后主屏幕有了变化，因此恢复的布局保持不变。</string>
+    <string name="restore_interrupted_put_back">恢复完成前 Folio 已关闭，因此已将你的设置和壁纸恢复原样。恢复的主屏幕保持不变，之前的主屏幕可在布局历史中找到。</string>
+    <string name="restore_interrupted_not_put_back">恢复完成前 Folio 已关闭，且无法将你的设置恢复原样。请检查你的主屏幕和设置。</string>
     <string name="backup_photo_left_out">备份会超过 8 MB，因此未包含主屏幕背后的照片。恢复后请重新选择照片。</string>
     <string name="save_backup_note_everything">保存当前的主屏幕布局、文件夹、小组件、设置、主题和壁纸。</string>
     <string name="save_backup_note_everything_market">保存当前的主屏幕布局、文件夹、小组件、设置、主题、壁纸、Market 源，以及你从 Market 获取的软件包。</string>

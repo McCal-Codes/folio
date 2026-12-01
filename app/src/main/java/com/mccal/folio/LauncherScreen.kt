@@ -2448,7 +2448,9 @@ fun LauncherScreen(
         }
         (launcherActivity.backups.errorMessage ?: launcherActivity.backups.successMessage)?.takeIf { it.length > SHORT_CONFIRMATION ||
             launcherActivity.backups.errorMessage != null || launcherActivity.backups.canUndoRestore }?.let { message ->
-            AlertDialog(onDismissRequest = launcherActivity.backups::clearMessage,
+            // With Undo on it, the message waits for OK or Undo: a stray tap outside or Back would lose Undo with no warning.
+            val undoOffered = launcherActivity.backups.canUndoRestore
+            AlertDialog(onDismissRequest = if (undoOffered) ({}) else launcherActivity.backups::clearMessage, dismissible = !undoOffered,
                 title = { Text(if (launcherActivity.backups.errorMessage != null) stringResource(R.string.layout_backup_problem) else stringResource(R.string.layout_backup)) },
                 // A full restore's message runs to several sentences; on the cover screen with large text it scrolls.
                 text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(message) } },

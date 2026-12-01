@@ -60,6 +60,8 @@ internal fun LayoutRestorePreview(preview: LayoutImportPreview, onRestore: () ->
                     Text(pluralStringResource(R.plurals.packages_replace_what_this_phone_has, preview.packageCount, preview.packageCount))
                 if (preview.fromNova) {
                     if (preview.leftOutOnImport > 0) Text(pluralStringResource(R.plurals.nova_items_left_out, preview.leftOutOnImport, preview.leftOutOnImport))
+                    // The ones with a name in Nova; a duplicate of an app already on Home isn't named.
+                    preview.leftOutNamesOnImport.forEach { Text("• $it") }
                     Text(stringResource(R.string.nova_settings_stay_in_nova), style = MaterialTheme.typography.bodySmall)
                 }
                 Text(stringResource(R.string.nothing_changes_until_you_choose_restore), style = MaterialTheme.typography.bodySmall)

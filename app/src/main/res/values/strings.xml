@@ -2938,6 +2938,8 @@
     <string name="restore_undone_home">Your Home is back as it was.</string>
     <string name="restore_undone_home_and_packages">Your Home and Market packages are back as they were.</string>
     <string name="restore_undone_home_stays">Home changed after the restore, so the restored layout stays.</string>
+    <string name="restore_interrupted_put_back">Folio was closed before a restore finished, so it put your settings and wallpaper back as they were. The restored Home stays, and Layout History has the one from before.</string>
+    <string name="restore_interrupted_not_put_back">Folio was closed before a restore finished and couldn\'t put your settings back as they were. Check your Home and settings.</string>
     <string name="backup_photo_left_out">The photo behind Home was left out because the backup would be over 8 MB. Choose it again after restoring.</string>
     <string name="save_backup_note_everything">Save the current Home layout, folders, widgets, settings, theme and wallpaper.\u0020</string>
     <string name="save_backup_note_everything_market">Save the current Home layout, folders, widgets, settings, theme, wallpaper, Market sources and the packages you got from the Market.\u0020</string>

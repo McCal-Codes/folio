@@ -55,9 +55,11 @@ private const val NOVA_DOCK = -101L
 private const val NOVA_PAGES = 100
 /** What a layout backup holds at most, so the review never refuses a file Folio wrote itself. */
 private const val MAX_NOVA_WIDGETS = 500
+internal const val MAX_LEFT_OUT_NAMES = 20
 
 /** The layout a Nova backup describes, on this phone, and how many of its items had no place in Folio. */
-internal data class NovaLayout(val state: LauncherState, val leftOut: Int)
+/** [leftOutNames]: the names of up to [MAX_LEFT_OUT_NAMES] of the [leftOut] items, for the review to list. */
+internal data class NovaLayout(val state: LauncherState, val leftOut: Int, val leftOutNames: List<String> = emptyList())
 
 /** A saved intent, read the way Android writes it (`#Intent;...;end`, with its values encoded). */
 private fun novaIntent(intent: String?): android.content.Intent? =
@@ -89,6 +91,19 @@ internal fun novaLayout(
     val personalSerial = current.profiles.firstOrNull { it.isPersonal }?.userSerial ?: 0L
     val standIns = linkedMapOf<String, AppEntry>()
     var leftOut = 0
+    val leftOutNames = mutableListOf<String>()
+    /**
+     * Counts [item] as left out, and keeps its name (Nova's title, or a widget's app) for the review to list; not for a
+     * [duplicate], since that app is on Home already and naming it would read as if it were missing.
+     */
+    fun leaveOut(item: NovaItem, duplicate: Boolean = false) {
+        leftOut++
+        if (duplicate || leftOutNames.size >= MAX_LEFT_OUT_NAMES) return
+        val provider = item.widgetProvider?.let(ComponentName::unflattenFromString)?.packageName
+        val name = item.title?.let(::novaLabel)
+            ?: provider?.let { pkg -> current.apps.firstOrNull { it.component.packageName == pkg && !it.isWork }?.label }
+        if (name != null && name !in leftOutNames) leftOutNames += name
+    }
     /** A work app, when Nova saved the item in a profile other than the personal one: that profile here, or else any work profile. */
     fun workApp(item: NovaItem, component: ComponentName?, pkg: String): AppEntry? {
         val serial = item.profileId?.takeIf { it != personalSerial && it != 0L } ?: return null
@@ -117,10 +132,14 @@ internal fun novaLayout(
     val dockFolders = mutableListOf<NovaItem>()
     unique.filter { it.container == NOVA_DOCK }.sortedWith(compareBy({ it.screen }, { it.cellX }, { it.cellY })).forEach { item ->
         when (item.itemType) {
-            NovaItemType.APP -> appFor(item)?.takeIf { it !in dock }?.let { if (dock.size < MAX_DOCK_SLOTS) dock += it else leftOut++ } ?: leftOut++
+            NovaItemType.APP -> when (val id = appFor(item)) {
+                null -> leaveOut(item)
+                in dock -> leaveOut(item, duplicate = true)
+                else -> if (dock.size < MAX_DOCK_SLOTS) dock += id else leaveOut(item)
+            }
             // Folio's dock holds apps only, so a docked folder moves to the first page.
             NovaItemType.FOLDER -> dockFolders += item
-            else -> leftOut++
+            else -> leaveOut(item)
         }
     }
 
@@ -158,23 +177,25 @@ internal fun novaLayout(
         slots[page * HOME_CELLS + row * GRID_COLUMNS + column] = id
         return true
     }
-    fun placeApp(id: String?) {
-        if (id == null || id in used || !placeCell(id)) { leftOut++; return }
+    fun placeApp(id: String?, item: NovaItem) {
+        if (id != null && id in used) { leaveOut(item, duplicate = true); return }
+        if (id == null || !placeCell(id)) { leaveOut(item); return }
         used += id
     }
     fun placeFolder(item: NovaItem) {
         val found = folderChildren[item.id].orEmpty().mapNotNull { child ->
-            if (child.itemType != NovaItemType.APP) { leftOut++; null } else appFor(child) ?: run { leftOut++; null }
+            if (child.itemType != NovaItemType.APP) { leaveOut(child); null } else appFor(child)?.let { child to it } ?: run { leaveOut(child); null }
         }
-        val apps = found.distinct().filter { it !in used && it !in dock }
         // An app already on Home or in the dock stays where it is, and is counted like any other duplicate.
-        leftOut += found.size - apps.size
+        val seen = mutableSetOf<String>()
+        val kept = found.filter { (child, id) -> (id !in used && id !in dock && seen.add(id)).also { if (!it) leaveOut(child, duplicate = true) } }
+        val apps = kept.map { it.second }
         when (apps.size) {
-            0 -> if (found.isEmpty()) leftOut++
-            1 -> placeApp(apps.single())
+            0 -> if (found.isEmpty()) leaveOut(item)
+            1 -> placeApp(apps.single(), kept.single().first)
             else -> {
                 val folder = FolderEntry(newFolderId(), item.title?.trim()?.takeIf { it.isNotBlank() }?.take(60) ?: folderName, apps)
-                if (placeCell(folder.id)) { folders += folder; used += apps } else leftOut++
+                if (placeCell(folder.id)) { folders += folder; used += apps } else leaveOut(item)
             }
         }
     }
@@ -207,10 +228,10 @@ internal fun novaLayout(
     }
     fun placeWidget(item: NovaItem) {
         val provider = item.widgetProvider?.let(ComponentName::unflattenFromString)
-        if (item.itemType != NovaItemType.WIDGET || provider == null || placements.size >= MAX_NOVA_WIDGETS) { leftOut++; return }
+        if (item.itemType != NovaItemType.WIDGET || provider == null || placements.size >= MAX_NOVA_WIDGETS) { leaveOut(item); return }
         val spanX = Math.round(item.spanX.coerceIn(1, novaColumns).toFloat() * GRID_COLUMNS / novaColumns).coerceIn(1, GRID_COLUMNS)
         val full = Math.round(item.spanY.coerceIn(1, novaRows).toFloat() * fullRows / novaRows).coerceIn(1, fullRows)
-        val (column, row, spanY) = claimWidget(spanX, full) ?: run { leftOut++; return }
+        val (column, row, spanY) = claimWidget(spanX, full) ?: run { leaveOut(item); return }
         val slot = placements.size
         placements += WidgetPlacement(slot, NEEDS_BINDING_WIDGET, page, column, row, spanX, spanY)
         val title = current.apps.firstOrNull { it.component.packageName == provider.packageName && !it.isWork }?.label ?: provider.packageName
@@ -220,15 +241,15 @@ internal fun novaLayout(
     val pages = home.groupBy { it.screen }.toSortedMap()
     if (pages.isEmpty() && dockFolders.isNotEmpty()) pages[0] = emptyList()
     pages.entries.forEachIndexed { index, (_, pageItems) ->
-        if (!newPage()) { leftOut += pageItems.size; return@forEachIndexed }
+        if (!newPage()) { pageItems.forEach(::leaveOut); return@forEachIndexed }
         // Widgets first on each page, so the apps fill in around them, then everything in Nova's reading order.
         val ordered = pageItems.sortedWith(compareBy({ it.itemType != NovaItemType.WIDGET && it.itemType != NovaItemType.CUSTOM_WIDGET }, { it.cellY }, { it.cellX }))
         ordered.forEach { item ->
             when (item.itemType) {
-                NovaItemType.APP -> placeApp(appFor(item))
+                NovaItemType.APP -> placeApp(appFor(item), item)
                 NovaItemType.FOLDER -> placeFolder(item)
                 NovaItemType.WIDGET, NovaItemType.CUSTOM_WIDGET -> placeWidget(item)
-                else -> leftOut++
+                else -> leaveOut(item)
             }
         }
         if (index == 0) dockFolders.forEach(::placeFolder)
@@ -246,8 +267,12 @@ internal fun novaLayout(
         // Nova has none of these: what this phone has stays.
         appNames = emptyMap(), appIconStyles = emptyMap(), iconActions = emptyMap(),
     )
-    return NovaLayout(state, leftOut)
+    return NovaLayout(state, leftOut, leftOutNames.toList())
 }
+
+/** A name from a backup file, fit to show as one line of the review: no control or direction characters, at most 60 long. */
+internal fun novaLabel(raw: String): String? =
+    raw.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.trim().takeIf { it.isNotBlank() }?.take(60)
 
 /**
  * Reads the `favorites` table out of a `.novabackup`. Only `nova.db` is copied out of the zip, into Folio's cache, and it
@@ -255,6 +280,9 @@ internal fun novaLayout(
  * the database to a size, so a damaged or hostile file can't fill the phone.
  */
 internal object NovaBackupReader {
+    private val NOVA_COLUMNS = listOf("_id", "title", "intent", "container", "screen", "cellX", "cellY", "spanX", "spanY",
+        "itemType", "appWidgetProvider", "rank", "profileId")
+    private val NOVA_REQUIRED_COLUMNS = listOf("_id", "container", "itemType")
     private const val MAX_ENTRIES = 256
     private const val MAX_DB_BYTES = 32L * 1024 * 1024
     /** Everything inflated on the way to `nova.db`, so a small file can't keep the reader busy unpacking gigabytes. */
@@ -326,9 +354,16 @@ internal object NovaBackupReader {
                 db.rawQuery("SELECT type FROM sqlite_master WHERE name = 'favorites'", null).use { c ->
                     require(c.moveToFirst() && c.getString(0) == "table") { NOT_A_NOVA_BACKUP }
                 }
+                // Only the columns read here, so Launcher3's icon blobs and any column the file computes are never loaded.
+                // The table's own names are only compared against Folio's list; the query is built from that list alone.
+                val names = db.rawQuery("SELECT * FROM favorites LIMIT 0", null).use { it.columnNames.toList() }
+                val present = NOVA_COLUMNS.filter { wanted -> names.any { it.equals(wanted, ignoreCase = true) } }
+                require(present.containsAll(NOVA_REQUIRED_COLUMNS)) { NOT_A_NOVA_BACKUP }
                 val cancel = android.os.CancellationSignal()
                 val timer = java.util.Timer(true).apply { schedule(object : java.util.TimerTask() { override fun run() = cancel.cancel() }, QUERY_LIMIT_MS) }
-                try { db.rawQuery("SELECT * FROM favorites LIMIT ${MAX_ROWS + 1}", null, cancel).use { cursor ->
+                // SQL, not text anyone reads.
+                val query = "SELECT ${present.joinToString { "\"$it\"" }} FROM favorites LIMIT ${MAX_ROWS + 1}" // english-only
+                try { db.rawQuery(query, null, cancel).use { cursor ->
                     require(cursor.count <= MAX_ROWS) { NOT_A_NOVA_BACKUP }
                     fun column(name: String) = cursor.getColumnIndex(name)
                     val id = column("_id"); val title = column("title"); val intent = column("intent"); val container = column("container")
