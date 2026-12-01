@@ -454,10 +454,10 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
                 .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = choose; stateDescription = topicState },
                 verticalAlignment = Alignment.CenterVertically) {
                 // On a card too short for the updated line, old stories are flagged here instead.
-                if (offlineMark) Icon(Icons.Rounded.CloudOff, null, tint = ink.secondary, modifier = Modifier.padding(end = FolioSpace.HAIR.dp).size(14.dp))
-                Text(topicName, color = ink.secondary, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1,
+                if (offlineMark) Icon(Icons.Rounded.CloudOff, null, tint = ink.newsLabel, modifier = Modifier.padding(end = FolioSpace.HAIR.dp).size(14.dp))
+                Text(topicName, color = ink.newsLabel, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
-                Icon(Icons.Rounded.UnfoldMore, null, tint = ink.secondary, modifier = Modifier.padding(start = FolioSpace.HAIR.dp).size(14.dp))
+                Icon(Icons.Rounded.UnfoldMore, null, tint = ink.newsLabel, modifier = Modifier.padding(start = FolioSpace.HAIR.dp).size(14.dp))
             }
             // A short menu: three or four rows, with the section list and the hidden sources one step in, so it opens under the card
             // instead of flipping up over the widget above (the old list was 14 rows).
@@ -649,9 +649,9 @@ private fun NewsFooterLine(footer: NewsFooter, interact: Boolean, onRefresh: () 
         .semantics(mergeDescendants = true) { role = Role.Button; onClick(label = refresh, action = null) },
         verticalAlignment = Alignment.CenterVertically) {
         if (footer.freshness == NewsFreshness.OFFLINE) {
-            Icon(Icons.Rounded.CloudOff, null, tint = ink.secondary, modifier = Modifier.padding(end = FolioSpace.SNUG.dp).size(14.dp))
+            Icon(Icons.Rounded.CloudOff, null, tint = ink.newsLabel, modifier = Modifier.padding(end = FolioSpace.SNUG.dp).size(14.dp))
         }
-        Text(newsFreshnessText(footer), color = ink.secondary, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(newsFreshnessText(footer), color = ink.newsLabel, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -714,9 +714,10 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
             }
         }
         // A larger lead story over compact rows, each set off by a hairline.
+        // The lead is as tall as its own text (or its picture), so a one-line lead leaves no empty band under it; the rows share what is left evenly.
         NewsShape.STACK -> stories.forEachIndexed { index, story ->
             if (index > 0) HorizontalDivider(color = line, thickness = .5.dp)
-            row(story, if (index == 0) NewsLook.STACK_LEAD else NewsLook.ROW, Modifier.fillMaxWidth().weight(if (index == 0) 1.5f else 1f))
+            row(story, if (index == 0) NewsLook.STACK_LEAD else NewsLook.ROW, if (index == 0) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f))
         }
     }
 }
@@ -783,11 +784,13 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
     // On a card that is live, holding a story opens its menu; elsewhere the hold stays the widget's own (Home picks it up, Today View edits).
     val tap = if (menu != null) Modifier.holdClaim().combinedClickable(onLongClickLabel = stringResource(R.string.news_story_options),
         onLongClick = { onMenuOpen(true) }, onClick = onClick) else Modifier.widgetTap(onClick)
+    // A row given no height to fill (the stack's lead) is as tall as its text or picture; every other row fills the box it is given.
+    val wraps = look == NewsLook.STACK_LEAD
     Box(modifier) {
-        Row(Modifier.fillMaxSize().then(tap).semantics(mergeDescendants = true) {
+        Row((if (wraps) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).then(tap).semantics(mergeDescendants = true) {
             role = Role.Button; onClick(label = open, action = null); if (read) stateDescription = readLabel
         }.padding(vertical = FolioSpace.TINY.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = if (look.top) Arrangement.Top else Arrangement.Center) {
+            Column(Modifier.weight(1f).then(if (wraps) Modifier else Modifier.fillMaxHeight()), verticalArrangement = if (look.top) Arrangement.Top else Arrangement.Center) {
                 // The outlet leads in semibold and the time follows lighter, as in iOS's news widgets; the title sits under them.
                 if (story.outlet.isNotBlank() || time.isNotEmpty()) Row {
                     if (story.outlet.isNotBlank()) Text(story.outlet, color = ink.secondary, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.SemiBold,
@@ -802,7 +805,7 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
             // The picture sits at the end, square and no taller than the row. It is a decoration, so a screen reader reads the story as before.
             if (picture != null && look.picture != null) {
                 Spacer(Modifier.width(FolioSpace.MEDIUM.dp))
-                NewsThumb(picture, Modifier.fillMaxHeight().heightIn(max = look.picture.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
+                NewsThumb(picture, if (wraps) Modifier.size(look.picture.dp) else Modifier.fillMaxHeight().heightIn(max = look.picture.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
             }
         }
         if (menu != null) FolioMenuPopup(menuOpen, onDismiss = { onMenuOpen(false) }, tag = "news-story") {

@@ -304,6 +304,19 @@ class DiscoverWidgetTest {
 
     private fun waitForText(text: String) = compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
+    @Test fun `in a tall card a one-line lead is only as tall as its text, so no empty band sits under it, and the rows share the rest evenly`() {
+        savedAt(now - 60_000L, "Outlet", "Lead", "Second story", "Third story")
+        showSized(330, 380)
+        compose.waitForIdle()
+        fun box(title: String) = compose.onNodeWithText(title, substring = true).fetchSemanticsNode().boundsInRoot
+        val lead = box("Lead")
+        val second = box("Second story")
+        val third = box("Third story")
+        assertTrue("the lead (${lead.height}) is no taller than a row (${second.height})", lead.height <= second.height)
+        assertEquals("the rows share the rest equally", second.height, third.height, 1f)
+        assertEquals("the lead sits directly above the first row", lead.bottom, second.top - 1f, 2f)
+    }
+
     @Test fun `the menu is short, with a topic row, a style switch and the updated line, and the section list one step in`() {
         savedAt(now - 5 * 60_000L, "Outlet", "First story")
         show(opensApp = true, opener = DiscoverOpener())
