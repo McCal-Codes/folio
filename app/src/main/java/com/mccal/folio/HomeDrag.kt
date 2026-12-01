@@ -183,6 +183,15 @@ private suspend fun AwaitPointerEventScope.awaitWidgetLongPressOrCancellation(
     return current.takeUnless { canceled }
 }
 
+/**
+ * A widget part that has its own hold (a Discover story's menu) claims the touch that starts on it, by that touch's down time, so Home
+ * does not also pick the widget up or open the widget's options at the same moment. A claim names one touch only, so it can never
+ * outlive it. Everything runs on the main thread.
+ */
+internal object HomeHoldClaim {
+    var downTime: Long = -1L
+}
+
 /** The root owns the pointer so paging cannot dispose the active gesture. */
 @Composable
 internal fun Modifier.homeDragInput(
@@ -212,6 +221,7 @@ internal fun Modifier.homeDragInput(
             } else {
                 awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
             }
+            if (HomeHoldClaim.downTime == down.uptimeMillis) return@awaitEachGesture
             drag.source = region
             drag.pointer = point
             drag.origin = point
