@@ -1302,18 +1302,31 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
     }
 }
 
+/** Whether a Settings title bar's back link shows its parent's name: only when the name ([label]) fits whole beside the chevron ([chrome]) in [room]. */
+internal fun backLabelFits(label: Int, chrome: Int, room: Int): Boolean = label + chrome <= room
+
 @Composable private fun SettingsNavBar(backLabel: String?, onBack: () -> Unit, onClose: () -> Unit, leading: (@Composable () -> Unit)? = null) {
     // iOS navigation bar: the sidebar button and "‹ Back" on the left, Done on the right. Back gives way to Done (it
-    // shortens with an ellipsis), so at a large font size the two never touch or overlap.
+    // drops to its chevron), so at a large font size the two never touch or overlap.
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             leading?.invoke()
-            if (backLabel != null) Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(FolioRadius.CONTROL.dp))
-                .clickable(onClick = onBack).padding(vertical = FolioSpace.SMALL.dp, horizontal = FolioSpace.HAIR.dp).testTag("customization-back"),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.ChevronLeft, null, tint = LocalAccent.current.ink, modifier = Modifier.mirroredForRtl().size(28.dp))
-                Text(backLabel, color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            // Done keeps its size and the back link takes the rest. A parent's name that does not fit there whole is
+            // left out rather than cut ("Search & App Libra…"): the chevron alone stays, and says the name to TalkBack.
+            if (backLabel != null) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = FolioType.BODY.sp)
+                val labelPx = remember(backLabel, measurer, style) { measurer.measure(backLabel, style, maxLines = 1, softWrap = false).size.width }
+                val chromePx = with(LocalDensity.current) { (28.dp + (FolioSpace.HAIR * 2).dp).roundToPx() }
+                val showName = backLabelFits(labelPx, chromePx, constraints.maxWidth)
+                val back = stringResource(R.string.back)
+                Row(Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp))
+                    .clickable(onClick = onBack).padding(vertical = FolioSpace.SMALL.dp, horizontal = FolioSpace.HAIR.dp).testTag("customization-back")
+                    .then(if (showName) Modifier else Modifier.semantics { contentDescription = "$back, $backLabel" }), // english-only: joins two strings
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.ChevronLeft, null, tint = LocalAccent.current.ink, modifier = Modifier.mirroredForRtl().size(28.dp))
+                    if (showName) Text(backLabel, color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, maxLines = 1)
+                }
             }
         }
         Text(stringResource(R.string.done), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,

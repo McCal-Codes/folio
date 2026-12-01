@@ -121,8 +121,11 @@ fun DuoTheme(dark: Boolean = false, accent: AccentChoice = DuoAppearanceRuntime.
     val palette = if (dark) DarkDuoPalette else LightDuoPalette
     // Every Folio surface reads its accent from here, so Settings › Accent reaches Home, the sheets and the Market
     // in one place rather than each screen naming a color.
+    // Each text's direction follows its own content (TextDirections.kt), set here once for every screen and sheet.
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val typography = remember(layoutDirection) { Typography().followingContent(layoutDirection) }
     CompositionLocalProvider(LocalDuoPalette provides palette, LocalAccent provides FolioAccents.of(accent)) {
-        MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF9BC5D7), onPrimary = Color(0xFF12303D),
+        MaterialTheme(typography = typography, colorScheme = if (dark) darkColorScheme(primary = Color(0xFF9BC5D7), onPrimary = Color(0xFF12303D),
             surface = Color(0xFF17272E), onSurface = palette.ink, secondary = Color(0xFFD1BE98),
             secondaryContainer = Color(0xFF314852), onSecondaryContainer = palette.ink)
         else lightColorScheme(primary = Color(0xFF30596D), onPrimary = Color.White,
@@ -1510,7 +1513,7 @@ fun LauncherScreen(
                                                     if (homeEdit.active || focusLock?.mode != null) openPageOverview() else homeEdit.start()
                                                 })
                                             .testTag("home-page-counter"), contentAlignment = Alignment.Center) {
-                                            Text("${minOf(pager.currentPage + 1, homePages)} / $homePages", color = dotInk.primary, fontSize = FolioType.GROUP_LABEL.sp)
+                                            Text(pageOfPages(minOf(pager.currentPage + 1, homePages), homePages), color = dotInk.primary, fontSize = FolioType.GROUP_LABEL.sp)
                                         }
                                     }
                                     }

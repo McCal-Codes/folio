@@ -118,7 +118,9 @@ internal fun HomeEditMenu(anchor: androidx.compose.ui.unit.IntRect?, onDismiss: 
     androidx.compose.ui.window.Popup(popupPositionProvider = position, onDismissRequest = close,
         properties = androidx.compose.ui.window.PopupProperties(focusable = !exit.leaving)) {
         RequestFastFrames(appear.isRunning)
-        Column(Modifier.width(250.dp)
+        // As wide as its longest label needs (Wallpaper & Appearance on the Fold), between 250 dp and the window less its margins.
+        val windowW = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
+        Column(Modifier.menuWidth(250.dp, windowW, 12.dp)
             .graphicsLayer {
                 val g = appear.value; alpha = g.coerceIn(0f, 1f)
                 if (!reduceMotion) { scaleX = .7f + .3f * g; scaleY = scaleX }
