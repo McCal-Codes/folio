@@ -275,9 +275,12 @@ class LauncherBackgroundController(
         pendingTweaks = artTweaks(activity, id)
         pendingArtBitmap = null
         val wanted = pendingArt
+        // These two decode with the colors saved before this tap. If a slider has moved by the time one arrives, it is stale and would
+        // paint over the newer picture the sliders made, so it is let go.
+        val startTweaks = pendingTweaks
         activity.lifecycleScope.launch {
             val bitmap = withContext(Dispatchers.IO) { backgroundThumbnail(activity.applicationContext, id) }
-            if (pendingArt == wanted) pendingArtBitmap = bitmap
+            if (pendingArt == wanted && pendingTweaks == startTweaks) pendingArtBitmap = bitmap
         }
         dropPreviewBitmap()
         if (FeatureGate.WALLPAPER_PREVIEW.isOpen(activity)) {
@@ -285,7 +288,7 @@ class LauncherBackgroundController(
             activity.lifecycleScope.launch {
                 val big = withContext(Dispatchers.IO) { backgroundPreviewBitmap(activity.applicationContext, id, metrics.widthPixels, metrics.heightPixels) }
                 // A newer tap, Cancel or Set while this decoded: the picture is nobody's, so it is let go.
-                if (pendingArt == wanted) { dropPreviewBitmap(); pendingArtPreviewBitmap = big } else big?.recycle()
+                if (pendingArt == wanted && pendingTweaks == startTweaks) { dropPreviewBitmap(); pendingArtPreviewBitmap = big } else big?.recycle()
             }
         }
     }
@@ -297,6 +300,7 @@ class LauncherBackgroundController(
         setArtTweaks(activity, art.id, pendingTweaks)
         setBackgroundChoice(activity, art)
         Diagnostics.backgroundSet(art)
+        pendingTweaks = WallpaperTweaks.NONE
         // Drop the decoded picture rather than decoding the new one here: whatever draws next asks for it, on its
         // own thread, through the one loader.
         LauncherBackgroundCache.changed(null)

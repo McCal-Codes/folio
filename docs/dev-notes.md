@@ -17,3 +17,4 @@ Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Set
 - Reduce Motion: turn it on in Settings. The Photos widget should switch photos with no fade and show no play button, and the widget menu should fade in and out without growing.
 - Large text: set the phone's font size to the largest. Check the widget menu, its Size and More levels, and Photos options for clipping: labels should wrap and the menu should scroll, with Remove Widget still in view.
 - Tips: open Settings > General > Tips. Each new feature should have a row, newest version first.
+- Wallpaper preview on the inner screen: Settings > Wallpaper & Appearance, tap Moon Hills. Home should show the same two pages as the real Home (empty or Today pane left, page 1 right; then go to page 3 and check it shows page 2 and page 3), and with Customize open, dragging sliders should keep the clock and labels readable on the picture.
