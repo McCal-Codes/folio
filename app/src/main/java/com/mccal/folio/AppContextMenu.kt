@@ -174,6 +174,12 @@ internal fun AppContextMenu(
 
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
+        // No dim of Android's own, set before the window's first frame. Set a frame later (in the effect below) the system's dim had
+        // already begun, so Home dimmed 4 to 8 frames before the menu, its own dim and the blur arrived (a Fold at 120 Hz).
+        androidx.compose.runtime.DisposableEffect(view) {
+            (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
+            onDispose { }
+        }
         LaunchedEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.let { w ->
                 w.setDimAmount(0f)
