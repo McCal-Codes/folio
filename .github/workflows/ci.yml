@@ -37,6 +37,11 @@ jobs:
       # document cannot go on promising a list the app no longer matches (docs/standards/site.md, WEB-3).
       - name: PERMISSIONS.md lists exactly the permissions the manifest declares
         run: python3 tools/check-permissions.py
+      # PRIVACY.md promises which servers Folio contacts (PRV-9). This reads the URLs in the app and the Market module and
+      # fails unless the page names each one, and has no row for a host the code has dropped. Its tests run in the
+      # Tool tests step below, which picks up every tools/test_*.py.
+      - name: PRIVACY.md names exactly the servers Folio's code contacts
+        run: python3 tools/check-network-hosts.py
       # Folio's own packages are the SDK's worked examples, so they have to pass the validator authors are told to
       # run. The Kotlin parser and the published schemas are separate lists, and this is what keeps them agreeing.
       - name: Folio's own packages pass the SDK validator

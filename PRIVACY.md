@@ -45,6 +45,42 @@ Android controls widget-binding approval and Home-app selection. Providers can r
 
 Discover and Google search use the installed Google app. Apps, search results, articles, and widgets may use their providers' network services and accounts. Those apps' policies and settings apply; Folio does not proxy their traffic or collect their content.
 
+## Every server, in one place
+
+This is the whole list. `tools/check-network-hosts.py` runs in CI and fails unless the first table names every server Folio's own code contacts, and every row still matches the code, so this page cannot drift from the app. Every request carries `User-Agent: Folio` and no cookies, account or id, so a server learns what any web server learns: that some copy of Folio asked for a file, and from which network address.
+
+### Servers Folio contacts
+
+| Host | What for | When | What it can see |
+|---|---|---|---|
+| `api.github.com` | Software Update: the newest release (or the recent list, for Beta Updates), and the release tags for the Beta Updates preview | About once a day (Automatic Updates: Automatic or Notify Me), when you open Software Update or tap Check for Updates, and each time you open Beta Updates without a supporter code. Manual checks only when you open the page or tap the button | A plain request for public data. Nothing about you or your phone |
+| `raw.githubusercontent.com` | The Roadmap file, the Supporters list file, and the newest beta's public release notes for the Beta Updates preview | When you open Settings › Roadmap or the Supporters list (each at most every six hours), and each time you open Beta Updates without a supporter code | A plain request for a public file. Nothing about you or your phone |
+| `folio-supporter-codes.mccal.workers.dev` | Folio's supporter worker: supporters' beta releases and downloads, and Renew automatically | Only with Beta Updates on, when Software Update checks; and only if you turn on Renew automatically, at most once a day in the last week of your code or after it ends | Your supporter code, in an `Authorization: Bearer` header, so the worker can check it. Nothing else; see Supporter codes below for what the worker keeps |
+| `mccal-codes.github.io` | Folio's supporter Market source (`/folio-keyd/`), added when you redeem your first code, and Folio Community Tweaks (`/folio-tweaks/`), only if you add it | Like any Market source: only once it is added, at most five requests per refresh and no more often than every six hours; background refreshing stays off until you turn it on | Static files requested with `If-None-Match`. Nothing identifies you |
+
+Not on this list because only you choose them: Market sources you add, and the addresses their packages name (pictures only ever come from the source's own host); Folio contacts a source only once you add it. The release download address comes from GitHub's own answer, and a widget's network use is its provider's. The checker prints these code paths on every run so a reviewer can see them.
+
+### Links Folio opens in your browser
+
+Folio hands these to your browser or another app when you tap them. Your browser contacts the site, not Folio, and that site's own policy applies.
+
+| Host | Where it comes from |
+|---|---|
+| `github.com` | Report a Bug, Suggest a Feature, Help Translate, Known Issues and a Market package's issue link open GitHub's pages. Wallpaper credits also record GitHub addresses; Folio does not fetch them |
+| `ko-fi.com` | The Ko-fi row on the Supporter page, and the supporter reminder notification |
+| `f-droid.org` | A Market app that is published on F-Droid opens its F-Droid page |
+| `www.google.com`, `noai.duckduckgo.com`, `www.bing.com`, `search.brave.com`, `www.ecosia.org`, `www.startpage.com`, `www.qwant.com`, `kagi.com` | The search engine you pick for Spotlight's web search, when you search the web. The text you searched for is in the address your browser opens |
+| `chatgpt.com`, `claude.ai`, `www.perplexity.ai` | Ask ChatGPT, Ask Claude and Perplexity in Spotlight, when you tap one. The text you typed is in the address your browser opens |
+| `unsplash.com`, `www.loc.gov`, `natlib.govt.nz` | The place a bundled wallpaper came from, recorded with its credit. Folio does not fetch them |
+
+### Folio Dev builds only
+
+Folio Dev, the build for people who write Market sources, can also read a source served from the phone itself. It never leaves the phone.
+
+| Host | What for |
+|---|---|
+| `localhost`, `127.0.0.1` | A Market source served from this phone over `adb reverse`, in plain HTTP |
+
 ## Export, reports, and removal
 
 A layout export is created only when you choose Save in Backup and select a destination. It can reveal installed apps, folder names, profile metadata, and layout preferences. Photos are excluded. Review it before sharing.
@@ -53,7 +89,7 @@ A layout export is created only when you choose Save in Backup and select a dest
 
 **Supporter codes.** A code is checked on the phone when you redeem it; nothing is sent. If the code includes betas, Beta Updates turns on, and Software Update then also asks Folio's own supporter worker, `folio-supporter-codes.mccal.workers.dev` (on Cloudflare), for beta releases and their downloads. It sends your code as an `Authorization: Bearer` header, so the worker can check it before reading the private beta releases; the download itself then comes from GitHub without the code. Turn Beta Updates off and the worker is never asked. If you support through a Ko-fi membership you can turn on Renew automatically (Settings › Supporter; it is off until you do, and removing your code turns it off). Then, at most once a day, in the last week of your code or after it ends, Folio asks the worker for the code your newest monthly payment earned, so you do not have to open the email; it sends the code Folio already holds and nothing else. To make that possible, the worker keeps a one-way keyed hash of the email address Ko-fi sends with each membership payment, next to the code it handed out. It is not your address and cannot be turned back into one without a secret that only the worker has; the address itself is used to send the email and is not kept. One-off tips and shop orders keep no such hash. Redeeming your first code also adds Folio's supporter Market source, `mccal-codes.github.io/folio-keyd`, by itself; it is read like any source you add, and removing the code removes it.
 
-Opening Settings › Roadmap fetches Folio's roadmap file from GitHub (raw.githubusercontent.com) at most every six hours, and opening the Supporters list fetches its file the same way; each is a plain request for a public file and sends nothing about you beyond what any web request does. There is no automatic diagnostic upload. Folio keeps a few local problem reports (crashes, freezes, being closed by Android, or the phone restarting while Folio was on screen) with your phone model, screen settings and the last few Folio events, such as "Home shown" or "Control Center open"; no notification content, messages or app lists. Report a Bug › Copy Diagnostics and Advanced › Share Diagnostics also include Folio's own recent log lines; you see and choose where they go. Settings › Help › Report a Bug opens GitHub's bug form in your browser with the Folio version, phone model and Android version in the link; nothing is sent unless you submit the form, and GitHub's privacy policy applies to what you post there. Screenshots and logs you manually attach to issues may contain personal information, widget content, account names, or work data. Review them first.
+Opening Settings › Roadmap fetches Folio's roadmap file from GitHub (raw.githubusercontent.com) at most every six hours, and opening the Supporters list fetches its file the same way; each is a plain request for a public file and sends nothing about you beyond what any web request does. Opening Settings › Software Update › Beta Updates without a supporter code shows what the newest beta adds: it reads GitHub's list of release tags (api.github.com) and that beta's public release notes (raw.githubusercontent.com), each time you open the page, and sends no code, because there is none. There is no automatic diagnostic upload. Folio keeps a few local problem reports (crashes, freezes, being closed by Android, or the phone restarting while Folio was on screen) with your phone model, screen settings and the last few Folio events, such as "Home shown" or "Control Center open"; no notification content, messages or app lists. Report a Bug › Copy Diagnostics and Advanced › Share Diagnostics also include Folio's own recent log lines; you see and choose where they go. Settings › Help › Report a Bug opens GitHub's bug form in your browser with the Folio version, phone model and Android version in the link; nothing is sent unless you submit the form, and GitHub's privacy policy applies to what you post there. Screenshots and logs you manually attach to issues may contain personal information, widget content, account names, or work data. Review them first.
 
 Uninstalling or clearing storage removes Folio's local settings, photos, and widget bindings. Exported files remain where you saved them. Android and device vendors may provide their own diagnostics independently of Folio.
 
