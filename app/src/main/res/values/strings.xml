@@ -1083,7 +1083,7 @@
     <string name="market_guide_sources_title">Where packages come from</string>
     <string name="market_guide_sources_lead">Packages come from sources. Folio\'s own is built in, and you can add others by their address.</string>
     <string name="market_guide_checked_title">Checked before anything installs</string>
-    <string name="market_guide_checked_body">Each source signs its list. Folio checks that signature, then the package\'s size and checksum. If anything doesn\'t match, nothing changes.</string>
+    <string name="market_guide_checked_body">Folio\'s own packages come with the app. Every other source signs its list, and Folio checks that signature, then each download\'s size and checksum. If anything doesn\'t match, nothing changes.</string>
     <string name="market_guide_trust_title">You choose who to trust</string>
     <string name="market_guide_trust_body">A new source shows its key before you trust it. If that key ever changes, Folio stops and asks you again.</string>
     <string name="market_guide_others_title">Other people\'s sources</string>
@@ -1093,7 +1093,7 @@
     <string name="market_guide_updates_body">Newer versions show up in Installed. Folio can check once a day, and updates for you only if you turn that on.</string>
     <string name="market_guide_needs_title">Packages that need others</string>
     <string name="market_guide_needs_body">If a package needs another one first, the Market names it before anything installs.</string>
-    <string name="market_guide_undo_body">Every change comes with Undo, and Remove takes a package off. If Folio crashes right after a change, that package starts turned off.</string>
+    <string name="market_guide_undo_body">Getting or updating a tweak, theme or wallpaper comes with Undo, and Remove takes a package off. If Folio crashes twice within a minute of a change, that package starts turned off.</string>
     <string name="market_guide_ios_title">Coming from iOS?</string>
     <string name="market_guide_ios_lead">If you\'ve used Sileo on a jailbroken iPhone, you already know how this works.</string>
     <string name="market_guide_the_market">The Market</string>

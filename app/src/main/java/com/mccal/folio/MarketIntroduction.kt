@@ -79,9 +79,11 @@ private class GuideCard(@StringRes val title: Int, @StringRes val lead: Int?, va
 
 /**
  * The four cards, in the words McCal approved in the Mockup Lab's `market-guide` scene (24 Nov 2026). Every sentence
- * says something the Market already does: signed lists and checksums (RepoClient), a changed key stops and asks
- * (RefreshResult.NeedsTrust), Android asks before an app installs (MarketApkInstall), a package that needs another is
- * named first (CompatCheck.Needs), and a crash right after a change starts that package off (PackageSafeMode).
+ * says something the Market already does: signed lists from every source but the built-in one, and checksums on each
+ * download (RepoClient), a changed key stops and asks (RefreshResult.NeedsTrust), Android asks before an app installs
+ * (MarketApkInstall), a package that needs another is named first (CompatCheck.Needs), Undo after getting or updating a
+ * Folio package but not after Remove or an app install (MarketScreen's announce and remove), and two crashes within a
+ * minute of a change start that package off (PackageSafeMode.noteCrash).
  */
 private val GUIDE_CARDS = listOf(
     GuideCard(R.string.market_guide_what_title, R.string.market_guide_what_lead, listOf(

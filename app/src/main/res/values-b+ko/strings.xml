@@ -1084,7 +1084,7 @@
     <string name="market_guide_sources_title">패키지의 출처</string>
     <string name="market_guide_sources_lead">패키지는 소스에서 옵니다. Folio의 소스는 기본으로 들어 있고, 다른 소스는 주소로 추가할 수 있습니다.</string>
     <string name="market_guide_checked_title">설치 전에 확인</string>
-    <string name="market_guide_checked_body">각 소스는 목록에 서명합니다. Folio는 그 서명을 확인한 뒤 패키지의 크기와 체크섬을 확인합니다. 하나라도 맞지 않으면 아무것도 바뀌지 않습니다.</string>
+    <string name="market_guide_checked_body">Folio의 패키지는 앱에 들어 있습니다. 다른 소스는 모두 목록에 서명하며, Folio는 그 서명을 확인한 뒤 내려받은 파일의 크기와 체크섬을 확인합니다. 하나라도 맞지 않으면 아무것도 바뀌지 않습니다.</string>
     <string name="market_guide_trust_title">신뢰할 대상은 직접 선택</string>
     <string name="market_guide_trust_body">새 소스는 신뢰하기 전에 키를 보여 줍니다. 그 키가 바뀌면 Folio는 멈추고 다시 물어봅니다.</string>
     <string name="market_guide_others_title">다른 사람의 소스</string>
@@ -1094,7 +1094,7 @@
     <string name="market_guide_updates_body">새 버전은 설치됨에 표시됩니다. Folio는 하루에 한 번 확인할 수 있으며, 직접 켠 경우에만 대신 업데이트합니다.</string>
     <string name="market_guide_needs_title">다른 패키지가 필요한 패키지</string>
     <string name="market_guide_needs_body">패키지에 다른 패키지가 먼저 필요하면 Market이 설치 전에 알려 줍니다.</string>
-    <string name="market_guide_undo_body">모든 변경에는 실행 취소가 있고, 제거로 패키지를 뺄 수 있습니다. 변경 직후 Folio가 멈추면 그 패키지는 꺼진 상태로 시작합니다.</string>
+    <string name="market_guide_undo_body">트윅, 테마, 배경화면을 받거나 업데이트하면 실행 취소할 수 있고, 제거로 패키지를 뺄 수 있습니다. 변경 후 1분 안에 Folio가 두 번 멈추면 그 패키지는 꺼진 상태로 시작합니다.</string>
     <string name="market_guide_ios_title">iOS에서 오셨나요?</string>
     <string name="market_guide_ios_lead">탈옥한 iPhone에서 Sileo를 써 봤다면 이미 사용법을 알고 있습니다.</string>
     <string name="market_guide_the_market">Market</string>

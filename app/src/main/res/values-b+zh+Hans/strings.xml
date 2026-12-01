@@ -1079,7 +1079,7 @@
     <string name="market_guide_sources_title">软件包从哪里来</string>
     <string name="market_guide_sources_lead">软件包来自源。Folio 自己的源已内置，其他源可以通过地址添加。</string>
     <string name="market_guide_checked_title">安装前先核对</string>
-    <string name="market_guide_checked_body">每个源都会为其列表签名。Folio 先核对签名，再核对软件包的大小和校验和。只要有一项不符，就不会做任何更改。</string>
+    <string name="market_guide_checked_body">Folio 自己的软件包随应用提供。其他每个源都会为其列表签名，Folio 先核对签名，再核对下载文件的大小和校验和。只要有一项不符，就不会做任何更改。</string>
     <string name="market_guide_trust_title">信任谁由你决定</string>
     <string name="market_guide_trust_body">新源在你信任之前会显示它的密钥。如果密钥发生变化，Folio 会停下来再次询问你。</string>
     <string name="market_guide_others_title">他人的源</string>
@@ -1089,7 +1089,7 @@
     <string name="market_guide_updates_body">新版本会显示在“已安装”中。Folio 可以每天检查一次，只有在你开启后才会替你更新。</string>
     <string name="market_guide_needs_title">依赖其他软件包的软件包</string>
     <string name="market_guide_needs_body">如果某个软件包需要先安装另一个，Market 会在安装前写明。</string>
-    <string name="market_guide_undo_body">每次更改都可以撤销，“移除”可以卸下软件包。如果 Folio 在更改后立即崩溃，该软件包会以关闭状态启动。</string>
+    <string name="market_guide_undo_body">获取或更新插件、主题和壁纸后都可以撤销，“移除”可以卸下软件包。如果 Folio 在更改后一分钟内崩溃两次，该软件包会以关闭状态启动。</string>
     <string name="market_guide_ios_title">从 iOS 过来？</string>
     <string name="market_guide_ios_lead">如果你在越狱的 iPhone 上用过 Sileo，你已经知道这是怎么回事了。</string>
     <string name="market_guide_the_market">Market</string>
