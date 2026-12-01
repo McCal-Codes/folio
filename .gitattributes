@@ -3,7 +3,7 @@
 #
 # Why: a tool that rewrites a whole Kotlin file with CRLF turns a 117-line change into an 11,850-line diff. With the
 # rules below, git stores every text file with LF and checks it out with LF on every OS, so that cannot reach the
-# repository. tools/check-release-rules.sh fails a pull request that stores a text file with CRLF anyway (REL-16).
+# repository. tools/check-release-rules.sh fails a pull request that stores a text file with CRLF anyway (REL-37).
 
 # Everything git sees as text is LF in the repository and in the working tree. Git still tells text from binary by
 # looking inside the file; the lists below say it outright for the types this repository has.
