@@ -382,6 +382,11 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
                                 // Picking a mode fetches nothing by itself; this asks for the pictures now, and Text only forgets them at once.
                                 if (mode != NewsPictureMode.TEXT_ONLY) scope.launch { DiscoverNews.refresh(context, force = true) }
                             },
+                            onSource = { source ->
+                                DiscoverNews.setSource(context, source)
+                                // Picking a source fetches its feed once (a fresh saved one is shown as it is).
+                                scope.launch { DiscoverNews.refresh(context) }
+                            },
                             onPicturesWifi = { wifiOnly ->
                                 DiscoverNews.setPicturesWifiOnly(context, wifiOnly)
                                 if (!wifiOnly && news.pictures) scope.launch { DiscoverNews.refresh(context, force = true) }
@@ -400,12 +405,13 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
     }
 }
 
-private enum class NewsMenuPage { MAIN, TOPICS, SOURCES, PICTURES }
+private enum class NewsMenuPage { MAIN, TOPICS, SOURCES, PICTURES, FEED }
 
 @Composable
 private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardState, interact: Boolean, compact: Boolean, offlineMark: Boolean,
     onOpen: () -> Unit, onTopic: (NewsTopic) -> Unit, onStyle: (NewsStyle) -> Unit, onRefresh: () -> Unit,
-    onUnhide: (String) -> Unit, onUnhideAll: () -> Unit, onPictures: (NewsPictureMode) -> Unit, onPicturesWifi: (Boolean) -> Unit) {
+    onUnhide: (String) -> Unit, onUnhideAll: () -> Unit, onPictures: (NewsPictureMode) -> Unit, onPicturesWifi: (Boolean) -> Unit,
+    onSource: (NewsSource) -> Unit) {
     val ink = LocalHomeInk.current
     var menu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(NewsMenuPage.MAIN) }
@@ -455,6 +461,8 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
                 when (shownPage) {
                     NewsMenuPage.MAIN -> {
                         NewsMenuValueRow(stringResource(R.string.news_menu_topic), topicName, chevron = true, tag = "news-menu-topic") { page = NewsMenuPage.TOPICS }
+                        NewsMenuValueRow(stringResource(R.string.news_menu_feed), stringResource(newsSourceName(news.source)),
+                            chevron = true, tag = "news-menu-feed") { page = NewsMenuPage.FEED }
                         NewsStyleSwitch(news.style, newsMenuStyles(news.pictureMode)) { style -> close(); onStyle(style) }
                         NewsMenuValueRow(stringResource(R.string.news_menu_pictures), stringResource(newsPictureModeValue(news.pictureMode)),
                             chevron = true, tag = "news-menu-pictures") { page = NewsMenuPage.PICTURES }
@@ -468,17 +476,26 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
                         NewsMenuBack(stringResource(R.string.news_menu_topic)) { page = NewsMenuPage.MAIN }
                         MenuDivider()
                         Column(Modifier.width(NEWS_MENU_WIDTH_DP.dp)) {
-                            for (pair in NewsTopic.entries.chunked(2)) Row(Modifier.fillMaxWidth()) {
+                            for (pair in NewsTopic.entries.filter { news.source.offers(it) }.chunked(2)) Row(Modifier.fillMaxWidth()) {
                                 for (option in pair) NewsTopicCell(stringResource(newsTopicLabel(option)), option == news.topic, Modifier.weight(1f)) { close(); onTopic(option) }
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
+                        }
+                    }
+                    NewsMenuPage.FEED -> {
+                        NewsMenuBack(stringResource(R.string.news_menu_feed)) { page = NewsMenuPage.MAIN }
+                        MenuDivider()
+                        Column(Modifier.width(NEWS_MENU_WIDTH_DP.dp)) {
+                            for (option in NewsSource.entries) NewsChoiceOption(stringResource(newsSourceName(option)), stringResource(newsSourceNote(option)),
+                                selected = option == news.source, tag = "news-feed-" + option.key) { close(); onSource(option) }
                         }
                     }
                     NewsMenuPage.PICTURES -> {
                         NewsMenuBack(stringResource(R.string.news_menu_pictures)) { page = NewsMenuPage.MAIN }
                         MenuDivider()
                         Column(Modifier.width(NEWS_MENU_WIDTH_DP.dp)) {
-                            for (mode in NewsPictureMode.entries) NewsPictureOption(mode, selected = mode == news.pictureMode) { onPictures(mode) }
+                            for (mode in NewsPictureMode.entries) NewsChoiceOption(stringResource(newsPictureModeLabel(mode)), stringResource(newsPictureModeNote(mode)),
+                                selected = mode == news.pictureMode, tag = "news-pictures-" + mode.key) { onPictures(mode) }
                         }
                         MenuDivider()
                         // Text only has nothing to limit, so the row waits for Feed pictures.
@@ -533,6 +550,20 @@ private fun NewsActionButton(text: String, ink: Color, onClick: () -> Unit, tag:
     }
 }
 
+/** A source's name, shown as the value on the menu's News feed row and as its choice. */
+internal fun newsSourceName(source: NewsSource): Int = when (source) {
+    NewsSource.GOOGLE -> R.string.news_source_google
+    NewsSource.BBC -> R.string.news_source_bbc
+    NewsSource.GUARDIAN -> R.string.news_source_guardian
+}
+
+/** What a source is and whom choosing it contacts, in plain words under its name. */
+internal fun newsSourceNote(source: NewsSource): Int = when (source) {
+    NewsSource.GOOGLE -> R.string.news_source_note_google
+    NewsSource.BBC -> R.string.news_source_note_bbc
+    NewsSource.GUARDIAN -> R.string.news_source_note_guardian
+}
+
 /** The short name of a picture mode, shown as the value on the menu's Pictures row. */
 internal fun newsPictureModeValue(mode: NewsPictureMode): Int = when (mode) {
     NewsPictureMode.TEXT_ONLY -> R.string.news_pictures_value_text
@@ -550,18 +581,17 @@ internal fun newsPictureModeNote(mode: NewsPictureMode): Int = when (mode) {
     NewsPictureMode.FEEDS -> R.string.news_pictures_note_feeds
 }
 
-/** One choice on the Pictures page: a checkmark column, its name, and under it what it does and who it contacts. */
+/** One choice on a menu page: a checkmark column, its name, and under it what it does and who it contacts. */
 @Composable
-private fun NewsPictureOption(mode: NewsPictureMode, selected: Boolean, onClick: () -> Unit) {
+private fun NewsChoiceOption(label: String, note: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).selectable(selected, role = Role.RadioButton, onClick = onClick)
-        .testTag("news-pictures-" + mode.key).padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SNUG.dp)) {
+        .testTag(tag).padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SNUG.dp)) {
         Box(Modifier.width(20.dp).padding(top = 2.dp), contentAlignment = Alignment.TopStart) {
             if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(stringResource(newsPictureModeLabel(mode)), color = Color.White, fontSize = FolioType.CALLOUT.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-            Text(stringResource(newsPictureModeNote(mode)), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp)
+            Text(label, color = Color.White, fontSize = FolioType.CALLOUT.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Text(note, color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp)
         }
     }
 }

@@ -777,6 +777,13 @@
     <string name="news_menu_hidden_sources">已隐藏的来源</string>
     <string name="news_menu_show">显示</string>
     <string name="news_menu_show_all">全部显示</string>
+    <string name="news_menu_feed">新闻源</string>
+    <string name="news_source_google">Google 新闻</string>
+    <string name="news_source_bbc">BBC 新闻</string>
+    <string name="news_source_guardian">卫报</string>
+    <string name="news_source_note_google">仅标题，来自 news.google.com，会发送你的语言和地区。</string>
+    <string name="news_source_note_bbc">标题；开启订阅源图片后还有图片，来自 feeds.bbci.co.uk。</string>
+    <string name="news_source_note_guardian">标题；开启订阅源图片后还有图片，来自 www.theguardian.com。</string>
     <string name="news_menu_pictures">图片</string>
     <string name="news_pictures_wifi">仅在 Wi-Fi 下</string>
     <string name="news_pictures_value_text">仅文字</string>

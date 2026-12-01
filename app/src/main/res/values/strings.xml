@@ -771,6 +771,13 @@
     <string name="news_menu_hidden_sources">Hidden sources</string>
     <string name="news_menu_show">Show</string>
     <string name="news_menu_show_all">Show all</string>
+    <string name="news_menu_feed">News feed</string>
+    <string name="news_source_google">Google News</string>
+    <string name="news_source_bbc">BBC News</string>
+    <string name="news_source_guardian">The Guardian</string>
+    <string name="news_source_note_google">Headlines only, from news.google.com. Your language and region are sent.</string>
+    <string name="news_source_note_bbc">Headlines, and pictures with Feed pictures on, from feeds.bbci.co.uk.</string>
+    <string name="news_source_note_guardian">Headlines, and pictures with Feed pictures on, from www.theguardian.com.</string>
     <string name="news_menu_pictures">Pictures</string>
     <string name="news_pictures_wifi">Only on Wi-Fi</string>
     <string name="news_pictures_value_text">Text only</string>

@@ -80,7 +80,7 @@ class DiscoverWidgetTest {
 
     private var chosen = 0
 
-    @Before fun noNetwork() { DiscoverNews.fetcher = { emptyList() }; DiscoverNews.load(app); HomeHoldClaim.downTime = -1L }
+    @Before fun noNetwork() { DiscoverNews.fetcher = plainFetcher { emptyList() }; DiscoverNews.load(app); HomeHoldClaim.downTime = -1L }
     @After fun restoreFetcher() { DiscoverNews.fetcher = NewsFetcher::fetch; DiscoverNews.undoMs = NEWS_UNDO_MS }
 
     private fun show(opensApp: Boolean, opener: DiscoverOpener?, edit: HomeEditMode = HomeEditMode()) = compose.setContent {
@@ -150,7 +150,7 @@ class DiscoverWidgetTest {
     @Test fun `with nothing saved and no connection the card says so and a tap tries again`() {
         DiscoverNews.setTopic(app, NewsTopic.TOP)
         var asked = 0
-        DiscoverNews.fetcher = { asked++; emptyList() }
+        DiscoverNews.fetcher = plainFetcher { asked++; emptyList() }
         show(opensApp = true, opener = DiscoverOpener())
         waitForText(app.getString(R.string.news_empty_title))
         compose.onNodeWithText(app.getString(R.string.news_empty_title)).performClick()
@@ -162,7 +162,7 @@ class DiscoverWidgetTest {
         saved("First story")
         DiscoverNews.setTopic(app, NewsTopic.TOP)
         val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
-        DiscoverNews.fetcher = { url -> asked += url; emptyList() }
+        DiscoverNews.fetcher = plainFetcher { url -> asked += url; emptyList() }
         show(opensApp = true, opener = DiscoverOpener())
         compose.onNodeWithContentDescription(app.getString(R.string.news_choose_topic)).performClick()
         compose.onNodeWithTag("news-menu-topic").performClick()
@@ -174,7 +174,7 @@ class DiscoverWidgetTest {
     @Test fun `the gallery preview never asks Google News`() {
         DiscoverNews.setTopic(app, NewsTopic.TOP)
         var asked = 0
-        DiscoverNews.fetcher = { asked++; emptyList() }
+        DiscoverNews.fetcher = plainFetcher { asked++; emptyList() }
         show(opensApp = false, opener = null)
         compose.waitForIdle()
         assertEquals(0, asked)
@@ -329,7 +329,7 @@ class DiscoverWidgetTest {
     @Test fun `the menu's refresh row asks again`() {
         savedAt(now - 5 * 60_000L, "Outlet", "First story")
         var asked = 0
-        DiscoverNews.fetcher = { asked++; emptyList() }
+        DiscoverNews.fetcher = plainFetcher { asked++; emptyList() }
         show(opensApp = true, opener = DiscoverOpener())
         compose.onNodeWithContentDescription(app.getString(R.string.news_choose_topic)).performClick()
         compose.onNodeWithTag("news-menu-refresh").performClick()
@@ -339,7 +339,7 @@ class DiscoverWidgetTest {
     @Test fun `a tall card says when it was updated, and a tap on the line asks again`() {
         savedAt(now - 5 * 60_000L, "Outlet", "First story")
         var asked = 0
-        DiscoverNews.fetcher = { asked++; emptyList() }
+        DiscoverNews.fetcher = plainFetcher { asked++; emptyList() }
         show(opensApp = true, opener = DiscoverOpener())
         val line = app.getString(R.string.news_updated, app.resources.getQuantityString(R.plurals.minutes_ago, 5, 5))
         compose.onNodeWithText(line).assertIsDisplayed()
@@ -370,7 +370,7 @@ class DiscoverWidgetTest {
     @Test fun `a roomy card with nothing saved and no connection explains it and offers Try again`() {
         DiscoverNews.setTopic(app, NewsTopic.TOP)
         var asked = 0
-        DiscoverNews.fetcher = { asked++; emptyList() }
+        DiscoverNews.fetcher = plainFetcher { asked++; emptyList() }
         show(opensApp = true, opener = DiscoverOpener())
         waitForText(app.getString(R.string.news_empty_title))
         assertTrue(asked >= 1)
@@ -389,7 +389,7 @@ class DiscoverWidgetTest {
 
     @Test fun `while the first fetch runs the gray bars are named for a screen reader`() {
         DiscoverNews.setTopic(app, NewsTopic.TOP)
-        DiscoverNews.fetcher = { Thread.sleep(400); emptyList() }
+        DiscoverNews.fetcher = plainFetcher { Thread.sleep(400); emptyList() }
         show(opensApp = true, opener = DiscoverOpener())
         compose.onNodeWithContentDescription(app.getString(R.string.news_loading)).assertExists()
     }
@@ -397,7 +397,7 @@ class DiscoverWidgetTest {
     @Test fun `the gallery with nothing saved shows three sample headlines and never the network`() {
         DiscoverNews.setTopic(app, NewsTopic.TOP)
         var asked = 0
-        DiscoverNews.fetcher = { asked++; emptyList() }
+        DiscoverNews.fetcher = plainFetcher { asked++; emptyList() }
         show(opensApp = false, opener = null)
         compose.onNodeWithText(app.getString(R.string.news_sample_title_1)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.news_sample_title_2)).assertIsDisplayed()

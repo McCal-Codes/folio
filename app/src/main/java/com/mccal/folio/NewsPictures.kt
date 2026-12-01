@@ -44,9 +44,12 @@ internal const val NEWS_PICTURE_BUDGET_MS = 15_000L
 private const val NEWS_PICTURE_PARALLEL = 3
 /** The biggest a picture may be before the read is cut off. */
 internal const val NEWS_IMAGE_MAX_BYTES = 1_500_000
-/** Pictures are kept this many pixels on a side at most, and are refused under [NEWS_PICTURE_MIN_SIDE] (icons and tracking pixels). */
+/**
+ * Pictures are kept this many pixels on a side at most, and are refused under [NEWS_PICTURE_MIN_SIDE] (icons and tracking pixels). The
+ * thumbnails the feeds carry are small (BBC's 240 by 134, the Guardian's 140 by 112), so the floor sits below both.
+ */
 internal const val NEWS_PICTURE_MAX_SIDE = 480
-internal const val NEWS_PICTURE_MIN_SIDE = 120
+internal const val NEWS_PICTURE_MIN_SIDE = 100
 private const val NEWS_PICTURE_MAX_PIXELS = 25_000_000L
 private const val NEWS_PICTURE_NONE_RETRY_MS = 6 * 3_600_000L
 private const val NEWS_PICTURE_ERROR_RETRY_MS = 30 * 60_000L
@@ -83,18 +86,37 @@ internal fun isPublicAddress(address: InetAddress): Boolean =
     !(address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress ||
         address.isMulticastAddress || (address is Inet4Address && (address.address[0].toInt() and 0xFF) == 100 && (address.address[1].toInt() and 0xC0) == 64))
 
-internal class NewsHttpResult(val bytes: ByteArray, val finalUrl: URL, val contentType: String)
+/** What a server said about a feed the last time, sent back so it can answer "unchanged" instead of the whole feed. */
+internal data class FeedValidator(val etag: String?, val lastModified: String?) {
+    val isEmpty: Boolean get() = etag == null && lastModified == null
+}
 
-/** One https GET with its redirects followed by hand: every hop is public https, the read is capped, and nothing is kept (no cookies, no cache). */
-internal object NewsPictureHttp {
+/** A header value worth sending back: printable text of a sane length, else nothing (a server's text is never trusted into a request as it is). */
+internal fun cleanValidatorText(text: String?): String? = text?.trim()?.takeIf { it.length in 1..200 && it.all { c -> c.code in 0x20..0x7E } }
+
+internal class NewsHttpResult(val status: Int, val bytes: ByteArray, val finalUrl: URL, val contentType: String, val validator: FeedValidator? = null)
+
+/** The server answered something other than OK or Not Modified; [retryAfterSec] is what it asked us to wait, when it said. */
+internal class NewsHttpStatus(val code: Int, val retryAfterSec: Long?) : IOException("The server answered $code")  // english-only
+
+/** A Retry-After in seconds (the date form is not read: the answer then falls back to Folio's own wait). */
+internal fun parseRetryAfter(text: String?): Long? = text?.trim()?.takeIf { it.length in 1..9 && it.all(Char::isDigit) }?.toLongOrNull()
+
+/**
+ * One https GET with its redirects followed by hand: every hop is public https (and, with [onlyHosts], on one of those hosts), the
+ * read is capped, and nothing is kept (no cookies, no cache). With a [validator] the request is conditional, and a 304 answers with
+ * no body. Used for feeds and for the pictures they name, nothing else.
+ */
+internal object NewsHttp {
     private const val TIMEOUT_MS = 8_000
     private const val MAX_REDIRECTS = 3
 
-    /** Reads at most [maxBytes]: an answer bigger than that is an error, never a cut-off picture. */
-    fun get(start: URL, maxBytes: Int, accept: String): NewsHttpResult {
+    /** Reads at most [maxBytes]: an answer bigger than that is an error, never a cut-off picture or feed. */
+    fun get(start: URL, maxBytes: Int, accept: String, onlyHosts: Set<String>? = null, validator: FeedValidator? = null): NewsHttpResult {
         var url = start
         for (hop in 0..MAX_REDIRECTS) {
             requireNotNull(publicHttpsUrl(url.toString())) { "Not a public https address" }  // english-only
+            if (onlyHosts != null && url.host.lowercase(Locale.ROOT) !in onlyHosts) throw IOException("The address left the allowed hosts")  // english-only
             val resolved = InetAddress.getAllByName(url.host)
             if (resolved.isEmpty() || !resolved.all(::isPublicAddress)) throw IOException("The host is not on the public internet")
             val connection = url.openConnection() as HttpURLConnection
@@ -106,15 +128,19 @@ internal object NewsPictureHttp {
                 // Read by a server, never shown to anyone.
                 connection.setRequestProperty("User-Agent", "Folio")  // english-only
                 connection.setRequestProperty("Accept", accept)  // english-only
+                validator?.etag?.let { connection.setRequestProperty("If-None-Match", it) }  // english-only
+                validator?.lastModified?.let { connection.setRequestProperty("If-Modified-Since", it) }  // english-only
                 val code = connection.responseCode
                 if (code in listOf(301, 302, 303, 307, 308)) {
                     val location = connection.getHeaderField("Location") ?: throw IOException("A redirect with no address")
                     url = URL(url, location)
                     continue
                 }
-                if (code != HttpURLConnection.HTTP_OK) throw IOException("The server answered $code")
+                if (code == HttpURLConnection.HTTP_NOT_MODIFIED) return NewsHttpResult(code, ByteArray(0), url, "")
+                if (code != HttpURLConnection.HTTP_OK) throw NewsHttpStatus(code, parseRetryAfter(connection.getHeaderField("Retry-After")))
                 val type = connection.contentType.orEmpty()
-                return NewsHttpResult(connection.inputStream.use { readCapped(it, maxBytes) }, url, type)
+                val seen = FeedValidator(cleanValidatorText(connection.getHeaderField("ETag")), cleanValidatorText(connection.getHeaderField("Last-Modified")))  // english-only
+                return NewsHttpResult(code, connection.inputStream.use { readCapped(it, maxBytes) }, url, type, seen.takeUnless { it.isEmpty })
             } finally {
                 connection.disconnect()
             }
@@ -158,7 +184,7 @@ internal object NetworkPictureSource : PictureSource {
 
     /** One picture: capped, checked to be a raster image, shrunk. */
     private fun download(image: URL): PictureOutcome {
-        val picture = NewsPictureHttp.get(image, NEWS_IMAGE_MAX_BYTES, "image/jpeg, image/png, image/webp")
+        val picture = NewsHttp.get(image, NEWS_IMAGE_MAX_BYTES, "image/jpeg, image/png, image/webp")
         val jpeg = if (picture.contentType.startsWith("image/", ignoreCase = true) && !picture.contentType.contains("svg", ignoreCase = true))
             shrinkPicture(picture.bytes) else null
         return if (jpeg == null) PictureOutcome.None else PictureOutcome.Found(image.toString(), jpeg)
@@ -271,7 +297,7 @@ internal object NewsPictures {
         val prefs = prefs(context)
         val keep = HashSet<String>()
         current.forEach { keep += keyOf(it.url) }
-        for (topic in NewsTopic.entries) decodeStories(prefs.getString("stories_${topic.key}", null)).forEach { keep += keyOf(it.url) }
+        for (source in NewsSource.entries) for (topic in NewsTopic.entries) decodeStories(prefs.getString(newsStoriesKey(source, topic), null)).forEach { keep += keyOf(it.url) }
         found.keys.retainAll(keep)
         retry.keys.retainAll(keep)
         if (retry.size > NEWS_PICTURE_RETRY_MAX) retry.entries.sortedBy { it.value }.take(retry.size - NEWS_PICTURE_RETRY_MAX).forEach { retry.remove(it.key) }

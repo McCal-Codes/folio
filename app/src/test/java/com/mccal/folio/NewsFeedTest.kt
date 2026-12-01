@@ -84,13 +84,13 @@ class NewsFeedTest {
         assertEquals(NewsTopic.SPORTS, NewsTopic.fromKey("sports"))
     }
 
-    @Test fun `only google news over https may be fetched, and a big answer is refused`() {
+    @Test fun `only the known news hosts over https may be fetched, and a big answer is refused`() {
         assertTrue(NewsFetcher.allowed("https://news.google.com/rss"))
         assertFalse(NewsFetcher.allowed("http://news.google.com/rss"))
         assertFalse(NewsFetcher.allowed("https://news.google.com.evil.example/rss"))
         assertFalse(NewsFetcher.allowed("https://example.com/rss"))
-        assertEquals(3, NewsFetcher.readCapped(ByteArray(3).inputStream(), 3).size)
-        runCatching { NewsFetcher.readCapped(ByteArray(4).inputStream(), 3) }.let { assertTrue(it.isFailure) }
+        assertEquals(3, NewsHttp.readCapped(ByteArray(3).inputStream(), 3).size)
+        runCatching { NewsHttp.readCapped(ByteArray(4).inputStream(), 3) }.let { assertTrue(it.isFailure) }
     }
 
     @Test fun `stories are fetched again after twenty minutes, or when the clock moved back`() {
@@ -283,7 +283,7 @@ class NewsFeedTest {
     @Test fun `asking again by hand is held back after a fresh fetch and goes through after a failure`() = runBlocking {
         DiscoverNews.setTopic(app, NewsTopic.HEALTH)
         var asked = 0
-        DiscoverNews.fetcher = { asked++; listOf(story("one")) }
+        DiscoverNews.fetcher = plainFetcher { asked++; listOf(story("one")) }
         try {
             DiscoverNews.refreshNow(app, nowMs = 100_000L)
             assertEquals(1, asked)
@@ -291,7 +291,7 @@ class NewsFeedTest {
             assertEquals("ten seconds after a good fetch", 1, asked)
             DiscoverNews.refreshNow(app, nowMs = 100_000L + NEWS_MANUAL_REFRESH_MIN_MS)
             assertEquals(2, asked)
-            DiscoverNews.fetcher = { asked++; throw java.io.IOException("offline") }
+            DiscoverNews.fetcher = plainFetcher { asked++; throw java.io.IOException("offline") }
             DiscoverNews.refreshNow(app, nowMs = 100_000L + 2 * NEWS_MANUAL_REFRESH_MIN_MS)
             assertTrue(DiscoverNews.state.value.failed)
             DiscoverNews.refreshNow(app, nowMs = 100_000L + 2 * NEWS_MANUAL_REFRESH_MIN_MS + 1_000)

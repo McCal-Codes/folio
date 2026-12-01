@@ -12,8 +12,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -35,6 +33,53 @@ internal enum class NewsTopic(val key: String, val section: String?) {
         fun fromKey(key: String?): NewsTopic = entries.firstOrNull { it.key == key } ?: TOP
     }
 }
+
+/**
+ * Where a card's headlines come from, chosen in the card's News feed menu. Google News is the default and carries no pictures; the
+ * others are outlets' own public feeds that do. Each is asked for its headlines only (and, with Feed pictures on, for the pictures its
+ * feed names), always as "Folio", on the card's own refresh and no sooner. A source offers only the sections its feed has.
+ */
+internal enum class NewsSource(val key: String, val outlet: String, val host: String, val carriesPictures: Boolean) {
+    GOOGLE("google", "", "news.google.com", false),
+    BBC("bbc", "BBC News", "feeds.bbci.co.uk", true),  // english-only
+    GUARDIAN("guardian", "The Guardian", "www.theguardian.com", true);  // english-only
+
+    /** The feed of [topic], or null when this source has none for it. Google News depends on the phone's language and region. */
+    fun feedUrl(topic: NewsTopic, locale: NewsLocale): String? = when (this) {
+        GOOGLE -> newsFeedUrl(topic, locale)
+        BBC -> BBC_FEEDS[topic]?.let { "https://feeds.bbci.co.uk/$it" }
+        GUARDIAN -> GUARDIAN_FEEDS[topic]?.let { "https://www.theguardian.com/$it" }
+    }
+
+    fun offers(topic: NewsTopic): Boolean = feedUrl(topic, newsLocale("en", "US")) != null
+
+    companion object {
+        fun fromKey(key: String?): NewsSource = entries.firstOrNull { it.key == key } ?: GOOGLE
+
+        /** The source whose feed [url] is, or null for any other address: a feed is fetched from these hosts over https and nowhere else. */
+        fun forFeedUrl(url: String): NewsSource? {
+            val parsed = publicHttpsUrl(url) ?: return null
+            val host = parsed.host.lowercase(Locale.ROOT)
+            return entries.firstOrNull { it.host == host }
+        }
+
+        private val BBC_FEEDS = mapOf(
+            NewsTopic.TOP to "news/rss.xml", NewsTopic.WORLD to "news/world/rss.xml", NewsTopic.BUSINESS to "news/business/rss.xml",
+            NewsTopic.TECHNOLOGY to "news/technology/rss.xml", NewsTopic.SPORTS to "sport/rss.xml", NewsTopic.SCIENCE to "news/science_and_environment/rss.xml",
+            NewsTopic.HEALTH to "news/health/rss.xml", NewsTopic.ENTERTAINMENT to "news/entertainment_and_arts/rss.xml",
+        )
+        private val GUARDIAN_FEEDS = mapOf(
+            NewsTopic.TOP to "international/rss", NewsTopic.WORLD to "world/rss", NewsTopic.BUSINESS to "uk/business/rss",
+            NewsTopic.TECHNOLOGY to "technology/rss", NewsTopic.SPORTS to "sport/rss", NewsTopic.SCIENCE to "science/rss",
+            NewsTopic.HEALTH to "society/health/rss", NewsTopic.ENTERTAINMENT to "culture/rss",
+        )
+    }
+}
+
+/** Where a source's saved stories, fetch time and cache validator live in the preferences. Google News keeps the keys it always had. */
+internal fun newsStoriesKey(source: NewsSource, topic: NewsTopic) = if (source == NewsSource.GOOGLE) "stories_${topic.key}" else "stories_${source.key}_${topic.key}"
+internal fun newsUpdatedKey(source: NewsSource, topic: NewsTopic) = if (source == NewsSource.GOOGLE) "updated_${topic.key}" else "updated_${source.key}_${topic.key}"
+internal fun newsValidatorKey(source: NewsSource, topic: NewsTopic) = "validator_${source.key}_${topic.key}"
 
 /**
  * How the widget lays its stories out. List is a headline per row with its outlet and time, Headline is one story in large type, and
@@ -156,39 +201,31 @@ internal object NewsParser {
     }
 }
 
-/** Downloads one Google News feed: https to news.google.com only, short timeouts, and a size cap so a bad answer cannot fill the phone. */
+/** One feed to fetch: its address, the outlet to credit when its stories name none, and what the server said last time (null to ask for everything). */
+internal class FeedRequest(val url: String, val outlet: String, val validator: FeedValidator?)
+
+/** What a feed fetch came to: the stories (with the validator to send next time), or the server's word that nothing changed. */
+internal sealed interface FeedAnswer {
+    class Fresh(val stories: List<NewsStory>, val validator: FeedValidator? = null) : FeedAnswer
+    object Unchanged : FeedAnswer
+}
+
+/** A fetch that knows only addresses and stories, for a test's stand-in: it never says "unchanged". */
+internal fun plainFetcher(read: (String) -> List<NewsStory>): (FeedRequest) -> FeedAnswer = { request -> FeedAnswer.Fresh(read(request.url)) }
+
+/** Downloads one feed: https to a known source's host only, short timeouts, a size cap so a bad answer cannot fill the phone, conditional when it can be. */
 internal object NewsFetcher {
     const val MAX_BYTES = 1_000_000
 
-    fun allowed(url: String): Boolean = url.startsWith("https://news.google.com/")
+    fun allowed(url: String): Boolean = NewsSource.forFeedUrl(url) != null
 
-    fun fetch(url: String): List<NewsStory> {
-        require(allowed(url)) { "Not a Google News address" }
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 8_000
-            connection.instanceFollowRedirects = true
-            // The two headers below are read by a server, not shown to anyone.
-            connection.setRequestProperty("User-Agent", "Folio")  // english-only
-            connection.setRequestProperty("Accept", "application/rss+xml, application/xml;q=0.9")  // english-only
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("Google News answered ${connection.responseCode}")
-            return NewsParser.parse(ByteArrayInputStream(connection.inputStream.use { readCapped(it, MAX_BYTES) }))
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    internal fun readCapped(input: InputStream, max: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            if (out.size() + read > max) throw IOException("The feed is bigger than $max bytes")
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
+    fun fetch(request: FeedRequest): FeedAnswer {
+        val source = requireNotNull(NewsSource.forFeedUrl(request.url)) { "Not a news feed address" }  // english-only
+        // Read by a server, never shown to anyone.
+        val answer = NewsHttp.get(URL(request.url), MAX_BYTES, "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8",  // english-only
+            onlyHosts = setOf(source.host), validator = request.validator)
+        if (answer.status == HttpURLConnection.HTTP_NOT_MODIFIED) return FeedAnswer.Unchanged
+        return FeedAnswer.Fresh(NewsParser.parse(ByteArrayInputStream(answer.bytes), request.outlet), answer.validator)
     }
 }
 
@@ -273,6 +310,44 @@ internal fun decodeHidden(text: String?): List<String> {
     }.getOrDefault(emptyList())
 }
 
+/** After a 429 or a 5xx a source is left alone for this long, doubling with each failure in a row up to [NEWS_BACKOFF_MAX_MS]. */
+internal const val NEWS_BACKOFF_BASE_MS = NEWS_MAX_AGE_MS
+internal const val NEWS_BACKOFF_MAX_MS = 6 * 3_600_000L
+/** A server's own Retry-After is honored, but never for longer than a day. */
+internal const val NEWS_RETRY_AFTER_MAX_SEC = 86_400L
+
+/** How long to leave a source alone after its [failures]th failure in a row (1 for the first), or as long as the server asked if that is longer. */
+internal fun newsBackoffMs(failures: Int, retryAfterSec: Long?): Long {
+    val own = minOf(NEWS_BACKOFF_BASE_MS shl (failures - 1).coerceIn(0, 6), NEWS_BACKOFF_MAX_MS)
+    val told = (retryAfterSec ?: 0L).coerceIn(0L, NEWS_RETRY_AFTER_MAX_SEC) * 1000L
+    return maxOf(own, told)
+}
+
+/** True for the answers that mean "slow down": too many requests, or the server itself failing. */
+internal fun newsIsBackoffStatus(code: Int) = code == 429 || code in 500..599
+
+internal fun encodeBackoff(untilMs: Long, failures: Int) = "$untilMs,$failures"
+
+/** The saved wait as (until, failures); a missing or odd one is no wait, and one more than a day ahead is a moved clock and ignored. */
+internal fun decodeBackoff(text: String?, nowMs: Long): Pair<Long, Int> {
+    val parts = text?.split(',') ?: return 0L to 0
+    val until = parts.getOrNull(0)?.toLongOrNull() ?: return 0L to 0
+    val failures = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 50) ?: 0
+    return if (until - nowMs > NEWS_RETRY_AFTER_MAX_SEC * 1000L) 0L to 0 else until to failures
+}
+
+internal fun encodeValidator(validator: FeedValidator): String = JSONObject().also { json ->
+    validator.etag?.let { json.put("e", it) }; validator.lastModified?.let { json.put("m", it) }
+}.toString()
+
+internal fun decodeValidator(text: String?): FeedValidator? {
+    if (text.isNullOrBlank()) return null
+    return runCatching {
+        val json = JSONObject(text)
+        FeedValidator(cleanValidatorText(json.optString("e").ifEmpty { null }), cleanValidatorText(json.optString("m").ifEmpty { null })).takeUnless { it.isEmpty }
+    }.getOrNull()
+}
+
 /** What the card draws: the section, its stories (the last good ones stay while a fetch runs or fails), and how the last fetch went. */
 internal data class NewsState(
     val topic: NewsTopic = NewsTopic.TOP,
@@ -289,6 +364,8 @@ internal data class NewsState(
     val pictureMode: NewsPictureMode = NewsPictureMode.TEXT_ONLY,
     /** Feed pictures: fetch them only on unmetered Wi-Fi (or Ethernet). On until the person turns it off. */
     val picturesWifiOnly: Boolean = true,
+    /** Where headlines come from. Google News until the person picks another. */
+    val source: NewsSource = NewsSource.GOOGLE,
 ) {
     val pictures: Boolean get() = pictureMode != NewsPictureMode.TEXT_ONLY
     val wifiOnly: Boolean get() = picturesWifiOnly
@@ -337,8 +414,8 @@ internal object DiscoverNews {
 
     private var loaded = false
 
-    /** Where [refresh] gets stories unless it is handed another source: Google News, or a test's stand-in. */
-    @Volatile internal var fetcher: (String) -> List<NewsStory> = NewsFetcher::fetch
+    /** Where [refresh] gets stories unless it is handed another source: the chosen feed, or a test's stand-in. */
+    @Volatile internal var fetcher: (FeedRequest) -> FeedAnswer = NewsFetcher::fetch
 
     /** How long the "Hid Outlet. Undo" line stays on the card; a test's stand-in keeps it up so the test can look at it. */
     @Volatile internal var undoMs: Long = NEWS_UNDO_MS
@@ -349,13 +426,15 @@ internal object DiscoverNews {
     /** Reads the saved section, style and stories again. */
     fun load(context: Context) {
         val prefs = prefs(context)
-        val topic = NewsTopic.fromKey(prefs.getString("topic", null))
+        val source = NewsSource.fromKey(prefs.getString("source", null))
+        // A section the chosen source has no feed for falls back to Top stories, which every source has.
+        val topic = NewsTopic.fromKey(prefs.getString("topic", null)).let { if (source.offers(it)) it else NewsTopic.TOP }
         loaded = true
         mutable.value = NewsState(topic, NewsStyle.fromKey(prefs.getString("style", null)),
-            decodeStories(prefs.getString("stories_${topic.key}", null)), prefs.getLong("updated_${topic.key}", 0L),
+            decodeStories(prefs.getString(newsStoriesKey(source, topic), null)), prefs.getLong(newsUpdatedKey(source, topic), 0L),
             hidden = decodeHidden(prefs.getString("hidden", null)),
             read = pruneRead(decodeRead(prefs.getString("read", null)), System.currentTimeMillis()),
-            pictureMode = NewsPictureMode.fromKey(prefs.getString("picture_mode", null)), picturesWifiOnly = prefs.getBoolean("pictures_wifi", true))
+            pictureMode = NewsPictureMode.fromKey(prefs.getString("picture_mode", null)), picturesWifiOnly = prefs.getBoolean("pictures_wifi", true), source = source)
     }
 
     /** Where [refresh] gets a story's picture unless it is handed another source: the feed's picture host, or a test's stand-in. */
@@ -376,11 +455,13 @@ internal object DiscoverNews {
         prefs.edit().putString("picture_mode", mode.key).apply()
         if (mode == NewsPictureMode.TEXT_ONLY) {
             NewsPictures.clear(context)
-            for (topic in NewsTopic.entries) {
-                val saved = decodeStories(prefs.getString("stories_${topic.key}", null))
-                if (saved.any { it.imageUrl != null }) prefs.edit().putString("stories_${topic.key}", encodeStories(NewsPictures.stripped(saved))).apply()
+            for (source in NewsSource.entries) for (topic in NewsTopic.entries) {
+                val saved = decodeStories(prefs.getString(newsStoriesKey(source, topic), null))
+                if (saved.any { it.imageUrl != null }) prefs.edit().putString(newsStoriesKey(source, topic), encodeStories(NewsPictures.stripped(saved))).apply()
             }
         }
+        // A saved feed answer may lack (or still carry) the picture addresses the new choice needs, so the next fetch asks for the whole feed.
+        prefs.edit().also { editor -> for (source in NewsSource.entries) for (topic in NewsTopic.entries) editor.remove(newsValidatorKey(source, topic)) }.apply()
         val style = when {
             mode == NewsPictureMode.TEXT_ONLY && before.style == NewsStyle.PHOTOS -> NewsStyle.LIST
             mode != NewsPictureMode.TEXT_ONLY && !before.pictures && before.style == NewsStyle.LIST -> NewsStyle.PHOTOS
@@ -431,15 +512,24 @@ internal object DiscoverNews {
         load(context)
     }
 
+    /** Picks where headlines come from; its saved stories (if any) show at once, and the caller asks for a refresh. */
+    fun setSource(context: Context, source: NewsSource) {
+        prefs(context).edit().putString("source", source.key).apply()
+        load(context)
+    }
+
     /**
-     * Fetches the current section unless its stories are fresh (or [force]). Never throws except to pass a cancellation on; a failure keeps
-     * the stories already shown. [fetch] is Google News by default, and a test's stand-in otherwise.
+     * Fetches the current section of the chosen source unless its stories are fresh (or [force]). Never throws except to pass a
+     * cancellation on; a failure keeps the stories already shown. Where the source gave a validator, the request is conditional, and an
+     * "unchanged" answer keeps the saved stories. After a 429 or a 5xx the source is left alone for a while ([newsBackoffMs]), even for
+     * a forced refresh. [fetch] is a test's stand-in for the network, which reads a feed by its address.
      */
     suspend fun refresh(
         context: Context, force: Boolean = false, nowMs: Long = System.currentTimeMillis(),
-        fetch: (String) -> List<NewsStory> = { url -> fetcher(url) },
+        fetch: ((String) -> List<NewsStory>)? = null,
     ) {
         var topic = NewsTopic.TOP
+        var source = NewsSource.GOOGLE
         var started = false
         var mode = NewsPictureMode.TEXT_ONLY
         var wifiOnly = true
@@ -447,16 +537,39 @@ internal object DiscoverNews {
         mutable.update { before ->
             if (before.loading || (!force && !newsIsStale(before.updatedMs, nowMs))) before
             else {
-                topic = before.topic; mode = before.pictureMode; wifiOnly = before.wifiOnly; hidden = before.hidden
+                topic = before.topic; source = before.source; mode = before.pictureMode; wifiOnly = before.wifiOnly; hidden = before.hidden
                 started = true; before.copy(loading = true, failed = false)
             }
         }
         if (!started) return
+        val prefs = prefs(context)
         val locale = Locale.getDefault()
         val edition = newsLocale(locale.language, locale.country)
+        val storiesKey = newsStoriesKey(source, topic)
+        val backoffKey = "backoff_${source.key}"
+        val (waitUntil, failuresBefore) = decodeBackoff(prefs.getString(backoffKey, null), nowMs)
+        val saved = decodeStories(prefs.getString(storiesKey, null))
+        val url = source.feedUrl(topic, edition)
+        val request = FeedRequest(url.orEmpty(), source.outlet, if (saved.isEmpty()) null else decodeValidator(prefs.getString(newsValidatorKey(source, topic), null)))
+        val send: (FeedRequest) -> FeedAnswer = if (fetch != null) plainFetcher(fetch) else fetcher
+        var validator: FeedValidator? = null
+        var unchanged = false
         val stories = try {
-            val fetched = withContext(Dispatchers.IO) { runCatching { fetch(newsFeedUrl(topic, edition)) }.getOrNull().orEmpty() }
-            // With a picture mode on, the card's own stories get their pictures before they are drawn, so a row's picture space is settled
+            var failure: Exception? = null
+            val answer = if (url == null || nowMs < waitUntil) null else withContext(Dispatchers.IO) {
+                try { send(request) } catch (cancelled: CancellationException) { throw cancelled } catch (e: Exception) { failure = e; null }
+            }
+            val refused = failure as? NewsHttpStatus
+            if (refused != null && newsIsBackoffStatus(refused.code)) {
+                val failures = failuresBefore + 1
+                prefs.edit().putString(backoffKey, encodeBackoff(nowMs + newsBackoffMs(failures, refused.retryAfterSec), failures)).apply()
+            } else if (answer != null) prefs.edit().remove(backoffKey).apply()
+            val fetched = when (answer) {
+                is FeedAnswer.Fresh -> { validator = answer.validator; answer.stories }
+                FeedAnswer.Unchanged -> { unchanged = true; saved }
+                null -> emptyList()
+            }
+            // With Feed pictures on, the card's own stories get their pictures before they are drawn, so a row's picture space is settled
             // when it appears. With Text only, nothing here runs and nothing beyond the feed is asked of anyone.
             // A picture problem never costs the stories: whatever goes wrong, they arrive as text.
             if (mode != NewsPictureMode.TEXT_ONLY && fetched.isNotEmpty()) try {
@@ -469,11 +582,15 @@ internal object DiscoverNews {
             throw cancelled
         }
         if (stories.isNotEmpty()) {
-            prefs(context).edit().putString("stories_${topic.key}", encodeStories(stories)).putLong("updated_${topic.key}", nowMs).apply()
+            prefs.edit().putString(storiesKey, encodeStories(stories)).putLong(newsUpdatedKey(source, topic), nowMs)
+                .also { editor ->
+                    // "Unchanged" keeps the validator it was asked with; a fresh answer replaces it (or drops it when the server gave none).
+                    if (!unchanged) validator?.let { editor.putString(newsValidatorKey(source, topic), encodeValidator(it)) } ?: editor.remove(newsValidatorKey(source, topic))
+                }.apply()
         }
-        // The person may have picked another section while this one was loading; its answer is saved above and not drawn.
+        // The person may have picked another section or source while this one was loading; its answer is saved above and not drawn.
         mutable.update { now ->
-            if (now.topic != topic) now.copy(loading = false)
+            if (now.topic != topic || now.source != source) now.copy(loading = false)
             else if (stories.isNotEmpty()) now.copy(stories = stories, updatedMs = nowMs, loading = false, failed = false)
             else now.copy(loading = false, failed = true)
         }

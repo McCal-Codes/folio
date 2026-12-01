@@ -42,7 +42,7 @@ class NewsPicturesTest {
     @Before fun clean() {
         context.getSharedPreferences("folio_discover_news", 0).edit().clear().commit()
         NewsPictures.clear(context)
-        DiscoverNews.fetcher = { emptyList() }
+        DiscoverNews.fetcher = plainFetcher { emptyList() }
         DiscoverNews.load(context)
     }
 
@@ -93,8 +93,8 @@ class NewsPicturesTest {
 
     @Test fun `a read past the cap fails, and one within it is read whole`() {
         val big = ByteArray(10_000) { 'a'.code.toByte() }
-        try { NewsPictureHttp.readCapped(chunked(big, 4_000), 5_000); throw AssertionError("should have failed") } catch (_: IOException) { }
-        assertEquals(10_000, NewsPictureHttp.readCapped(chunked(big, 4_000), 20_000).size)
+        try { NewsHttp.readCapped(chunked(big, 4_000), 5_000); throw AssertionError("should have failed") } catch (_: IOException) { }
+        assertEquals(10_000, NewsHttp.readCapped(chunked(big, 4_000), 20_000).size)
     }
 
     @Test fun `a picture is shrunk to a small jpeg, and something that is not a picture, or is tiny, is refused`() {
@@ -105,6 +105,13 @@ class NewsPicturesTest {
         assertNull(shrinkPicture("<html>not a picture</html>".toByteArray()))
         val tiny = ByteArrayOutputStream().also { Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
         assertNull("an icon or tracking pixel", shrinkPicture(tiny))
+    }
+
+    @Test fun `the small thumbnails the feeds carry are kept, and anything smaller than that is refused`() {
+        fun picture(w: Int, h: Int) = ByteArrayOutputStream().also { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        assertNotNull("the Guardian's 140 by 112", shrinkPicture(picture(140, 112)))
+        assertNotNull("the BBC's 240 by 134", shrinkPicture(picture(240, 134)))
+        assertNull("an icon", shrinkPicture(picture(NEWS_PICTURE_MIN_SIDE - 1, 200)))
     }
 
     // ---- the lookup, the cache and the fallback ----
