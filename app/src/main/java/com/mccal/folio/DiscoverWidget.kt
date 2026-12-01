@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -337,6 +338,9 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
     val empty = newsEmpty(news)
     val footer = newsFooter(news, nowMs)
     var undo by remember { mutableStateOf<String?>(null) }
+    // Which story's menu is open, by its address. It lives on the card, not on a row, so a refresh, a minute change or a re-ordered list
+    // never moves it to another story or closes it; it closes only when the story leaves the card (see NewsBody) or the person closes it.
+    var menuStory by remember { mutableStateOf<String?>(null) }
     if (undo != null) LaunchedEffect(undo) { delay(DiscoverNews.undoMs); undo = null }
     val refreshNow: () -> Unit = { scope.launch { DiscoverNews.refreshNow(context) } }
     val openStory: (NewsStory) -> Unit = { story ->
@@ -391,7 +395,7 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
                                 DiscoverNews.setPicturesWifiOnly(context, wifiOnly)
                                 if (!wifiOnly && news.pictures) scope.launch { DiscoverNews.refresh(context, force = true) }
                             })
-                        NewsBody(visible, empty, layout, roomy, nowMs, { story -> newsStoryKey(story.url) in readKeys }, pictureFile, menu, openStory,
+                        NewsBody(visible, empty, layout, roomy, nowMs, { story -> newsStoryKey(story.url) in readKeys }, pictureFile, menu, menuStory, { menuStory = it }, openStory,
                             onRetry = { if (interact) refreshNow() else onOpen(state) },
                             onShowHidden = { if (interact) DiscoverNews.unhideAll(context) else onOpen(state) })
                         if (layout.footer && footer.freshness != NewsFreshness.NONE) NewsFooterLine(footer, interact, refreshNow) { onOpen(state) }
@@ -669,7 +673,8 @@ private fun NewsUndoBar(outlet: String, modifier: Modifier, onUndo: () -> Unit) 
 /** The stories, or what stands in for them: gray bars while the first fetch runs, a short explanation when it failed or every source is hidden. */
 @Composable
 private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layout: NewsLayout, roomy: Boolean, nowMs: Long,
-    isRead: (NewsStory) -> Boolean, pictureFile: (NewsStory) -> File?, menu: StoryMenu?, onStory: (NewsStory) -> Unit, onRetry: () -> Unit, onShowHidden: () -> Unit) {
+    isRead: (NewsStory) -> Boolean, pictureFile: (NewsStory) -> File?, menu: StoryMenu?,
+    menuStory: String?, onMenuStory: (String?) -> Unit, onStory: (NewsStory) -> Unit, onRetry: () -> Unit, onShowHidden: () -> Unit) {
     val ink = LocalHomeInk.current
     if (empty != NewsEmpty.NONE) {
         NewsEmptyState(empty, roomy, onRetry, onShowHidden)
@@ -677,7 +682,15 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
     }
     val stories = shown.take(layout.stories)
     val line = ink.secondary.copy(alpha = .2f)
-    @Composable fun row(story: NewsStory, look: NewsLook, modifier: Modifier) = NewsRow(story, nowMs, look, modifier, isRead(story), pictureFile(story), menu) { onStory(story) }
+    // An open menu belongs to a story the card still shows; if that story left (or the card stopped being live) it closes, and stays closed.
+    LaunchedEffect(menuStory, menu == null, stories.map { it.url }) {
+        if (menuStory != null && (menu == null || stories.none { it.url == menuStory })) onMenuStory(null)
+    }
+    // Keyed by address, so a row (and its picture and menu) follows its story when the list re-orders instead of staying in its slot.
+    @Composable fun row(story: NewsStory, look: NewsLook, modifier: Modifier) = key(story.url) {
+        NewsRow(story, nowMs, look, modifier, isRead(story), pictureFile(story), menu, menuOpen = menuStory == story.url,
+            onMenuOpen = { open -> onMenuStory(if (open) story.url else if (menuStory == story.url) null else menuStory) }) { onStory(story) }
+    }
     when (layout.shape) {
         NewsShape.STRIP -> row(stories[0], NewsLook.STRIP, Modifier.fillMaxWidth().weight(1f))
         NewsShape.HERO -> row(stories[0], NewsLook.HERO, Modifier.fillMaxWidth().weight(1f))
@@ -761,15 +774,15 @@ private enum class NewsLook(val size: Int, val weight: FontWeight, val lines: In
 private const val NEWS_READ_TITLE_ALPHA = .65f
 
 @Composable
-private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Modifier, read: Boolean, picture: File?, menu: StoryMenu?, onClick: () -> Unit) {
+private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Modifier, read: Boolean, picture: File?, menu: StoryMenu?,
+    menuOpen: Boolean, onMenuOpen: (Boolean) -> Unit, onClick: () -> Unit) {
     val ink = LocalHomeInk.current
     val time = newsAgeText(newsAge(story.publishedMs, nowMs))
     val open = stringResource(R.string.news_open_story)
     val readLabel = stringResource(R.string.news_read)
-    var showMenu by remember { mutableStateOf(false) }
     // On a card that is live, holding a story opens its menu; elsewhere the hold stays the widget's own (Home picks it up, Today View edits).
     val tap = if (menu != null) Modifier.holdClaim().combinedClickable(onLongClickLabel = stringResource(R.string.news_story_options),
-        onLongClick = { showMenu = true }, onClick = onClick) else Modifier.widgetTap(onClick)
+        onLongClick = { onMenuOpen(true) }, onClick = onClick) else Modifier.widgetTap(onClick)
     Box(modifier) {
         Row(Modifier.fillMaxSize().then(tap).semantics(mergeDescendants = true) {
             role = Role.Button; onClick(label = open, action = null); if (read) stateDescription = readLabel
@@ -792,14 +805,14 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
                 NewsThumb(picture, Modifier.fillMaxHeight().heightIn(max = look.picture.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
             }
         }
-        if (menu != null) FolioMenuPopup(showMenu, onDismiss = { showMenu = false }, tag = "news-story") {
-            MenuRow(stringResource(R.string.news_open_story), Icons.Rounded.OpenInBrowser, tag = "news-story-open") { showMenu = false; menu.open(story) }
-            MenuRow(stringResource(R.string.news_share), Icons.Rounded.Share, tag = "news-story-share") { showMenu = false; menu.share(story) }
-            MenuRow(stringResource(R.string.news_copy_link), Icons.Rounded.ContentCopy, tag = "news-story-copy") { showMenu = false; menu.copy(story) }
+        if (menu != null) FolioMenuPopup(menuOpen, onDismiss = { onMenuOpen(false) }, tag = "news-story") {
+            MenuRow(stringResource(R.string.news_open_story), Icons.Rounded.OpenInBrowser, tag = "news-story-open") { onMenuOpen(false); menu.open(story) }
+            MenuRow(stringResource(R.string.news_share), Icons.Rounded.Share, tag = "news-story-share") { onMenuOpen(false); menu.share(story) }
+            MenuRow(stringResource(R.string.news_copy_link), Icons.Rounded.ContentCopy, tag = "news-story-copy") { onMenuOpen(false); menu.copy(story) }
             if (story.outlet.isNotBlank()) MenuRow(stringResource(R.string.news_show_less, story.outlet.trim()), Icons.Rounded.VisibilityOff,
-                tag = "news-story-hide", maxLines = 2) { showMenu = false; menu.hide(story) }
+                tag = "news-story-hide", maxLines = 2) { onMenuOpen(false); menu.hide(story) }
             MenuDivider()
-            MenuRow(stringResource(R.string.news_edit_widget), Icons.Rounded.Edit, tag = "news-story-edit") { showMenu = false; menu.edit() }
+            MenuRow(stringResource(R.string.news_edit_widget), Icons.Rounded.Edit, tag = "news-story-edit") { onMenuOpen(false); menu.edit() }
         }
     }
 }

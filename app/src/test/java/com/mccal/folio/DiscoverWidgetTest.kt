@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import kotlinx.coroutines.runBlocking
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -487,6 +488,58 @@ class DiscoverWidgetTest {
         assertFalse(shareNewsStory(app, plain))
         assertFalse(copyNewsLink(app, plain))
         assertTrue(newsShareIntent(NewsStory("t", "o", "https://news.example/a", 1L)) != null)
+    }
+
+    private fun saveTwo() {
+        val stories = listOf(NewsStory("Held story", "Outlet", "https://news.example/held", now), NewsStory("Other story", "Outlet", "https://news.example/other", now))
+        app.getSharedPreferences("folio_discover_news", 0).edit().putString("stories_top", encodeStories(stories)).putLong("updated_top", now).commit()
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+    }
+
+    @Test fun `an open story menu stays open when a refresh brings the same story with a new updated label and other stories`() {
+        saveTwo()
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("Held story").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-menu").assertIsDisplayed()
+        val later = now + 5 * 60_000L
+        runBlocking {
+            DiscoverNews.refresh(app, force = true, nowMs = later) {
+                listOf(NewsStory("Brand new", "Outlet", "https://news.example/new", later), NewsStory("Held story", "Outlet", "https://news.example/held", now))
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("news-story-menu").assertIsDisplayed()
+        // It is still the held story's menu, even though the story moved down the list.
+        compose.onNodeWithTag("news-story-copy").performClick()
+        assertEquals("https://news.example/held", app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+    }
+
+    @Test fun `an open story menu closes when its story leaves the card and does not come back with it`() {
+        saveTwo()
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("Held story").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-menu").assertIsDisplayed()
+        val later = now + 5 * 60_000L
+        runBlocking { DiscoverNews.refresh(app, force = true, nowMs = later) { listOf(NewsStory("Only story", "Outlet", "https://news.example/only", later)) } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("news-story-menu").assertDoesNotExist()
+        runBlocking { DiscoverNews.refresh(app, force = true, nowMs = later + 1) { listOf(NewsStory("Held story", "Outlet", "https://news.example/held", now)) } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("news-story-menu").assertDoesNotExist()
+    }
+
+    @Test fun `an open story menu stays open across a minute change and a refresh that is still running`() {
+        saveTwo()
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("Held story").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-menu").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(61_000L)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag("news-story-menu").assertIsDisplayed()
+        compose.onNodeWithTag("news-story-copy").performClick()
+        assertEquals("https://news.example/held", app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
     }
 
     @Test fun `Show less hides the outlet everywhere, says so with Undo, and Undo brings it back`() {
