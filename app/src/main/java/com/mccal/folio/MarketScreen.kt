@@ -36,6 +36,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -81,6 +82,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
@@ -149,7 +151,8 @@ internal fun MarketScreen(
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     /** The source whose page is open, by address. Folio's own uses [BUILT_IN_SOURCE_URL]. */
     var openSourceUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    var introducing by rememberSaveable { mutableStateOf(!session.prefs.introductionSeen) }
+    // The guide: the whole welcome on a first open, the four cards once for someone who saw the older welcome, or nothing.
+    var guide by rememberSaveable { mutableStateOf(MarketGuide.onOpen(session.prefs)) }
     var style by rememberSaveable { mutableStateOf(session.prefs.featuredStyle) }
     // The one question about keeping packages up to date, asked once after the welcome (see MarketPrefs.updatesQuestionSeen).
     var askingUpdates by rememberSaveable { mutableStateOf(!session.prefs.updatesQuestionSeen) }
@@ -507,11 +510,12 @@ internal fun MarketScreen(
         MarketLink.pending = null
     }
 
-    if (introducing) {
+    guide?.let { mode ->
         MarketIntroduction(
+            mode = mode,
             style = style,
             onStyle = { chosen -> style = chosen; session.prefs.featuredStyle = chosen },
-            onDone = { session.prefs.introductionSeen = true; introducing = false },
+            onDone = { MarketGuide.finish(session.prefs); guide = null },
         )
         return
     }
@@ -614,7 +618,8 @@ internal fun MarketScreen(
                             busyId = busyId,
                             style = style,
                             onStyle = { chosen -> style = chosen; session.prefs.featuredStyle = chosen },
-                            onIntroduce = { session.prefs.introductionSeen = false; introducing = true },
+                            onIntroduce = { session.prefs.introductionSeen = false; guide = MarketGuideMode.FULL },
+                            onGuide = { guide = MarketGuideMode.REOPENED },
                             onOpen = { openId = it },
                             onGet = { onExternalOrConfirm(it) },
                             onRemove = { id, name -> remove(id, name) },
@@ -1253,6 +1258,7 @@ private fun MarketList(
     style: FeaturedStyle,
     onStyle: (FeaturedStyle) -> Unit,
     onIntroduce: () -> Unit,
+    onGuide: () -> Unit,
     onOpen: (String) -> Unit,
     onGet: (MarketEntry) -> Unit,
     onRemove: (String, String) -> Unit,
@@ -1310,6 +1316,8 @@ private fun MarketList(
                 )
             }
         }
+        // Under the banners, so the guide is one tap away after it has been skipped.
+        if (tab == MarketTab.FEATURED) item(key = "package-guide") { MarketGuideRow(onGuide) }
         if (tab == MarketTab.SOURCES) {
             item(key = "sources") {
                 MarketSourcesTab(
@@ -1607,6 +1615,22 @@ private fun appUpdateFor(entry: MarketEntry): MarketAppUpdate.OnPhone? {
 
 /** Bumped when Folio comes back to the front, so "is it installed yet" is asked again after a trip to Play. */
 internal val LocalAppsChanged = androidx.compose.runtime.compositionLocalOf { 0 }
+
+/** Featured's "What's a package?" row, which opens the guide's four cards again. */
+@Composable
+private fun MarketGuideRow(onClick: () -> Unit) {
+    SheetGroup(Modifier.padding(top = FolioSpace.COMPACT.dp, bottom = FolioSpace.TINY.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.NAV.dp).clickable(role = Role.Button, onClick = onClick).testTag("market-package-guide")
+            .padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Rounded.HelpOutline, null, tint = LocalAccent.current.ink, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f).padding(horizontal = FolioSpace.COMPACT.dp)) {
+                Text(stringResource(R.string.market_guide_what_title), color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.market_guide_open_body), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
+            }
+            Icon(Icons.Rounded.ChevronRight, null, tint = Color.White.copy(alpha = .3f), modifier = Modifier.mirroredForRtl())
+        }
+    }
+}
 
 /**
  * The Market's own settings, for when it's shown without the launcher's Settings behind it (the tests, and any future

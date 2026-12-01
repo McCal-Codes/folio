@@ -104,6 +104,15 @@ class MarketPrefs(private val store: KeyValueStore) {
         set(value) { store.set(INTRO_SEEN, if (value) "1" else null) }
 
     /**
+     * Whether the four-card package guide (what a package is, sources, Get and Undo, and a page for iOS users) has been
+     * finished or skipped. Kept apart from [introductionSeen] so people who saw the older two-step welcome still get
+     * the cards once, without being asked about Featured again.
+     */
+    var packageGuideSeen: Boolean
+        get() = store.get(PACKAGE_GUIDE_SEEN) == "1"
+        set(value) { store.set(PACKAGE_GUIDE_SEEN, if (value) "1" else null) }
+
+    /**
      * Whether Folio has already offered Keyd's source to everyone (see [Source.Kind.RECOMMENDED]). Set once, even when the
      * source was there already, so forgetting it is final: Folio never adds it a second time.
      */
@@ -115,6 +124,7 @@ class MarketPrefs(private val store: KeyValueStore) {
         const val KEYD_OFFERED = "market:keyd-source-offered"
         const val FEATURED_STYLE = "market:featured-style"
         const val INTRO_SEEN = "market:intro-seen"
+        const val PACKAGE_GUIDE_SEEN = "market:package-guide-seen"
         const val BACKGROUND_REFRESH = "market:background-refresh"
         const val NOTIFY_UPDATES = "market:notify-updates"
         const val SKIPPED_UPDATES = "market:skipped-updates"
