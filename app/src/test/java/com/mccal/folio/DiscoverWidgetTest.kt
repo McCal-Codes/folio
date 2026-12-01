@@ -1,7 +1,13 @@
 package com.mccal.folio
 
 import android.app.Application
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assert
@@ -72,8 +78,8 @@ class DiscoverWidgetTest {
 
     private var chosen = 0
 
-    @Before fun noNetwork() { DiscoverNews.fetcher = { emptyList() } }
-    @After fun restoreFetcher() { DiscoverNews.fetcher = NewsFetcher::fetch }
+    @Before fun noNetwork() { DiscoverNews.fetcher = { emptyList() }; DiscoverNews.load(app) }
+    @After fun restoreFetcher() { DiscoverNews.fetcher = NewsFetcher::fetch; DiscoverNews.undoMs = NEWS_UNDO_MS }
 
     private fun show(opensApp: Boolean, opener: DiscoverOpener?, edit: HomeEditMode = HomeEditMode()) = compose.setContent {
         ProvideJiggle(edit) {
@@ -144,9 +150,8 @@ class DiscoverWidgetTest {
         var asked = 0
         DiscoverNews.fetcher = { asked++; emptyList() }
         show(opensApp = true, opener = DiscoverOpener())
-        compose.waitUntil(5_000) { asked >= 1 }
-        compose.onNodeWithText(app.getString(R.string.news_failed)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.news_failed)).performClick()
+        waitForText(app.getString(R.string.news_empty_title))
+        compose.onNodeWithText(app.getString(R.string.news_empty_title)).performClick()
         compose.waitUntil(5_000) { asked >= 2 }
         assertEquals("the retry did not open Discover", 0, chosen)
     }
@@ -158,6 +163,7 @@ class DiscoverWidgetTest {
         DiscoverNews.fetcher = { url -> asked += url; emptyList() }
         show(opensApp = true, opener = DiscoverOpener())
         compose.onNodeWithContentDescription(app.getString(R.string.news_choose_topic)).performClick()
+        compose.onNodeWithTag("news-menu-topic").performClick()
         compose.onNodeWithText(app.getString(R.string.news_topic_sports)).performClick()
         compose.waitUntil(5_000) { asked.any { it.contains("/SPORTS?") } }
         assertEquals(NewsTopic.SPORTS, DiscoverNews.state.value.topic)
@@ -193,8 +199,8 @@ class DiscoverWidgetTest {
     @Test fun `a tall card stacks a lead story over rows`() {
         assertEquals(NewsLayout(NewsShape.STACK, 1), newsLayout(NewsStyle.LIST, 330f, NEWS_STACK_FROM_DP))
         assertEquals(NewsLayout(NewsShape.STACK, 2), newsLayout(NewsStyle.LIST, 330f, 260f))
-        assertEquals(NewsLayout(NewsShape.STACK, 3), newsLayout(NewsStyle.LIST, 330f, 330f))
-        assertEquals("never more than six", NewsLayout(NewsShape.STACK, NEWS_MAX_ROWS), newsLayout(NewsStyle.LIST, 330f, 900f))
+        assertEquals(NewsLayout(NewsShape.STACK, 3, footer = true), newsLayout(NewsStyle.LIST, 330f, 330f))
+        assertEquals("never more than six", NewsLayout(NewsShape.STACK, NEWS_MAX_ROWS, footer = true), newsLayout(NewsStyle.LIST, 330f, 900f))
         assertEquals("a narrow tall card stacks too", NewsShape.STACK, newsLayout(NewsStyle.LIST, 150f, 330f).shape)
     }
 
@@ -230,9 +236,19 @@ class DiscoverWidgetTest {
             androidx.compose.ui.semantics.SemanticsProperties.StateDescription, app.getString(R.string.news_topic_top)))
     }
 
-    @Test fun `Headline is one large story at any height from a card up`() {
+    @Test fun `Headline is one large story, and a tall card shows the next one under it so it is not mostly empty`() {
         assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 110f))
-        assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 150f, 600f))
+        assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 219f))
+        assertEquals(NewsLayout(NewsShape.HEADLINE, 2, footer = true), newsLayout(NewsStyle.HEADLINE, 150f, 600f))
+        assertEquals("larger text needs more room for the second story", 1, newsLayout(NewsStyle.HEADLINE, 330f, 310f, 1.3f).stories)
+    }
+
+    @Test fun `the updated line is on a card from 300 dp tall and takes its room from the rows`() {
+        assertFalse(newsLayout(NewsStyle.LIST, 330f, NEWS_FOOTER_FROM_DP - 1f).footer)
+        assertTrue(newsLayout(NewsStyle.LIST, 330f, NEWS_FOOTER_FROM_DP).footer)
+        assertFalse("a strip, hero and split never carry it", newsLayout(NewsStyle.LIST, 330f, 150f).footer)
+        assertEquals(3, newsLayout(NewsStyle.LIST, 330f, 299f).stories)
+        assertEquals("the line costs a row at the height it appears", 2, newsLayout(NewsStyle.LIST, 330f, 300f).stories)
     }
 
     @Test fun `Photos lays out as the list until a feed has pictures`() {
@@ -265,5 +281,257 @@ class DiscoverWidgetTest {
         assertTrue(openNewsStory(app, "https://news.example/a"))
         assertFalse(openNewsStory(app, "http://news.example/a"))
         assertFalse(openNewsStory(app, "intent:#Intent;end"))
+    }
+
+    // ---- Behavior pass: popover, updated line, empty states, story menu, read dim, sample headlines ----
+
+    private fun showSized(width: Int, height: Int, edit: HomeEditMode = HomeEditMode()) = compose.setContent {
+        ProvideJiggle(edit) {
+            CompositionLocalProvider(LocalDiscoverOpener provides DiscoverOpener()) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(width.dp, height.dp)) { BuiltinWidgetCard(DISCOVER_WIDGET, 0, true) { chosen++ } }
+            }
+        }
+    }
+
+    private fun savedAt(updatedMs: Long, outlet: String = "Outlet", vararg titles: String) {
+        val stories = titles.map { NewsStory(it, outlet, "https://news.example/$it".replace(' ', '-'), now - 3 * 3_600_000L) }
+        app.getSharedPreferences("folio_discover_news", 0).edit().putString("stories_top", encodeStories(stories)).putLong("updated_top", updatedMs).commit()
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+    }
+
+    private fun waitForText(text: String) = compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun `the menu is short, with a topic row, a style switch and the updated line, and the section list one step in`() {
+        savedAt(now - 5 * 60_000L, "Outlet", "First story")
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithContentDescription(app.getString(R.string.news_choose_topic)).performClick()
+        compose.onNodeWithTag("news-menu-topic").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.news_style_list)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.news_style_headline)).assertIsDisplayed()
+        compose.onNodeWithTag("news-menu-refresh").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.news_topic_sports)).assertDoesNotExist()
+        compose.onNodeWithTag("news-menu-sources").assertDoesNotExist()
+        compose.onNodeWithTag("news-menu-topic").performClick()
+        for (topic in NewsTopic.entries) compose.onAllNodesWithText(app.getString(newsTopicLabel(topic))).assertCountEquals(if (topic == NewsTopic.TOP) 2 else 1)
+    }
+
+    @Test fun `picking a style from the switch changes it and closes the menu`() {
+        savedAt(now - 5 * 60_000L, "Outlet", "First story")
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithContentDescription(app.getString(R.string.news_choose_topic)).performClick()
+        compose.onNodeWithText(app.getString(R.string.news_style_headline)).performClick()
+        assertEquals(NewsStyle.HEADLINE, DiscoverNews.state.value.style)
+        compose.onNodeWithTag("news-menu-topic").assertDoesNotExist()
+    }
+
+    @Test fun `the menu's refresh row asks again`() {
+        savedAt(now - 5 * 60_000L, "Outlet", "First story")
+        var asked = 0
+        DiscoverNews.fetcher = { asked++; emptyList() }
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithContentDescription(app.getString(R.string.news_choose_topic)).performClick()
+        compose.onNodeWithTag("news-menu-refresh").performClick()
+        compose.waitUntil(5_000) { asked >= 1 }
+    }
+
+    @Test fun `a tall card says when it was updated, and a tap on the line asks again`() {
+        savedAt(now - 5 * 60_000L, "Outlet", "First story")
+        var asked = 0
+        DiscoverNews.fetcher = { asked++; emptyList() }
+        show(opensApp = true, opener = DiscoverOpener())
+        val line = app.getString(R.string.news_updated, app.resources.getQuantityString(R.plurals.minutes_ago, 5, 5))
+        compose.onNodeWithText(line).assertIsDisplayed()
+        assertEquals("fresh stories are not fetched on their own", 0, asked)
+        compose.onNodeWithText(line).performClick()
+        compose.waitUntil(5_000) { asked >= 1 }
+        assertEquals("a tap on the line is not a tap on the card", 0, chosen)
+    }
+
+    @Test fun `old stories with no connection say offline and how old they are`() {
+        savedAt(now - 3 * 3_600_000L, "Outlet", "First story")
+        show(opensApp = true, opener = DiscoverOpener())
+        waitForText(app.getString(R.string.news_offline_updated, app.resources.getQuantityString(R.plurals.hours_ago, 3, 3)))
+        compose.onNodeWithText("First story").assertIsDisplayed()
+    }
+
+    @Test fun `a short card flags offline stories beside the section name, and says so to a screen reader`() {
+        savedAt(now - 3 * 3_600_000L, "Outlet", "First story")
+        showSized(330, 150)
+        val state = app.getString(R.string.news_offline_state, app.getString(R.string.news_topic_top))
+        compose.waitUntil(5_000) {
+            val config = compose.onAllNodesWithContentDescription(app.getString(R.string.news_choose_topic)).fetchSemanticsNodes().firstOrNull()?.config
+            config != null && androidx.compose.ui.semantics.SemanticsProperties.StateDescription in config &&
+                config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription] == state
+        }
+    }
+
+    @Test fun `a roomy card with nothing saved and no connection explains it and offers Try again`() {
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        var asked = 0
+        DiscoverNews.fetcher = { asked++; emptyList() }
+        show(opensApp = true, opener = DiscoverOpener())
+        waitForText(app.getString(R.string.news_empty_title))
+        assertTrue(asked >= 1)
+        compose.onNodeWithText(app.getString(R.string.news_empty_failed_body)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.news_try_again)).performClick()
+        compose.waitUntil(5_000) { asked >= 2 }
+        assertEquals("Try again did not open Discover", 0, chosen)
+    }
+
+    @Test fun `a short card with nothing saved keeps the one-line message`() {
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        showSized(330, 150)
+        waitForText(app.getString(R.string.news_failed))
+        compose.onNodeWithText(app.getString(R.string.news_try_again)).assertDoesNotExist()
+    }
+
+    @Test fun `while the first fetch runs the gray bars are named for a screen reader`() {
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        DiscoverNews.fetcher = { Thread.sleep(400); emptyList() }
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithContentDescription(app.getString(R.string.news_loading)).assertExists()
+    }
+
+    @Test fun `the gallery with nothing saved shows three sample headlines and never the network`() {
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        var asked = 0
+        DiscoverNews.fetcher = { asked++; emptyList() }
+        show(opensApp = false, opener = null)
+        compose.onNodeWithText(app.getString(R.string.news_sample_title_1)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.news_sample_title_2)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.news_sample_title_3)).assertIsDisplayed()
+        assertEquals(0, asked)
+    }
+
+    @Test fun `a card on Home never shows the sample headlines`() {
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.news_sample_title_1)).assertDoesNotExist()
+    }
+
+    @Test fun `holding a story opens its menu with open, share, copy link, show less and edit`() {
+        savedAt(now, "Outlet", "First story")
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("First story").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-open").assertIsDisplayed()
+        compose.onNodeWithTag("news-story-share").assertIsDisplayed()
+        compose.onNodeWithTag("news-story-copy").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.news_show_less, "Outlet")).assertIsDisplayed()
+        compose.onNodeWithTag("news-story-edit").assertIsDisplayed()
+        assertNull("the hold did not open the story", shadowOf(app).nextStartedActivity)
+    }
+
+    @Test fun `the menu's Share hands the headline and link to the system sheet`() {
+        savedAt(now, "Outlet", "First story")
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("First story").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-share").performClick()
+        val chooser = shadowOf(app).nextStartedActivity
+        assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)
+        val send = chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+        assertEquals(android.content.Intent.ACTION_SEND, send.action)
+        assertEquals("First story\nhttps://news.example/First-story", send.getStringExtra(android.content.Intent.EXTRA_TEXT))
+    }
+
+    @Test fun `the menu's Copy link puts the address on the clipboard`() {
+        savedAt(now, "Outlet", "First story")
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("First story").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-copy").performClick()
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertEquals("https://news.example/First-story", clip.getItemAt(0).text.toString())
+    }
+
+    @Test fun `only an https story can be shared or copied`() {
+        val plain = NewsStory("t", "o", "http://news.example/a", 1L)
+        assertNull(newsShareIntent(plain))
+        assertFalse(shareNewsStory(app, plain))
+        assertFalse(copyNewsLink(app, plain))
+        assertTrue(newsShareIntent(NewsStory("t", "o", "https://news.example/a", 1L)) != null)
+    }
+
+    @Test fun `Show less hides the outlet everywhere, says so with Undo, and Undo brings it back`() {
+        DiscoverNews.undoMs = Long.MAX_VALUE / 4
+        val stories = listOf(NewsStory("Hidden one", "Loud Outlet", "https://news.example/h1", now), NewsStory("Kept one", "Quiet Outlet", "https://news.example/k1", now))
+        app.getSharedPreferences("folio_discover_news", 0).edit().putString("stories_top", encodeStories(stories)).putLong("updated_top", now).commit()
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("Hidden one").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-hide").performClick()
+        compose.onNodeWithText("Hidden one").assertDoesNotExist()
+        compose.onNodeWithText("Kept one").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.news_hid, "Loud Outlet")).assertIsDisplayed()
+        assertEquals(listOf("Loud Outlet"), DiscoverNews.state.value.hidden)
+        compose.onNodeWithText(app.getString(R.string.news_undo)).performClick()
+        compose.onNodeWithText("Hidden one").assertIsDisplayed()
+        assertTrue(DiscoverNews.state.value.hidden.isEmpty())
+    }
+
+    @Test fun `hidden sources are listed in the menu and can be shown again one at a time`() {
+        savedAt(now, "Loud Outlet", "Only story")
+        DiscoverNews.hide(app, "Loud Outlet")
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithContentDescription(app.getString(R.string.news_choose_topic)).performClick()
+        compose.onNodeWithTag("news-menu-sources").performClick()
+        compose.onNodeWithText("Loud Outlet").performClick()
+        assertTrue(DiscoverNews.state.value.hidden.isEmpty())
+        compose.onNodeWithText("Only story").assertIsDisplayed()
+        compose.onNodeWithTag("news-menu-topic").assertIsDisplayed()
+    }
+
+    @Test fun `with every source hidden a roomy card says so and a button shows them again`() {
+        savedAt(now, "Loud Outlet", "Only story")
+        DiscoverNews.hide(app, "Loud Outlet")
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText(app.getString(R.string.news_all_hidden_title)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.news_show_hidden)).performClick()
+        assertTrue(DiscoverNews.state.value.hidden.isEmpty())
+        compose.onNodeWithText("Only story").assertIsDisplayed()
+    }
+
+    @Test fun `with every source hidden a short card has a line that shows them again`() {
+        savedAt(now, "Loud Outlet", "Only story")
+        DiscoverNews.hide(app, "Loud Outlet")
+        showSized(330, 150)
+        compose.onNodeWithText(app.getString(R.string.news_all_hidden_short)).performClick()
+        assertTrue(DiscoverNews.state.value.hidden.isEmpty())
+        assertEquals(0, chosen)
+    }
+
+    @Test fun `an opened story is remembered, dimmed and called read for a screen reader`() {
+        savedAt(now, "Outlet", "First story", "Second story")
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("First story").performClick()
+        assertTrue(newsStoryKey("https://news.example/First-story") in DiscoverNews.state.value.read)
+        compose.onNodeWithText("First story").assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, app.getString(R.string.news_read)))
+        compose.onNodeWithText("Second story").assert(androidx.compose.ui.test.SemanticsMatcher.keyNotDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription))
+    }
+
+    @Test fun `a tall Headline card shows the next story under the first`() {
+        savedAt(now, "Outlet", "First story", "Second story", "Third story")
+        DiscoverNews.setStyle(app, NewsStyle.HEADLINE)
+        show(opensApp = true, opener = DiscoverOpener())
+        compose.onNodeWithText("First story").assertIsDisplayed()
+        compose.onNodeWithText("Second story").assertIsDisplayed()
+        compose.onNodeWithText("Third story").assertDoesNotExist()
+    }
+
+    @Test fun `while editing, holding a story opens no menu and a tap still chooses the widget`() {
+        savedAt(now, "Outlet", "First story")
+        show(opensApp = true, opener = DiscoverOpener(), edit = HomeEditMode().apply { start() })
+        compose.onNodeWithText("First story").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-share").assertDoesNotExist()
+    }
+
+    @Test fun `the menu's Edit widget starts editing Home`() {
+        savedAt(now, "Outlet", "First story")
+        val edit = HomeEditMode()
+        show(opensApp = true, opener = DiscoverOpener(), edit = edit)
+        compose.onNodeWithText("First story").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-edit").performClick()
+        assertTrue(edit.active)
     }
 }

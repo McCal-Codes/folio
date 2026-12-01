@@ -171,4 +171,131 @@ class NewsFeedTest {
         assertFalse(DiscoverNews.state.value.loading)
         assertFalse(DiscoverNews.state.value.failed)
     }
+
+    // ---- Read stories, hidden sources, the updated line (behavior pass) ----
+
+    @Test fun `a story key is stable and differs by address`() {
+        assertEquals(newsStoryKey("https://a.example/1"), newsStoryKey("https://a.example/1"))
+        assertTrue(newsStoryKey("https://a.example/1") != newsStoryKey("https://a.example/2"))
+    }
+
+    @Test fun `opened stories are forgotten after a day, never come from the future, and stop at two hundred`() {
+        val t = 1_000_000_000_000L
+        val kept = pruneRead(mapOf(1L to t - 1_000, 2L to t - NEWS_READ_FORGET_MS + 1, 3L to t - NEWS_READ_FORGET_MS, 4L to t + 60_000, 5L to 0L), t)
+        assertEquals(setOf(1L, 2L), kept.keys)
+        val many = (1L..300L).associateWith { t - it }
+        val capped = pruneRead(many, t)
+        assertEquals(NEWS_READ_MAX, capped.size)
+        assertTrue("the newest stay", 1L in capped.keys && 300L !in capped.keys)
+    }
+
+    @Test fun `opened stories survive being saved and damaged text reads as none`() {
+        val read = mapOf(newsStoryKey("https://a.example/1") to 5_000L, -7L to 9_000L)
+        assertEquals(read, decodeRead(encodeRead(read)))
+        assertTrue(decodeRead("{broken").isEmpty())
+        assertTrue(decodeRead(null).isEmpty())
+    }
+
+    @Test fun `hiding a source ignores case, spacing and blanks, and the oldest goes at fifty`() {
+        assertEquals(listOf("The Verge"), hideOutlet(emptyList(), "  The Verge "))
+        assertEquals(listOf("The Verge"), hideOutlet(listOf("The Verge"), "the verge"))
+        assertEquals(emptyList<String>(), hideOutlet(emptyList(), "   "))
+        val full = (1..NEWS_HIDDEN_MAX).map { "Outlet $it" }
+        val next = hideOutlet(full, "New one")
+        assertEquals(NEWS_HIDDEN_MAX, next.size)
+        assertEquals("New one", next.last())
+        assertFalse("Outlet 1" in next)
+        assertEquals(listOf("B"), showOutlet(listOf("A", "B"), " a "))
+    }
+
+    @Test fun `hidden sources leave the list, and a story with no outlet can never be hidden`() {
+        val stories = listOf(NewsStory("a", "The Verge", "https://a.example/1", 1L), NewsStory("b", "Wired", "https://a.example/2", 1L),
+            NewsStory("c", "", "https://a.example/3", 1L))
+        assertEquals(listOf("b", "c"), visibleStories(stories, listOf("the verge")).map { it.title })
+        assertEquals(stories, visibleStories(stories, emptyList()))
+        assertEquals(listOf("c"), visibleStories(stories, listOf("The Verge", "Wired", "")).map { it.title })
+    }
+
+    @Test fun `hidden sources survive being saved, damaged ones are dropped and doubles collapse`() {
+        assertEquals(listOf("A", "B"), decodeHidden(encodeHidden(listOf("A", "B"))))
+        assertEquals(listOf("A", "B"), decodeHidden("""["A","a"," ","B",""]"""))
+        assertTrue(decodeHidden("{broken").isEmpty())
+        assertTrue(decodeHidden(null).isEmpty())
+    }
+
+    @Test fun `the updated line says updating, updated, or offline only when the saved stories are old`() {
+        val t = 10_000_000_000L
+        val stories = listOf(story("a"))
+        assertEquals(NewsFreshness.NONE, newsFooter(NewsState(), t).freshness)
+        assertEquals(NewsFreshness.UPDATING, newsFooter(NewsState(stories = stories, updatedMs = t - 1_000, loading = true), t).freshness)
+        assertEquals(NewsFooter(NewsFreshness.UPDATED, NewsAge(NewsAgeUnit.MINUTES, 5)), newsFooter(NewsState(stories = stories, updatedMs = t - 5 * 60_000L), t))
+        assertEquals("a failed try right after a good fetch is not worth a warning", NewsFreshness.UPDATED,
+            newsFooter(NewsState(stories = stories, updatedMs = t - 60_000L, failed = true), t).freshness)
+        assertEquals(NewsFooter(NewsFreshness.OFFLINE, NewsAge(NewsAgeUnit.HOURS, 3)),
+            newsFooter(NewsState(stories = stories, updatedMs = t - 3 * 3_600_000L, failed = true), t))
+        assertEquals(NewsFreshness.OFFLINE, newsFooter(NewsState(stories = stories, updatedMs = 0L, failed = true), t).freshness)
+        assertEquals(NewsFreshness.NONE, newsFooter(NewsState(stories = stories, updatedMs = 0L), t).freshness)
+    }
+
+    @Test fun `a tap on the updated line asks at most every thirty seconds, never during a fetch and always after a failure`() {
+        val t = 10_000_000_000L
+        assertFalse(newsMayRefreshNow(NewsState(updatedMs = t - 10_000), t))
+        assertTrue(newsMayRefreshNow(NewsState(updatedMs = t - NEWS_MANUAL_REFRESH_MIN_MS), t))
+        assertFalse(newsMayRefreshNow(NewsState(updatedMs = t - NEWS_MANUAL_REFRESH_MIN_MS, loading = true), t))
+        assertTrue(newsMayRefreshNow(NewsState(updatedMs = t - 1_000, failed = true), t))
+        assertTrue(newsMayRefreshNow(NewsState(updatedMs = 0L), t))
+        assertTrue("a clock that moved back", newsMayRefreshNow(NewsState(updatedMs = t + 60_000), t))
+    }
+
+    @Test fun `what stands in for the stories is loading, failed, or every source hidden`() {
+        val one = listOf(NewsStory("a", "The Verge", "https://a.example/1", 1L))
+        assertEquals(NewsEmpty.LOADING, newsEmpty(NewsState()))
+        assertEquals(NewsEmpty.FAILED, newsEmpty(NewsState(failed = true)))
+        assertEquals(NewsEmpty.NONE, newsEmpty(NewsState(stories = one)))
+        assertEquals(NewsEmpty.ALL_HIDDEN, newsEmpty(NewsState(stories = one, hidden = listOf("The Verge"))))
+        assertEquals("saved stories beat a failed fetch", NewsEmpty.NONE, newsEmpty(NewsState(stories = one, failed = true)))
+    }
+
+    @Test fun `a hidden source and an opened story are kept on the phone across a section change and a restart`() {
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        DiscoverNews.hide(app, "The Verge")
+        DiscoverNews.markRead(app, "https://a.example/1")
+        DiscoverNews.setTopic(app, NewsTopic.SPORTS)
+        assertEquals(listOf("The Verge"), DiscoverNews.state.value.hidden)
+        assertTrue(newsStoryKey("https://a.example/1") in DiscoverNews.state.value.read)
+        DiscoverNews.load(app)
+        assertEquals(listOf("The Verge"), DiscoverNews.state.value.hidden)
+        DiscoverNews.unhide(app, "the verge")
+        DiscoverNews.load(app)
+        assertTrue(DiscoverNews.state.value.hidden.isEmpty())
+        DiscoverNews.hide(app, "A"); DiscoverNews.hide(app, "B"); DiscoverNews.unhideAll(app)
+        DiscoverNews.load(app)
+        assertTrue(DiscoverNews.state.value.hidden.isEmpty())
+    }
+
+    @Test fun `opened stories older than a day are gone when the card loads`() {
+        app.getSharedPreferences("folio_discover_news", 0).edit()
+            .putString("read", encodeRead(mapOf(7L to System.currentTimeMillis() - NEWS_READ_FORGET_MS - 1, 8L to System.currentTimeMillis() - 1_000))).commit()
+        DiscoverNews.load(app)
+        assertEquals(setOf(8L), DiscoverNews.state.value.read.keys)
+    }
+
+    @Test fun `asking again by hand is held back after a fresh fetch and goes through after a failure`() = runBlocking {
+        DiscoverNews.setTopic(app, NewsTopic.HEALTH)
+        var asked = 0
+        DiscoverNews.fetcher = { asked++; listOf(story("one")) }
+        try {
+            DiscoverNews.refreshNow(app, nowMs = 100_000L)
+            assertEquals(1, asked)
+            DiscoverNews.refreshNow(app, nowMs = 110_000L)
+            assertEquals("ten seconds after a good fetch", 1, asked)
+            DiscoverNews.refreshNow(app, nowMs = 100_000L + NEWS_MANUAL_REFRESH_MIN_MS)
+            assertEquals(2, asked)
+            DiscoverNews.fetcher = { asked++; throw java.io.IOException("offline") }
+            DiscoverNews.refreshNow(app, nowMs = 100_000L + 2 * NEWS_MANUAL_REFRESH_MIN_MS)
+            assertTrue(DiscoverNews.state.value.failed)
+            DiscoverNews.refreshNow(app, nowMs = 100_000L + 2 * NEWS_MANUAL_REFRESH_MIN_MS + 1_000)
+            assertEquals("a try right after a failure is allowed", 4, asked)
+        } finally { DiscoverNews.fetcher = NewsFetcher::fetch }
+    }
 }
