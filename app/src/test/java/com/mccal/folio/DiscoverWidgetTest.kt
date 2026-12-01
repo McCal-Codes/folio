@@ -536,6 +536,7 @@ class DiscoverWidgetTest {
         runBlocking { DiscoverNews.refresh(app, force = true, nowMs = later) { listOf(NewsStory("Only story", "Outlet", "https://news.example/only", later)) } }
         compose.waitForIdle()
         compose.onNodeWithTag("news-story-menu").assertDoesNotExist()
+        assertTrue("the trail says the menu was taken off the card", Diagnostics.trailText().contains("Story menu taken off the card while open"))
         runBlocking { DiscoverNews.refresh(app, force = true, nowMs = later + 1) { listOf(NewsStory("Held story", "Outlet", "https://news.example/held", now)) } }
         compose.waitForIdle()
         compose.onNodeWithTag("news-story-menu").assertDoesNotExist()

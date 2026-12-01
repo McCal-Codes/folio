@@ -48,12 +48,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -808,7 +810,11 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, modifier: Mod
                 NewsThumb(picture, if (wraps) Modifier.size(look.picture.dp) else Modifier.fillMaxHeight().heightIn(max = look.picture.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
             }
         }
-        if (menu != null) FolioMenuPopup(menuOpen, onDismiss = { onMenuOpen(false) }, tag = "news-story") {
+        // The Recent Activity trail says how a story menu closed when nothing the person picked closed it, so a menu that
+        // vanishes on a phone can be told apart: dismissed by its popup (a touch outside it, or Back), or taken off the card.
+        val openNow by rememberUpdatedState(menuOpen)
+        DisposableEffect(Unit) { onDispose { if (openNow) Diagnostics.event("Story menu taken off the card while open") } } // english-only
+        if (menu != null) FolioMenuPopup(menuOpen, onDismiss = { Diagnostics.event("Story menu dismissed by its popup (touch outside or Back)"); onMenuOpen(false) }, tag = "news-story") { // english-only
             MenuRow(stringResource(R.string.news_open_story), Icons.Rounded.OpenInBrowser, tag = "news-story-open") { onMenuOpen(false); menu.open(story) }
             MenuRow(stringResource(R.string.news_share), Icons.Rounded.Share, tag = "news-story-share") { onMenuOpen(false); menu.share(story) }
             MenuRow(stringResource(R.string.news_copy_link), Icons.Rounded.ContentCopy, tag = "news-story-copy") { onMenuOpen(false); menu.copy(story) }
