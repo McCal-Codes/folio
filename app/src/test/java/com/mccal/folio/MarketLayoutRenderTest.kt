@@ -34,6 +34,7 @@ class MarketLayoutRenderTest {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
         val session = MarketSession(context, NoopLauncher())
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         // The title only exists in the sidebar, and every tab is still one control with the same tag.
         compose.onNodeWithText("Market").assertIsDisplayed()

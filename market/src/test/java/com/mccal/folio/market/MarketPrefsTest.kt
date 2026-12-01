@@ -9,6 +9,7 @@ class MarketPrefsTest {
         val prefs = MarketPrefs(MemoryStore())
         assertEquals(FeaturedStyle.CAROUSEL, prefs.featuredStyle)
         assertTrue(!prefs.introductionSeen)
+        assertTrue("the package guide has its own flag, so the older welcome does not count", !prefs.packageGuideSeen)
         prefs.featuredStyle = FeaturedStyle.CALM
         prefs.introductionSeen = true
         assertEquals(FeaturedStyle.CALM, prefs.featuredStyle)
