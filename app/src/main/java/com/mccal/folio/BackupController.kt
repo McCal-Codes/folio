@@ -83,9 +83,13 @@ class BackupController(
 
     fun restore() {
         // A restore that Folio was closed in the middle of (killed, or the phone restarted) left its journal behind.
-        if (!restoreRunning && journalFile().isFile) putBackInterruptedRestore()
+        val interrupted = !restoreRunning && journalFile().isFile
+        if (interrupted) putBackInterruptedRestore()
         val saved = runCatching { store.getString(KEY_OPERATION, null) to store.getString(KEY_URI, null) }.getOrNull()
         operation = saved?.first
+        // Stopped just after its journal was written, the same restore's review is still pending: it isn't opened again
+        // over the put-back, where Restore would start a second restore on top of it.
+        if (interrupted && operation == OP_PREVIEW) { clearTransaction(clearMessages = false); return }
         if (operation != null) onExternalResultChanged(true)
         if (operation == OP_PREVIEW) {
             // The backup under review can be 8 MB, so it is read off the main thread while Home starts.
@@ -187,17 +191,19 @@ class BackupController(
                 val packagesBefore = if (marketOpen && imported.packages != null)
                     caught("Backup: noting Market packages for Undo") { market.exportPackagesForUndo() }.getOrNull() else null
                 // What the restore will replace goes to disk first, so if Folio is closed part way, its next start puts the
-                // settings, preferences and wallpaper back. Without that record nothing changes.
+                // settings, preferences and wallpaper back. Without that record nothing changes. Marked as running before
+                // the record exists, so a Home recreated while it is written never takes it for one left by a stopped restore.
+                restoreRunning = true
                 if (stores != null) caught("Backup: noting what the restore replaces") {
                     writeJournal(before.takeIf { !recovering }, stores, photoReplaced = setup?.wallpaper == BackgroundChoice.PHOTO && setup?.photo != null)
                 }.onFailure {
                     // A photo copy written before the failure is someone's picture: it doesn't stay behind.
                     withContext(Dispatchers.IO) { clearJournal() }
+                    restoreRunning = false
                     errorMessage = activity.getString(R.string.restore_settings_failed)
                     clearTransaction(clearMessages = false)
                     return@onSuccess
                 }
-                restoreRunning = true
                 try {
                     // From here on the phone changes. A restart part way must not open the review again over a half-restored
                     // Home, where a second Restore would note that Home as the one from before.
