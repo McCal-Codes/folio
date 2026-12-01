@@ -200,8 +200,11 @@ internal fun AppContextMenu(
                 , shape = RoundedCornerShape(with(density) { (iconSize * .24f).toDp() }))
 
             // Menu below the icon, or above when there's no room; aligned to the icon, kept on screen.
-            val menuW = with(density) { 260.dp.toPx() }
             val gap = with(density) { 14.dp.toPx() }
+            // As wide as its longest label needs (Edit Home Screen at large text), between 260 dp and the screen less its margins;
+            // placed from the measured width, so a wider menu still opens over its icon and stays on screen.
+            var measuredW by remember { mutableIntStateOf(0) }
+            val menuW = if (measuredW > 0) measuredW.toFloat() else with(density) { MENU_WIDTH.toPx() }
             val safeTop = with(density) { 56.dp.toPx() }      // clear of the camera and island
             val safeBottom = with(density) { 32.dp.toPx() }
             val spaceBelow = screenH - (iconTop + iconSize * 1.1f + gap) - safeBottom
@@ -233,8 +236,8 @@ internal fun AppContextMenu(
                     IntOffset(menuLeft.roundToInt(),
                         if (below) (iconTop + iconSize + lift + gap).roundToInt() else (iconTop - lift - gap - menuH).roundToInt())
                 }
-                .onSizeChanged { menuH = it.height }
-                .width(260.dp)
+                .onSizeChanged { menuH = it.height; measuredW = it.width }
+                .menuWidth(MENU_WIDTH, maxWidth, 14.dp)
                 .heightIn(max = maxMenuH)
                 .graphicsLayer {
                     if (!still) { val s = .7f + .3f * appear.value; scaleX = s; scaleY = s }
@@ -249,7 +252,7 @@ internal fun AppContextMenu(
                 // Change Category: the categories, the current one checked, in place of the menu's rows.
                 if (picking && categoryChoice != null) categoryChoice.choices.forEachIndexed { i, (category, name) ->
                     if (i > 0) MenuDivider()
-                    MenuRow(name, checked = category == categoryChoice.current, maxLines = 2, tag = "menu-category-${category.name.lowercase()}") { categoryChoice.onChoose(category) }
+                    MenuRow(name, checked = category == categoryChoice.current, tag = "menu-category-${category.name.lowercase()}") { categoryChoice.onChoose(category) }
                 } else {
                 shownActions.forEachIndexed { i, action ->
                     MenuRow(action.label, bitmap = action.icon) {
@@ -271,7 +274,7 @@ internal fun AppContextMenu(
                 }
                 if (lockedBy != null) {
                     Text(lockedBy, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
-                        modifier = Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.MEDIUM.dp))
+                        modifier = Modifier.ignoredByMenuWidth().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.MEDIUM.dp))
                     MenuDivider()
                 } else {
                 MenuRow(stringResource(R.string.edit_home_screen), Icons.Rounded.AppRegistration) { onMove() }
@@ -332,26 +335,36 @@ internal fun MenuRow(label: String, icon: ImageVector? = null, bitmap: Bitmap? =
     enabled: Boolean = true,
     /** Non-null adds iOS's leading checkmark column to a choice: true shows the mark, false keeps the labels lined up. */
     checked: Boolean? = null,
-    /** A menu that must survive the largest text lets a label wrap (A11Y-12); the app icon's menu keeps one line. */
-    maxLines: Int = 1,
+    /** Lines a label may take. A label wraps between words rather than being cut (A11Y-12), so every menu leaves this as it is. */
+    maxLines: Int = Int.MAX_VALUE,
     onClick: () -> Unit) {
     val tint = (if (destructive) FolioColors.RedOnDark else Color.White).let { if (enabled) it else it.copy(alpha = .35f) }
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, onClick = onClick)
+    // The first line's height, so the checkmark and the icon sit beside the first line of a wrapped label.
+    var firstLine by remember { mutableIntStateOf(0) }
+    val firstLineDp = with(LocalDensity.current) { firstLine.toDp() }
+    Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).clickable(enabled = enabled, onClick = onClick)
         .then(if (tag != null) Modifier.testTag(tag) else Modifier)
         .then(if (checked != null) Modifier.semantics { selected = checked } else Modifier)
         .padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.MEDIUM.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (checked != null) {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.CenterStart) {
-                if (checked) Icon(Icons.Rounded.Check, null, tint = tint, modifier = Modifier.size(18.dp))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
+            if (checked != null) {
+                Box(Modifier.width(24.dp).heightIn(min = firstLineDp), contentAlignment = Alignment.CenterStart) {
+                    if (checked) Icon(Icons.Rounded.Check, null, tint = tint, modifier = Modifier.size(18.dp))
+                }
             }
-        }
-        Text(label, color = tint, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Normal, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(10.dp))
-        when {
-            bitmap != null -> Image(bitmap.asImageBitmap(), null, Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)))
-            icon != null -> Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+            Text(label, color = tint, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Normal, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (it.lineCount > 0) firstLine = it.getLineBottom(0).roundToInt() },
+                modifier = Modifier.weight(1f))
+            if (bitmap != null || icon != null) {
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.heightIn(min = firstLineDp), contentAlignment = Alignment.Center) {
+                    when {
+                        bitmap != null -> Image(bitmap.asImageBitmap(), null, Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)))
+                        icon != null -> Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                    }
+                }
+            } else Spacer(Modifier.width(10.dp))
         }
     }
 }
@@ -396,3 +409,6 @@ internal fun RenameAppAlert(app: AppEntry, onDismiss: () -> Unit, onRename: (Str
 
 /** Reduce Motion with the motion pass: the menu fades out over this long instead of going back into the icon. */
 private const val MENU_FADE_MS = 150
+
+/** The app menu's usual width: its narrowest, which short labels at normal text keep. */
+private val MENU_WIDTH = 260.dp

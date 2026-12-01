@@ -267,7 +267,7 @@ internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selec
 /**
  * The shell every Folio pop-up menu shares: Android's anchored menu doing the placing and the dismissing, wearing
  * Folio's dark iOS surface. It hangs under the control that opened it, flips above it near the bottom of the window,
- * stays inside the window, sizes itself to its rows between 200 and 280 dp, scrolls when there are more rows than
+ * stays inside the window, sizes itself to its rows from 200 dp up to the window less its margins, scrolls when there are more rows than
  * there's room for (a folder on a page of twelve offers a row per page), grows from the corner it was opened at the
  * way iOS's menus do, and closes on a tap outside it or on Back. Use it with [MenuRow] items for a menu of actions,
  * as the folder panel does.
@@ -283,7 +283,8 @@ internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selec
 @Composable
 internal fun FolioMenuPopup(expanded: Boolean, onDismiss: () -> Unit, tag: String? = null, content: @Composable ColumnScope.() -> Unit) {
     androidx.compose.material3.DropdownMenu(expanded, onDismiss,
-        modifier = Modifier.widthIn(min = 200.dp, max = 280.dp).then(if (tag != null) Modifier.testTag("$tag-menu") else Modifier),
+        // As wide as its longest choice needs, from 200 dp up to the window less a margin each side; longer wraps between words.
+        modifier = Modifier.widthIn(min = 200.dp, max = maxOf(200f, menuWidthRange(200f, androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat(), 12f).endInclusive).dp).then(if (tag != null) Modifier.testTag("$tag-menu") else Modifier),
         shape = RoundedCornerShape(FolioRadius.CARD.dp), containerColor = FolioColors.MenuSurface,
         tonalElevation = 0.dp, shadowElevation = 24.dp,
         border = androidx.compose.foundation.BorderStroke(.5.dp, Color.White.copy(alpha = .12f)),
