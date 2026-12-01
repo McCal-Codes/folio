@@ -405,7 +405,8 @@ class MainActivity : ComponentActivity() {
                     // Reduce Motion: a plain shade, no frost, tilt, shrink or picture moving (DYN-11: motion becomes a fade).
                     state.foldSnapshot && !reduceMotion, state.haptics,
                     if (reduceMotion) com.mccal.folio.duet.DuetStyles.reducedMotion(state.duet.resolved()) else state.duet.resolved(), state.duet.plays,
-                    reduceMotion = reduceMotion) {
+                    reduceMotion = reduceMotion,
+                    coverKey = listOf(state.homeSlots, state.dock, state.widgetPlacements, state.folders, state.compact)) {
                 // The launcher blurs behind every overlay with the same spring the overlay uses.
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()
                     .graphicsLayer {

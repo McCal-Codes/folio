@@ -308,7 +308,15 @@ internal enum class FeatureGate(
      * the betas and everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut the tweak is hidden from
      * the Tweak Library and [resolveStandByConfig] returns 0.6.9's exact defaults.
      */
-    STANDBY_2("standby2", closedSince = "2026-11-02", opensIn = "0.7.0", { OPEN_IN_0_7_0 });
+    STANDBY_2("standby2", closedSince = "2026-11-02", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+
+    /**
+     * Dual-screen fold (DualScreenFold.kt): an experiment on the Duet page, off until switched on, that lights the cover while the open
+     * screen is still folding and hands Home over without a second blur. It asks Android for the rear-facing screen, which no Fold8 has
+     * been seen to grant during a fold yet, so supporters and Folio Dev try it first and it waits a release longer than the rest: flip
+     * [OPEN_IN_0_7_1] to open it. While shut, or with its switch off, nothing asks for the cover and the fold plays as before.
+     */
+    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 });
 
     /** True once the feature ships to everyone and the gate stops mattering. */
     val open: Boolean get() = openToEveryone()

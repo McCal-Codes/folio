@@ -2628,6 +2628,7 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
     }
     if (rememberGateOpen(FeatureGate.HINGE_DETENTS)) HingeDetentsCard(state.haptics)
     if (rememberGateOpen(FeatureGate.CRACKGATE)) CrackgateCard(state, model)
+    if (rememberGateOpen(FeatureGate.DUAL_SCREEN_FOLD) && hasHinge(motionContext)) DualFoldCard()
     SettingsCard(stringResource(R.string.duet_handover)) {
         IosSegmented(listOf(false to stringResource(R.string.iphone_duo_fade), true to stringResource(R.string.screenshot_morph)),
             state.foldSnapshot, model::setFoldSnapshot, Modifier.padding(vertical = FolioSpace.SNUG.dp), tag = "fold-style")
