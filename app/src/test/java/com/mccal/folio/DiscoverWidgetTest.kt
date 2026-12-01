@@ -197,7 +197,7 @@ class DiscoverWidgetTest {
     @Test fun `a wide, short card shows one story at 15 sp when two do not fit, and a tall one as many as fit`() {
         assertEquals(NewsLayout(NewsShape.ROWS, 1), newsLayout(NewsStyle.LIST, 337f, 150f))
         assertEquals(NewsShape.ROWS, newsLayout(NewsStyle.LIST, NEWS_NARROW_BELOW_DP, 150f).shape)
-        assertEquals(NewsLayout(NewsShape.ROWS, 2), newsLayout(NewsStyle.LIST, 337f, NEWS_STACK_FROM_DP))
+        assertEquals(NewsLayout(NewsShape.ROWS, 2), newsLayout(NewsStyle.LIST, 337f, NEWS_SHORT_BELOW_DP))
         assertEquals(NewsLayout(NewsShape.ROWS, NEWS_MAX_ROWS), newsLayout(NewsStyle.LIST, 337f, 900f))
         assertEquals("a narrow tall card lists too", NewsShape.ROWS, newsLayout(NewsStyle.LIST, 150f, 330f).shape)
     }
@@ -234,14 +234,33 @@ class DiscoverWidgetTest {
         assertFalse("a strip has no header or line", newsLayout(NewsStyle.LIST, 337f, 100f, offline = true).footer)
     }
 
-    @Test fun `the header and the offline line are drawn 22 dp tall and their strips are the touch area`() {
+    @Test fun `the planned strips are 44 dp on a tall card and 40 and 42 on a short one, and the line grows with the font`() {
         val tall = newsFrame(333f)
         assertEquals(44f, tall.header, 0f)
         assertEquals(44f, tall.footer, 0f)
         assertEquals(22f, tall.headerSlice, 0f)
         val short = newsFrame(158f)
         assertEquals(40f, short.header, 0f)
+        assertEquals(42f, short.footer, 0f)
         assertEquals("a bigger font grows the line, never clips it", 24.375f, newsFrame(333f, 1.3f).headerSlice, .001f)
+        assertEquals("the touch area is at least 44 dp, whatever the strip", 44f, NEWS_TOUCH_DP, 0f)
+    }
+
+    @Test fun `Hero and Headline keep their own planning and never take the offline line`() {
+        assertEquals("a Hero card offline is the same Hero", newsLayout(NewsStyle.LIST, 150f, 150f), newsLayout(NewsStyle.LIST, 150f, 150f, offline = true))
+        assertEquals(NewsLayout(NewsShape.HERO, 1), newsLayout(NewsStyle.LIST, 150f, 150f, offline = true))
+        assertEquals("a short Headline card offline is the same Headline", newsLayout(NewsStyle.HEADLINE, 330f, 150f), newsLayout(NewsStyle.HEADLINE, 330f, 150f, offline = true))
+        assertFalse("no line on a Headline card under 300 dp", newsLayout(NewsStyle.HEADLINE, 330f, 299f, offline = true).footer)
+        assertTrue("a Headline card from 300 dp has its freshness line, offline or not", newsLayout(NewsStyle.HEADLINE, 330f, 300f).footer)
+        assertEquals(newsLayout(NewsStyle.HEADLINE, 330f, 400f), newsLayout(NewsStyle.HEADLINE, 330f, 400f, offline = true))
+    }
+
+    @Test fun `a retry keeps an offline card offline until it has an answer`() {
+        assertTrue(newsOfflineShown(NewsFreshness.OFFLINE, wasOffline = false))
+        assertTrue("updating after being offline stays offline", newsOfflineShown(NewsFreshness.UPDATING, wasOffline = true))
+        assertFalse("a first fetch is not offline", newsOfflineShown(NewsFreshness.UPDATING, wasOffline = false))
+        assertFalse(newsOfflineShown(NewsFreshness.UPDATED, wasOffline = true))
+        assertFalse(newsOfflineShown(NewsFreshness.NONE, wasOffline = true))
     }
 
     @Test fun `worst-case stories still draw, whether very long, one word, emoji, Korean, Chinese, undated or from the future`() {
@@ -254,7 +273,8 @@ class DiscoverWidgetTest {
         app.getSharedPreferences("folio_discover_news", 0).edit().putString("stories_top", encodeStories(stories)).putLong("updated_top", now).commit()
         DiscoverNews.setTopic(app, NewsTopic.TOP)
         show(opensApp = true, opener = DiscoverOpener())
-        compose.onNodeWithText("Wow").assertIsDisplayed()
+        // No outlet, so the age is read with the headline ("... · Wow").
+        compose.onNodeWithText("Wow", substring = true).assertIsDisplayed()
         compose.onNodeWithText(stories[2].title, substring = true).assertIsDisplayed()
         compose.onNodeWithText(stories[3].title, substring = true).assertIsDisplayed()
         compose.onNodeWithText(stories[0].title, substring = true).assertExists()
@@ -271,8 +291,7 @@ class DiscoverWidgetTest {
     @Test fun `Headline is one large story, and a tall card shows the next one under it so it is not mostly empty`() {
         assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 110f))
         assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 219f))
-        assertEquals(NewsLayout(NewsShape.HEADLINE, 2), newsLayout(NewsStyle.HEADLINE, 150f, 600f))
-        assertEquals(NewsLayout(NewsShape.HEADLINE, 2, footer = true), newsLayout(NewsStyle.HEADLINE, 150f, 600f, offline = true))
+        assertEquals(NewsLayout(NewsShape.HEADLINE, 2, footer = true), newsLayout(NewsStyle.HEADLINE, 150f, 600f))
         assertEquals("larger text needs more room for the second story", 1, newsLayout(NewsStyle.HEADLINE, 330f, 280f, 1.3f).stories)
         assertEquals(2, newsLayout(NewsStyle.HEADLINE, 330f, 280f).stories)
     }
@@ -339,9 +358,9 @@ class DiscoverWidgetTest {
     private fun title(i: Int) = "Story $i has a headline long enough to need two lines of text here"
 
     /** Saves [count] stories, each with a picture address; with [pictures] the phone holds a picture file for each and Feed pictures is on (so the style is Photos). */
-    private fun savedStories(count: Int, pictures: Boolean, outlet: String = "Outlet") {
+    private fun savedStories(count: Int, pictures: Boolean, outlet: String = "Outlet", updatedMs: Long = now) {
         val stories = (1..count).map { i -> NewsStory(title(i), outlet, "https://news.example/pic-$i", now - i * 3_600_000L, "https://img.example/$i.jpg") }
-        app.getSharedPreferences("folio_discover_news", 0).edit().putString("stories_top", encodeStories(stories)).putLong("updated_top", now).commit()
+        app.getSharedPreferences("folio_discover_news", 0).edit().putString("stories_top", encodeStories(stories)).putLong("updated_top", updatedMs).commit()
         DiscoverNews.setTopic(app, NewsTopic.TOP)
         if (pictures) {
             DiscoverNews.setPictureMode(app, NewsPictureMode.FEEDS)
@@ -457,6 +476,130 @@ class DiscoverWidgetTest {
         assertTrue(hour.isNotEmpty())
     }
 
+    @Test fun `a story with no outlet is still read with its headline and its age, not only its age`() {
+        savedStories(3, pictures = false, outlet = "")
+        showCard(337, 333)
+        compose.waitForIdle()
+        val age = app.resources.getQuantityString(R.plurals.hours_ago, 1, 1)
+        val rows = compose.onAllNodesWithText(title(1), substring = true).fetchSemanticsNodes()
+        assertEquals(1, rows.size)
+        val config = rows.single().config
+        assertFalse("a content description on the row would be read instead of its headline",
+            androidx.compose.ui.semantics.SemanticsProperties.ContentDescription in config)
+        val spoken = config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString(" ")
+        assertTrue("the row says its headline ($spoken)", spoken.contains(title(1)))
+        assertTrue("the row says its age ($spoken)", spoken.contains(age))
+    }
+
+    @Test fun `at 130 percent text the pictures stay square, level with their rows and clear of each other`() {
+        savedStories(6, pictures = true)
+        showCard(337, 333, fontScale = 1.3f)
+        compose.waitForIdle()
+        val density = app.resources.displayMetrics.density
+        val plan = newsLayout(NewsStyle.PHOTOS, 337f, 333f, 1.3f)
+        assertEquals(3, plan.stories)
+        val thumbs = boundsOf("news-thumb")
+        val rows = rowBounds(plan.stories)
+        assertEquals(plan.stories, thumbs.size)
+        thumbs.forEachIndexed { i, thumb ->
+            assertEquals("picture $i is square", thumb.width, thumb.height, 1.5f)
+            assertTrue("picture $i fits its row (${thumb.height} in ${rows[i].height})", thumb.height <= rows[i].height + 1.5f)
+            assertEquals("picture $i is level with its row", rows[i].top, thumb.top, 1.5f)
+            assertTrue("picture $i is at most 72 dp", thumb.width <= NEWS_PICTURE_MAX_DP * density + 1f)
+        }
+        (1 until thumbs.size).forEach { assertTrue("pictures do not touch", thumbs[it].top >= thumbs[it - 1].bottom + plan.gapDp * density - 1.5f) }
+        assertTrue("the last picture ends inside the card", thumbs.last().bottom <= 333f * density - newsFrame(333f, 1.3f).pad * density + 1.5f)
+    }
+
+    @Test fun `with Pictures off on a right-to-left phone the rows are the same and the words take the full width`() {
+        savedStories(6, pictures = false)
+        showCard(337, 333, direction = androidx.compose.ui.unit.LayoutDirection.Rtl)
+        compose.waitForIdle()
+        val density = app.resources.displayMetrics.density
+        assertEquals(0, boundsOf("news-thumb").size)
+        val rows = rowBounds(4)
+        compose.onNodeWithText(title(5), substring = true).assertDoesNotExist()
+        rows.forEach { assertEquals("a row spans the card inside its padding", (337f - 2f * FolioSpace.LARGE) * density, it.width, 1.5f) }
+        val heights = rows.map { it.height }
+        assertTrue("four rows of one height ($heights)", heights.max() - heights.min() <= 1.5f)
+    }
+
+    private fun checkTouchAreas(width: Int, height: Int, fontScale: Float) {
+        savedStories(6, pictures = false, updatedMs = now - 3 * 3_600_000L)
+        showCard(width, height, fontScale)
+        waitForOfflineState()
+        compose.waitForIdle()
+        val density = app.resources.displayMetrics.density
+        val choose = compose.onNodeWithContentDescription(app.getString(R.string.news_choose_topic)).fetchSemanticsNode().boundsInRoot
+        val mark = compose.onNodeWithContentDescription(app.getString(R.string.discover)).fetchSemanticsNode().boundsInRoot
+        val line = compose.onNodeWithTag("news-offline-line").fetchSemanticsNode().boundsInRoot
+        for ((name, box) in listOf("section button" to choose, "Discover mark" to mark, "offline line" to line))
+            assertTrue("the $name is at least 44 dp tall at $height dp, $fontScale (${box.height / density})", box.height >= NEWS_TOUCH_DP * density - 1f)
+        assertEquals("the header touch area starts at the card's top edge", 0f, choose.top, 1.5f)
+        assertEquals("the line's touch area ends at the card's bottom edge", height * density, line.bottom, 1.5f)
+        assertTrue("the Discover mark's touch area is as wide as a touch target", mark.width >= FolioTouch.MIN * density - 1f)
+    }
+
+    @Test fun `the header and the offline line are 44 dp touch areas on the 337 by 333 card`() = checkTouchAreas(337, 333, 1f)
+
+    @Test fun `the header and the offline line are 44 dp touch areas on the short 337 by 158 card`() = checkTouchAreas(337, 158, 1f)
+
+    @Test fun `the header and the offline line are 44 dp touch areas at 130 percent text`() = checkTouchAreas(337, 333, 1.3f)
+
+    @Test fun `a retry of an offline card keeps the offline line and the rows as they are until it has an answer`() {
+        savedStories(6, pictures = false, updatedMs = now - 3 * 3_600_000L)
+        val hold = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch?>(null)
+        DiscoverNews.fetcher = plainFetcher { hold.get()?.await(10, java.util.concurrent.TimeUnit.SECONDS); emptyList() }
+        showCard(337, 333)
+        waitForOfflineState()
+        compose.waitUntil(5_000) { !DiscoverNews.state.value.loading }
+        compose.waitForIdle()
+        compose.onNodeWithTag("news-offline-line").assertIsDisplayed()
+        compose.onNodeWithText(title(3), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(title(4), substring = true).assertDoesNotExist()
+        val latch = java.util.concurrent.CountDownLatch(1)
+        hold.set(latch)
+        compose.onNodeWithTag("news-offline-line").performClick()
+        compose.waitUntil(5_000) { DiscoverNews.state.value.loading }
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.news_updating)).assertIsDisplayed()
+        compose.onNodeWithTag("news-offline-line").assertIsDisplayed()
+        compose.onNodeWithText(title(4), substring = true).assertDoesNotExist()
+        latch.countDown()
+        waitForText(app.getString(R.string.news_offline_updated, app.resources.getQuantityString(R.plurals.hours_ago, 3, 3)))
+        compose.onNodeWithText(title(4), substring = true).assertDoesNotExist()
+    }
+
+    @Test fun `the undo bar sits as far in from the card's bottom edge as the card's padding`() {
+        val extra = listOf(NewsStory("Kept", "Quiet Outlet", "https://news.example/kept", now - 3_600_000L))
+        hideAndFindUndoWithOthers(extra)
+        val density = app.resources.displayMetrics.density
+        val bar = compose.onNodeWithText(app.getString(R.string.news_undo)).fetchSemanticsNode().boundsInRoot
+        assertTrue("the bar ends at least 16 dp above the card's edge (${(333f * density - bar.bottom) / density} dp)", bar.bottom <= (333f - FolioSpace.LARGE) * density + 1f)
+    }
+
+    @Test fun `the undo bar does not cover the offline line`() {
+        val extra = listOf(NewsStory("Kept", "Quiet Outlet", "https://news.example/kept", now - 3_600_000L))
+        hideAndFindUndoWithOthers(extra, offline = true)
+        val bar = compose.onNodeWithText(app.getString(R.string.news_undo)).fetchSemanticsNode().boundsInRoot
+        val line = compose.onNodeWithTag("news-offline-line").fetchSemanticsNode().boundsInRoot
+        assertTrue("the bar (${bar.bottom}) is above the line (${line.top})", bar.bottom <= line.top + 1f)
+    }
+
+    private fun hideAndFindUndoWithOthers(others: List<NewsStory>, offline: Boolean = false) {
+        DiscoverNews.undoMs = Long.MAX_VALUE / 4
+        val stories = listOf(NewsStory("Hidden one", "Loud Outlet", "https://news.example/h1", now - 3_600_000L)) + others
+        val updated = if (offline) now - 3 * 3_600_000L else now
+        app.getSharedPreferences("folio_discover_news", 0).edit().putString("stories_top", encodeStories(stories)).putLong("updated_top", updated).commit()
+        DiscoverNews.setTopic(app, NewsTopic.TOP)
+        showCard(337, 333)
+        if (offline) waitForOfflineState()
+        compose.waitForIdle()
+        compose.onNodeWithText("Hidden one").performTouchInput { longClick() }
+        compose.onNodeWithTag("news-story-hide").performClick()
+        compose.onNodeWithText(app.getString(R.string.news_undo)).assertIsDisplayed()
+    }
+
     @Test fun `the title is the section in the accent, the Discover mark is at the end, and each is a full strip to tap`() {
         savedStories(3, pictures = false)
         showCard(337, 333)
@@ -567,15 +710,50 @@ class DiscoverWidgetTest {
         assertEquals("a tap on the line is not a tap on the card", 0, chosen)
     }
 
-    @Test fun `a short card flags offline stories beside the section name, and says so to a screen reader`() {
-        savedAt(now - 3 * 3_600_000L, "Outlet", "First story")
-        showSized(330, 150)
+    private fun waitForOfflineState() {
         val state = app.getString(R.string.news_offline_state, app.getString(R.string.news_topic_top))
         compose.waitUntil(5_000) {
             val config = compose.onAllNodesWithContentDescription(app.getString(R.string.news_choose_topic)).fetchSemanticsNodes().firstOrNull()?.config
             config != null && androidx.compose.ui.semantics.SemanticsProperties.StateDescription in config &&
                 config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription] == state
         }
+    }
+
+    @Test fun `an offline card says so to a screen reader in the state of its section button`() {
+        savedAt(now - 3 * 3_600_000L, "Outlet", "First story")
+        showSized(330, 150)
+        waitForOfflineState()
+    }
+
+    @Test fun `an offline Hero card keeps its one headline and says offline with a cloud, not a line`() {
+        savedAt(now - 3 * 3_600_000L, "Outlet", "First story")
+        showCard(150, 150)
+        waitForOfflineState()
+        compose.onNodeWithTag("news-offline-mark", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("news-offline-line").assertDoesNotExist()
+        compose.onNodeWithText("First story").assertIsDisplayed()
+        val density = app.resources.displayMetrics.density
+        val story = compose.onNodeWithText("First story").fetchSemanticsNode().boundsInRoot
+        assertTrue("the story is inside the card (${story.bottom})", story.bottom <= 150f * density)
+    }
+
+    @Test fun `an offline Headline card under 300 dp says offline with a cloud, and a tall one keeps its line`() {
+        savedAt(now - 3 * 3_600_000L, "Outlet", "First story")
+        showCard(330, 250)
+        waitForOfflineState()
+        compose.onNodeWithTag("news-offline-mark", useUnmergedTree = true).assertDoesNotExist() // list rows draw the line instead
+        DiscoverNews.setStyle(app, NewsStyle.HEADLINE)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("news-offline-mark", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("news-offline-line").assertDoesNotExist()
+    }
+
+    @Test fun `a tall Headline card keeps its freshness line, offline or not`() {
+        savedAt(now - 3 * 3_600_000L, "Outlet", "First story")
+        DiscoverNews.setStyle(app, NewsStyle.HEADLINE)
+        showCard(330, 400)
+        waitForOfflineState()
+        compose.onNodeWithTag("news-offline-line").assertIsDisplayed()
+        compose.onNodeWithTag("news-offline-mark", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun `a roomy card with nothing saved and no connection explains it and offers Try again`() {

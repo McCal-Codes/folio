@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -148,8 +149,9 @@ internal fun openDiscoverFromCard(context: Context, state: DiscoverCardState, op
 internal enum class NewsShape { STRIP, HERO, HEADLINE, ROWS }
 
 /**
- * How the card lays itself out at a size: its [shape], how many stories it shows, whether the offline line is drawn, and for Rows the
- * headline size in sp and the gap between stories in dp (a short card steps down to [NEWS_SHORT_HEADLINE_SP] and a tighter gap to fit two).
+ * How the card lays itself out at a size: its [shape], how many stories it shows, whether the line under the stories is reserved, and for
+ * Rows the headline size in sp and the gap between stories in dp (a short card steps down to [NEWS_SHORT_HEADLINE_SP] and a tighter gap to
+ * fit two). For Rows [footer] is the offline line and nothing else; Headline keeps what it always had, a freshness line on a tall card.
  */
 internal data class NewsLayout(
     val shape: NewsShape, val stories: Int, val footer: Boolean = false,
@@ -163,13 +165,22 @@ internal const val NEWS_STRIP_BELOW_DP = 110f
 /** Under this width two columns do not fit, so a short card shows one story. */
 internal const val NEWS_NARROW_BELOW_DP = 300f
 /** Under this height the card is short: it keeps a little less padding and a tighter header, so two stories can fit. */
-internal const val NEWS_STACK_FROM_DP = 220f
+internal const val NEWS_SHORT_BELOW_DP = 220f
 /** A headline's lines sit 1.22 times its size apart, tighter than body text, so two lines of three words are not a tall block. */
 internal const val NEWS_HEADLINE_LINE = 1.22f
 /** The lines of the header, the outlet and the offline line sit 1.25 times their size apart. */
 internal const val NEWS_CHROME_LINE = 1.25f
 /** The header title and the offline line are drawn this tall (more at larger text); their touch area is the whole strip around them. */
 internal const val NEWS_SLICE_DP = 22f
+/**
+ * The least height of a header or offline-line touch area. A short card's strip is a little less than this (40 dp), so the touch area
+ * reaches over the edge of the first or last story, where the header or line is on top, instead of the planned room shrinking.
+ */
+internal const val NEWS_TOUCH_DP = 44f
+/** The drawn sizes of the header's chevron and Discover mark and of the offline cloud. */
+private const val NEWS_CHEVRON_DP = FolioSpace.LARGE
+private const val NEWS_MARK_DP = FolioSpace.XL
+private const val NEWS_CLOUD_DP = FolioSpace.COMFY
 /** The gap between stories, and between them on a short card that steps down to the smaller headline. */
 internal const val NEWS_ROW_GAP_DP = FolioSpace.MEDIUM
 internal const val NEWS_SHORT_ROW_GAP_DP = FolioSpace.SMALL
@@ -180,8 +191,16 @@ internal const val NEWS_PICTURE_MAX_DP = 72
 internal const val NEWS_PICTURE_MAX_SHARE = .4f
 /** The most headline lines a row gives its story, and the fewest it is planned for. */
 internal const val NEWS_MAX_LINES = 4
-/** A Headline card this much taller than its lead story needs also shows the next story, so a tall card is not mostly empty. */
+/**
+ * Headline is not part of the row layout and keeps the room arithmetic it always had: 28 dp of padding and a 44 dp header off the top,
+ * and on a card from 300 dp tall a 44 dp line for freshness. A card this much taller than its lead story needs also shows the next
+ * story, so a tall card is not mostly empty.
+ */
 private const val NEWS_HEADLINE_NEXT_ROOM_DP = 180f
+private const val NEWS_HEADLINE_PADDING_DP = 28f
+private const val NEWS_HEADLINE_HEADER_DP = 44f
+private const val NEWS_HEADLINE_FOOTER_DP = 44f
+private const val NEWS_HEADLINE_FOOTER_FROM_DP = 300f
 /** The most stories a card shows. */
 internal const val NEWS_MAX_ROWS = 6
 
@@ -198,7 +217,7 @@ internal data class NewsFrame(val pad: Float, val headerGap: Float, val headerSl
 
 internal fun newsFrame(heightDp: Float, fontScale: Float = 1f): NewsFrame {
     val scale = fontScale.coerceIn(1f, GLANCE_MAX_FONT_SCALE)
-    val short = heightDp < NEWS_STACK_FROM_DP
+    val short = heightDp < NEWS_SHORT_BELOW_DP
     return NewsFrame(
         pad = (if (short) FolioSpace.MEDIUM else FolioSpace.COMFY).toFloat(),
         headerGap = (if (short) FolioSpace.SNUG else FolioSpace.SMALL).toFloat(),
@@ -220,30 +239,45 @@ internal fun newsPictureDp(rowDp: Float, rowWidthDp: Float): Float = minOf(rowDp
 /**
  * What fits in a card [widthDp] by [heightDp]. Every story in the list is the same size. A row needs its outlet line and two headline
  * lines, with [NEWS_ROW_GAP_DP] between rows; when that leaves room for one story only, two smaller ones with a tighter gap are tried
- * before settling for one. [offline] is whether the offline line is drawn, which costs the card the room it takes.
+ * before settling for one. [offline] is whether the offline line is drawn under the rows, which costs them the room it takes. Strip, Hero
+ * and Headline do not use it: they keep their own planning and their own offline sign (the cloud beside the section name, or the line
+ * on a tall Headline card).
  */
 internal fun newsLayout(style: NewsStyle, widthDp: Float, heightDp: Float, fontScale: Float = 1f, offline: Boolean = false): NewsLayout {
     // Text grows with the system font size (up to the cap a card follows), so a row needs that much more height or its title is cut.
     val scale = fontScale.coerceIn(1f, GLANCE_MAX_FONT_SCALE)
-    val frame = newsFrame(heightDp, fontScale)
-    val footer = offline && heightDp >= NEWS_STRIP_BELOW_DP
-    val room = heightDp - frame.header - (if (footer) frame.footer else frame.pad)
     val narrow = widthDp < NEWS_NARROW_BELOW_DP
-    fun fit(sp: Int, gap: Int): Int {
-        val block = newsOutletBlockDp(scale) + 2 * sp * NEWS_HEADLINE_LINE * scale
-        return ((room + gap) / (block + gap)).toInt().coerceIn(1, NEWS_MAX_ROWS)
-    }
     return when {
         heightDp < NEWS_STRIP_BELOW_DP -> NewsLayout(NewsShape.STRIP, 1)
-        style == NewsStyle.HEADLINE -> NewsLayout(NewsShape.HEADLINE, if (room >= NEWS_HEADLINE_NEXT_ROOM_DP * scale) 2 else 1, footer)
-        heightDp < NEWS_STACK_FROM_DP && narrow -> NewsLayout(NewsShape.HERO, 1, footer)
+        style == NewsStyle.HEADLINE -> {
+            val footer = heightDp >= NEWS_HEADLINE_FOOTER_FROM_DP
+            val room = heightDp - NEWS_HEADLINE_PADDING_DP - NEWS_HEADLINE_HEADER_DP - (if (footer) NEWS_HEADLINE_FOOTER_DP else 0f)
+            NewsLayout(NewsShape.HEADLINE, if (room >= NEWS_HEADLINE_NEXT_ROOM_DP * scale) 2 else 1, footer)
+        }
+        heightDp < NEWS_SHORT_BELOW_DP && narrow -> NewsLayout(NewsShape.HERO, 1)
         else -> {
+            val frame = newsFrame(heightDp, fontScale)
+            val room = heightDp - frame.header - (if (offline) frame.footer else frame.pad)
+            fun fit(sp: Int, gap: Int): Int {
+                val block = newsOutletBlockDp(scale) + 2 * sp * NEWS_HEADLINE_LINE * scale
+                return ((room + gap) / (block + gap)).toInt().coerceIn(1, NEWS_MAX_ROWS)
+            }
             val tall = fit(FolioType.SUBHEAD, NEWS_ROW_GAP_DP)
             if (tall < 2 && fit(NEWS_SHORT_HEADLINE_SP, NEWS_SHORT_ROW_GAP_DP) >= 2)
-                NewsLayout(NewsShape.ROWS, fit(NEWS_SHORT_HEADLINE_SP, NEWS_SHORT_ROW_GAP_DP), footer, NEWS_SHORT_HEADLINE_SP, NEWS_SHORT_ROW_GAP_DP)
-            else NewsLayout(NewsShape.ROWS, tall, footer)
+                NewsLayout(NewsShape.ROWS, fit(NEWS_SHORT_HEADLINE_SP, NEWS_SHORT_ROW_GAP_DP), offline, NEWS_SHORT_HEADLINE_SP, NEWS_SHORT_ROW_GAP_DP)
+            else NewsLayout(NewsShape.ROWS, tall, offline)
         }
     }
+}
+
+/**
+ * Whether the card still says offline: it does while a retry runs. A retry clears the failure ([DiscoverNews.refresh] sets loading and
+ * not failed), so without this the line would vanish, the rows would grow, and a failed retry would take the row back.
+ */
+internal fun newsOfflineShown(freshness: NewsFreshness, wasOffline: Boolean): Boolean = when (freshness) {
+    NewsFreshness.OFFLINE -> true
+    NewsFreshness.UPDATING -> wasOffline
+    else -> false
 }
 
 /** How long ago a story came out, as the unit the card words it in. [UNKNOWN] when the feed gave no date. */
@@ -401,6 +435,10 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
     val visible = remember(news.stories, news.hidden) { visibleStories(news.stories, news.hidden) }
     val empty = newsEmpty(news)
     val footer = newsFooter(news, nowMs)
+    // A retry of an offline card keeps saying offline until it has an answer (see newsOfflineShown), so the rows do not reflow.
+    var wasOffline by remember { mutableStateOf(false) }
+    val offline = newsOfflineShown(footer.freshness, wasOffline)
+    SideEffect { if (wasOffline != offline) wasOffline = offline }
     var undo by remember { mutableStateOf<String?>(null) }
     // Which story's menu is open, by its address. It lives on the card, not on a row, so a refresh, a minute change or a re-ordered list
     // never moves it to another story or closes it; it closes only when the story leaves the card (see NewsBody) or the person closes it.
@@ -426,9 +464,13 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val fontScale = LocalDensity.current.fontScale
-        val layout = newsLayout(news.style, maxWidth.value, maxHeight.value, fontScale, offline = footer.freshness == NewsFreshness.OFFLINE)
+        val layout = newsLayout(news.style, maxWidth.value, maxHeight.value, fontScale, offline = offline)
         val frame = newsFrame(maxHeight.value, fontScale)
-        val roomy = maxHeight.value >= NEWS_STACK_FROM_DP
+        val roomy = maxHeight.value >= NEWS_SHORT_BELOW_DP
+        // The line under the stories: the offline line under rows (kept while a retry runs), a freshness line on a tall Headline card.
+        val line = layout.footer && (layout.shape == NewsShape.ROWS || footer.freshness != NewsFreshness.NONE)
+        // Hero and Headline have no room for the offline line, so a cloud beside the section name says it, as it always did.
+        val offlineMark = offline && !line && layout.header
         // GlassCard shrinks its content on a short card (down to 60%) so a clock fits; headlines are read at full size, so undo that.
         val shrink = (minOf(maxWidth, maxHeight) / 150.dp).coerceIn(.6f, 1f)
         // A card with a header takes its vertical padding into the header's and the offline line's strips (see [NewsFrame]), so those
@@ -439,8 +481,16 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
             val inner = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(inner.density / shrink, inner.fontScale)) {
                 Box(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize()) {
-                        if (layout.header) NewsHeader(news, footer, state, interact, frame,
+                    // The stories sit in the room the plan gives them. The header and the line are drawn over the card's top and bottom
+                    // strips afterwards, so on a short card their 44 dp touch areas win over the few dp they share with a story's edge.
+                    Column(Modifier.fillMaxSize().padding(top = if (layout.header) frame.header.dp else 0.dp,
+                        bottom = if (!layout.header) 0.dp else if (line) frame.footer.dp else frame.pad.dp)) {
+                        NewsBody(visible, empty, layout, roomy, nowMs, { story -> newsStoryKey(story.url) in readKeys }, pictureFile, menu, menuStory, { menuStory = it }, openStory,
+                            onRetry = { if (interact) refreshNow() else onOpen(state) },
+                            onShowHidden = { if (interact) DiscoverNews.unhideAll(context) else onOpen(state) })
+                    }
+                    if (layout.header) Box(Modifier.align(Alignment.TopStart).fillMaxWidth()) {
+                        NewsHeader(news, footer, offline, offlineMark, state, interact, frame,
                             onOpen = { onOpen(state) },
                             onTopic = { topic -> DiscoverNews.setTopic(context, topic); scope.launch { DiscoverNews.refresh(context) } },
                             onStyle = { style -> DiscoverNews.setStyle(context, style) },
@@ -461,15 +511,13 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
                                 DiscoverNews.setPicturesWifiOnly(context, wifiOnly)
                                 if (!wifiOnly && news.pictures) scope.launch { DiscoverNews.refresh(context, force = true) }
                             })
-                        NewsBody(visible, empty, layout, roomy, nowMs, { story -> newsStoryKey(story.url) in readKeys }, pictureFile, menu, menuStory, { menuStory = it }, openStory,
-                            onRetry = { if (interact) refreshNow() else onOpen(state) },
-                            onShowHidden = { if (interact) DiscoverNews.unhideAll(context) else onOpen(state) })
-                        // The line under the stories is only for a feed that is offline; "Updated 2m ago" lives in the menu.
-                        if (layout.footer) NewsFooterLine(footer, interact, frame, refreshNow) { onOpen(state) }
-                        else if (layout.header) Spacer(Modifier.height(frame.pad.dp))
                     }
+                    // Under rows the line is only for a feed that is offline; "Updated 2m ago" lives in the menu.
+                    if (line) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()) { NewsFooterLine(footer, interact, frame, refreshNow) { onOpen(state) } }
+                    // It sits clear of the offline line, and as far in from the edge as a card's own padding.
+                    val undoInset = if (line) frame.footer.dp else if (layout.header) FolioSpace.LARGE.dp else 0.dp
                     undo?.let { outlet ->
-                        NewsUndoBar(outlet, Modifier.align(Alignment.BottomCenter)) { DiscoverNews.unhide(context, outlet); undo = null }
+                        NewsUndoBar(outlet, Modifier.align(Alignment.BottomCenter).padding(bottom = undoInset)) { DiscoverNews.unhide(context, outlet); undo = null }
                     }
                 }
             }
@@ -480,7 +528,7 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
 private enum class NewsMenuPage { MAIN, TOPICS, SOURCES, PICTURES, FEED }
 
 @Composable
-private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardState, interact: Boolean, frame: NewsFrame,
+private fun NewsHeader(news: NewsState, footer: NewsFooter, offline: Boolean, offlineMark: Boolean, state: DiscoverCardState, interact: Boolean, frame: NewsFrame,
     onOpen: () -> Unit, onTopic: (NewsTopic) -> Unit, onStyle: (NewsStyle) -> Unit, onRefresh: () -> Unit,
     onUnhide: (String) -> Unit, onUnhideAll: () -> Unit, onPictures: (NewsPictureMode) -> Unit, onPicturesWifi: (Boolean) -> Unit,
     onSource: (NewsSource) -> Unit) {
@@ -500,10 +548,10 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
     val topicName = stringResource(newsTopicLabel(news.topic))
     // A calm header, as on iOS's news widget: the section's name is the title, in the accent, with a small chevron because it opens the
     // section menu, and Folio's Discover mark sits at the end and opens Discover. Both are drawn about 22 dp tall but take the whole strip
-    // from the card's edge to the first story as their touch area (44 dp on a card of full height, a little less on a short one).
-    // Said once in the title, since the offline line under the stories is only for a card that has the room for it.
-    val topicState = if (footer.freshness == NewsFreshness.OFFLINE) stringResource(R.string.news_offline_state, topicName) else topicName
-    val strip = frame.header.dp
+    // from the card's edge down as their touch area, at least [NEWS_TOUCH_DP] tall (on a short card it reaches over the first story's edge).
+    // Offline is said once in the title for a screen reader, since the line under the stories is only drawn on a card with room for it.
+    val topicState = if (offline) stringResource(R.string.news_offline_state, topicName) else topicName
+    val strip = maxOf(frame.header, NEWS_TOUCH_DP).dp
     val top = frame.pad.dp
     val slice = frame.headerSlice.dp
     val accent = LocalAccent.current.ink
@@ -514,9 +562,11 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
                 .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = choose; stateDescription = topicState }
                 .padding(top = top, bottom = strip - top - slice),
                 verticalAlignment = Alignment.CenterVertically) {
+                // A card too short for the offline line shows a small cloud beside the section name instead.
+                if (offlineMark) Icon(Icons.Rounded.CloudOff, null, tint = ink.newsLabel, modifier = Modifier.testTag("news-offline-mark").padding(end = FolioSpace.HAIR.dp).size(NEWS_CLOUD_DP.dp))
                 Text(topicName, color = accent, fontSize = FolioType.SUBHEAD.sp, lineHeight = (FolioType.SUBHEAD * NEWS_CHROME_LINE).sp,
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = accent, modifier = Modifier.padding(start = FolioSpace.HAIR.dp).size(16.dp))
+                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = accent, modifier = Modifier.padding(start = FolioSpace.HAIR.dp).size(NEWS_CHEVRON_DP.dp))
             }
             // A short menu: three or four rows, with the section list and the hidden sources one step in, so it opens under the card
             // instead of flipping up over the widget above (the old list was 14 rows).
@@ -588,9 +638,6 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
         }
     }
 }
-
-/** The Discover mark's drawn size; its touch area is the header's whole strip and at least a touch target wide. */
-private const val NEWS_MARK_DP = 20
 
 private const val NEWS_MENU_WIDTH_DP = 260
 
@@ -713,19 +760,20 @@ private fun NewsStyleSwitch(style: NewsStyle, options: List<NewsStyle>, onStyle:
 
 /**
  * "Offline. Updated 3h ago" under the stories, drawn [NewsFrame.footerSlice] tall; a tap asks again. It is only for a feed that is
- * offline: a fresh one says nothing here and its "Updated 2m ago" is the menu's last row. The whole strip from the stories to the
- * card's edge is the touch area.
+ * offline: a fresh one says nothing here and its "Updated 2m ago" is the menu's last row (a tall Headline card still has its freshness
+ * line). The strip from the stories to the card's edge is the touch area, at least [NEWS_TOUCH_DP] tall.
  */
 @Composable
 private fun NewsFooterLine(footer: NewsFooter, interact: Boolean, frame: NewsFrame, onRefresh: () -> Unit, onOpen: () -> Unit) {
     val ink = LocalHomeInk.current
     val refresh = stringResource(R.string.news_refresh)
-    Row(Modifier.fillMaxWidth().height(frame.footer.dp).widgetTap { if (interact) onRefresh() else onOpen() }
+    val strip = maxOf(frame.footer, NEWS_TOUCH_DP)
+    Row(Modifier.testTag("news-offline-line").fillMaxWidth().height(strip.dp).widgetTap { if (interact) onRefresh() else onOpen() }
         .semantics(mergeDescendants = true) { role = Role.Button; onClick(label = refresh, action = null) }
-        .padding(top = FolioSpace.SMALL.dp, bottom = frame.pad.dp),
+        .padding(top = (strip - frame.pad - frame.footerSlice).dp, bottom = frame.pad.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (footer.freshness == NewsFreshness.OFFLINE) {
-            Icon(Icons.Rounded.CloudOff, null, tint = ink.newsLabel, modifier = Modifier.padding(end = FolioSpace.SNUG.dp).size(14.dp))
+            Icon(Icons.Rounded.CloudOff, null, tint = ink.newsLabel, modifier = Modifier.padding(end = FolioSpace.SNUG.dp).size(NEWS_CLOUD_DP.dp))
         }
         Text(newsFreshnessText(footer), color = ink.newsLabel, fontSize = FolioType.FOOTNOTE.sp, lineHeight = (FolioType.FOOTNOTE * NEWS_CHROME_LINE).sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -764,7 +812,7 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
         if (menuStory != null && (menu == null || stories.none { it.url == menuStory })) onMenuStory(null)
     }
     // Keyed by address, so a row (and its picture and menu) follows its story when the list re-orders instead of staying in its slot.
-    @Composable fun row(story: NewsStory, look: NewsLook, modifier: Modifier, headlineSp: Int = FolioType.SUBHEAD) = key(story.url) {
+    @Composable fun row(story: NewsStory, look: NewsLook?, modifier: Modifier, headlineSp: Int = FolioType.SUBHEAD) = key(story.url) {
         NewsRow(story, nowMs, look, headlineSp, modifier, isRead(story), pictureFile(story), menu, menuOpen = menuStory == story.url,
             onMenuOpen = { open -> onMenuStory(if (open) story.url else if (menuStory == story.url) null else menuStory) }) { onStory(story) }
     }
@@ -782,7 +830,7 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
         // Every story the same size, sharing the card's height evenly with one gap between them and no lines, as in iOS's News widget.
         // A row works out its own headline lines and picture from the height it is given.
         NewsShape.ROWS -> Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(layout.gapDp.dp)) {
-            stories.forEach { story -> row(story, NewsLook.LIST, Modifier.fillMaxWidth().weight(1f), layout.headlineSp) }
+            stories.forEach { story -> row(story, null, Modifier.fillMaxWidth().weight(1f), layout.headlineSp) }
         }
     }
 }
@@ -833,21 +881,19 @@ internal const val NEWS_THUMB_DP = 44
 /** The clear space between a Headline's second story's picture and the hairline (or the card edge) above and below it. */
 internal const val NEWS_THUMB_GAP_DP = 8
 
-/** How a story's text is set: the title's size and weight, how many lines it may take, and where it sits in its box. A list row sets its own. */
+/** How a story's text is set: the title's size and weight, how many lines it may take, and where it sits in its box. A list row (no look) sets its own. */
 private enum class NewsLook(val size: Int, val weight: FontWeight, val lines: Int, val top: Boolean, val picture: Int? = null) {
     STRIP(FolioType.SUBHEAD, FontWeight.SemiBold, 2, false, picture = NEWS_THUMB_DP),
     HERO(FolioType.SUBHEAD, FontWeight.SemiBold, 5, true),
     BIG(FolioType.TITLE3, FontWeight.SemiBold, 5, true),
     ROW(FolioType.SUBHEAD, FontWeight.Medium, 2, false, picture = NEWS_THUMB_DP),
-    /** A story in the list: semibold, as many lines as its row holds, a picture as tall as the row. Size comes from the layout. */
-    LIST(FolioType.SUBHEAD, FontWeight.SemiBold, NEWS_MAX_LINES, true),
 }
 
 /** A story already opened in the last day is drawn at this share of its ink, so what is new stands out; its outlet keeps full strength. */
 private const val NEWS_READ_TITLE_ALPHA = .65f
 
 @Composable
-private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, headlineSp: Int, modifier: Modifier, read: Boolean, picture: File?, menu: StoryMenu?,
+private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook?, headlineSp: Int, modifier: Modifier, read: Boolean, picture: File?, menu: StoryMenu?,
     menuOpen: Boolean, onMenuOpen: (Boolean) -> Unit, onClick: () -> Unit) {
     val ink = LocalHomeInk.current
     val time = newsAgeText(newsAge(story.publishedMs, nowMs))
@@ -864,13 +910,10 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, headlineSp: I
         val rowSemantics: androidx.compose.ui.semantics.SemanticsPropertyReceiver.() -> Unit = {
             role = Role.Button; onClick(label = open, action = null); if (read) stateDescription = readLabel
         }
-        if (look == NewsLook.LIST) {
+        if (look == null) {
             // A list row: the outlet's name, then the headline in as many lines as the row holds, and a picture at the end as tall as the
             // row (up to NEWS_PICTURE_MAX_DP), level with the outlet line. The time is not drawn but is still read to a screen reader.
-            BoxWithConstraints(Modifier.fillMaxSize().then(tap).semantics(mergeDescendants = true) {
-                rowSemantics()
-                if (story.outlet.isBlank() && time.isNotEmpty()) contentDescription = time
-            }) {
+            BoxWithConstraints(Modifier.fillMaxSize().then(tap).semantics(mergeDescendants = true, properties = rowSemantics)) {
                 val scale = LocalDensity.current.fontScale
                 val lines = newsHeadlineLines(maxHeight.value, headlineSp, scale)
                 val side = newsPictureDp(maxHeight.value, maxWidth.value).dp
@@ -884,8 +927,12 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook, headlineSp: I
                                 })
                         }
                         Spacer(Modifier.height(FolioSpace.HAIR.dp))
+                        // With no outlet line to carry it, the age is said with the headline, as text (a content description on the row
+                        // would be read instead of the headline).
+                        val spoken = if (story.outlet.isBlank() && time.isNotEmpty()) "$time · ${story.title}" else null
                         Text(story.title, color = titleInk, fontSize = headlineSp.sp, lineHeight = (headlineSp * NEWS_HEADLINE_LINE).sp,
-                            fontWeight = look.weight, maxLines = lines, overflow = TextOverflow.Ellipsis)
+                            fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis,
+                            modifier = if (spoken == null) Modifier else Modifier.clearAndSetSemantics { text = androidx.compose.ui.text.AnnotatedString(spoken) })
                     }
                     // It is a decoration, so a screen reader reads the story as before.
                     if (picture != null) {
