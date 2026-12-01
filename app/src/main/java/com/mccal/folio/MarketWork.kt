@@ -89,38 +89,6 @@ internal object MarketWork {
     /** Called by the store once it has said what happened. */
     fun taken(): Finished? = finished.also { finished = null }
 
-    /** What a batch is doing now, as "2 of 3: Blur Kit", for the banner and TalkBack. Null when no batch is running. */
-    var batchWords by mutableStateOf<String?>(null)
-        private set
-
-    /** A finished batch the store hasn't shown yet. */
-    var finishedBatch by mutableStateOf<MarketSession.BatchEnd?>(null)
-        private set
-
-    /**
-     * Starts several changes as one (a package with the dependencies it needs, or a confirmed queue), in the same
-     * one-at-a-time slot as an install. [id] is the package whose row shows the ring. [work] reports its progress in
-     * words and runs to the end whether or not anyone is still looking, as an install does.
-     */
-    fun batch(id: String, failed: String, work: suspend (onWords: (String) -> Unit) -> MarketSession.BatchEnd): Boolean {
-        if (busy) return false
-        busyId = id
-        progress = MarketProgress(MarketProgress.Phase.APPLYING)
-        scope.launch {
-            val end = caught("Market: a batch of changes", rethrowCancellation = false) {
-                work { words -> batchWords = words }
-            }.getOrElse { MarketSession.BatchEnd.NotDone(failed) }
-            finishedBatch = end
-            batchWords = null
-            busyId = null
-            progress = null
-        }
-        return true
-    }
-
-    /** Called by the store once it has said how a batch ended. */
-    fun takenBatch(): MarketSession.BatchEnd? = finishedBatch.also { finishedBatch = null }
-
     /**
      * The latest batch's console, line by line. Kept until the next batch starts, so hiding the sheet, folding the
      * phone or leaving the Market loses none of it, and Copy Log still works after it has finished.
