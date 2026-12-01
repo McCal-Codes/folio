@@ -197,6 +197,69 @@ internal fun decodeStories(text: String?): List<NewsStory> {
     }.getOrDefault(emptyList())
 }
 
+/** A short stable number for a story's address, so the phone can remember a story was opened without keeping the address itself (64-bit FNV-1a). */
+internal fun newsStoryKey(url: String): Long {
+    var hash = 0xcbf29ce484222325UL.toLong()
+    for (byte in url.toByteArray(Charsets.UTF_8)) hash = (hash xor (byte.toLong() and 0xff)) * 0x100000001b3L
+    return hash
+}
+
+/** An opened story is remembered for this long, then forgotten: stories leave the feed in about a day, so the list never grows. */
+internal const val NEWS_READ_FORGET_MS = 24 * 3_600_000L
+/** The most opened stories remembered at once; the newest stay. */
+internal const val NEWS_READ_MAX = 200
+/** The most sources a person can hide; the oldest hidden is let go first. */
+internal const val NEWS_HIDDEN_MAX = 50
+/** A tap on the updated line asks Google News again at most this often, so a run of taps is one request. */
+internal const val NEWS_MANUAL_REFRESH_MIN_MS = 30_000L
+
+/** Keeps the opened stories that are under a day old (and not from the future, when the clock moved), at most [NEWS_READ_MAX] of the newest. */
+internal fun pruneRead(read: Map<Long, Long>, nowMs: Long): Map<Long, Long> =
+    read.filter { (_, openedMs) -> openedMs in 1..nowMs && nowMs - openedMs < NEWS_READ_FORGET_MS }
+        .entries.sortedByDescending { it.value }.take(NEWS_READ_MAX).associate { it.key to it.value }
+
+internal fun encodeRead(read: Map<Long, Long>): String = JSONObject().also { json ->
+    for ((key, openedMs) in read) json.put(java.lang.Long.toHexString(key), openedMs)
+}.toString()
+
+internal fun decodeRead(text: String?): Map<Long, Long> {
+    if (text.isNullOrBlank()) return emptyMap()
+    return runCatching {
+        val json = JSONObject(text)
+        json.keys().asSequence().mapNotNull { name ->
+            val key = runCatching { java.lang.Long.parseUnsignedLong(name, 16) }.getOrNull() ?: return@mapNotNull null
+            key to json.optLong(name)
+        }.toMap()
+    }.getOrDefault(emptyMap())
+}
+
+private fun sameOutlet(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
+
+/** [hidden] with [outlet] added (case and spacing do not make a second entry); a blank outlet adds nothing, and the oldest goes at [NEWS_HIDDEN_MAX]. */
+internal fun hideOutlet(hidden: List<String>, outlet: String): List<String> {
+    val name = outlet.trim()
+    if (name.isEmpty() || hidden.any { sameOutlet(it, name) }) return hidden
+    return (hidden + name).takeLast(NEWS_HIDDEN_MAX)
+}
+
+internal fun showOutlet(hidden: List<String>, outlet: String): List<String> = hidden.filterNot { sameOutlet(it, outlet) }
+
+internal fun isOutletHidden(hidden: List<String>, outlet: String): Boolean = outlet.isNotBlank() && hidden.any { sameOutlet(it, outlet) }
+
+/** The stories whose outlet the person has not hidden. A story with no outlet cannot be hidden, so it always stays. */
+internal fun visibleStories(stories: List<NewsStory>, hidden: List<String>): List<NewsStory> =
+    if (hidden.isEmpty()) stories else stories.filterNot { isOutletHidden(hidden, it.outlet) }
+
+internal fun encodeHidden(hidden: List<String>): String = JSONArray().also { array -> hidden.forEach { array.put(it) } }.toString()
+
+internal fun decodeHidden(text: String?): List<String> {
+    if (text.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(text)
+        (0 until array.length()).map { array.optString(it).trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase(Locale.ROOT) }.takeLast(NEWS_HIDDEN_MAX)
+    }.getOrDefault(emptyList())
+}
+
 /** What the card draws: the section, its stories (the last good ones stay while a fetch runs or fails), and how the last fetch went. */
 internal data class NewsState(
     val topic: NewsTopic = NewsTopic.TOP,
@@ -205,7 +268,42 @@ internal data class NewsState(
     val updatedMs: Long = 0L,
     val loading: Boolean = false,
     val failed: Boolean = false,
+    /** Outlets the person chose to see less of. They stay on the phone, apply to every section, and never leave it. */
+    val hidden: List<String> = emptyList(),
+    /** Stories the person opened (see [newsStoryKey]) and when, so the card can dim them. Forgotten after [NEWS_READ_FORGET_MS]. */
+    val read: Map<Long, Long> = emptyMap(),
 )
+
+/** What the line under the stories says about their freshness. */
+internal enum class NewsFreshness { NONE, UPDATING, UPDATED, OFFLINE }
+
+internal data class NewsFooter(val freshness: NewsFreshness, val age: NewsAge = NewsAge(NewsAgeUnit.UNKNOWN))
+
+/**
+ * "Updating", "Updated 2m ago", or "Offline. Updated 3h ago": offline is said only when the last try failed and the saved stories are
+ * past [NEWS_MAX_AGE_MS], so a blip right after a good fetch does not worry anyone. Nothing when no stories were ever saved.
+ */
+internal fun newsFooter(news: NewsState, nowMs: Long): NewsFooter = when {
+    news.stories.isEmpty() -> NewsFooter(NewsFreshness.NONE)
+    news.loading -> NewsFooter(NewsFreshness.UPDATING)
+    news.updatedMs <= 0L -> NewsFooter(if (news.failed) NewsFreshness.OFFLINE else NewsFreshness.NONE)
+    news.failed && newsIsStale(news.updatedMs, nowMs) -> NewsFooter(NewsFreshness.OFFLINE, newsAge(news.updatedMs, nowMs))
+    else -> NewsFooter(NewsFreshness.UPDATED, newsAge(news.updatedMs, nowMs))
+}
+
+/** True when a tap on the updated line may ask Google News again: never while a fetch runs, always after a failure, else not within 30 seconds of a good one. */
+internal fun newsMayRefreshNow(news: NewsState, nowMs: Long): Boolean =
+    !news.loading && (news.failed || news.updatedMs <= 0L || nowMs < news.updatedMs || nowMs - news.updatedMs >= NEWS_MANUAL_REFRESH_MIN_MS)
+
+/** What the card shows in place of stories: nothing is missing, the first fetch runs, it failed with nothing saved, or every outlet is hidden. */
+internal enum class NewsEmpty { NONE, LOADING, FAILED, ALL_HIDDEN }
+
+internal fun newsEmpty(news: NewsState): NewsEmpty = when {
+    visibleStories(news.stories, news.hidden).isNotEmpty() -> NewsEmpty.NONE
+    news.stories.isNotEmpty() -> NewsEmpty.ALL_HIDDEN
+    news.failed -> NewsEmpty.FAILED
+    else -> NewsEmpty.LOADING
+}
 
 /**
  * The stories behind the Discover widget. It remembers the section and the last stories of each section on the phone, so the card draws at
@@ -222,6 +320,9 @@ internal object DiscoverNews {
     /** Where [refresh] gets stories unless it is handed another source: Google News, or a test's stand-in. */
     @Volatile internal var fetcher: (String) -> List<NewsStory> = NewsFetcher::fetch
 
+    /** How long the "Hid Outlet. Undo" line stays on the card; a test's stand-in keeps it up so the test can look at it. */
+    @Volatile internal var undoMs: Long = NEWS_UNDO_MS
+
     /** Reads the saved section, style and stories once per process; later calls leave what is in memory alone. */
     fun ensureLoaded(context: Context) { if (!loaded) load(context) }
 
@@ -231,7 +332,33 @@ internal object DiscoverNews {
         val topic = NewsTopic.fromKey(prefs.getString("topic", null))
         loaded = true
         mutable.value = NewsState(topic, NewsStyle.fromKey(prefs.getString("style", null)),
-            decodeStories(prefs.getString("stories_${topic.key}", null)), prefs.getLong("updated_${topic.key}", 0L))
+            decodeStories(prefs.getString("stories_${topic.key}", null)), prefs.getLong("updated_${topic.key}", 0L),
+            hidden = decodeHidden(prefs.getString("hidden", null)),
+            read = pruneRead(decodeRead(prefs.getString("read", null)), System.currentTimeMillis()))
+    }
+
+    private fun setHidden(context: Context, hidden: List<String>) {
+        prefs(context).edit().putString("hidden", encodeHidden(hidden)).apply()
+        mutable.update { it.copy(hidden = hidden) }
+    }
+
+    /** Shows fewer stories from [outlet], in every section, until [unhide]. */
+    fun hide(context: Context, outlet: String) = setHidden(context, hideOutlet(mutable.value.hidden, outlet))
+
+    fun unhide(context: Context, outlet: String) = setHidden(context, showOutlet(mutable.value.hidden, outlet))
+
+    fun unhideAll(context: Context) = setHidden(context, emptyList())
+
+    /** Remembers that the story at [url] was opened, so the card can dim it for the next day. */
+    fun markRead(context: Context, url: String, nowMs: Long = System.currentTimeMillis()) {
+        val read = pruneRead(mutable.value.read + (newsStoryKey(url) to nowMs), nowMs)
+        prefs(context).edit().putString("read", encodeRead(read)).apply()
+        mutable.update { it.copy(read = read) }
+    }
+
+    /** A person's tap on the updated line: fetch again now, unless a fetch runs or a good one just finished ([newsMayRefreshNow]). */
+    suspend fun refreshNow(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        if (newsMayRefreshNow(mutable.value, nowMs)) refresh(context, force = true, nowMs = nowMs)
     }
 
     fun setStyle(context: Context, style: NewsStyle) {
