@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import com.mccal.folio.market.PackageInstaller
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -156,7 +157,9 @@ class BackupController(
             } }
             result.rethrowCancellation()
             if (token != generation || operation != OP_PREVIEW) return@launch
-            result.onSuccess { (imported, checked) ->
+            // Its file writes wait off the main thread, so a Home recreated meanwhile (a fold, dark mode) would otherwise
+            // stop a restore between two of them. Once begun, it runs to its end or puts everything back.
+            withContext(NonCancellable) { result.onSuccess { (imported, checked) ->
                 val setup = imported.setup
                 val stores = if (setup == null) null else checked!!.getOrElse {
                     errorMessage = failureMessage(it, R.string.this_layout_backup_is_no_longer_valid)
@@ -173,7 +176,7 @@ class BackupController(
                 // Over a damaged layout `before` is only the stand-in Home, with default settings: nothing to go back to.
                 val recovering = model.layoutDamaged
                 // What the Market had, when this restore will change it, so Undo can put the same packages back.
-                val packagesBefore = if (setup != null && marketOpen && imported.packages != null)
+                val packagesBefore = if (marketOpen && imported.packages != null)
                     caught("Backup: noting Market packages for Undo") { market.exportPackagesForUndo() }.getOrNull() else null
                 // From here on the phone changes. A restart part way must not open the review again over a half-restored
                 // Home, where a second Restore would note that Home as the one from before.
@@ -223,9 +226,16 @@ class BackupController(
                 // colors), so the backup's own settings go back on top, as they were when it was made.
                 if (applied != null && restored != null) setup?.let { model.settleRestoredSettings(it.state) }
                 successMessage = restoredMessage(changed, imported.packages, restored, applied, imported.setupFromNewerFolio)
-                lastRestore = if (applied != null && stores != null && !recovering) RestoreUndo(before, stores, applied.addedSources, packagesChanged) else null
+                // A backup with no settings (a Nova import, or one made before Folio saved them) gets an Undo for its layout
+                // and packages, so every restore can be taken back from its message.
+                lastRestore = when {
+                    recovering -> null
+                    applied != null && stores != null -> RestoreUndo(before, stores, applied.addedSources, packagesChanged)
+                    setup == null && (changed || packagesChanged != null) -> RestoreUndo(before, null, emptyList(), packagesChanged)
+                    else -> null
+                }
                 clearTransaction(clearMessages = false)
-            }.onFailure { errorMessage = failureMessage(it, R.string.this_layout_backup_is_no_longer_valid) }
+            }.onFailure { errorMessage = failureMessage(it, R.string.this_layout_backup_is_no_longer_valid) } }
         }
         return true
     }
@@ -237,12 +247,20 @@ class BackupController(
     fun undoRestore() {
         val undo = lastRestore ?: return
         lastRestore = null
+        activity.lifecycleScope.launch { withContext(NonCancellable) { undo(undo) } }
+    }
+
+    private suspend fun undo(undo: RestoreUndo) {
         var back = PutBack(packages = false, layout = false)
         caught("Backup: undoing a restore") {
             back = putBack(undo.before, undo.stores, undo.packagesBefore)
             if (undo.addedSources.isNotEmpty()) market.forgetRestoredSources(undo.addedSources)
         }.onSuccess {
             successMessage = activity.getString(when {
+                // A restore without settings changed only Home and perhaps packages.
+                undo.stores == null && !back.layout -> R.string.restore_undone_home_stays
+                undo.stores == null && back.packages -> R.string.restore_undone_home_and_packages
+                undo.stores == null -> R.string.restore_undone_home
                 // Home changed after the restore (an app came or went), so Undo can't tell its layout apart from it.
                 !back.layout -> R.string.restore_undone_layout_stays
                 back.packages || undo.packagesBefore == null -> R.string.restore_undone_everything
@@ -267,7 +285,7 @@ class BackupController(
      * applied over and a wallpaper package brings its picture back; then the layout and settings; then [stores].
      * Returns what went back.
      */
-    private fun putBack(before: LauncherState, stores: Stores?, packages: String?): PutBack {
+    private suspend fun putBack(before: LauncherState, stores: Stores?, packages: String?): PutBack {
         var packagesBack = false
         var layoutBack = false
         if (packages != null) {
@@ -281,7 +299,7 @@ class BackupController(
             // The packages went on over the settings put back; those settings win, as they were before the restore.
             if (packagesBack) model.settleRestoredSettings(encodeSetupState(before))
         } else layoutBack = model.undoRestore(before)
-        stores?.let(::putStoresBack)
+        stores?.let { putStoresBack(it) }
         return PutBack(packagesBack, layoutBack)
     }
 
@@ -352,8 +370,11 @@ class BackupController(
 
     private class Applied(val addedSources: List<String>, val wallpaperMissing: Boolean, val wallpaperBack: Boolean)
 
-    /** [packagesBefore]: the Market's packages before the restore changed them, or null when it didn't touch them. */
-    private class RestoreUndo(val before: LauncherState, val stores: Stores, val addedSources: List<String>, val packagesBefore: String?)
+    /**
+     * [packagesBefore]: the Market's packages before the restore changed them, or null when it didn't touch them. [stores]
+     * is null for a backup without settings, whose Undo puts back only Home and packages.
+     */
+    private class RestoreUndo(val before: LauncherState, val stores: Stores?, val addedSources: List<String>, val packagesBefore: String?)
 
     private fun takeStores(): Stores {
         val photoFile = launcherPhotoFile(activity)
@@ -363,7 +384,7 @@ class BackupController(
             launcherBackgroundPreferences(activity).getString(PHOTO_ID, null))
     }
 
-    private fun applyStores(setup: SetupSection): Applied {
+    private suspend fun applyStores(setup: SetupSection): Applied {
         writePrefs(setup.prefs)
         val wallpaperMissing = when (val choice = setup.wallpaper) {
             null -> false
@@ -381,13 +402,13 @@ class BackupController(
         return Applied(added, wallpaperMissing, wallpaperBack)
     }
 
-    private fun putStoresBack(stores: Stores) {
+    private suspend fun putStoresBack(stores: Stores) {
         try {
             writePrefs(stores.prefs)
             // Only when the restore replaced it: writing the same photo again needs its size in free space once more.
             val photoReplaced = launcherBackgroundPreferences(activity).getString(PHOTO_ID, null) != stores.photoId
             // The backup's photo is someone's picture: with no photo here before, it doesn't stay behind.
-            if (stores.photo == null) launcherPhotoFile(activity).delete()
+            if (stores.photo == null) withContext(Dispatchers.IO) { launcherPhotoFile(activity).delete() }
             else if (photoReplaced) writePhoto(stores.photo, stores.photoId ?: ("restored-" + java.util.UUID.randomUUID()))
             setBackgroundChoice(activity, BackgroundChoice.parse(stores.wallpaper) { BackgroundLibrary.exists(activity, it) })
         } finally {
@@ -397,7 +418,7 @@ class BackupController(
     }
 
     /** Replaces every allowlisted key in each file with [values]: a key the backup doesn't have goes back to its default. */
-    private fun writePrefs(values: Map<String, Map<String, Any?>>) {
+    private suspend fun writePrefs(values: Map<String, Map<String, Any?>>) = withContext(Dispatchers.IO) {
         SetupPrefs.STORES.forEach { store ->
             val prefs = activity.getSharedPreferences(store, Context.MODE_PRIVATE)
             val editor = prefs.edit()
@@ -421,7 +442,7 @@ class BackupController(
      * Puts a photo behind Home the way choosing one does, already framed: written beside the old one and moved into place,
      * so a failure leaves the old photo whole. A new id makes Home and the live wallpaper read it again.
      */
-    private fun writePhoto(bytes: ByteArray, id: String) {
+    private suspend fun writePhoto(bytes: ByteArray, id: String) = withContext(Dispatchers.IO) {
         val target = launcherPhotoFile(activity)
         val temporary = java.io.File(activity.filesDir, "launcher-background.restore.tmp")
         try {

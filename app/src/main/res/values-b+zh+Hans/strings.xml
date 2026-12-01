@@ -2859,6 +2859,9 @@
     <string name="restore_undone_everything">你的主屏幕、设置、壁纸和 Market 软件包已恢复原样。</string>
     <string name="restore_undone_layout_stays">你的设置和壁纸已恢复原样。恢复后主屏幕有了变化，因此保留恢复后的布局。</string>
     <string name="restore_undone">你的主屏幕、设置和壁纸已恢复原样。Market 软件包保持恢复后的状态。</string>
+    <string name="restore_undone_home">你的主屏幕已恢复原样。</string>
+    <string name="restore_undone_home_and_packages">你的主屏幕和 Market 软件包已恢复原样。</string>
+    <string name="restore_undone_home_stays">恢复后主屏幕有了变化，因此恢复的布局保持不变。</string>
     <string name="backup_photo_left_out">备份会超过 8 MB，因此未包含主屏幕背后的照片。恢复后请重新选择照片。</string>
     <string name="save_backup_note_everything">保存当前的主屏幕布局、文件夹、小组件、设置、主题和壁纸。</string>
     <string name="save_backup_note_everything_market">保存当前的主屏幕布局、文件夹、小组件、设置、主题、壁纸、Market 源，以及你从 Market 获取的软件包。</string>

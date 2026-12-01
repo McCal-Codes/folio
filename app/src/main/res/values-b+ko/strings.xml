@@ -2881,6 +2881,9 @@
     <string name="restore_undone_everything">홈 화면, 설정, 배경화면, Market 패키지를 이전 상태로 되돌렸습니다.</string>
     <string name="restore_undone_layout_stays">설정과 배경화면을 이전 상태로 되돌렸습니다. 복원 후 홈 화면이 바뀌어서 복원된 레이아웃은 그대로 유지됩니다.</string>
     <string name="restore_undone">홈 화면, 설정, 배경화면을 이전 상태로 되돌렸습니다. Market 패키지는 복원된 상태로 남아 있습니다.</string>
+    <string name="restore_undone_home">홈 화면을 이전 상태로 되돌렸습니다.</string>
+    <string name="restore_undone_home_and_packages">홈 화면과 Market 패키지를 이전 상태로 되돌렸습니다.</string>
+    <string name="restore_undone_home_stays">복원 후 홈 화면이 바뀌어서 복원된 레이아웃이 그대로 남아 있습니다.</string>
     <string name="backup_photo_left_out">백업이 8MB를 넘게 되어 홈 화면 뒤의 사진은 제외했습니다. 복원한 뒤 사진을 다시 선택하세요.</string>
     <string name="save_backup_note_everything">현재 홈 화면 레이아웃, 폴더, 위젯, 설정, 테마, 배경화면을 저장합니다.\u0020</string>
     <string name="save_backup_note_everything_market">현재 홈 화면 레이아웃, 폴더, 위젯, 설정, 테마, 배경화면, Market 소스와 Market에서 받은 패키지를 저장합니다.\u0020</string>

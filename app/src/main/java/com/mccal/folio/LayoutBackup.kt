@@ -234,16 +234,17 @@ fun decodeLayoutBackup(raw: String, currentApps: List<AppEntry>, currentProfiles
     require(dockApps.none { it in leadingApps }) { "An app shortcut appears more than once" }
     val folderResults = importedFolders.associate { folder -> folder.id to folder.copy(appIds = folder.appIds.mapNotNull(::importedApp)) }
     val folders = folderResults.values.filter { it.appIds.size >= 2 }
+    // A folder none of whose apps are on this phone leaves its cell empty; only a folder the file never lists is an error.
+    fun folderSlot(value: String): String? = (folderResults[value] ?: error("Orphan folder reference"))
+        .let { folder -> when (folder.appIds.size) { 0 -> null; 1 -> folder.appIds.single(); else -> folder.id } }
     val slots = rawSlots.map { value -> when {
         value == null -> null
-        isReservedFolderId(value) -> folderResults[value]?.let { folder -> when (folder.appIds.size) { 0 -> null; 1 -> folder.appIds.single(); else -> folder.id } }
-            ?: error("Orphan folder reference")
+        isReservedFolderId(value) -> folderSlot(value)
         else -> importedApp(value)
     } }
     val leadingSlots = rawLeadingSlots.map { value -> when {
         value == null -> null
-        isReservedFolderId(value) -> folderResults[value]?.let { folder -> when (folder.appIds.size) { 0 -> null; 1 -> folder.appIds.single(); else -> folder.id } }
-            ?: error("Orphan folder reference")
+        isReservedFolderId(value) -> folderSlot(value)
         else -> importedApp(value)
     } }
     val dock = rawDock.map { value -> value?.also { require(!isReservedFolderId(it)) }?.let(::importedApp) }

@@ -16,16 +16,19 @@ Every new piece of state gets a row here (or in its feature's KDoc) before it's 
 | Home layout, dock, folders, widget placements | `LauncherModel` | `launcher/state` JSON, schema 11 when Hide in Landscape is also set for the unfolded screen, 10 when icon actions are set and 9 otherwise (`stateSchemaFor`), with migration backups | Everything; exported by Layout Backup |
 | Widget bindings | Android (`AppWidgetHost`) + Folio's slot mapping | System + layout JSON | Reconnected on import, not copied |
 | Icon actions (a swipe up, swipe down or double tap per app) | `LauncherModel` | `launcher/state` JSON, key `iconActions`, only when some are set | Everything; exported by Layout Backup |
-| Appearance | `AppearanceStore` | `appearance` prefs | Everything; not in Layout Backup |
-| What is behind Home | `LauncherModel` (see Gap below: three owners today) | `launcher/state` JSON, mirrored to `launcher_background` prefs for the wallpaper service | Everything; the picked photo itself stays out of Layout Backup |
+| Appearance | `AppearanceStore` | `appearance` prefs | Everything; theme mode and accent are in a backup's setup section (`SetupPrefs`), the rest is not |
+| What is behind Home | `LauncherModel` (see Gap below: three owners today) | `launcher/state` JSON, mirrored to `launcher_background` prefs for the wallpaper service | Everything; the choice and the framed photo are in a backup's setup section (the photo is left out first when the file would pass 8 MB), with the colors of Folio's own art |
 | Focus modes and rules | `FocusController` | `focus_rules` prefs | Everything |
 | Screenshot Mode's swap list (apps shown as the phone's own apps) | `ScreenshotSwap` | `screenshot_swap` prefs, key `rules`, only when some are set; not in `launcher/state`, so no schema change | Everything; not in Layout Backup (the list is private) |
-| Private While Recording (switch) | `PrivateRecording` | `launcher` prefs, boolean `privateWhileRecording`, only the switch; beside `state`, not in it, so no schema change and an older Folio ignores it | Everything; not in Layout Backup |
+| Private While Recording (switch) | `PrivateRecording` | `launcher` prefs, boolean `privateWhileRecording`, only the switch; beside `state`, not in it, so no schema change and an older Folio ignores it | Everything; in a backup's setup section (`SetupPrefs`) |
 | Private view (on while Folio's windows are in a recording) | `PrivateRecording` (from the Android 15 recording callback) | None, in memory only, so a crash cannot leave it on | Nothing; read again when Folio starts |
 | Dock places beyond six | `LauncherModel` | `launcher` prefs, key `dockMirror` (JSON `head` and `extra`), only when the dock holds more than six; the state's own dock holds six, so no schema change and an older Folio keeps a whole dock and ignores the key. A newer Folio uses it only if the first six are unchanged (`mergeDockMirror`) | Everything; in Layout Backup with the dock |
 | Suggestions cutoff (Clear Suggestions History) | `SuggestionsHistory` | `launcher` prefs, long `suggestionsClearedAt`, only after a clear; beside `state`, not in it, so no schema change and an older Folio ignores it | Everything; never moves back; not in Layout Backup |
 | Launch log and recent apps (feed Suggestions) | `RecentApps` | `folio` prefs, keys `launch_log` and `recent_apps`; emptied by Clear Suggestions History | Everything; not in Layout Backup |
 | Market packages | Market repository | `filesDir/market` + records in layout JSON | Backup keeps records, reapplies changes |
+| Market sources added by hand | Market repository | `filesDir/market` | Everything; a backup carries a plain https address and name, never the pinned key, so a restored source is confirmed by its fingerprint again |
+| Settings in `launcher/state` that are not layout | `LauncherModel` | `launcher/state` JSON | Everything; in a backup's setup section, by the lists in `SetupBackup.kt` (layout, never, slot-numbered, settings). Hidden Apps, Spotlight's hidden list, badges, the active Focus, Simple Mode and packaged page effects are never in it, and a hidden app is named nowhere in it; a restore keeps this phone's settings for its own hidden apps |
+| A backup waiting while a picker or review is open | `BackupController` | `layout_backup_pending` prefs for the step, `filesDir/layout-backup-pending` for the file | Until the restore finishes or is cancelled; a restart part way through a restore does not reopen the review |
 | Hinge posture, window size | WindowManager (`LocalHinge`) | None | Recomputed |
 | Battery, signal, ringer | `DeviceStatus` | None | Recomputed on start |
 | Control Center volume (music stream) and brightness sliders | `SystemLevels` reads the system, one `LiveLevel` per slider shows it; the system stays the source of truth | None | Read again when the panel opens; observed only while it is composed |
@@ -65,8 +68,10 @@ Every new piece of state gets a row here (or in its feature's KDoc) before it's 
 
 ### Backup and portability
 
-- **STA-11 MUST** keep Layout Backup a portable description: widgets are reconnected, not copied; photos stay out;
-  Market packages go in as records and reapply their changes.
+- **STA-11 MUST** keep Layout Backup a portable description: widgets are reconnected, not copied; Market packages go in
+  as records and reapply their changes. Settings go in only by allowlist (`SetupBackup.kt`), each with the type Folio
+  reads, and never a password, token, account data, supporter code, location or private list. The only photo is the
+  one behind Home, and it goes first when the file would be too large.
 - **STA-12 MUST** keep `android:allowBackup="false"` unless an ADR changes it; the user's own export is the backup.
 
 ### Identity

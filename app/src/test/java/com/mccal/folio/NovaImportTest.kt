@@ -97,6 +97,19 @@ class NovaImportTest {
         assertEquals(current.expanded, preview.expanded)
     }
 
+    @Test fun `a folder of apps this phone doesn't have leaves its cell empty instead of refusing the file`() {
+        val items = listOf(
+            NovaItem(1, "Games", null, -100, 0, 0, 0, 1, 1, NovaItemType.FOLDER),
+            appRow(2, "chess", container = 1), appRow(3, "darts", container = 1),
+            appRow(4, "mail", x = 1),
+        )
+        val (state, _) = novaLayout(items, current, "Folder", "Personal", standIn)
+        val preview = decodeLayoutBackup(encodeLayoutBackup(state, emptyList(), "this-phone"), current.apps, emptyList(), "this-phone")
+        assertEquals(listOf(mail.id), preview.layout.slots.filterNotNull())
+        assertTrue(preview.layout.folders.isEmpty())
+        assertEquals(2, preview.missingApps.size)
+    }
+
     @Test fun `more apps than a page holds spill onto the next page`() {
         // Every row Home shows is used, the two widget rows on top included.
         for (appRows in listOf(4, 6)) {

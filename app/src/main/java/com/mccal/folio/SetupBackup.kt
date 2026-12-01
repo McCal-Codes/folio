@@ -225,13 +225,35 @@ internal fun encodeSetupState(state: LauncherState): JSONObject {
 internal fun withoutHiddenApps(state: LauncherState): LauncherState {
     if (state.hiddenApps.isEmpty()) return state
     val hidden = state.hiddenApps
-    val hiddenPackages = state.apps.filter { it.id in hidden }.mapTo(mutableSetOf()) { it.component.packageName } +
-        hidden.mapNotNull { id -> ComponentName.unflattenFromString(parseProfileAppId(id)?.component ?: id)?.packageName }
+    val hiddenPackages = hiddenPackages(state)
     return state.copy(
         islandAlertAppsOff = state.islandAlertAppsOff - hiddenPackages,
         iconStacks = state.iconStacks.filterKeys { it !in hidden }.mapValues { (_, apps) -> apps.filterNot { it in hidden } }
             .filterValues { it.isNotEmpty() },
         messagesApp = state.messagesApp?.takeIf { it !in hiddenPackages && it !in hidden },
+    )
+}
+
+private fun hiddenPackages(state: LauncherState): Set<String> =
+    state.apps.filter { it.id in state.hiddenApps }.mapTo(mutableSetOf()) { it.component.packageName } +
+        state.hiddenApps.mapNotNull { id -> ComponentName.unflattenFromString(parseProfileAppId(id)?.component ?: id)?.packageName }
+
+/**
+ * [restored] with [base]'s settings for [base]'s Hidden Apps kept. A backup never names a hidden app, so without this a
+ * restore would turn island alerts back on for one, and drop it from Icon Stacks and the messages app choice.
+ */
+private fun keepHiddenAppSettings(restored: LauncherState, base: LauncherState): LauncherState {
+    if (base.hiddenApps.isEmpty()) return restored
+    val hidden = base.hiddenApps
+    val packages = hiddenPackages(base)
+    val stacks = restored.iconStacks.filterKeys { it !in hidden }.mapValues { (top, apps) ->
+        (apps.filterNot { it in hidden } + base.iconStacks[top].orEmpty().filter { it in hidden }).distinct()
+    } + base.iconStacks.filterKeys { it in hidden }
+    val baseMessagesHidden = base.messagesApp?.let { it in packages || it in hidden } == true
+    return restored.copy(
+        islandAlertAppsOff = restored.islandAlertAppsOff - packages + (base.islandAlertAppsOff intersect packages),
+        iconStacks = stacks.filterValues { it.isNotEmpty() },
+        messagesApp = if (baseMessagesHidden) base.messagesApp else restored.messagesApp?.takeIf { it !in packages && it !in hidden },
     )
 }
 
@@ -353,7 +375,7 @@ internal fun withRestoredSettings(base: LauncherState, settings: JSONObject, slo
     json.put("bigClockStyles", remapSlotKeys(settings.optJSONObject("bigClockStyles"), slotMap, restoredSlots) { it as? JSONObject })
     val decoded = decodeLauncherState(json.toString(), legacyRaw = null)
     // What [base] keeps on numbers no restored widget uses is there for Undo, so it stays beside the backup's own.
-    return keepLayoutAndMoment(decoded, base).copy(
+    return keepHiddenAppSettings(keepLayoutAndMoment(decoded, base), base).copy(
         widgetStacks = base.widgetStacks.filterKeys { it !in restoredSlots } + decoded.widgetStacks,
         bigClockStyles = base.bigClockStyles.filterKeys { it !in restoredSlots } + decoded.bigClockStyles,
         // The backup's own Today widgets, then the Android ones this phone has bound, which a backup never carries.
@@ -369,7 +391,7 @@ internal fun withRestoredSettingsKeepingSlots(base: LauncherState, settings: JSO
     SETUP_STATE_KEYS.forEach { json.remove(it) }
     settings.keys().forEach { key -> if (key in SETUP_STATE_KEYS) json.put(key, settings.get(key)) }
     val decoded = decodeLauncherState(json.toString(), legacyRaw = null)
-    return keepLayoutAndMoment(decoded, base).copy(todayWidgets = decoded.todayWidgets.filter { it.id < 0 } + base.todayWidgets.filter { it.id >= 0 })
+    return keepHiddenAppSettings(keepLayoutAndMoment(decoded, base), base).copy(todayWidgets = decoded.todayWidgets.filter { it.id < 0 } + base.todayWidgets.filter { it.id >= 0 })
 }
 
 private fun remapSlotKeys(source: JSONObject?, slotMap: Map<Int, Int>, live: Set<Int>, value: (Any) -> Any?): JSONObject =

@@ -2935,6 +2935,9 @@
     <string name="restore_undone_everything">Your Home, settings, wallpaper and Market packages are back as they were.</string>
     <string name="restore_undone_layout_stays">Your settings and wallpaper are back as they were. Home changed after the restore, so the restored layout stays.</string>
     <string name="restore_undone">Your Home, settings and wallpaper are back as they were. Market packages stay as the restore left them.</string>
+    <string name="restore_undone_home">Your Home is back as it was.</string>
+    <string name="restore_undone_home_and_packages">Your Home and Market packages are back as they were.</string>
+    <string name="restore_undone_home_stays">Home changed after the restore, so the restored layout stays.</string>
     <string name="backup_photo_left_out">The photo behind Home was left out because the backup would be over 8 MB. Choose it again after restoring.</string>
     <string name="save_backup_note_everything">Save the current Home layout, folders, widgets, settings, theme and wallpaper.\u0020</string>
     <string name="save_backup_note_everything_market">Save the current Home layout, folders, widgets, settings, theme, wallpaper, Market sources and the packages you got from the Market.\u0020</string>

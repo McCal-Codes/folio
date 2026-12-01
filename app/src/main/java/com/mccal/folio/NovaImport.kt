@@ -106,14 +106,16 @@ internal fun novaLayout(
         val id = missing.flattenToString()
         return standIns.getOrPut(id) { standIn(missing, item.title?.takeIf { it.isNotBlank() }?.take(60) ?: missing.packageName) }.id
     }
-    val folderRows = items.filter { it.itemType == NovaItemType.FOLDER }.associateBy { it.id }
-    val folderChildren = items.filter { it.container in folderRows.keys }.groupBy { it.container }
+    // One row per id, as in Nova's own table: a file with the same id twice can't place or count an item twice.
+    val unique = items.distinctBy { it.id }
+    val folderRows = unique.filter { it.itemType == NovaItemType.FOLDER }.associateBy { it.id }
+    val folderChildren = unique.filter { it.container in folderRows.keys }.groupBy { it.container }
         .mapValues { (_, children) -> children.sortedWith(compareBy({ it.rank }, { it.cellY }, { it.cellX })) }
 
     // The dock first: Folio allows an app on Home and in the dock, but not in a folder and in the dock.
     val dock = mutableListOf<String>()
     val dockFolders = mutableListOf<NovaItem>()
-    items.filter { it.container == NOVA_DOCK }.sortedWith(compareBy({ it.screen }, { it.cellX }, { it.cellY })).forEach { item ->
+    unique.filter { it.container == NOVA_DOCK }.sortedWith(compareBy({ it.screen }, { it.cellX }, { it.cellY })).forEach { item ->
         when (item.itemType) {
             NovaItemType.APP -> appFor(item)?.takeIf { it !in dock }?.let { if (dock.size < MAX_DOCK_SLOTS) dock += it else leftOut++ } ?: leftOut++
             // Folio's dock holds apps only, so a docked folder moves to the first page.
@@ -179,9 +181,10 @@ internal fun novaLayout(
 
     // Nova's own grid, so a widget keeps about the share of the page it had. Subgrid positioning doubles the numbers,
     // which this reads the same way.
-    val home = items.filter { it.container == NOVA_HOME }
-    val novaColumns = (home.maxOfOrNull { it.cellX + it.spanX } ?: GRID_COLUMNS).coerceAtLeast(1)
-    val novaRows = (home.maxOfOrNull { it.cellY + it.spanY } ?: rows).coerceAtLeast(1)
+    val home = unique.filter { it.container == NOVA_HOME }
+    // In Long, and held to a sane grid, so a damaged row's huge numbers can't overflow into a negative size.
+    val novaColumns = (home.maxOfOrNull { it.cellX.toLong() + it.spanX } ?: GRID_COLUMNS.toLong()).coerceIn(1, 1_000).toInt()
+    val novaRows = (home.maxOfOrNull { it.cellY.toLong() + it.spanY } ?: rows.toLong()).coerceIn(1, 1_000).toInt()
     /** Folio's page in full-height rows: the two half-height rows on top count as one. */
     val fullRows = rows - 1
     /**
@@ -205,8 +208,8 @@ internal fun novaLayout(
     fun placeWidget(item: NovaItem) {
         val provider = item.widgetProvider?.let(ComponentName::unflattenFromString)
         if (item.itemType != NovaItemType.WIDGET || provider == null || placements.size >= MAX_NOVA_WIDGETS) { leftOut++; return }
-        val spanX = Math.round(item.spanX.coerceAtLeast(1) * GRID_COLUMNS / novaColumns.toFloat()).coerceIn(1, GRID_COLUMNS)
-        val full = Math.round(item.spanY.coerceAtLeast(1) * fullRows / novaRows.toFloat()).coerceIn(1, fullRows)
+        val spanX = Math.round(item.spanX.coerceIn(1, novaColumns).toFloat() * GRID_COLUMNS / novaColumns).coerceIn(1, GRID_COLUMNS)
+        val full = Math.round(item.spanY.coerceIn(1, novaRows).toFloat() * fullRows / novaRows).coerceIn(1, fullRows)
         val (column, row, spanY) = claimWidget(spanX, full) ?: run { leftOut++; return }
         val slot = placements.size
         placements += WidgetPlacement(slot, NEEDS_BINDING_WIDGET, page, column, row, spanX, spanY)

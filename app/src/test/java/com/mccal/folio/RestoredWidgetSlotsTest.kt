@@ -86,6 +86,20 @@ class RestoredWidgetSlotsTest {
         assertFalse("no Redo of the layout alone", model.canRedoEdit(model.state.value.layout))
     }
 
+    @Test fun `a restore without settings, like a Nova import, is taken back by the restore's Undo`() {
+        val model = home()
+        val before = model.state.value
+        val defaults = LauncherState()
+        assertTrue(model.applyImportedLayout(LayoutImportPreview(backup, emptyList(), emptyList(), appCount = 0, folderCount = 0,
+            widgetCount = 2, compact = defaults.compact, expanded = defaults.expanded, labels = true, googleSearch = true, verticalStatus = true),
+            before))
+        assertTrue(model.undoRestore(before))
+        assertEquals(listOf(41, 42), model.stackCards(0))
+        assertEquals(before.widgetPlacements, model.state.value.widgetPlacements)
+        assertEquals(before.bigClockStyles, model.state.value.bigClockStyles)
+        assertFalse(model.canRedoEdit(model.state.value.layout))
+    }
+
     @Test fun `a stack whose number an old overflow widget keeps comes back whole with Undo`() {
         // Home: widget 51 with 52 stacked behind it, in slot 5. The backup's pre-schema-6 overflow widget keeps slot 5.
         val model = home(JSONArray().put(widget(5, 51, 0)), JSONObject().put("5", JSONArray().put(52)))

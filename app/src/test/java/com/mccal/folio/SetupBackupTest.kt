@@ -225,6 +225,29 @@ class SetupBackupTest {
         assertNull(restored.messagesApp)
     }
 
+    @Test fun `a restore keeps this Home's settings for its Hidden Apps`() {
+        val state = configured.copy(
+            islandAlertAppsOff = setOf("com.example.diary", "com.example.mail"),
+            iconStacks = mapOf(diary.id to listOf(mail.id), mail.id to listOf(diary.id, phone.id)),
+            messagesApp = "com.example.diary",
+        )
+        val section = decodeSetup(JSONObject(encodeSetup(state, emptyMap(), null, null, emptyList()).toString())).state
+        // The same phone: the backup left the diary out, and the restore must not turn its island alerts back on.
+        for (restored in listOf(withRestoredSettings(state, section, emptyMap()), withRestoredSettingsKeepingSlots(state, section))) {
+            assertEquals(setOf("com.example.diary", "com.example.mail"), restored.islandAlertAppsOff)
+            assertEquals(mapOf(diary.id to listOf(mail.id), mail.id to listOf(phone.id, diary.id)), restored.iconStacks)
+            assertEquals("com.example.diary", restored.messagesApp)
+            assertEquals(setOf(diary.id), restored.hiddenApps)
+        }
+        // A hand-made file can't change what a hidden app does either.
+        val planted = JSONObject(section.toString()).put("islandAlertAppsOff", JSONArray(listOf("com.example.phone", "com.example.diary")))
+            .put("messagesApp", "com.example.diary")
+        val here = state.copy(messagesApp = "com.example.mail", islandAlertAppsOff = emptySet())
+        val restored = withRestoredSettings(here, planted, emptyMap())
+        assertEquals(setOf("com.example.phone"), restored.islandAlertAppsOff)
+        assertNull(restored.messagesApp)
+    }
+
     @Test fun `settings put back after the packages keep this Home's slot looks`() {
         val here = LauncherState(loading = false, iconShape = IconShape.DEFAULT, widgetPlacements = listOf(WidgetPlacement(9, BIG_CLOCK_WIDGET, 0, 0, 2, 4, 2)),
             bigClockStyles = mapOf(9 to BigClockStyle(weight = 300)), widgetStacks = mapOf(9 to listOf(CLOCK_WIDGET)))
