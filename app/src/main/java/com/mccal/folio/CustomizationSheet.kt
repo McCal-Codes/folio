@@ -2399,7 +2399,7 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
     sideBar: Boolean = true,
     /** The cover's layout by default; the inner screen's for an unfolded preview. */
     preset: LayoutPreset = state.compact,
-    /** Which Home page to draw: the one Home is on (LocalPreviewPage) unless a caller pins one. */
+    /** Which Home page to draw: the one Home is on (LocalPreviewPage) unless a caller pins one; -1 is the unfolded-only leading page. */
     page: Int = LocalPreviewPage.current,
     /** Off when the caller draws the picture itself (the full-screen wallpaper preview), so only Home's own parts are drawn. */
     background: Boolean = true) {
@@ -2422,7 +2422,7 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
         shrinkIconsForRows = state.homeRows > BASE_APP_ROWS,
         duoSpacing = FeatureGate.DUO_SPACING.isOpen(androidx.compose.ui.platform.LocalContext.current))
     val placements = state.widgetPlacements.filter { it.page == page }
-    val shownRows = shownHomeRows(state.homeAppRows, state.homeSlots.drop(homeCellIndex(page, 0).coerceAtLeast(0)).take(HOME_CELLS), placements)
+    val shownRows = shownHomeRows(state.homeAppRows, (if (page < 0) state.leadingSlots else state.homeSlots.drop(homeCellIndex(page, 0)).take(HOME_CELLS)), placements)
     val cells = HomeCellLayout.forPage(geometry, placements.map { it.row to it.spanY })
     val (iconSize, labels) = (state.pageStyles[page] ?: PageStyle()).apply(geometry, state.labels)
     val scale = previewHeight.value / refH
@@ -2467,7 +2467,7 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
                             }
                         }
                         repeat(shownRows * GRID_COLUMNS) { local ->
-                            val id = state.homeSlots.getOrNull(homeCellIndex(page, local)) ?: return@repeat
+                            val id = (if (page < 0) state.leadingSlots.getOrNull(local) else state.homeSlots.getOrNull(homeCellIndex(page, local))) ?: return@repeat
                             val app = apps[id]
                             val folder = if (app == null) state.folders.firstOrNull { it.id == id } ?: return@repeat else null
                             val row = local / GRID_COLUMNS

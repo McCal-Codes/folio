@@ -89,6 +89,7 @@ class MarketScreenRenderTest {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
         val session = MarketSession(context, NoopLauncher(), kotlinx.coroutines.Dispatchers.IO)
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         try {
             MarketImport.pending = packageFile("cabinet")
             // On the phone the Market sits in a bottom sheet with its own window, and a composition there can be
@@ -141,6 +142,7 @@ class MarketScreenRenderTest {
     @Test fun `an effect without Flipbook says so before Get, and offers Flipbook`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         try {
             MarketImport.pending = tiltPackage()
             compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
@@ -162,6 +164,7 @@ class MarketScreenRenderTest {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
         val session = MarketSession(context, NoopLauncher(), kotlinx.coroutines.Dispatchers.Unconfined)
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         session.installed().forEach { session.remove(it.id) }
         assertEquals(true, session.addTweak("pageEffects"))
         try {
@@ -180,6 +183,7 @@ class MarketScreenRenderTest {
     @Test fun `an effect's page says it works with Flipbook, and without Flipbook Get waits for it`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         addCachedSource("https://mccal-codes.github.io/folio-tweaks/", "Folio Tweaks", effectIndex())
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-packages").performClick()
@@ -197,6 +201,7 @@ class MarketScreenRenderTest {
         val session = MarketSession(context, NoopLauncher().apply { state = LauncherState(installedTweaks = setOf("pageEffects")) },
             kotlinx.coroutines.Dispatchers.Unconfined)
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         val result = kotlinx.coroutines.runBlocking { session.installFile(tiltPackage()) }
         assertEquals(true, result is com.mccal.folio.market.InstallResult.Installed)
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
@@ -220,6 +225,7 @@ class MarketScreenRenderTest {
         val session = MarketSession(context, NoopLauncher().apply { state = LauncherState(installedTweaks = setOf("pageEffects")) },
             kotlinx.coroutines.Dispatchers.Unconfined)
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         val tilt = "com.mccal.folio.effect.tilt"
         assertEquals(true, kotlinx.coroutines.runBlocking { session.installFile(tiltPackage()) } is com.mccal.folio.market.InstallResult.Installed)
         session.disable(tilt, "Folio stopped twice just after this package changed.")
@@ -234,18 +240,65 @@ class MarketScreenRenderTest {
         assertEquals(true, session.installed().first { it.id == tilt }.enabled)
     }
 
-    @Test fun `the introduction comes first, then Featured lists Folio's packages`() {
+    @Test fun `the guide comes first, then Featured lists Folio's packages`() {
         val session = session()
         session.prefs.introductionSeen = false
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
-        compose.onNodeWithText("Welcome to the Folio Market").assertIsDisplayed()
-        compose.onNodeWithText("Skip").performClick()
+        compose.onNodeWithText("What's a package?").assertIsDisplayed()
+        compose.onNodeWithText("1 OF 4").assertIsDisplayed()
+        // "I know this, skip" is a 48 dp button, and skipping is remembered like finishing.
+        compose.onNodeWithTag("market-guide-skip").assertHeightIsAtLeast(48.dp).performClick()
+        awaitText("Cabinet")
         compose.onNodeWithText("Cabinet").assertIsDisplayed()
+        assertEquals(true, session.prefs.introductionSeen && session.prefs.packageGuideSeen)
+    }
+
+    @Test fun `the first open walks the four cards, then asks how Featured looks`() {
+        val session = session()
+        session.prefs.introductionSeen = false
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        repeat(4) { compose.onNodeWithTag("market-introduction-next").performClick() }
+        compose.onNodeWithText("Choose how Featured looks").assertIsDisplayed()
+        compose.onAllNodesWithTag("market-guide-skip").assertCountEquals(0)
+        // Back steps to the iOS card, which says plainly what Folio does not need.
+        compose.onNodeWithTag("market-guide-back").performClick()
+        compose.onNodeWithText("Coming from iOS?").assertIsDisplayed()
+        compose.onNodeWithText("No jailbreak needed").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("market-introduction-next").performClick()
+        compose.onNodeWithText("Open the Market").performClick()
+        awaitText("Cabinet")
+        compose.onNodeWithText("Cabinet").assertIsDisplayed()
+        assertEquals(true, session.prefs.packageGuideSeen)
+    }
+
+    @Test fun `someone who saw the old welcome gets the four cards once, ending on Done`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithText("What's a package?").assertIsDisplayed()
+        repeat(3) { compose.onNodeWithTag("market-introduction-next").performClick() }
+        compose.onNodeWithText("4 OF 4").assertIsDisplayed()
+        compose.onNodeWithText("Done").performClick()
+        awaitText("Cabinet")
+        compose.onNodeWithText("Cabinet").assertIsDisplayed()
+        assertEquals(true, session.prefs.packageGuideSeen)
+    }
+
+    @Test fun `Featured opens the guide again, and it closes without asking about Featured`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-package-guide").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("1 OF 4").assertIsDisplayed()
+        compose.onNodeWithTag("market-guide-skip").performClick()
+        compose.onNodeWithTag("market-package-guide").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun `Get applies a package and offers Undo`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         session.installed().forEach { session.remove(it.id) }
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-packages").performClick()
@@ -259,6 +312,7 @@ class MarketScreenRenderTest {
     @Test fun `a message with Undo stays, and a plain one goes away by itself`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         session.installed().forEach { session.remove(it.id) }
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-packages").performClick()
@@ -280,6 +334,7 @@ class MarketScreenRenderTest {
         val launcher = NoopLauncher()
         val session = MarketSession(context, launcher, kotlinx.coroutines.Dispatchers.Unconfined)
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         session.installed().forEach { session.remove(it.id) }
 
         val cabinet = session.source.index()!!.packages.first { it.id == "com.mccal.folio.cabinet" }
@@ -303,6 +358,7 @@ class MarketScreenRenderTest {
     @Test fun `every tab opens, and the Market's settings offer both Featured styles`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         for (tab in MarketTab.entries) {
             compose.onNodeWithTag("market-tab-${tab.name.lowercase()}").performClick()
@@ -316,6 +372,7 @@ class MarketScreenRenderTest {
     @Test fun `Sources lists Folio's own and offers to add one`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-sources").performClick()
         compose.onNodeWithText("Built into the app · no network").assertExists()
@@ -327,6 +384,7 @@ class MarketScreenRenderTest {
     @Test fun `the Settings tab shows Folio's own settings when the launcher gives them`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         compose.setContent {
             MarketScreen(session, emptySet(), onClose = {}, settingsContent = { androidx.compose.material3.Text("Folio settings live here") })
         }
@@ -344,6 +402,7 @@ class MarketScreenRenderTest {
     @Test fun `Get asks first, and the sheet says what changes and what it can't reach`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         session.installed().forEach { session.remove(it.id) }
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-packages").performClick()
@@ -377,6 +436,7 @@ class MarketScreenRenderTest {
     @Test fun `a package from a source shows up in the list, with where it came from`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         // A source the user added, cached the way a refresh leaves it.
         addCachedSource("https://maya.example/folio/", "Maya", mayaIndex())
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
@@ -389,6 +449,7 @@ class MarketScreenRenderTest {
     @Test fun `a package that needs a later Folio says so on its row, with no Get, and its page says why`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         addCachedSource("https://maya.example/folio/", "Maya", mayaIndex(minFolio = "9.0.0"))
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-packages").performClick()
@@ -404,6 +465,7 @@ class MarketScreenRenderTest {
     @Test fun `a listing this Folio cannot read says it needs a newer Folio on its row and its page, and cannot be got`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         addCachedSource("https://maya.example/folio/", "Maya", mayaIndex(kind = "settingsSchema"))
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-packages").performClick()
@@ -420,6 +482,7 @@ class MarketScreenRenderTest {
     @Test fun `a source is a place with its packages in it`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         addCachedSource("https://maya.example/folio/", "Maya", mayaIndex())
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-sources").performClick()
@@ -436,6 +499,7 @@ class MarketScreenRenderTest {
     @Test fun `a package names the source that lists it, and that leads there`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         addCachedSource("https://maya.example/folio/", "Maya", mayaIndex())
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-packages").performClick()
@@ -448,6 +512,7 @@ class MarketScreenRenderTest {
     @Test fun `an app with a newer listing than the copy on the phone says Update, with both versions`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         addCachedSource("https://mccal-codes.github.io/folio-keyd/", "Keyd", keydIndex())
         keydOnThePhone("0.2.0")
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
@@ -462,6 +527,7 @@ class MarketScreenRenderTest {
     @Test fun `an app that is up to date says Open`() {
         val session = session()
         session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
         addCachedSource("https://mccal-codes.github.io/folio-keyd/", "Keyd", keydIndex())
         keydOnThePhone("0.3.0")
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
