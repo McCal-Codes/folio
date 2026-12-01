@@ -253,8 +253,8 @@ internal fun MarketScreen(
      * once it has all gone on; if anything fails nothing changes, and the queue stays to be fixed and confirmed again.
      */
     fun runPlan(plan: com.mccal.folio.market.DependencyPlan.Ready, rowId: String, fromQueue: Boolean) {
-        MarketWork.batch(rowId, context.getString(R.string.folio_couldn_t_finish_that_install)) { onWords ->
-            session.runPlan(plan, onWords).also { if (fromQueue && it is MarketSession.BatchEnd.Done) MarketQueueHolder.queue = MarketQueueHolder.queue.clear() }
+        MarketWork.batch(rowId, context.getString(R.string.folio_couldn_t_finish_that_install)) { onConsole ->
+            session.runPlan(plan, keepsQueue = fromQueue, onConsole = onConsole).also { if (fromQueue && it is MarketSession.BatchEnd.Done) MarketQueueHolder.queue = MarketQueueHolder.queue.clear() }
         }
     }
 
@@ -296,6 +296,16 @@ internal fun MarketScreen(
     }
 
     val appContext = context.applicationContext
+
+    /** Takes a whole batch back, from the banner's Undo or the console's. Only a step that couldn't come back is said. */
+    fun undoWholeBatch(done: com.mccal.folio.market.PackageBatch.Outcome.Finished) {
+        batchUndo = null
+        message = null
+        scope.launch {
+            session.undoBatch(done)?.let { say(it) }
+            refresh()
+        }
+    }
 
     // What finished while nobody was looking. Closing the Market during a download used to lose the message and the
     // Undo that went with it; now the store picks them up when it opens.
@@ -711,10 +721,18 @@ internal fun MarketScreen(
                     message = null
                 }
             }
-            // While a batch runs, what it is doing ("2 of 3: Blur Kit") stands in for the message, read out politely.
+            // While a batch runs with its console hidden, what it is doing ("2 of 3: Blur Kit") stands in for the
+            // message, read out politely, with Show to open the console again. While the console is open it says all
+            // of this itself, so the banner stays away rather than announce every step twice.
             val batchWords = MarketWork.batchWords
-            if (batchWords != null) {
-                MarketMessage(text = batchWords, action = null, onDismiss = {})
+            if (MarketWork.consoleShown && MarketWork.console != null) {
+                // The console is speaking.
+            } else if (batchWords != null) {
+                MarketMessage(
+                    text = batchWords,
+                    action = stringResource(R.string.market_console_show) to { MarketWork.consoleShown = true },
+                    onDismiss = {},
+                )
             } else message?.let { text ->
                 val undoAction: (() -> Unit)? = undo?.let { result ->
                     {
@@ -726,17 +744,7 @@ internal fun MarketScreen(
                             refresh()
                         }
                     }
-                } ?: batchUndo?.let { done ->
-                    {
-                        batchUndo = null
-                        message = null
-                        scope.launch {
-                            // Only when something could not come back is there anything to say.
-                            session.undoBatch(done)?.let { say(it) }
-                            refresh()
-                        }
-                    }
-                }
+                } ?: batchUndo?.let { done -> { undoWholeBatch(done) } }
                 MarketMessage(
                     text = text,
                     action = undoAction?.let { stringResource(R.string.undo) to it } ?: offer,
@@ -937,6 +945,41 @@ internal fun MarketScreen(
                         onConfirm = { ready ->
                             reviewing = false
                             runPlan(ready, ready.steps.lastOrNull()?.id ?: ready.removing.firstOrNull()?.id ?: "queue", fromQueue = true)
+                        },
+                    )
+                }
+            }
+        }
+        val console = MarketWork.console
+        if (MarketWork.consoleShown && console != null) {
+            // Back and the scrim hide it; neither stops the batch, which goes on as an install does.
+            BackHandler { MarketWork.consoleShown = false }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable { MarketWork.consoleShown = false }) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(FolioColors.SecondaryBackground)
+                        .clickable(enabled = false) {},
+                ) {
+                    MarketConsoleSheet(
+                        console = console,
+                        canUndo = batchUndo != null,
+                        backToReview = !MarketQueueHolder.queue.isEmpty(),
+                        onHide = { MarketWork.consoleShown = false },
+                        onCopy = {
+                            // Android 13 and later confirm a copy themselves; before that, a short toast does.
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("Folio Market log", console.text())) // english-only
+                            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                                android.widget.Toast.makeText(context, R.string.market_console_log_copied, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onUndo = {
+                            batchUndo?.let { undoWholeBatch(it) }
+                            MarketWork.consoleShown = false
+                        },
+                        onBackToReview = {
+                            MarketWork.consoleShown = false
+                            reviewing = true
                         },
                     )
                 }

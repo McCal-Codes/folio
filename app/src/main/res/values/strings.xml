@@ -2990,4 +2990,46 @@
         <item quantity="one">%1$d change made</item>
         <item quantity="other">%1$d changes made</item>
     </plurals>
+    <string name="market_console_nothing_changed">Nothing changed</string>
+    <string name="market_console_queue_kept">Your queue is kept.</string>
+    <string name="market_console_reading">Reading %1$d of %2$d: %3$s</string>
+    <string name="market_console_checking">Checking %1$s</string>
+    <string name="market_console_home_as_it_was">Home is what it was.</string>
+    <string name="market_console_built_in">Comes with Folio, so there is nothing to download.</string>
+    <string name="market_console_size_matches">It is the size the source listed.</string>
+    <string name="market_console_checksum_matches">The checksum matches.</string>
+    <string name="market_console_signature_checks_out">Its author\'s signature checks out.</string>
+    <string name="market_console_updated_from">Updated from %1$s.</string>
+    <string name="market_console_installed">Installed.</string>
+    <string name="market_console_removed">Removed. Undo can put it back.</string>
+    <string name="market_console_putting_back">Putting back what changed, newest first.</string>
+    <string name="market_console_not_back">%1$s couldn\'t come back as it was.</string>
+    <string name="market_console_back_again">%1$s is back.</string>
+    <string name="market_console_back_to_version">%1$s is back to %2$s.</string>
+    <string name="market_console_off_again">%1$s is off again.</string>
+    <string name="market_console_hide">Hide</string>
+    <string name="market_console_show">Show</string>
+    <string name="market_console_working">Working</string>
+    <string name="market_console_copy_log">Copy Log</string>
+    <string name="market_console_log_copied">Log copied</string>
+    <string name="market_console_back_to_review">Back to Review</string>
+    <string name="market_console_stage_download">Download</string>
+    <string name="market_console_stage_check">Check</string>
+    <string name="market_console_stage_apply">Apply</string>
+    <string name="market_console_stage_finished">done</string>
+    <string name="market_console_stage_now">in progress</string>
+    <string name="market_console_stage_stopped">stopped here</string>
+    <string name="market_console_stage_later">not yet</string>
+    <plurals name="market_console_making_n">
+        <item quantity="one">Making %1$d change</item>
+        <item quantity="other">Making %1$d changes</item>
+    </plurals>
+    <plurals name="market_console_all_checked">
+        <item quantity="one">%1$d checked. Nothing has changed yet.</item>
+        <item quantity="other">All %1$d checked. Nothing has changed yet.</item>
+    </plurals>
+    <plurals name="market_console_saved_undo_all">
+        <item quantity="one">Saved. Undo takes %1$d change back.</item>
+        <item quantity="other">Saved. Undo takes all %1$d back.</item>
+    </plurals>
 </resources>

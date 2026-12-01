@@ -83,17 +83,26 @@ class PackageBatchTest {
 
     @Test fun `when one step fails, the steps before it come back off and the failure is named`() {
         host.failOn = "target"
-        val steps = mutableListOf<String>()
+        val events = mutableListOf<String>()
         val outcome = batch.run(
             listOf(install(pkg("dev.a.base")), install(pkg("dev.a.target", depends = listOf("dev.a.base")))),
-            onStep = { i, total, name -> steps += "$i of $total $name" },
+            onEvent = { e ->
+                events += when (e) {
+                    is PackageBatch.Event.Starting -> "${e.index} of ${e.total} ${e.name}"
+                    is PackageBatch.Event.Applied -> "on ${e.done.name}"
+                    is PackageBatch.Event.Stopped -> "stopped ${e.name}"
+                    PackageBatch.Event.PuttingBack -> "putting back"
+                    is PackageBatch.Event.PutBack -> "back ${e.done.name} ${e.back}"
+                }
+            },
         )
         val rolled = outcome as PackageBatch.Outcome.RolledBack
         assertEquals("target", rolled.failed)
         assertTrue(rolled.notBack.isEmpty())
         assertTrue(store.installed().isEmpty())
         assertEquals("home", host.state)
-        assertEquals(listOf("1 of 2 base", "2 of 2 target"), steps)
+        // Every line the console shows comes from one of these, in the order it happened.
+        assertEquals(listOf("1 of 2 base", "on base", "2 of 2 target", "stopped target", "putting back", "back base true"), events)
     }
 
     @Test fun `out of order, the installer still refuses a package before its dependency, and the batch rolls back`() {
@@ -138,5 +147,13 @@ class PackageBatchTest {
         assertEquals(listOf("old"), batch.undo(outcome))
         // Still listed, turned off, so it can be removed or tried again.
         assertEquals(false, store.find("dev.a.old")?.enabled)
+    }
+
+    @Test fun `a batch that goes through tells each step once, and puts nothing back`() {
+        val events = mutableListOf<PackageBatch.Event>()
+        finished(batch.run(listOf(install(pkg("dev.a.one")), install(pkg("dev.a.two"))), onEvent = { events += it }))
+        assertEquals(2, events.count { it is PackageBatch.Event.Starting })
+        assertEquals(2, events.count { it is PackageBatch.Event.Applied })
+        assertTrue(events.none { it is PackageBatch.Event.PuttingBack || it is PackageBatch.Event.PutBack })
     }
 }

@@ -88,9 +88,18 @@ internal object MarketWork {
     /** Called by the store once it has said what happened. */
     fun taken(): Finished? = finished.also { finished = null }
 
-    /** What a batch is doing now, as "2 of 3: Blur Kit", for the banner and TalkBack. Null when no batch is running. */
-    var batchWords by mutableStateOf<String?>(null)
+    /**
+     * The latest batch's console, line by line. Kept until the next batch starts, so hiding the sheet, folding the
+     * phone or leaving the Market loses none of it, and Copy Log still works after it has finished.
+     */
+    var console by mutableStateOf<MarketConsole?>(null)
         private set
+
+    /** Whether the console sheet is open. Hiding it stops nothing; the banner shows the step and a Show button. */
+    var consoleShown by mutableStateOf(false)
+
+    /** What a batch is doing now, as "2 of 3: Blur Kit", for the banner and TalkBack. Null when no batch is running. */
+    val batchWords: String? get() = console?.takeIf { it.running }?.now
 
     /** A finished batch the store hasn't shown yet. */
     var finishedBatch by mutableStateOf<MarketSession.BatchEnd?>(null)
@@ -98,19 +107,24 @@ internal object MarketWork {
 
     /**
      * Starts several changes as one (a package with the dependencies it needs, or a confirmed queue), in the same
-     * one-at-a-time slot as an install. [id] is the package whose row shows the ring. [work] reports its progress in
-     * words and runs to the end whether or not anyone is still looking, as an install does.
+     * one-at-a-time slot as an install, and opens the console for it. [id] is the package whose row shows the ring.
+     * [work] reports each console line and runs to the end whether or not anyone is still looking, as an install does.
      */
-    fun batch(id: String, failed: String, work: suspend (onWords: (String) -> Unit) -> MarketSession.BatchEnd): Boolean {
+    fun batch(id: String, failed: String, work: suspend (onConsole: (MarketConsole) -> Unit) -> MarketSession.BatchEnd): Boolean {
         if (busy) return false
         busyId = id
         progress = MarketProgress(MarketProgress.Phase.APPLYING)
+        console = null
+        consoleShown = true
         scope.launch {
             val end = caught("Market: a batch of changes", rethrowCancellation = false) {
-                work { words -> batchWords = words }
-            }.getOrElse { MarketSession.BatchEnd.NotDone(failed) }
+                work { next -> console = next }
+            }.getOrElse {
+                // Something threw partway: say so plainly rather than leave the console looking busy.
+                console = console?.stopped(failed, null)
+                MarketSession.BatchEnd.NotDone(failed)
+            }
             finishedBatch = end
-            batchWords = null
             busyId = null
             progress = null
         }

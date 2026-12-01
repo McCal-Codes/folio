@@ -454,40 +454,122 @@ internal class MarketSession(
 
     /**
      * Puts a plan on as one change: every download is fetched and checked first, then removals and installs are
-     * applied in order. One failure anywhere and nothing stays changed. [onWords] is told what is happening, as
-     * "Downloading 2 of 3: Blur Kit" and then "2 of 3: Blur Kit", for the banner and TalkBack.
+     * applied in order. One failure anywhere and nothing stays changed. [onConsole] gets the console after every line,
+     * each one a step this really took; [keepsQueue] adds the line saying a queue that didn't go on is still there.
      */
-    suspend fun runPlan(plan: com.mccal.folio.market.DependencyPlan.Ready, onWords: (String) -> Unit): BatchEnd = withContext(io) {
+    suspend fun runPlan(
+        plan: com.mccal.folio.market.DependencyPlan.Ready,
+        keepsQueue: Boolean = false,
+        onConsole: (MarketConsole) -> Unit,
+    ): BatchEnd = withContext(io) {
+        val res = appContext.resources
         val byKey = known.associateBy { it.listingKey }
+        val total = plan.steps.size + plan.removing.size
+        var console = MarketConsole.start(res.getQuantityString(R.plurals.market_console_making_n, total, total))
+        fun put(next: MarketConsole) { console = next; onConsole(next) }
+        put(console)
+        fun nothingChanged(why: String) {
+            var c = console.stopped(appContext.getString(R.string.market_console_nothing_changed), why)
+            if (keepsQueue) c = c.line(appContext.getString(R.string.market_console_queue_kept))
+            put(c)
+        }
+
         val staged = mutableListOf<com.mccal.folio.market.PackageInstaller.Staged>()
+        val downloads = plan.steps.size
         for ((i, step) in plan.steps.withIndex()) {
-            onWords(appContext.getString(R.string.market_batch_downloading, i + 1, plan.steps.size, step.name))
+            val half = i.toFloat() / downloads / 2f
             val entry = byKey[step.listing.key]
-            val result = if (entry == null) null else stage(entry)
+            // Folio's own packages are read from inside the app, so the log doesn't claim a download that never happens.
+            val words = if (entry?.source?.kind == Source.Kind.BUILT_IN) R.string.market_console_reading else R.string.market_batch_downloading
+            put(console.step(MarketConsole.Stage.DOWNLOAD, appContext.getString(words, i + 1, downloads, step.name), half))
+            val result = if (entry == null) null else stage(entry) {
+                put(console.copy(stage = console.forward(MarketConsole.Stage.CHECK)).line(appContext.getString(R.string.market_console_checking, step.name)))
+            }
             when (result) {
-                is com.mccal.folio.market.PackageInstaller.StageResult.Ok -> staged += result.staged
+                is com.mccal.folio.market.PackageInstaller.StageResult.Ok -> {
+                    staged += result.staged
+                    put(checkedLines(console, entry!!))
+                }
                 else -> {
-                    val why = (result as? com.mccal.folio.market.PackageInstaller.StageResult.Stop)?.result
-                    return@withContext BatchEnd.NotDone(appContext.getString(R.string.market_batch_not_staged, step.name, reasonOf(why)))
+                    val why = reasonOf((result as? com.mccal.folio.market.PackageInstaller.StageResult.Stop)?.result)
+                    val said = appContext.getString(R.string.market_batch_not_staged, step.name, why)
+                    put(console.line(why, MarketConsole.Kind.ERROR))
+                    nothingChanged(said)
+                    return@withContext BatchEnd.NotDone(said)
                 }
             }
         }
+        if (staged.isNotEmpty()) {
+            put(console.line(res.getQuantityString(R.plurals.market_console_all_checked, staged.size, staged.size), MarketConsole.Kind.OK))
+        }
+
         val steps = plan.removing.map { com.mccal.folio.market.PackageBatch.Step.Remove(it.id, it.name) } +
             staged.map { com.mccal.folio.market.PackageBatch.Step.Install(it) }
-        val outcome = com.mccal.folio.market.PackageBatch(installer).run(steps) { i, total, name ->
-            onWords(appContext.getString(R.string.market_batch_applying, i, total, name))
-        }
+        val outcome = com.mccal.folio.market.PackageBatch(installer).run(steps) { event -> put(logged(console, event)) }
         pruneArt()
         when (outcome) {
             is com.mccal.folio.market.PackageBatch.Outcome.Finished -> {
                 outcome.installed.forEach { Diagnostics.marketGot(it.installed.id, it) }
                 plan.removing.forEach { Diagnostics.marketRemoved(it.id, true) }
+                put(
+                    console.finished(res.getQuantityString(R.plurals.market_n_changes_made, steps.size, steps.size))
+                        .line(res.getQuantityString(R.plurals.market_console_saved_undo_all, steps.size, steps.size), MarketConsole.Kind.OK),
+                )
                 BatchEnd.Done(steps.size, outcome)
             }
             is com.mccal.folio.market.PackageBatch.Outcome.RolledBack -> {
                 Diagnostics.event("Market: a batch stopped at ${outcome.failed} and was put back (${outcome.notBack.size} not back)")
                 val said = appContext.getString(R.string.market_batch_rolled_back, outcome.failed, reasonOf(outcome.why))
-                BatchEnd.NotDone(if (outcome.notBack.isEmpty()) said else said + " " + notBack(outcome.notBack))
+                if (outcome.notBack.isEmpty()) put(console.line(appContext.getString(R.string.market_console_home_as_it_was), MarketConsole.Kind.OK))
+                val message = if (outcome.notBack.isEmpty()) said else said + " " + notBack(outcome.notBack)
+                nothingChanged(message)
+                BatchEnd.NotDone(message)
+            }
+        }
+    }
+
+    /** What the checks on a staged download found, one line each, only for checks the source gave Folio to make. */
+    private fun checkedLines(console: MarketConsole, entry: MarketEntry): MarketConsole {
+        if (entry.source.kind == Source.Kind.BUILT_IN) return console.line(appContext.getString(R.string.market_console_built_in), MarketConsole.Kind.OK)
+        var c = console
+        val listed = entry.entry
+        if (listed.size != null) c = c.line(appContext.getString(R.string.market_console_size_matches), MarketConsole.Kind.OK)
+        if (listed.sha256 != null) c = c.line(appContext.getString(R.string.market_console_checksum_matches), MarketConsole.Kind.OK)
+        if (listed.sha256 != null && listed.signedBy != null) c = c.line(appContext.getString(R.string.market_console_signature_checks_out), MarketConsole.Kind.OK)
+        return c
+    }
+
+    /** One batch event as the console shows it. The installer's own words go in as they are. */
+    private fun logged(console: MarketConsole, event: com.mccal.folio.market.PackageBatch.Event): MarketConsole = when (event) {
+        is com.mccal.folio.market.PackageBatch.Event.Starting ->
+            console.step(
+                MarketConsole.Stage.APPLY,
+                appContext.getString(R.string.market_batch_applying, event.index, event.total, event.name),
+                .5f + (event.index - 1).toFloat() / event.total / 2f,
+            )
+        is com.mccal.folio.market.PackageBatch.Event.Applied -> when (val done = event.done) {
+            is com.mccal.folio.market.PackageBatch.Done.Installed -> {
+                val replaced = done.result.replaced
+                var c = console.line(
+                    if (replaced != null) appContext.getString(R.string.market_console_updated_from, replaced.version.toString())
+                    else appContext.getString(R.string.market_console_installed),
+                    MarketConsole.Kind.OK,
+                )
+                done.result.notes.forEach { c = c.line(it, MarketConsole.Kind.WARN) }
+                c
+            }
+            is com.mccal.folio.market.PackageBatch.Done.Removed -> console.line(appContext.getString(R.string.market_console_removed), MarketConsole.Kind.OK)
+        }
+        is com.mccal.folio.market.PackageBatch.Event.Stopped -> console.line(reasonOf(event.why), MarketConsole.Kind.ERROR)
+        com.mccal.folio.market.PackageBatch.Event.PuttingBack -> console.line(appContext.getString(R.string.market_console_putting_back))
+        is com.mccal.folio.market.PackageBatch.Event.PutBack -> {
+            val done = event.done
+            when {
+                !event.back -> console.line(appContext.getString(R.string.market_console_not_back, done.name), MarketConsole.Kind.ERROR)
+                done is com.mccal.folio.market.PackageBatch.Done.Removed -> console.line(appContext.getString(R.string.market_console_back_again, done.name))
+                done is com.mccal.folio.market.PackageBatch.Done.Installed && done.result.replaced != null ->
+                    console.line(appContext.getString(R.string.market_console_back_to_version, done.name, done.result.replaced!!.version.toString()))
+                else -> console.line(appContext.getString(R.string.market_console_off_again, done.name))
             }
         }
     }
@@ -513,7 +595,7 @@ internal class MarketSession(
      * Downloads and checks one listing without applying it: the same refusals [get] makes, then size, checksum,
      * author and archive. Folio's own packages need no download.
      */
-    private suspend fun stage(entry: MarketEntry): com.mccal.folio.market.PackageInstaller.StageResult {
+    private suspend fun stage(entry: MarketEntry, onChecking: () -> Unit = {}): com.mccal.folio.market.PackageInstaller.StageResult {
         val stop = { result: InstallResult -> com.mccal.folio.market.PackageInstaller.StageResult.Stop(result) }
         entry.revokedReason?.let { return stop(InstallResult.Failed(InstallResult.Reason.REVOKED, it)) }
         entry.incompatibleReason?.let { return stop(incompatible(entry.name, it)) }
@@ -522,10 +604,12 @@ internal class MarketSession(
         }
         if (entry.source.kind == Source.Kind.BUILT_IN) {
             val files = source.filesFor(entry.id) ?: return stop(InstallResult.Failed(InstallResult.Reason.ARCHIVE, appContext.getString(R.string.folio_couldn_t_find_that_package)))
+            onChecking()
             return installer.stageBuiltIn(files)
         }
         if (sources.isStale(entry.source)) return stop(InstallResult.Failed(InstallResult.Reason.ARCHIVE, appContext.getString(R.string.market_list_too_old)))
         val bytes = sources.fetchPackage(entry.entry, entry.source) ?: return stop(InstallResult.Failed(InstallResult.Reason.ARCHIVE, appContext.getString(R.string.market_download_failed)))
+        onChecking()
         return installer.stage(bytes, expected = entry.entry, origin = InstalledPackage.Origin.FOLIO_SOURCE, sourceUrl = entry.source.url)
     }
 }
