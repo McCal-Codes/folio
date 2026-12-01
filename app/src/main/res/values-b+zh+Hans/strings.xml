@@ -780,14 +780,11 @@
     <string name="news_menu_pictures">图片</string>
     <string name="news_pictures_wifi">仅在 Wi-Fi 下</string>
     <string name="news_pictures_value_text">仅文字</string>
-    <string name="news_pictures_value_feeds">订阅源</string>
-    <string name="news_pictures_value_articles">文章</string>
+    <string name="news_pictures_value_feeds">订阅源图片</string>
     <string name="news_pictures_mode_text">仅文字</string>
-    <string name="news_pictures_mode_feeds">仅订阅源图片</string>
-    <string name="news_pictures_mode_articles">获取文章页面</string>
+    <string name="news_pictures_mode_feeds">订阅源图片</string>
     <string name="news_pictures_note_text">不会额外获取任何内容。</string>
-    <string name="news_pictures_note_feeds">只显示新闻订阅源本身已附带的图片，每张都从托管它的网站下载。</string>
-    <string name="news_pictures_note_articles">打开每篇报道的页面来查找图片，仅在 Wi-Fi 下进行。Google 和发布方会看到你的 IP 地址以及你读过这条标题。</string>
+    <string name="news_pictures_note_feeds">只使用新闻订阅源附带的图片，每张都从托管它的网站下载。Google 新闻不附带图片。</string>
     <string name="news_share">分享</string>
     <string name="news_copy_link">复制链接</string>
     <string name="news_link_copied">链接已复制</string>

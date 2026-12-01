@@ -52,11 +52,10 @@ internal enum class NewsStyle(val key: String) {
 /**
  * Where a card's pictures come from, chosen in the card's Pictures menu. [TEXT_ONLY] is the default: nothing extra is ever fetched.
  * [FEEDS] downloads only the picture a news feed already names for a story (the feed's own host is already being asked for the
- * headlines; the picture's host is asked for the picture). [ARTICLES] also opens each story's page to find the picture its publisher
- * sets for sharing, and Google News's own article page to find that page: always on Wi-Fi only.
+ * headlines; the picture's host is asked for the picture). No article page is ever opened.
  */
 internal enum class NewsPictureMode(val key: String) {
-    TEXT_ONLY("text"), FEEDS("feeds"), ARTICLES("articles");
+    TEXT_ONLY("text"), FEEDS("feeds");
 
     companion object {
         fun fromKey(key: String?): NewsPictureMode = entries.firstOrNull { it.key == key } ?: TEXT_ONLY
@@ -288,12 +287,11 @@ internal data class NewsState(
     val read: Map<Long, Long> = emptyMap(),
     /** Where pictures come from. Text only until the person picks another: then nothing beyond the feed is fetched ([NewsPictures]). */
     val pictureMode: NewsPictureMode = NewsPictureMode.TEXT_ONLY,
-    /** Feed pictures only: fetch them only on unmetered Wi-Fi (or Ethernet). On until the person turns it off. Fetch article pages is always Wi-Fi only. */
+    /** Feed pictures: fetch them only on unmetered Wi-Fi (or Ethernet). On until the person turns it off. */
     val picturesWifiOnly: Boolean = true,
 ) {
     val pictures: Boolean get() = pictureMode != NewsPictureMode.TEXT_ONLY
-    /** Whether pictures are fetched on Wi-Fi only: by choice for Feed pictures only, always for Fetch article pages. */
-    val wifiOnly: Boolean get() = pictureMode == NewsPictureMode.ARTICLES || picturesWifiOnly
+    val wifiOnly: Boolean get() = picturesWifiOnly
 }
 
 /** What the line under the stories says about their freshness. */
@@ -360,7 +358,7 @@ internal object DiscoverNews {
             pictureMode = NewsPictureMode.fromKey(prefs.getString("picture_mode", null)), picturesWifiOnly = prefs.getBoolean("pictures_wifi", true))
     }
 
-    /** Where [refresh] gets a story's picture unless it is handed another source: the publisher, or a test's stand-in. */
+    /** Where [refresh] gets a story's picture unless it is handed another source: the feed's picture host, or a test's stand-in. */
     @Volatile internal var pictureSource: PictureSource = NetworkPictureSource
 
     /** Whether pictures may be fetched on the current connection; a test's stand-in answers for the phone's network. */
@@ -462,7 +460,7 @@ internal object DiscoverNews {
             // when it appears. With Text only, nothing here runs and nothing beyond the feed is asked of anyone.
             // A picture problem never costs the stories: whatever goes wrong, they arrive as text.
             if (mode != NewsPictureMode.TEXT_ONLY && fetched.isNotEmpty()) try {
-                NewsPictures.fill(context, fetched, hidden, edition.ceid, nowMs, mode, networkOk = pictureNetwork(context, wifiOnly), source = pictureSource)
+                NewsPictures.fill(context, fetched, hidden, nowMs, mode, networkOk = pictureNetwork(context, wifiOnly), source = pictureSource)
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { fetched }
             else NewsPictures.stripped(fetched)
         } catch (cancelled: CancellationException) {

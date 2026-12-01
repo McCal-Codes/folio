@@ -481,9 +481,9 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, state: DiscoverCardS
                             for (mode in NewsPictureMode.entries) NewsPictureOption(mode, selected = mode == news.pictureMode) { onPictures(mode) }
                         }
                         MenuDivider()
-                        // Fetch article pages is always Wi-Fi only (shown on and fixed); Text only has nothing to limit.
+                        // Text only has nothing to limit, so the row waits for Feed pictures.
                         MenuRow(stringResource(R.string.news_pictures_wifi), tag = "news-pictures-wifi", enabled = news.pictureMode == NewsPictureMode.FEEDS,
-                            checked = news.wifiOnly && news.pictures) { onPicturesWifi(!news.picturesWifiOnly) }
+                            checked = news.wifiOnly) { onPicturesWifi(!news.picturesWifiOnly) }
                     }
                     NewsMenuPage.SOURCES -> {
                         NewsMenuBack(stringResource(R.string.news_menu_hidden_sources)) { page = NewsMenuPage.MAIN }
@@ -537,20 +537,17 @@ private fun NewsActionButton(text: String, ink: Color, onClick: () -> Unit, tag:
 internal fun newsPictureModeValue(mode: NewsPictureMode): Int = when (mode) {
     NewsPictureMode.TEXT_ONLY -> R.string.news_pictures_value_text
     NewsPictureMode.FEEDS -> R.string.news_pictures_value_feeds
-    NewsPictureMode.ARTICLES -> R.string.news_pictures_value_articles
 }
 
 internal fun newsPictureModeLabel(mode: NewsPictureMode): Int = when (mode) {
     NewsPictureMode.TEXT_ONLY -> R.string.news_pictures_mode_text
     NewsPictureMode.FEEDS -> R.string.news_pictures_mode_feeds
-    NewsPictureMode.ARTICLES -> R.string.news_pictures_mode_articles
 }
 
 /** What a picture mode does, in plain words: shown under its name so the choice is made knowing who is contacted. */
 internal fun newsPictureModeNote(mode: NewsPictureMode): Int = when (mode) {
     NewsPictureMode.TEXT_ONLY -> R.string.news_pictures_note_text
     NewsPictureMode.FEEDS -> R.string.news_pictures_note_feeds
-    NewsPictureMode.ARTICLES -> R.string.news_pictures_note_articles
 }
 
 /** One choice on the Pictures page: a checkmark column, its name, and under it what it does and who it contacts. */
