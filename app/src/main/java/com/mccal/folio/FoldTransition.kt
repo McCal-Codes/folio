@@ -131,6 +131,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     val foldable = remember(context) { hasHinge(context) }
     val dualOn by androidx.compose.runtime.rememberUpdatedState(dualGate && foldable && enabled && dualOptions.on)
     val dualProbe by androidx.compose.runtime.rememberUpdatedState(dualGate && foldable && dualOptions.probe)
+    val dualCoverFirst by androidx.compose.runtime.rememberUpdatedState(dualOptions.coverFirst)
     val dualActivity = context.asActivity()
     val dualPresenter = remember(dualActivity, dualOn || dualProbe) { if ((dualOn || dualProbe) && dualActivity != null) DualFoldPresenter(dualActivity) else null }
     val dual by androidx.compose.runtime.rememberUpdatedState(dualPresenter)
@@ -200,7 +201,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
             if (!measuring) {
                 PerfLog.noteFold(); PerfLog.begin(PerfScenario.FOLD); measuring = true
                 FoldLog.begin(SystemClock.uptimeMillis(), closing = !fold.opening, setup = foldSetup(enabled, clipStyle, fold.closingAngleEstimated, fold.stayAwake,
-                    dualOn = dualOn, testPattern = dualProbe, canTransfer = dual?.canTransfer == true, reduceMotion = fold.reduceMotion))
+                    dualOn = dualOn, testPattern = dualProbe, canTransfer = dualCoverFirst && dual?.canTransfer == true, reduceMotion = fold.reduceMotion))
             }
             animating(enabled)
             if (cornerPx == 0f) cornerPx = screenCornerPx(view)
@@ -222,8 +223,9 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                         if (!fold.coverSeeded && morphEnabled && (if (fold.expanded) coverShot != null else innerShot != null)) { fold.morphFrom = now; morph = 0f }
                     }
                 }
-                // Cover first where the phone can move Home itself across; the test pattern keeps the older preview, which needs the cover for itself.
-                val coverFirst = dual?.let { dualOn && !dualProbe && it.canTransfer } == true
+                // Cover first only where it is asked for (its own switch) and the phone can move Home itself across; otherwise the cover's
+                // preview, which lights the cover while the open screen is still folding. The test pattern needs the cover for itself.
+                val coverFirst = dual?.let { dualOn && !dualProbe && dualCoverFirst && it.canTransfer } == true
                 // A request that was refused is not waited for: the open screen keeps its light and the fold plays as it always has.
                 fold.coverFirstArmed = coverFirst && dualPlays.allows(false) && dual?.transferRefused != true
                 // The black rises with the fold, and lets go gently if the fold is given up. On the cover there is none.
