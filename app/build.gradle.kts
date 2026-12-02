@@ -38,10 +38,52 @@ val releaseStoreFile = releaseSigningValues["FOLIO_RELEASE_STORE_FILE"]?.let { c
 
 val folioVersion = "0.7.0-beta.6"
 
-// Bundle the changelog so Folio can show What's New after an update.
-val bundleChangelog = tasks.register<Copy>("bundleChangelog") {
-    from(rootProject.file("CHANGELOG.md"))
-    into(layout.buildDirectory.dir("generated/changelog"))
+/**
+ * Bundles the changelog so Folio can show What's New after an update: CHANGELOG.md with the notes still waiting in
+ * changelog.d/ folded into its Unreleased section (ADR 0014), so a dev build from a branch shows that branch's note
+ * before anyone collects it. Same rule as `tools/changelog.py collect`, which tools/test_changelog.py pins: notes in
+ * file-name order, each heading's lines straight under that heading, a missing heading added at the section's end
+ * (Added, Changed, Fixed first). The tests read this generated file too, so they see what the phone sees.
+ */
+abstract class BundleChangelogTask : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) abstract val changelog: RegularFileProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val fragments: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction fun write() {
+        val wanted = linkedMapOf<String, MutableList<String>>()
+        fragments.files.filter { it.isFile && it.name.endsWith(".md") && it.name != "README.md" }.sortedBy { it.name }.forEach { note ->
+            var heading: String? = null
+            note.readText().replace("\r\n", "\n").split("\n").map { it.trimEnd() }.forEach { line ->
+                if (line.startsWith("### ")) heading = line.removePrefix("### ").trim()
+                else if (line.startsWith("- ")) heading?.let { wanted.getOrPut(it) { mutableListOf() } += line }
+            }
+        }
+        val lines = changelog.get().asFile.readText().replace("\r\n", "\n").split("\n").toMutableList()
+        val start = lines.indexOfFirst { Regex("""^## \[[^\]]+\] - Unreleased""").containsMatchIn(it) }
+        if (start >= 0 && wanted.isNotEmpty()) {
+            var end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
+            val known = listOf("Added", "Changed", "Fixed")
+            for (heading in known.filter { it in wanted } + wanted.keys.filter { it !in known }) {
+                val bullets = wanted.getValue(heading)
+                val at = (start + 1 until end).firstOrNull { lines[it].trim() == "### $heading" }
+                if (at != null) {
+                    lines.addAll(at + 1, bullets); end += bullets.size
+                } else {
+                    var tail = end
+                    while (tail > start + 1 && lines[tail - 1].isBlank()) tail--
+                    val block = listOf("", "### $heading") + bullets
+                    lines.addAll(tail, block); end += block.size
+                }
+            }
+        }
+        outputDir.get().asFile.also { it.mkdirs() }.resolve("CHANGELOG.md").writeText(lines.joinToString("\n"))
+    }
+}
+val bundleChangelog = tasks.register<BundleChangelogTask>("bundleChangelog") {
+    changelog.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
+    fragments.from(rootProject.fileTree("changelog.d") { include("*.md") })
+    outputDir.set(layout.buildDirectory.dir("generated/changelog"))
 }
 tasks.named("preBuild") { dependsOn(bundleChangelog) }
 

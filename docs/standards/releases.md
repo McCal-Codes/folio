@@ -70,6 +70,15 @@ what they were testing. Every rule below is aimed at that shape of mistake.
 - **REL-9 MUST** write each line as what a person sees, not what the code does, and punctuate without em dashes.
   One line per user-visible change; invisible work gets no line.
 - **REL-10 MUST** date the section in the version-bump commit, not before. `Unreleased` is the truth until then.
+- **REL-39 SHOULD** write a change's lines as a file of its own, `changelog.d/<branch-with-slashes-as-dashes>.md`,
+  holding the same lines under the same `### Added`, `### Changed` or `### Fixed` headings
+  ([ADR 0014](../adr/0014-changelog-fragments.md)), so two branches never edit the same lines. A line added straight
+  to the Unreleased section still counts for REL-7. `python3 tools/changelog.py check` must pass, and
+  `tools/check-release-rules.sh` runs it. Never edit another branch's note; a dev build shows the notes waiting on its
+  branch in What's New.
+- **REL-40 MUST** fold the waiting notes into `CHANGELOG.md` with `python3 tools/changelog.py collect` before every
+  version bump, beta or stable, so the tag's `CHANGELOG.md` holds every line: the site and Mr Folio read only that file.
+  `collect` deletes the note files in the same commit. REL-13 fails a bump while a note still waits.
 
 ### Files and merges
 
@@ -149,8 +158,11 @@ order is chosen so the release notes are written and checked once, before anythi
 tag edits a file in the repository:
 
 1. **Land the work.** The feature pull request keeps `folioVersion` at the previous beta (REL-13 fails a pull request
-   that moves it and changes code) and adds its changelog line (REL-7). `main` squashes every pull request.
-2. **Write and check the notes before the bump.** Open a docs pull request with `docs/releases/<version>.md` and its row
+   that moves it and changes code) and adds its changelog line (REL-7), as a note in `changelog.d/` (REL-39) or a
+   line in `CHANGELOG.md`. `main` squashes every pull request.
+2. **Collect, then write and check the notes before the bump.** Run `python3 tools/changelog.py collect` on a branch
+   from `main` and commit `CHANGELOG.md` with the deleted notes (REL-40); it can ride in the docs pull request below.
+   Open a docs pull request with `docs/releases/<version>.md` and its row
    in `docs/releases/README.md` (REL-13 keeps the catalog out of the bump). Check every claim against
    `git diff v<previous> origin/main -- CHANGELOG.md app/src/main/AndroidManifest.xml` and `FeatureGate.kt` for what is
    early access. The notes carry no hash, no "draft" and no date that has not happened: they have the intro paragraph,
