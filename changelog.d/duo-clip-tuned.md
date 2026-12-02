@@ -1,0 +1,2 @@
+### Changed
+- **Duo Clip folds at the Duo's pace:** on the open screen, the folding half now dims through the whole fold instead of going black half way: the outer edge first, and the strip by the hinge along with it. The blur comes in over twice as long, and the line at the hinge is gone, because the blur and shade now fade out a little way into the half that stays lit. It is fitted to a screen recording of the Duo. The cover screen's fold is unchanged. <!-- beta 8 -->

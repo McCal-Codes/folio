@@ -94,6 +94,28 @@ object DuetClip {
     const val REFLECT_PEAK = .42f
     const val REFLECT_REACH = 1.4f
 
+    /**
+     * Duo Clip's numbers for one screen. [pace] is how much of the shade's own curve (and the reflection's) plays over the whole
+     * fold, 1 for all of it, and [blurPace] the same for the blur. [spared] is the share of the half next to the hinge that waits
+     * for the shade, [soft] how far across the hinge the layer fades out (a share of the screen's length), [allFrom] to [allTo]
+     * where on the shade's curve the whole half goes down together, and [reflect] scales where the reflection comes and goes.
+     */
+    class Tune(val pace: Float, val blurPace: Float, val spared: Float, val soft: Float, val allFrom: Float, val allTo: Float, val reflect: Float)
+
+    /** The cover screen, and the curves as first measured from the 16 Nov clip: the whole curve plays, and closed is black. */
+    val COVER = Tune(pace = 1f, blurPace = 1f, spared = HINGE_SPARED, soft = HINGE_SOFT, allFrom = SHADE_ALL_FROM, allTo = SHADE_ALL_TO, reflect = 1f)
+
+    /**
+     * The open screen, fitted to McCal's own Duo screen recording (30 Nov 2026; measured 2 Dec, ten bands across the screen every
+     * 0.1 s). A screen recording is what the Duo draws, where a camera clip also loses light to the angle, and it draws far less
+     * shade than the first curves: half the light is left about 0.5 s into a fold of 1.0 to 1.4 s, and the half is still dimming
+     * when the phone shuts. So about a fifth of the shade's curve plays over the fold and half of the blur's; nothing waits beside
+     * the hinge (the whole half dims from the start, the outer edge fastest); and the layer fades out over 8% of the screen past the
+     * hinge, which takes the line off the hinge and dims the lit half's first tenth a little, as the recording shows. Against the
+     * recording, band by band, it stays within about ten points for the first 0.6 s (Mockup Lab, duo-clip-tuned.html).
+     */
+    val OPEN = Tune(pace = .21f, blurPace = .5f, spared = 0f, soft = .08f, allFrom = .06f, allTo = .26f, reflect = .4f)
+
     private fun smooth(from: Float, to: Float, x: Float): Float {
         val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
@@ -113,12 +135,16 @@ object DuetClip {
     }
 
     /** Share of the blur at [progress]: 0 flat, about half a few degrees in, 1 from about 18 degrees on. */
-    fun blur(progress: Float): Float =
-        BLUR_JUMP * smooth(BLUR_FROM, BLUR_JUMP_AT, progress) + (1f - BLUR_JUMP) * smooth(BLUR_JUMP_AT, BLUR_FULL_AT, progress)
+    fun blur(progress: Float, tune: Tune = COVER): Float {
+        val p = progress * tune.blurPace
+        return BLUR_JUMP * smooth(BLUR_FROM, BLUR_JUMP_AT, p) + (1f - BLUR_JUMP) * smooth(BLUR_JUMP_AT, BLUR_FULL_AT, p)
+    }
 
     /** How much of the mirrored lit half shows at [progress], for a point [edge] of the way from the hinge (0) to the outer edge (1). */
-    fun reflect(progress: Float, edge: Float): Float {
-        val window = smooth(REFLECT_IN_FROM, REFLECT_IN_TO, progress) * (1f - smooth(REFLECT_OUT_FROM, REFLECT_OUT_TO, progress))
+    fun reflect(progress: Float, edge: Float, tune: Tune = COVER): Float {
+        val p = progress * tune.pace
+        val window = smooth(REFLECT_IN_FROM * tune.reflect, REFLECT_IN_TO * tune.reflect, p) *
+            (1f - smooth(REFLECT_OUT_FROM * tune.reflect, REFLECT_OUT_TO * tune.reflect, p))
         return REFLECT_PEAK * window * Math.pow((1f - edge.coerceIn(0f, 1f)).toDouble(), REFLECT_REACH.toDouble()).toFloat()
     }
 
@@ -136,10 +162,11 @@ object DuetClip {
         shade * (1f - LIFT_PEAK * Math.pow((1f - edge.coerceIn(0f, 1f)).toDouble(), LIFT_REACH.toDouble()).toFloat())
 
     /** Share of the shade at [progress] for a point [edge] of the way from the hinge (0) to the outer edge (1). */
-    fun shade(progress: Float, edge: Float): Float {
-        val away = ((edge - HINGE_SPARED) / (1f - HINGE_SPARED)).coerceIn(0f, 1f)
-        val early = (1.0 - Math.exp(-progress / SHADE_TAU.toDouble())).toFloat() * Math.pow(away.toDouble(), SHADE_REACH.toDouble()).toFloat()
-        val late = smooth(SHADE_ALL_FROM, SHADE_ALL_TO, progress)
+    fun shade(progress: Float, edge: Float, tune: Tune = COVER): Float {
+        val p = progress * tune.pace
+        val away = ((edge - tune.spared) / (1f - tune.spared)).coerceIn(0f, 1f)
+        val early = (1.0 - Math.exp(-p / SHADE_TAU.toDouble())).toFloat() * Math.pow(away.toDouble(), SHADE_REACH.toDouble()).toFloat()
+        val late = smooth(tune.allFrom, tune.allTo, p)
         return maxOf(early, late) * SHADE_PEAK
     }
 }

@@ -25,8 +25,8 @@ internal class DuetShader {
     /** [tiltX] and [tiltY] are the phone's turn since the fold began, already in screen axes (see [DuetMotion]); only Duo Clip reads them. */
     fun effect(width: Float, height: Float, m: Float, cover: Boolean, geometry: FoldGeometry,
         style: DuetStyle = DuetStyles.DEFAULT, cornerPx: Float = 0f, tiltX: Float = 0f, tiltY: Float = 0f): androidx.compose.ui.graphics.RenderEffect {
-        if (style.clip) return if (cover) clipEffect(width, height, m, clipCoverPanel(width, height, geometry), style, 0f, 0f, soft = 1f)
-            else clipEffect(width, height, m, geometry, style, tiltX, tiltY)
+        if (style.clip) return if (cover) clipEffect(width, height, m, clipCoverPanel(width, height, geometry), style, 0f, 0f, DuetClip.COVER, soft = 1f)
+            else clipEffect(width, height, m, geometry, style, tiltX, tiltY, DuetClip.OPEN)
         shader.setFloatUniform("size", width, height)
         shader.setFloatUniform("axis", if (geometry.horizontal) 1f else 0f)
         shader.setFloatUniform("hingePos", geometry.hingePx)
@@ -55,7 +55,7 @@ internal class DuetShader {
      * the hinge is never touched.
      */
     private fun clipEffect(width: Float, height: Float, m: Float, geometry: FoldGeometry, style: DuetStyle, tiltX: Float, tiltY: Float,
-        soft: Float = -1f): androidx.compose.ui.graphics.RenderEffect {
+        tune: DuetClip.Tune, soft: Float = -1f): androidx.compose.ui.graphics.RenderEffect {
         val extent = if (geometry.horizontal) height else width
         clipShader.setFloatUniform("size", width, height)
         clipShader.setFloatUniform("axis", if (geometry.horizontal) 1f else 0f)
@@ -63,7 +63,12 @@ internal class DuetShader {
         clipShader.setFloatUniform("side", if (geometry.movingAfterHinge) 1f else -1f)
         clipShader.setFloatUniform("m", m)
         clipShader.setFloatUniform("darken", style.darkening)
-        clipShader.setFloatUniform("soft", if (soft >= 0f) soft else extent * DuetClip.HINGE_SOFT)
+        clipShader.setFloatUniform("soft", if (soft >= 0f) soft else extent * tune.soft)
+        clipShader.setFloatUniform("pace", tune.pace)
+        clipShader.setFloatUniform("spared", tune.spared)
+        clipShader.setFloatUniform("allFrom", tune.allFrom)
+        clipShader.setFloatUniform("allTo", tune.allTo)
+        clipShader.setFloatUniform("refl", tune.reflect)
         // Duo Fold Live's motion glass: a turn along the fold stretches or squeezes the moving half away from the hinge, a turn
         // across it skews it. The half that moves after the hinge is the mirror of the one before it.
         val response = style.perspective
@@ -72,7 +77,7 @@ internal class DuetShader {
         clipShader.setFloatUniform("along", along)
         clipShader.setFloatUniform("skew", across)
         val progress = DuetClip.progress(m)
-        val sigma = width * DuetClip.BLUR_SIGMA * style.frost * DuetClip.blur(progress)
+        val sigma = width * DuetClip.BLUR_SIGMA * style.frost * DuetClip.blur(progress, tune)
         val half = RenderEffect.createRuntimeShaderEffect(clipShader, "content")
         val layer = if (sigma >= .5f) RenderEffect.createChainEffect(half, RenderEffect.createBlurEffect(sigma, sigma, android.graphics.Shader.TileMode.CLAMP)) else half
         return RenderEffect.createBlendModeEffect(RenderEffect.createOffsetEffect(0f, 0f), layer, android.graphics.BlendMode.SRC_OVER).asComposeRenderEffect()
@@ -95,24 +100,30 @@ internal class DuetShader {
             uniform float soft;         // how far across the hinge the blur fades out, px
             uniform float along;        // phone turned along the fold: log2 of how much the half stretches away from the hinge
             uniform float skew;         // phone turned across it: how far the half's far edge slides
+            uniform float pace;         // DuetClip.Tune, as Kotlin has it: how much of the shade's curve plays over the fold,
+            uniform float spared;       // the share next to the hinge that waits for the shade,
+            uniform float allFrom;      // where on the curve the whole half goes down together,
+            uniform float allTo;
+            uniform float refl;         // and the scale of where the reflection comes and goes
 
             // Duo Clip's shade, the same arithmetic as DuetClip.shade in Kotlin.
             float clipShade(float a, float edge) {
-                float away = clamp((edge - ${DuetClip.HINGE_SPARED}) / (1.0 - ${DuetClip.HINGE_SPARED}), 0.0, 1.0);
+                float away = clamp((edge - spared) / (1.0 - spared), 0.0, 1.0);
                 float early = (1.0 - exp(-a / ${DuetClip.SHADE_TAU})) * pow(away, ${DuetClip.SHADE_REACH});
-                float late = smoothstep(${DuetClip.SHADE_ALL_FROM}, ${DuetClip.SHADE_ALL_TO}, a);
+                float late = smoothstep(allFrom, allTo, a);
                 return max(early, late) * ${DuetClip.SHADE_PEAK};
             }
 
             // The frosted reflection, the same arithmetic as DuetClip.reflect in Kotlin.
             float clipReflect(float a, float edge) {
-                float window = smoothstep(${DuetClip.REFLECT_IN_FROM}, ${DuetClip.REFLECT_IN_TO}, a)
-                    * (1.0 - smoothstep(${DuetClip.REFLECT_OUT_FROM}, ${DuetClip.REFLECT_OUT_TO}, a));
+                float window = smoothstep(${DuetClip.REFLECT_IN_FROM} * refl, ${DuetClip.REFLECT_IN_TO} * refl, a)
+                    * (1.0 - smoothstep(${DuetClip.REFLECT_OUT_FROM} * refl, ${DuetClip.REFLECT_OUT_TO} * refl, a));
                 return ${DuetClip.REFLECT_PEAK} * window * pow(1.0 - clamp(edge, 0.0, 1.0), ${DuetClip.REFLECT_REACH});
             }
 
             half4 main(float2 p) {
-                float a = 2.0 * asin(sqrt(clamp(m / ${DuetClip.HOLD}, 0.0, 1.0))) / 3.14159265;
+                float fold = 2.0 * asin(sqrt(clamp(m / ${DuetClip.HOLD}, 0.0, 1.0))) / 3.14159265;
+                float a = fold * pace;      // where the shade and the reflection are on their own curves
                 float coord = axis < 0.5 ? p.x : p.y;
                 float extent = axis < 0.5 ? size.x : size.y;
                 float into = side < 0.0 ? hingePos - coord : coord - hingePos;   // how far inside the moving half
@@ -125,7 +136,7 @@ internal class DuetShader {
                 s = s * (1.0 - ${DuetClip.LIFT_PEAK} * pow(1.0 - edge, ${DuetClip.LIFT_REACH}));
                 float k = 1.0 - s;
                 // Motion glass (Duo Fold Live): sample the half from where a viewer who moved would see it. It grows in with the fold.
-                float tilt = smoothstep(0.0, 0.15, a);
+                float tilt = smoothstep(0.0, 0.15, fold);
                 float acrossExtent = axis < 0.5 ? size.y : size.x;
                 float srcInto = into / exp2(clamp(along * tilt, -2.0, 2.0));
                 float srcCoord = clamp(hingePos + side * srcInto, 0.0, extent);
