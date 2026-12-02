@@ -80,6 +80,19 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   version bump, beta or stable, so the tag's `CHANGELOG.md` holds every line: the site and Mr Folio read only that file.
   `collect` deletes the note files in the same commit. REL-13 fails a bump while a note still waits.
 
+### Files and merges
+
+- **REL-37 MUST** keep every tracked text file stored with LF. [.gitattributes](../../.gitattributes) makes git store and
+  check out text as LF on every OS (`.bat` and `.cmd` keep CRLF in the working tree), so a tool that rewrites a file with
+  CRLF cannot turn a 117-line change into an 11,850-line one. A path whose exact bytes are hashed or signed is marked
+  `-text` there instead, so git never touches it. If you must convert a file, do it in a commit of line endings only
+  (`git add --renormalize .`) and add that commit to [.git-blame-ignore-revs](../../.git-blame-ignore-revs).
+  `tools/check-release-rules.sh` fails a pull request that stores a text file with CRLF.
+- **REL-38 MUST** read a merge of `CHANGELOG.md`, `docs/in-flight.md` or `docs/dev-notes.md` before committing it. These
+  three are append-only and every branch adds a line, so `.gitattributes` merges them with git's union driver, which keeps
+  both sides and never stops with a conflict. The cost: when both sides change the same line, both versions stay, so a
+  duplicate or stale line can appear. Remove it by hand; the same script fails an Unreleased changelog that holds one bullet twice.
+
 ### Versions
 
 - **REL-11 MUST** follow semver in `folioVersion`, and derive `versionCode` from it rather than writing it by hand,
@@ -237,7 +250,7 @@ considered on 14 Nov 2026 and not done.
   rule (#72, `THREE_PANES_DP`) is on `main` and in no tag, so 0.6.6, which is what the site documents and what people
   download, still draws three panes on a Fold's inner screen. The site's Fold screenshot is a real capture from
   22 Sep and is correct until 0.6.7 ships, at which point it has to be re-taken.
-- REL-4b (on the stable's bump), REL-5 (AI credit in commits, the branch name and the description), REL-7, REL-10, REL-13 and REL-16 are checked by machine now: `tools/check-release-rules.sh` in CI, and guards at
+- REL-4b (on the stable's bump), REL-5 (AI credit in commits, the branch name and the description), REL-7, REL-10, REL-13, REL-16 and REL-37 are checked by machine now: `tools/check-release-rules.sh` in CI, and guards at
   the top of `scripts/release-signed.sh`. Both name the rule they are enforcing in the failure, so the message is
   useful without opening this file.
 - One feature is gated today: the Market, shut since 19 Sep 2026, due to open in 0.7.0.

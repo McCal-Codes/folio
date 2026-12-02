@@ -1,0 +1,80 @@
+# Folio's git attributes: how git stores and checks out each kind of file. Read next to .editorconfig, which says
+# end_of_line = lf; this file is what makes git hold to it, whatever core.autocrlf says on someone's machine.
+#
+# Why: a tool that rewrites a whole Kotlin file with CRLF turns a 117-line change into an 11,850-line diff. With the
+# rules below, git stores every text file with LF and checks it out with LF on every OS, so that cannot reach the
+# repository. tools/check-release-rules.sh fails a pull request that stores a text file with CRLF anyway (REL-37).
+
+# Everything git sees as text is LF in the repository and in the working tree. Git still tells text from binary by
+# looking inside the file; the lists below say it outright for the types this repository has.
+* text=auto eol=lf
+
+# Source and text types.
+*.kt          text eol=lf
+*.kts         text eol=lf
+*.java        text eol=lf
+*.xml         text eol=lf
+*.json        text eol=lf
+*.md          text eol=lf
+*.svg         text eol=lf
+*.txt         text eol=lf
+*.toml        text eol=lf
+*.yml         text eol=lf
+*.yaml        text eol=lf
+*.properties  text eol=lf
+*.pro         text eol=lf
+*.conf        text eol=lf
+*.sql         text eol=lf
+*.js          text eol=lf
+*.mjs         text eol=lf
+*.py          text eol=lf
+.editorconfig text eol=lf
+.gitattributes text eol=lf
+.gitignore    text eol=lf
+
+# Shell scripts, hooks and the Gradle wrapper script must be LF or a Unix shell refuses them ("bad interpreter").
+*.sh          text eol=lf
+*.command     text eol=lf
+gradlew       text eol=lf
+tools/hooks/* text eol=lf
+
+# PowerShell: every script in scripts/ is stored with LF and runs from LF (PowerShell reads either), so they stay LF.
+*.ps1         text eol=lf
+
+# What Windows itself reads stays CRLF in the working tree on every OS. The repository holds them as LF like the rest.
+*.bat         text eol=crlf
+*.cmd         text eol=crlf
+
+# Real binaries: never converted, never diffed as text.
+*.png         binary
+*.webp        binary
+*.jpg         binary
+*.jpeg        binary
+*.gif         binary
+*.ico         binary
+*.ttf         binary
+*.otf         binary
+*.mp4         binary
+*.jar         binary
+*.apk         binary
+*.aab         binary
+*.jks         binary
+*.keystore    binary
+*.foliopkg    binary
+
+# Bytes that are hashed or signed somewhere are -text: git never converts them, on any machine. These are the signed
+# OpenSSL fixture, the packed corpus and the parser fuzz inputs the tests read byte for byte. Nothing under
+# docs/sdk/source hashes a text file (its index lists no sha256, and the .foliopkg archives above are binary), so
+# those stay normal text.
+market/src/test/resources/openssl/**                                -text
+market/src/test/resources/corpus/**                                 -text
+market/src/test/resources/com/mccal/folio/market/ParserFuzzTestInputs/** -text
+
+# Append-only files that every parallel branch adds one line to. Git's built-in union merge keeps both sides' lines
+# instead of stopping with a conflict, so these three no longer need a hand merge.
+# Known cost: when both sides change the SAME line (not just add next to each other), union keeps BOTH versions, so a
+# duplicate or stale line can appear. Remove it by hand. tools/check-release-rules.sh fails a CHANGELOG.md that holds
+# two identical bullet lines, the likely case.
+CHANGELOG.md     merge=union
+docs/in-flight.md merge=union
+docs/dev-notes.md merge=union

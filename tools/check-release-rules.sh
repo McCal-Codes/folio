@@ -3,7 +3,7 @@
 #
 #   bash tools/check-release-rules.sh [base-ref]        # default base: origin/main
 #
-# Six rules. REL-7 and REL-13 were both broken in the week the standard was written; REL-5 on 28 Sep 2026; REL-4b
+# Seven rules. REL-7 and REL-13 were both broken in the week the standard was written; REL-5 on 28 Sep 2026; REL-4b
 # became "the same app" on 2 Oct 2026, so a fix to a tool or a note no longer waits a whole release:
 #
 #   REL-4b  A stable ships the same app as the last beta of its version: what goes into the APK matches that beta's
@@ -22,6 +22,10 @@
 #           changelog.d/ (ADR 0014) or a line in the Unreleased section of CHANGELOG.md, either counts. Notes written
 #           later, or on a branch of their own, are how one version ends up meaning two different things. Every note
 #           waiting in changelog.d/ must also pass `tools/changelog.py check`.
+#
+#   REL-37  No tracked text file is stored with CRLF (.gitattributes keeps them LF), and the Unreleased notes do not hold
+#           the same bullet twice, the duplicate a union merge of CHANGELOG.md can leave. Not waivable.
+#
 #   REL-13  The version bump is its own commit and touches only the version, the notes, the roadmap and the release
 #           doc, and nothing is left waiting in changelog.d/ (collect it first, so the tag's CHANGELOG.md holds it all). A pull request that moves folioVersion and changes code at the same time hides the release in a
 #           feature diff.
@@ -69,6 +73,30 @@ elif grep -qiE "$ai_credit" <<< "${PR_BODY:-}"; then
     fail "REL-5  the pull request description credits an AI tool. Edit it out."
 else
     pass "REL-5  no AI credit in the commits, the branch name or the description"
+fi
+
+# REL-37: line endings and the merge duplicate. .gitattributes stores every text file with LF, so a text file stored
+# with CRLF (or a mix) means a tool rewrote it whole and the diff is unreadable. A path marked -text or binary is left
+# alone on purpose. CHANGELOG.md, docs/in-flight.md and docs/dev-notes.md merge with git's union driver, which keeps
+# both sides when they change the same line, so the Unreleased notes must not hold two identical bullets.
+crlf=$(git ls-files --eol | awk -F'\t' '{ split($1, f, " "); if ((f[1] == "i/crlf" || f[1] == "i/mixed") && $1 !~ /attr\/-text/) print $2 }')
+if [[ -n "$crlf" ]]; then
+    fail "REL-37 $(echo "$crlf" | wc -l | tr -d ' ') tracked text file(s) are stored with CRLF:
+$(echo "$crlf" | head -5 | sed 's/^/          /')
+        Convert them to LF (git add --renormalize <path> after .gitattributes is in place), or mark the path -text there
+        if its exact bytes matter."
+else
+    pass "REL-37 every tracked text file is stored with LF"
+fi
+duplicates=$(git show HEAD:CHANGELOG.md 2>/dev/null | awk '
+    /^## \[/ { inside = ($0 ~ /Unreleased/); next }
+    inside && /^- / { if (seen[$0]++) print substr($0, 1, 100) }')
+if [[ -n "$duplicates" ]]; then
+    fail "REL-37 the Unreleased notes in CHANGELOG.md hold the same bullet twice (a union merge keeps both versions):
+$(echo "$duplicates" | head -5 | sed 's/^/          /')
+        Delete the extra copy."
+else
+    pass "REL-37 no bullet appears twice in the Unreleased notes"
 fi
 
 changed=$(git diff --name-only "$merge_base" HEAD)
