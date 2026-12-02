@@ -235,13 +235,17 @@ fun LauncherScreen(
     val recoveryContext = LocalContext.current
     LaunchedEffect(marketSession) {
         var pulled = emptyList<com.mccal.folio.market.InstalledPackage>()
+        var batchPutBack: String? = null
         val interrupted = withContext(Dispatchers.IO) {
             marketSession.recoverInterrupted().also {
+                batchPutBack = marketSession.recoverInterruptedBatch()
                 if (SafeMode.takeCrashedLastRun()) marketSession.noteCrash()
                 pulled = marketSession.turnOffPulled()
             }
         }
-        interrupted?.let { IslandEvents.notice(recoveryContext, recoveryContext.getString(R.string.market_install_put_back, it.name)) }
+        // A batch that was cut short is said once, as a batch; the one package it was applying is part of it.
+        batchPutBack?.let { IslandEvents.notice(recoveryContext, it) }
+            ?: interrupted?.let { IslandEvents.notice(recoveryContext, recoveryContext.getString(R.string.market_install_put_back, it.name)) }
         pulled.forEach { IslandEvents.notice(recoveryContext, recoveryContext.getString(R.string.text_1_s_was_pulled_so_it_s_off, it.name)) }
     }
     // Keyd's source, offered once to anyone with the Market open. Apart from recovery above so Home never waits on the network.
