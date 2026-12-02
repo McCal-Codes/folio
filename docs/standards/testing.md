@@ -41,6 +41,29 @@ Push each check as low as it can go. A placement rule belongs in a JVM test, not
 - **TST-11 MUST NOT** delete or weaken a failing test to make CI pass; fix the code or explain in the PR why the test
   was wrong.
 
+### The UI matrix
+
+`UiMatrixScreensTest` renders a screen under Robolectric (native graphics, so text is measured for real) in 12
+configurations: the Fold8 cover (475 x 751 dp) and inner (932 x 704 dp) windows from `screen-matrix.json`, at 100% and
+200% text, in English, `en-XA` (accented, about 30% longer) and `ar-XB` (right-to-left). It fails when a text ends in
+"…" or needs more room than its box, a line breaks inside a word, something you can tap has a touch area under
+48 x 48 dp, or text or a control reaches outside the window outside anything that scrolls. The helpers are in
+`UiMatrix.kt`.
+
+- **TST-12 SHOULD** add a screen to the matrix when it adds a menu, a popover or a kind of Settings row: one
+  `@Test fun` that calls `check("name") { ... }` with the composable and its real strings.
+- **TST-13 MUST** record a defect the matrix finds on main as a `KnownUiGap` in `UiMatrixScreensTest.KNOWN_GAPS`:
+  screen, configuration, kind, the exact count, the reason, and the branch that fixes it. The count is exact both ways,
+  so a new defect fails, and so does a fixed one until its entry is updated or removed. Raising a count is weakening a
+  test (TST-11): say why in the PR.
+- **TST-14 MUST NOT** commit screenshot goldens recorded on a developer machine: fonts and antialiasing differ from the
+  Linux CI runner. The matrix writes PNGs only with `-Pfolio.captureUi`, and CI uploads them as the `ui-matrix` artifact
+  for a reviewer to look at; nothing is compared against them.
+
+Run it alone: `./gradlew :app:testDebugUnitTest --tests "*UiMatrix*" -Pfolio.captureUi` (images in
+`app/build/outputs/roborazzi/ui-matrix/`). It is part of the normal `:app:testDebugUnitTest` run (about 30 seconds of
+test time for 36 renders); without the property it captures nothing.
+
 ### Definition of done
 
 A change is done when all of these hold, and the PR shows the evidence:
@@ -66,7 +89,11 @@ Good:
 
 Not yet:
 
-- No screenshot tests; no accessibility checks in UI tests.
+- The UI matrix renders three screens (Home's Edit menu, the app hold menu, Search & App Library's Settings rows) in
+  12 window, text size and locale configurations, with layout checks and PNGs as a CI artifact. No pixel goldens.
+- No Accessibility Test Framework checks: Compose 1.8.3's `enableAccessibilityChecks()` with
+  `createAndroidComposeRule` ran under Robolectric 4.17 but passed a 20 dp unlabeled button, so it checked nothing and
+  was left out (1 Dec 2026).
 - Instrumented tests don't run in CI.
 - No lint baseline or config; 148 warnings, most `UseKtx`.
 - CONTRIBUTING.md's command omits the `:market` tasks that CI runs.
@@ -75,7 +102,7 @@ Not yet:
 
 | # | Work | Size |
 |---|---|---|
-| 1 | Roborazzi screenshots at Mockup Lab window sizes, with `enableAccessibilityChecks()` | M |
+| 1 | ~~Roborazzi screenshots at Mockup Lab window sizes~~ (partly done: the UI matrix, three screens, PNGs as a CI artifact, no goldens). Left: more screens (the widget picker, Market rows), goldens recorded and compared on CI only, and Accessibility Test Framework checks that really run (Compose's did nothing under Robolectric 4.17; try `roborazzi-accessibility-check` or an emulator job, gap 2) | M |
 | 2 | A CI emulator job for the `androidTest` suite | M |
 | 3 | A lint baseline with warnings as errors for new code. McCal's call: it changes what fails CI for every open pull request, so it wants a quiet moment rather than the middle of 0.6.7 | S |
 | 4 | ~~CONTRIBUTING.md's command matches CI~~ (done) | S |

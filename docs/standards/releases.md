@@ -70,6 +70,28 @@ what they were testing. Every rule below is aimed at that shape of mistake.
 - **REL-9 MUST** write each line as what a person sees, not what the code does, and punctuate without em dashes.
   One line per user-visible change; invisible work gets no line.
 - **REL-10 MUST** date the section in the version-bump commit, not before. `Unreleased` is the truth until then.
+- **REL-39 SHOULD** write a change's lines as a file of its own, `changelog.d/<branch-with-slashes-as-dashes>.md`,
+  holding the same lines under the same `### Added`, `### Changed` or `### Fixed` headings
+  ([ADR 0014](../adr/0014-changelog-fragments.md)), so two branches never edit the same lines. A line added straight
+  to the Unreleased section still counts for REL-7. `python3 tools/changelog.py check` must pass, and
+  `tools/check-release-rules.sh` runs it. Never edit another branch's note; a dev build shows the notes waiting on its
+  branch in What's New.
+- **REL-40 MUST** fold the waiting notes into `CHANGELOG.md` with `python3 tools/changelog.py collect` before every
+  version bump, beta or stable, so the tag's `CHANGELOG.md` holds every line: the site and Mr Folio read only that file.
+  `collect` deletes the note files in the same commit. REL-13 fails a bump while a note still waits.
+
+### Files and merges
+
+- **REL-37 MUST** keep every tracked text file stored with LF. [.gitattributes](../../.gitattributes) makes git store and
+  check out text as LF on every OS (`.bat` and `.cmd` keep CRLF in the working tree), so a tool that rewrites a file with
+  CRLF cannot turn a 117-line change into an 11,850-line one. A path whose exact bytes are hashed or signed is marked
+  `-text` there instead, so git never touches it. If you must convert a file, do it in a commit of line endings only
+  (`git add --renormalize .`) and add that commit to [.git-blame-ignore-revs](../../.git-blame-ignore-revs).
+  `tools/check-release-rules.sh` fails a pull request that stores a text file with CRLF.
+- **REL-38 MUST** read a merge of `CHANGELOG.md`, `docs/in-flight.md` or `docs/dev-notes.md` before committing it. These
+  three are append-only and every branch adds a line, so `.gitattributes` merges them with git's union driver, which keeps
+  both sides and never stops with a conflict. The cost: when both sides change the same line, both versions stay, so a
+  duplicate or stale line can appear. Remove it by hand; the same script fails an Unreleased changelog that holds one bullet twice.
 
 ### Versions
 
@@ -136,8 +158,11 @@ order is chosen so the release notes are written and checked once, before anythi
 tag edits a file in the repository:
 
 1. **Land the work.** The feature pull request keeps `folioVersion` at the previous beta (REL-13 fails a pull request
-   that moves it and changes code) and adds its changelog line (REL-7). `main` squashes every pull request.
-2. **Write and check the notes before the bump.** Open a docs pull request with `docs/releases/<version>.md` and its row
+   that moves it and changes code) and adds its changelog line (REL-7), as a note in `changelog.d/` (REL-39) or a
+   line in `CHANGELOG.md`. `main` squashes every pull request.
+2. **Collect, then write and check the notes before the bump.** Run `python3 tools/changelog.py collect` on a branch
+   from `main` and commit `CHANGELOG.md` with the deleted notes (REL-40); it can ride in the docs pull request below.
+   Open a docs pull request with `docs/releases/<version>.md` and its row
    in `docs/releases/README.md` (REL-13 keeps the catalog out of the bump). Check every claim against
    `git diff v<previous> origin/main -- CHANGELOG.md app/src/main/AndroidManifest.xml` and `FeatureGate.kt` for what is
    early access. The notes carry no hash, no "draft" and no date that has not happened: they have the intro paragraph,
@@ -225,7 +250,7 @@ considered on 14 Nov 2026 and not done.
   rule (#72, `THREE_PANES_DP`) is on `main` and in no tag, so 0.6.6, which is what the site documents and what people
   download, still draws three panes on a Fold's inner screen. The site's Fold screenshot is a real capture from
   22 Sep and is correct until 0.6.7 ships, at which point it has to be re-taken.
-- REL-4b (on the stable's bump), REL-5 (AI credit in commits, the branch name and the description), REL-7, REL-10, REL-13 and REL-16 are checked by machine now: `tools/check-release-rules.sh` in CI, and guards at
+- REL-4b (on the stable's bump), REL-5 (AI credit in commits, the branch name and the description), REL-7, REL-10, REL-13, REL-16 and REL-37 are checked by machine now: `tools/check-release-rules.sh` in CI, and guards at
   the top of `scripts/release-signed.sh`. Both name the rule they are enforcing in the failure, so the message is
   useful without opening this file.
 - One feature is gated today: the Market, shut since 19 Sep 2026, due to open in 0.7.0.
