@@ -1963,7 +1963,7 @@
     <string name="duet_handover">交接</string>
     <string name="duet_dual_title">双屏折叠</string>
     <string name="duet_dual_switch">折叠时点亮外屏</string>
-    <string name="duet_dual_note">实验功能。在主屏幕合上手机时，Folio 会在开始折叠时把主屏幕移到外屏，这样手机合上时外屏已经显示主屏幕。内屏会稍早变暗。需要手机允许应用同时使用两块屏幕。不支持时，折叠效果与之前相同。如果看起来不对，请立即发送错误报告：其中包含最近几次折叠的时间记录。</string>
+    <string name="duet_dual_note">实验功能。在主屏幕合上手机时，内屏会随着折叠变暗，然后 Folio 把主屏幕移到外屏，这样手机合上时外屏已显示主屏幕。需要手机允许应用同时使用两块屏幕。不支持时，折叠效果与之前相同。如果看起来不对，请立即发送错误报告：其中包含最近几次折叠的时间记录。</string>
     <string name="duet_dual_status">这台手机的回应：%1$s</string>
     <string name="duet_dual_status_unknown">尚未检查。请在内屏打开主屏幕，然后再回来。</string>
     <string name="duet_dual_status_no_area">没有应用可用的第二块屏幕。</string>

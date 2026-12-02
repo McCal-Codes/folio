@@ -120,6 +120,8 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var coverShot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var innerShot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    // Cover first: how black the open screen is drawn before Home moves to the cover (0 clear, 1 black).
+    var blackout by remember { mutableFloatStateOf(0f) }
     var morph by remember { mutableFloatStateOf(1f) } // 0 = snapshot fully shown, 1 = done
     val morphEnabled by androidx.compose.runtime.rememberUpdatedState(enabled && snapshotMorph)
     // Dual-screen fold (DualScreenFold.kt): off unless its switch on the Duet page is on. While it is, the cover is lit as the open screen
@@ -184,7 +186,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
         while (true) {
             // Idle: sleep until the hinge moves or the display switches, so a fold starts on its first frame rather
             // than up to one poll later. The timeout is only a backstop.
-            if (!fold.busy && m == 0f && !(dual != null && fold.previewShowing)) {
+            if (!fold.busy && m == 0f && blackout == 0f && !(dual != null && fold.previewShowing)) {
                 if (measuring) {
                     PerfLog.end(PerfScenario.FOLD); measuring = false
                     // One line for this fold, kept for a bug report and added to its recent events.
@@ -222,7 +224,12 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                 }
                 // Cover first where the phone can move Home itself across; the test pattern keeps the older preview, which needs the cover for itself.
                 val coverFirst = dual?.let { dualOn && !dualProbe && it.canTransfer } == true
-                fold.coverFirstArmed = coverFirst && dualPlays.allows(false)
+                // A request that was refused is not waited for: the open screen keeps its light and the fold plays as it always has.
+                fold.coverFirstArmed = coverFirst && dualPlays.allows(false) && dual?.transferRefused != true
+                // The black rises with the fold, and lets go gently if the fold is given up. On the cover there is none.
+                val black = fold.coverFirstBlackoutTarget(now)
+                val blackNext = blackout + (black - blackout) * (1f - exp(-dt / (if (black >= blackout) fold.followMs else COVER_FIRST_BLACK_RELEASE_MS)))
+                blackout = if (!fold.expanded || (black == 0f && blackNext < .004f)) 0f else blackNext
                 val target = fold.targetM(now)
                 // Follow the target closely but never jump: small time constant, frame-rate independent.
                 val next = m + (target - m) * (1f - exp(-dt / fold.followMs))
@@ -235,7 +242,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                     val preview = fold.coverPreviewLight(now)
                     d.coverM = if (preview == null || coverFirst) 0f else coverPreviewStrength(preview, previewStyle, previewIntensity)
                     d.tick(wanted = !coverFirst && fold.expanded && (dualProbe || (dualOn && coverStill != null && preview != null && dualPlays.allows(false))), onCover = !fold.expanded, hinge = fold.hingeAngle)
-                    d.tickTransfer(closing = coverFirst && fold.closing && dualPlays.allows(false), ready = fold.coverFirstLeadOver(now),
+                    d.tickTransfer(closing = coverFirst && fold.closing && dualPlays.allows(false), ready = fold.coverFirstLeadOver(now) && blackout >= COVER_FIRST_BLACK_ENOUGH,
                         expanded = fold.expanded, hinge = fold.hingeAngle)
                 }
                 if (fold.morphFrom >= 0) {
@@ -339,6 +346,11 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
         // Duo Clip changes only the moving half, so the whole screen keeps its light.
         if (enabled && !style.clip && dimGate > .002f) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
             drawRect(Color.Black.copy(alpha = (m * FOLD_DIM).coerceIn(0f, FOLD_DIM) * dimGate))
+        }
+        // Cover first: the whole open screen dims to black before Home moves to the cover, so Android turning the screen off shows nothing.
+        if (dualPresenter != null) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val black = blackout
+            if (fold.expanded && black > .002f) drawRect(Color.Black.copy(alpha = black.coerceIn(0f, 1f)))
         }
     }
 }
@@ -710,12 +722,8 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
                 // Never stuck dimmed. Closed for this long and still on the inner screen means the closed reading was false.
                 closedAt >= 0 && now - closedAt > CLOSED_STALL_MS -> { falseFolds.falseAlarm(now); FoldBridgeActivity.cancel(); closeStartAt = -1L; closedAt = -1L; 0f }
                 closedAt >= 0 -> 1f
-                else -> {
-                    val usual = if (continuous) foldStrengthAtAngle() else easeInOutSine((since / predictedCloseMs).coerceIn(0f, 1f)) * HOLD_M_BEFORE_CLOSED
-                    // Cover first: Android turns the open screen off the moment Home moves, so the open screen plays its fold out to the
-                    // end first and is already dark when that happens, instead of being cut off part way.
-                    if (coverFirstArmed) maxOf(usual, coverFirstLeadM(since, coverFirstLeadMs(predictedCloseMs))) else usual
-                }
+                continuous -> foldStrengthAtAngle()
+                else -> easeInOutSine((since / predictedCloseMs).coerceIn(0f, 1f)) * HOLD_M_BEFORE_CLOSED
             }
         }
 
@@ -808,9 +816,12 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private val coverFirstLight = PreviewLight()
     /** True while Home is on the cover ahead of the hinge. */
     val coverFirst get() = coverFirstAt >= 0 && !expanded
-    /** This fold will move Home to the cover, so the open screen plays its own fold out first ([coverFirstLeadM]). Set each frame by [FoldTransitionHost]. */
+    /** This fold will move Home to the cover, so the open screen dims to black first ([coverFirstBlackout]). Set each frame by [FoldTransitionHost]. */
     var coverFirstArmed = false
-    /** The open screen has played its fold out and the phone is not shut yet: Home can be asked onto the cover without cutting anything off. */
+    /** How black the open screen should be while a cover-first fold waits to move Home: 0 clear, 1 black. 0 whenever no such fold is closing. */
+    fun coverFirstBlackoutTarget(now: Long): Float =
+        if (coverFirstArmed && expanded && closeStartAt >= 0) coverFirstBlackout((now - closeStartAt).toFloat(), coverFirstLeadMs(predictedCloseMs)) else 0f
+    /** The open screen has had its time to dim and the phone is not shut yet: Home can be asked onto the cover without cutting anything off. */
     fun coverFirstLeadOver(now: Long): Boolean =
         closeStartAt >= 0 && !tracker.closed && now - closeStartAt >= coverFirstLeadMs(predictedCloseMs)
     /** The look and Intensity the cover is drawn with, so its light can be turned into a strength. Set by [FoldTransitionHost]. */
@@ -989,20 +1000,30 @@ internal fun coverFirstDone(shut: Boolean, light: Float): Boolean = shut && ligh
 internal fun coverFirstReopened(value: Float, lowest: Float): Boolean = value - lowest >= COVER_FIRST_REOPEN_DEG
 
 /**
- * Cover first: how long the open screen's own fold plays before Home is asked onto the cover. A share of how long this phone's folds
- * take, so a slow hand gets a slower fade, kept short enough that Home is still on the cover well before the phone shuts.
+ * Cover first: how long the open screen takes to dim to black before Home is asked onto the cover. Android turns the open screen off
+ * for about a third of a second when Home moves (measured on a Fold8, 2 Dec 2026) and there is no drawing on it through that, so the
+ * move waits until the screen is black and the cut shows nothing. Most of how long this phone's folds take, the way the Duo's own
+ * dim runs for most of its fold (about 1.4 s in a recording), which still leaves time for Home to reach the cover as the phone shuts.
  */
 internal fun coverFirstLeadMs(predictedCloseMs: Float): Float =
     (predictedCloseMs * COVER_FIRST_LEAD_PART).coerceIn(COVER_FIRST_LEAD_MIN_MS, COVER_FIRST_LEAD_MAX_MS)
 
-/** The open screen's fold strength during that lead: an ease up to the fold's end, reached a little before the lead is over so the drawn strength has caught up. */
-internal fun coverFirstLeadM(sinceMs: Float, leadMs: Float): Float =
-    easeInOutSine((sinceMs / (leadMs * COVER_FIRST_LEAD_EASE_PART).coerceAtLeast(1f)).coerceIn(0f, 1f))
+/**
+ * How black the open screen is during that lead, 0 clear to 1 black: a straight rise in the black laid over it. Light falls faster
+ * than the black rises (about the square of what is left), which is the shape of the Duo's dim: quick at first, a long dark tail.
+ * It is fully black a little before the lead is over, so the drawn screen has caught up by the time Home is asked across.
+ */
+internal fun coverFirstBlackout(sinceMs: Float, leadMs: Float): Float =
+    (sinceMs / (leadMs * COVER_FIRST_LEAD_BLACK_PART).coerceAtLeast(1f)).coerceIn(0f, 1f)
 
-internal const val COVER_FIRST_LEAD_PART = .45f
-internal const val COVER_FIRST_LEAD_MIN_MS = 240f
-internal const val COVER_FIRST_LEAD_MAX_MS = 450f
-private const val COVER_FIRST_LEAD_EASE_PART = .8f
+internal const val COVER_FIRST_LEAD_PART = .75f
+internal const val COVER_FIRST_LEAD_MIN_MS = 400f
+internal const val COVER_FIRST_LEAD_MAX_MS = 1_400f
+private const val COVER_FIRST_LEAD_BLACK_PART = .92f
+/** The open screen counts as black from here: Home may move. */
+internal const val COVER_FIRST_BLACK_ENOUGH = .97f
+/** How gently the black lets go when a fold is given up before Home has moved, so the screen comes back without a pop. */
+private const val COVER_FIRST_BLACK_RELEASE_MS = 150f
 
 /** The cover counts as clean from here; the last sliver is not worth another frame. */
 internal const val COVER_FIRST_CLEAN = .995f
