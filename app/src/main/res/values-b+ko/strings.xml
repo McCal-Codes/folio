@@ -2934,6 +2934,7 @@
     <string name="market_batch_applying">%1$d/%2$d: %3$s</string>
     <string name="market_batch_not_staged">%1$s을(를) 다운로드하고 확인하지 못해(%2$s) 아무것도 바뀌지 않았습니다.</string>
     <string name="market_batch_rolled_back">%1$s을(를) 켜지 못해(%2$s) 아무것도 바뀌지 않았습니다.</string>
+    <string name="market_batch_partly_back">%1$s을(를) 켜지 못했고(%2$s) 일부는 되돌리지 못했습니다.</string>
     <string name="market_batch_not_back">Folio가 %1$s을(를) 되돌리지 못했습니다. 설치됨에서 제거하거나 켜세요.</string>
     <string name="market_busy_try_again">다른 항목을 설치하는 중입니다. 끝나면 다시 시도하세요.</string>
     <string name="market_batch_put_back_after_stop">변경 묶음이 끝나지 않아 Folio가 이전 상태로 되돌렸습니다</string>
@@ -2995,5 +2996,45 @@
     </plurals>
     <plurals name="market_n_changes_made">
         <item quantity="other">변경 %1$d개 완료</item>
+    </plurals>
+    <string name="market_console_nothing_changed">변경된 내용 없음</string>
+    <string name="market_console_not_all_back">일부를 되돌리지 못함</string>
+    <string name="market_console_queue_kept">대기열은 그대로 남아 있습니다.</string>
+    <string name="market_console_reading">읽는 중 %1$d/%2$d: %3$s</string>
+    <string name="market_console_checking">%1$s 확인 중</string>
+    <string name="market_console_home_as_it_was">홈이 원래대로 돌아왔습니다.</string>
+    <string name="market_console_built_in">Folio에 포함되어 있어 다운로드할 것이 없습니다.</string>
+    <string name="market_console_size_matches">소스에 표시된 크기와 같습니다.</string>
+    <string name="market_console_checksum_matches">체크섬이 일치합니다.</string>
+    <string name="market_console_signature_checks_out">작성자 서명이 확인되었습니다.</string>
+    <string name="market_console_updated_from">%1$s에서 업데이트했습니다.</string>
+    <string name="market_console_installed">설치했습니다.</string>
+    <string name="market_console_removed">제거했습니다. 실행 취소로 되돌릴 수 있습니다.</string>
+    <string name="market_console_putting_back">바뀐 내용을 최근 것부터 되돌리는 중입니다.</string>
+    <string name="market_console_not_back">%1$s을(를) 원래대로 되돌리지 못했습니다.</string>
+    <string name="market_console_back_again">%1$s이(가) 돌아왔습니다.</string>
+    <string name="market_console_back_to_version">%1$s이(가) %2$s(으)로 돌아왔습니다.</string>
+    <string name="market_console_off_again">%1$s이(가) 다시 꺼졌습니다.</string>
+    <string name="market_console_hide">숨기기</string>
+    <string name="market_console_show">보기</string>
+    <string name="market_console_working">진행 중</string>
+    <string name="market_console_copy_log">로그 복사</string>
+    <string name="market_console_log_copied">로그를 복사했습니다</string>
+    <string name="market_console_back_to_review">검토로 돌아가기</string>
+    <string name="market_console_stage_download">다운로드</string>
+    <string name="market_console_stage_check">확인</string>
+    <string name="market_console_stage_apply">적용</string>
+    <string name="market_console_stage_finished">완료</string>
+    <string name="market_console_stage_now">진행 중</string>
+    <string name="market_console_stage_stopped">여기서 멈춤</string>
+    <string name="market_console_stage_later">아직</string>
+    <plurals name="market_console_making_n">
+        <item quantity="other">변경 %1$d개 적용 중</item>
+    </plurals>
+    <plurals name="market_console_all_checked">
+        <item quantity="other">%1$d개 모두 확인했습니다. 아직 바뀐 것은 없습니다.</item>
+    </plurals>
+    <plurals name="market_console_saved_undo_all">
+        <item quantity="other">저장했습니다. 실행 취소하면 %1$d개 모두 되돌립니다.</item>
     </plurals>
 </resources>

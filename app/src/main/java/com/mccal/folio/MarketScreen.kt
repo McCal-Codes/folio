@@ -265,8 +265,8 @@ internal fun MarketScreen(
      * to be fixed and confirmed again. Null for a Get with Also installs.
      */
     fun runPlan(plan: com.mccal.folio.market.DependencyPlan.Ready, rowId: String, confirmed: com.mccal.folio.market.MarketQueue?) {
-        val started = MarketWork.batch(rowId, context.getString(R.string.folio_couldn_t_finish_that_install)) { onWords ->
-            session.runPlan(plan, onWords).also {
+        val started = MarketWork.batch(rowId, context.getString(R.string.folio_couldn_t_finish_that_install)) { onConsole ->
+            session.runPlan(plan, keepsQueue = confirmed != null, onConsole = onConsole).also {
                 // Only what was confirmed comes out of the queue: a change added while the batch ran stays.
                 if (confirmed != null && it is MarketSession.BatchEnd.Done) MarketQueueHolder.queue = MarketQueueHolder.queue.without(confirmed)
             }
@@ -317,6 +317,16 @@ internal fun MarketScreen(
     }
 
     val appContext = context.applicationContext
+
+    /** Takes a whole batch back, from the banner's Undo or the console's. Only a step that couldn't come back is said. */
+    fun undoWholeBatch(done: com.mccal.folio.market.PackageBatch.Outcome.Finished) {
+        batchUndo = null
+        message = null
+        scope.launch {
+            session.undoBatch(done)?.let { say(it) }
+            refresh()
+        }
+    }
 
     // What finished while nobody was looking. Closing the Market during a download used to lose the message and the
     // Undo that went with it; now the store picks them up when it opens.
@@ -725,8 +735,10 @@ internal fun MarketScreen(
             // it's dismissed or replaced, because dismissing it is what ends the chance to undo. The time is
             // Android's recommended one, which is longer for someone using TalkBack or a longer timeout setting.
             val a11y = remember { context.getSystemService(android.view.accessibility.AccessibilityManager::class.java) }
-            LaunchedEffect(message, undo, said) {
-                if (message != null && undo == null && batchUndo == null && offer == null) {
+            // A batch log hidden before it finished keeps its banner, with Show, until it is dismissed.
+            val hiddenLog = MarketWork.hiddenLog
+            LaunchedEffect(message, undo, said, hiddenLog) {
+                if (message != null && undo == null && batchUndo == null && offer == null && hiddenLog == null) {
                     val wait = a11y?.getRecommendedTimeoutMillis(
                         MESSAGE_MILLIS, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT,
                     ) ?: MESSAGE_MILLIS
@@ -734,10 +746,18 @@ internal fun MarketScreen(
                     message = null
                 }
             }
-            // While a batch runs, what it is doing ("2 of 3: Blur Kit") stands in for the message, read out politely.
+            // While a batch runs with its console hidden, what it is doing ("2 of 3: Blur Kit") stands in for the
+            // message, read out politely, with Show to open the console again. While the console is open it says all
+            // of this itself, so the banner stays away rather than announce every step twice.
             val batchWords = MarketWork.batchWords
-            if (batchWords != null) {
-                MarketMessage(text = batchWords, action = null, onDismiss = {})
+            if (MarketWork.consoleShown && MarketWork.console != null) {
+                // The console is speaking.
+            } else if (batchWords != null) {
+                MarketMessage(
+                    text = batchWords,
+                    action = stringResource(R.string.market_console_show) to { MarketWork.consoleShown = true },
+                    onDismiss = {},
+                )
             } else message?.let { text ->
                 val undoAction: (() -> Unit)? = undo?.let { result ->
                     {
@@ -749,24 +769,21 @@ internal fun MarketScreen(
                             refresh()
                         }
                     }
-                } ?: batchUndo?.let { done ->
-                    {
-                        batchUndo = null
-                        message = null
-                        scope.launch {
-                            // Only when something could not come back is there anything to say.
-                            session.undoBatch(done)?.let { say(it) }
-                            refresh()
-                        }
-                    }
                 }
+                // A log hidden before it finished opens again from here, and carries the batch's Undo itself.
+                val showLog: Pair<String, () -> Unit>? = hiddenLog?.let { stringResource(R.string.market_console_show) to { MarketWork.consoleShown = true } }
+                val batchUndoAction: (() -> Unit)? = batchUndo?.let { done -> { undoWholeBatch(done) } }
                 MarketMessage(
                     text = text,
-                    action = undoAction?.let { stringResource(R.string.undo) to it } ?: offer,
+                    action = undoAction?.let { stringResource(R.string.undo) to it }
+                        ?: showLog
+                        ?: batchUndoAction?.let { stringResource(R.string.undo) to it }
+                        ?: offer,
                     onDismiss = {
-                        // Dismissing a batch's message ends its Undo.
+                        // Dismissing a batch's message ends its Undo, and closes a log nobody closed.
                         if (batchUndo != null) { batchUndo = null; releaseKeptArt() }
                         message = null; offer = null
+                        if (hiddenLog != null) MarketWork.closeConsole()
                     },
                 )
             }
@@ -965,6 +982,42 @@ internal fun MarketScreen(
                         onConfirm = { ready ->
                             reviewing = false
                             runPlan(ready, ready.steps.lastOrNull()?.id ?: ready.removing.firstOrNull()?.id ?: "queue", confirmed = queue)
+                        },
+                    )
+                }
+            }
+        }
+        val console = MarketWork.console
+        if (MarketWork.consoleShown && console != null) {
+            // Back and the scrim hide it; neither stops the batch, which goes on as an install does.
+            BackHandler { MarketWork.consoleShown = false }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable { MarketWork.consoleShown = false }) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(FolioColors.SecondaryBackground)
+                        .clickable(enabled = false) {},
+                ) {
+                    MarketConsoleSheet(
+                        console = console,
+                        canUndo = batchUndo != null,
+                        backToReview = !MarketQueueHolder.queue.isEmpty(),
+                        onHide = { MarketWork.consoleShown = false },
+                        onDone = { MarketWork.closeConsole() },
+                        onCopy = {
+                            // Android 13 and later confirm a copy themselves; before that, a short toast does.
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("Folio Market log", console.text())) // english-only
+                            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                                android.widget.Toast.makeText(context, R.string.market_console_log_copied, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onUndo = {
+                            batchUndo?.let { undoWholeBatch(it) }
+                            MarketWork.closeConsole()
+                        },
+                        onBackToReview = {
+                            MarketWork.closeConsole()
+                            reviewing = true
                         },
                     )
                 }

@@ -2912,6 +2912,7 @@
     <string name="market_batch_applying">%1$d/%2$d：%3$s</string>
     <string name="market_batch_not_staged">无法下载并检查 %1$s（%2$s），所以没有任何更改。</string>
     <string name="market_batch_rolled_back">无法启用 %1$s（%2$s），所以没有任何更改。</string>
+    <string name="market_batch_partly_back">无法启用 %1$s（%2$s），且部分内容未能恢复。</string>
     <string name="market_batch_not_back">Folio 无法恢复 %1$s。请在“已安装”中移除或开启它。</string>
     <string name="market_busy_try_again">正在安装其他内容。完成后再试一次。</string>
     <string name="market_batch_put_back_after_stop">一批更改未能完成，Folio 已恢复原状</string>
@@ -2973,5 +2974,45 @@
     </plurals>
     <plurals name="market_n_changes_made">
         <item quantity="other">已完成 %1$d 项更改</item>
+    </plurals>
+    <string name="market_console_nothing_changed">未做任何更改</string>
+    <string name="market_console_not_all_back">部分内容未能恢复</string>
+    <string name="market_console_queue_kept">你的队列已保留。</string>
+    <string name="market_console_reading">正在读取 %1$d/%2$d：%3$s</string>
+    <string name="market_console_checking">正在检查 %1$s</string>
+    <string name="market_console_home_as_it_was">主屏幕已恢复原样。</string>
+    <string name="market_console_built_in">Folio 自带，无需下载。</string>
+    <string name="market_console_size_matches">大小与来源列出的一致。</string>
+    <string name="market_console_checksum_matches">校验和一致。</string>
+    <string name="market_console_signature_checks_out">作者签名验证通过。</string>
+    <string name="market_console_updated_from">已从 %1$s 更新。</string>
+    <string name="market_console_installed">已安装。</string>
+    <string name="market_console_removed">已移除。撤销可以恢复。</string>
+    <string name="market_console_putting_back">正在从最新的开始恢复已更改的内容。</string>
+    <string name="market_console_not_back">%1$s 无法恢复原样。</string>
+    <string name="market_console_back_again">%1$s 已恢复。</string>
+    <string name="market_console_back_to_version">%1$s 已恢复到 %2$s。</string>
+    <string name="market_console_off_again">%1$s 已再次关闭。</string>
+    <string name="market_console_hide">隐藏</string>
+    <string name="market_console_show">显示</string>
+    <string name="market_console_working">进行中</string>
+    <string name="market_console_copy_log">复制日志</string>
+    <string name="market_console_log_copied">已复制日志</string>
+    <string name="market_console_back_to_review">返回检查</string>
+    <string name="market_console_stage_download">下载</string>
+    <string name="market_console_stage_check">检查</string>
+    <string name="market_console_stage_apply">应用</string>
+    <string name="market_console_stage_finished">已完成</string>
+    <string name="market_console_stage_now">进行中</string>
+    <string name="market_console_stage_stopped">在此停止</string>
+    <string name="market_console_stage_later">尚未开始</string>
+    <plurals name="market_console_making_n">
+        <item quantity="other">正在进行 %1$d 项更改</item>
+    </plurals>
+    <plurals name="market_console_all_checked">
+        <item quantity="other">已检查全部 %1$d 项，尚未做任何更改。</item>
+    </plurals>
+    <plurals name="market_console_saved_undo_all">
+        <item quantity="other">已保存。撤销会恢复全部 %1$d 项。</item>
     </plurals>
 </resources>
