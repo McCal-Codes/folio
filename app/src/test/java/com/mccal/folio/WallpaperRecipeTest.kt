@@ -154,4 +154,23 @@ class WallpaperRecipeTest {
             }
         }
     }
+
+    @Test
+    fun `drawing the rows on several threads gives exactly the one-thread picture`() = kotlinx.coroutines.runBlocking {
+        // 61 rows split into 1, 2, 3, 4 and 7 runs: the runs are uneven, and the picture must still be the same to the bit.
+        val n = 61
+        val tweaks = WallpaperTweaks(all = ColorTweak(hue = -60f), sky = ColorTweak(lightness = 30f), glow = ColorTweak(hue = 90f))
+        for (id in listOf("moon-hills", "ember-hills")) {
+            val pattern = HillsPattern.build(WallpaperRecipes.of(id)!!, n)!!
+            val single = IntArray(n * n)
+            pattern.renderRows(tweaks) { y, row -> row.copyInto(single, y * n) }
+            for (bands in intArrayOf(1, 2, 3, 4, 7)) assertArrayEquals("$id in $bands runs", single, pattern.renderPixels(tweaks, bands))
+        }
+    }
+
+    @Test
+    fun `a split drawing that is told to stop gives nothing`() = kotlinx.coroutines.runBlocking {
+        val pattern = HillsPattern.build(WallpaperRecipes.of("moon-hills")!!, 32)!!
+        assertNull(pattern.renderPixels(WallpaperTweaks.NONE, 4) { false })
+    }
 }

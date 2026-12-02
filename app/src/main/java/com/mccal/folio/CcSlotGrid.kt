@@ -133,8 +133,8 @@ private val CcTileCorner = RoundedCornerShape(26.dp)
  * Control Center's Controls page as places on a grid (FeatureGate.CC_EDITOR): each of [slots] is drawn at its place and size by [content].
  * While [editing], a press and hold lifts a control (it grows a little, with a shadow and a haptic tap) and it follows the finger. The place it
  * would take is outlined, and a neighbor that would trade places slides into the one it leaves, so letting go is never a surprise; a drop that
- * cannot work, or one off the grid, returns the control home. Held at the top or bottom edge of its page for a moment, the control is carried to
- * the next page (or the one before) when there is room for it ([carryNext], [carryBack]; the pages never scroll, PNL-1). A corner
+ * cannot work, or one off the grid, returns the control home. Held at the bottom edge of its page for a moment, the control is carried to
+ * the next page; held at the top edge, to the one before when there is room for it ([carryNext], [carryBack]; the pages never scroll, PNL-1). A corner
  * handle resizes (the controls it would push aside move away as it is dragged), and a minus takes a control that can be taken off ([removable]).
  * Every change is handed to [onChange] as a whole new list that [ccDrop] and [ccResize] have already checked. The corner handle is a small
  * 32 dp target so it never covers the middle of a one-cell tile, where a press and hold has to reach the drag. Nothing here draws a control itself.
@@ -243,7 +243,7 @@ internal fun CcSlotGrid(
         else { if (lastKey != null && lastKey != landingKey) haptic.perform(FolioHaptic.Step); lastKey = landingKey }
     }
 
-    // Held at the top or bottom edge of the page for a moment, the control is carried to the next page (above) or the one before (below), where the
+    // Held at the top or bottom edge of the page for a moment, the control is carried to the next page (bottom edge) or the one before (top edge), as a swipe down turns to the next page, where the
     // finger can put it down; a page with no room for it, or no such page, does nothing. The pages never scroll.
     LaunchedEffect(dragging != null) {
         if (dragging == null) { edgeCue = 0; cueRefused = false; return@LaunchedEffect }
@@ -266,7 +266,7 @@ internal fun CcSlotGrid(
             val finger = gridTop + origin.row * latestStep + drag.y + grab.y
             // Not before the finger has moved: a control lifted near an edge is not carried by being lifted.
             val at = if (drag == Offset.Zero) 0 else ccEdgeZone(finger, top, bottom, edge)
-            val target = if (at > 0) latestCarryNext else if (at < 0) latestCarryBack else null
+            val target = when (ccCarryStep(at)) { 1 -> latestCarryNext; -1 -> latestCarryBack; else -> null }
             val now0 = if (target == null) 0 else at
             if (now0 != zone) { zone = now0; since = now; spent = false; edgeCue = now0; cueRefused = false; if (now0 != 0) haptic.perform(FolioHaptic.Step) }
             else if (zone != 0 && !spent && now - since >= CC_CARRY_DWELL_NS) {

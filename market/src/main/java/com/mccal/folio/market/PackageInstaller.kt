@@ -772,6 +772,11 @@ class PackageInstaller(
         text: String,
         offReason: String,
         checks: RestoreChecks = object : RestoreChecks {},
+        /**
+         * [text] is this phone's own list, taken by [InstalledStore.export] moments before (a restore's Undo), never a
+         * file. Its records were this phone's and keep their origin and source, as its own packages do in any restore.
+         */
+        fromThisPhone: Boolean = false,
         putLayoutBack: () -> Unit,
     ): Restore? {
         val read = store.readBackup(text)
@@ -786,7 +791,7 @@ class PackageInstaller(
         // the caller said "this phone's were left as they are" about packages that were already gone.
         val mine = store.readBackup(store.export())
         // Settled before anything comes off, while this phone's own records are still what they were.
-        val vetted = read.records.map { vet(it, read, mine, checks) }
+        val vetted = read.records.map { vet(it, read, if (fromThisPhone) read else mine, checks) }
         val backup = InstalledStore.Backup(vetted.map { it.record }, read.changes)
         val refused = vetted.filter { !it.trusted }.mapTo(mutableSetOf()) { it.record.id }
         val shipped = vetted.mapNotNull { v -> v.shipped?.let { v.record.id to it } }.toMap()
@@ -1277,8 +1282,10 @@ class InstalledStore(internal val keyValue: KeyValueStore) {
      */
     fun restore(backup: Backup) {
         // The changes go first, as in [put]: a record pointing at changes that aren't there is worse than no record.
-        for ((key, text) in backup.changes) keyValue.set(changesKey(key), text)
-        write(backup.records.associate { it.id to it.copy(enabled = false, snapshots = emptyList()) })
+        // A write that fails (a full disk) throws, so the restore puts this phone's own packages back instead of
+        // reporting packages that were never written.
+        for ((key, text) in backup.changes) check(keyValue.set(changesKey(key), text)) { "Package changes could not be saved" }
+        check(write(backup.records.associate { it.id to it.copy(enabled = false, snapshots = emptyList()) })) { "Packages could not be saved" }
     }
 
     fun changesFor(id: String, version: DebVersion): List<PackageChange>? =

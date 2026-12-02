@@ -1,6 +1,7 @@
 package com.mccal.folio
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,6 +75,44 @@ class FolderBackdropTest {
         release()
         assertEquals(0f, FolderBlur.level(a), 0f)
         assertEquals(0f, FolderBlur.level(null), 0f)
+    }
+
+    @Test fun aMenuOverAFolderKeepsTheFoldersBlurWhenItCloses() {
+        val owner = Any()
+        val releaseFolder = FolderBlur.register(owner) { 1f }
+        val releaseMenu = MenuBlur.register(owner) { 1f }
+        releaseMenu()
+        assertEquals("the folder is still blurred behind", 1f, FolderBlur.level(owner), 0f)
+        assertEquals(0f, MenuBlur.level(owner), 0f)
+        releaseFolder()
+        assertEquals(0f, FolderBlur.level(owner), 0f)
+    }
+
+    @Test fun theHeldIconMenusBlurFollowsItsOpening() {
+        val owner = Any()
+        assertFalse(MenuBlur.active(owner))
+        var appear = 0f
+        val release = MenuBlur.register(owner) { FolderBackdrop.blurLevel(appear, solid = false) }
+        assertTrue("registered before it shows, so the picture is ready", MenuBlur.active(owner))
+        assertEquals("sharp before the menu shows", 0f, MenuBlur.level(owner), 0f)
+        appear = .3f
+        assertTrue("already blurring in the menu's first frames", MenuBlur.level(owner) > .3f)
+        appear = 1f
+        assertEquals(1f, MenuBlur.level(owner), 0f)
+        appear = 0f
+        assertEquals("sharp again the moment the menu has closed", 0f, MenuBlur.level(owner), 0f)
+        release()
+        assertFalse(MenuBlur.active(owner)); assertFalse(MenuBlur.active(null))
+    }
+
+    @Test fun theMenusBlurIsReadyBeforeItShowsAndGoneWithoutAMenu() {
+        assertEquals("no menu, no picture", 0f, menuBlurAlpha(active = false, level = 1f, hidden = false), 0f)
+        val ready = menuBlurAlpha(active = true, level = 0f, hidden = false)
+        assertTrue("drawn, so the blur is made before the first frame", ready > 0f)
+        assertTrue("and too faint to see", ready <= 1f / 255f)
+        assertEquals(.5f, menuBlurAlpha(active = true, level = .5f, hidden = false), 0f)
+        assertEquals(1f, menuBlurAlpha(active = true, level = 1f, hidden = false), 0f)
+        assertEquals("a full page over Home shows no blur", 0f, menuBlurAlpha(active = true, level = 1f, hidden = true), 0f)
     }
 
     @Test fun anOldFolderCannotReleaseTheNewOnesBlur() {

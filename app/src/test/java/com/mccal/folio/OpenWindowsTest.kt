@@ -52,6 +52,32 @@ class OpenWindowsTest {
         assertTrue("the second sheet is still open", windows.isOpen(homeA))
     }
 
+    @Test fun `a window that fades Home's blur itself is open but leaves the overlay blur off`() {
+        val windows = OpenWindows()
+        val menu = windows.open(homeA, ownBlur = true)
+        assertTrue("Home is covered", windows.isOpen(homeA))
+        assertFalse("the overlay spring does not blur for it", windows.wantsHomeBlur(homeA))
+        val sheet = windows.open(homeA)
+        assertTrue("a sheet over it does", windows.wantsHomeBlur(homeA))
+        windows.close(sheet)
+        assertFalse(windows.wantsHomeBlur(homeA))
+        windows.close(menu)
+        assertFalse(windows.isOpen(homeA))
+    }
+
+    @Test fun `a sheet wants the overlay blur for its own Home only`() {
+        val windows = OpenWindows()
+        windows.open(homeA)
+        assertTrue(windows.wantsHomeBlur(homeA))
+        assertFalse(windows.wantsHomeBlur(homeB))
+    }
+
+    @Test fun `the overlay blur starts on only when it takes over from a menu's own blur`() {
+        assertTrue(overlayBlursFromStart(blurs = true, ownBlurWasOpen = true))
+        assertFalse("a sheet opened from Home fades in on the spring", overlayBlursFromStart(blurs = true, ownBlurWasOpen = false))
+        assertFalse("nothing to blur for", overlayBlursFromStart(blurs = false, ownBlurWasOpen = true))
+    }
+
     @Test fun `an activity going away clears what its windows left`() {
         val windows = OpenWindows()
         windows.open(homeA)

@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** One commit that went into a Folio Dev build. */
@@ -48,6 +49,8 @@ internal data class DevBuildInfo(
     val commits: List<DevCommit>, val notes: List<String>,
     /** The number of commits on the branch when this was built: it only rises, so a higher number is always the newer build. 0 when the file has none. */
     val build: Int = 0,
+    /** The beta being worked on (the highest `<!-- beta N -->` in the changelog's top section) and its changelog lines; 0 and empty when the file has none. */
+    val beta: Int = 0, val betaLines: List<String> = emptyList(),
 )
 
 /** The build that was on the phone before this one, as remembered when its welcome page was closed. */
@@ -77,7 +80,9 @@ internal object DevBuild {
         val o = JSONObject(json)
         val commits = o.optJSONArray("commits")
         val notes = o.optJSONArray("notes")
+        val betaLines = o.optJSONArray("betaLines")
         DevBuildInfo(
+            beta = o.optInt("beta", 0), betaLines = (0 until (betaLines?.length() ?: 0)).map { betaLines!!.getString(it) },
             branch = o.getString("branch"), sha = o.getString("sha"), builtAt = o.optString("builtAt"), dirty = o.optBoolean("dirty"), build = o.optInt("build", 0),
             commits = (0 until (commits?.length() ?: 0)).map { commits!!.getJSONObject(it).let { c -> DevCommit(c.getString("sha"), c.getString("subject")) } },
             notes = (0 until (notes?.length() ?: 0)).map { notes!!.getString(it) },
@@ -159,7 +164,11 @@ internal object DevBuild {
     fun summary(info: DevBuildInfo): String = buildString {
         append("Folio Dev ").append(buildLabel(info)?.let { it.lowercase() + " " } ?: "").append(info.branch).append(' ').append(info.sha).append(if (info.dirty) " (uncommitted changes)" else "")
         append(", built ").append(info.builtAt)
+        if (info.beta > 0 && info.betaLines.isNotEmpty()) append(", beta ").append(info.beta).append(": ").append(info.betaLines.size).append(if (info.betaLines.size == 1) " change" else " changes")
     }
+
+    /** Beta lines shown before "N more changes". */
+    const val BETA_LEAD = 5
 }
 
 /** Folio Dev's page is for the person who builds Folio, so its words stay English and are kept here, one per line, not in strings.xml. */
@@ -180,6 +189,7 @@ private object DevText {
     const val COPY = "Copy build info" // english-only
     const val CLIP_LABEL = "Folio Dev build" // english-only
     fun more(n: Int) = "$n more changes" // english-only
+    fun betaSoFar(n: Int) = "In beta $n so far" // english-only
     fun tried(done: Int, total: Int) = "$done of $total" // english-only
     val first = listOf(
         "Its own copy" to "Separate from your Folio, with its own Home and settings.", // english-only
@@ -193,10 +203,12 @@ private object DevText {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 internal fun DevBuildSheet(info: DevBuildInfo, seen: DevBuildSeen, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val shareScope = androidx.compose.runtime.rememberCoroutineScope()
     val kind = DevBuild.kind(info, seen)
     var ticks by remember { mutableStateOf(DevBuild.ticks(context, info.sha)) }
     var moreOpen by remember { mutableStateOf(false) }
     var allSteps by remember { mutableStateOf(false) }
+    var betaOpen by remember { mutableStateOf(false) }
     val changes = remember { DevBuild.listed(info, seen) }
     // On a short window the two buttons would take the whole sheet and leave the list a sliver, so they scroll with it (INT/ADP: size class, not a device).
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
@@ -210,10 +222,21 @@ internal fun DevBuildSheet(info: DevBuildInfo, seen: DevBuildSeen, onDismiss: ()
             Text(if (allDone) DevText.ALL_DONE else if (kind == DevBuild.Kind.REOPENED) DevText.DONE else DevText.CONTINUE, color = white, fontSize = FolioType.BODY.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         }
-        TextButton(onClick = {
-            val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            clip.setPrimaryClip(android.content.ClipData.newPlainText(DevText.CLIP_LABEL, DevBuild.summary(info)))
-        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dev-build-copy")) { Text(DevText.COPY, color = FolioColors.Cyan) }
+        // Side by side so the two small actions cost one row of height, and a long translation ellipsizes instead of wrapping the row taller.
+        Row(Modifier.fillMaxWidth()) {
+            TextButton(onClick = {
+                val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clip.setPrimaryClip(android.content.ClipData.newPlainText(DevText.CLIP_LABEL, DevBuild.summary(info)))
+            }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("dev-build-copy")) {
+                Text(DevText.COPY, color = FolioColors.Cyan, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            TextButton(onClick = { shareScope.launch { Diagnostics.send(context, email = false) } },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("dev-build-share-diagnostics")) {
+                Text(androidx.compose.ui.res.stringResource(R.string.share_diagnostics), color = FolioColors.Cyan, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = FolioSpace.XXL.dp).testTag("dev-build")) {
@@ -256,6 +279,18 @@ internal fun DevBuildSheet(info: DevBuildInfo, seen: DevBuildSeen, onDismiss: ()
                     if (!allSteps && info.notes.size > shown) Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { allSteps = true }.testTag("dev-build-see-all"), contentAlignment = Alignment.Center) {
                         Text(DevText.seeAll(info.notes.size), color = FolioColors.Cyan, fontSize = FolioType.BODY.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                     }
+                }
+                if (info.beta > 0 && info.betaLines.isNotEmpty()) {
+                    SheetGroupLabel(DevText.betaSoFar(info.beta))
+                    info.betaLines.take(DevBuild.BETA_LEAD).forEach { DevRow(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, amber, it, "") }
+                    val betaRest = info.betaLines.drop(DevBuild.BETA_LEAD)
+                    if (betaRest.isNotEmpty() && !betaOpen) SheetGroup(Modifier.padding(top = FolioSpace.MEDIUM.dp)) {
+                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { betaOpen = true }.padding(horizontal = FolioSpace.LARGE.dp)
+                            .testTag("dev-build-beta-more"), verticalAlignment = Alignment.CenterVertically) {
+                            Text(DevText.more(betaRest.size), color = FolioColors.Cyan, fontSize = FolioType.BODY.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        }
+                    }
+                    if (betaOpen) betaRest.forEach { DevRow(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, amber, it, "") }
                 }
                 if (changes.isNotEmpty()) {
                     SheetGroupLabel(DevBuild.THIS_BUILD_LABEL + " (${DevBuild.shaLabel(info)})")
