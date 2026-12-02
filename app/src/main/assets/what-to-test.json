@@ -423,6 +423,87 @@
         "Pick a photo and, on the framing screen, drag Blur and Dim slowly and then quickly. The picture should soften and darken as you drag, with no lag. Tap Set: Home should look the way the preview did, with icons easy to read on it.",
         "Tell us if the blur or the dim steps or trails behind your finger, if Home looks softer or darker than the preview did, or if the sliders hide too much of the screen on the cover display."
       ]
+    },
+    {
+      "id": "backup-everything",
+      "title": "A backup of your whole setup",
+      "where": "Settings > Backup",
+      "steps": [
+        "Tap Save Backup and keep the file. Change a few things: move an app, switch the wallpaper, turn a tweak on or off. Then restore the file. The review should list what will change, and Home, your settings and the wallpaper should come back together.",
+        "Tap Undo on the message. Everything should go back to how it was just before the restore. Tell us what did not come back, or what Undo missed."
+      ]
+    },
+    {
+      "id": "nova-import",
+      "title": "Try importing from Nova Launcher",
+      "where": "Settings > Backup > Import from Nova Launcher",
+      "steps": [
+        "Pick a .novabackup file. The review should list your Home pages, folders and dock, the apps that are not on this phone, and how many items had no place. Nothing should change until you choose Restore.",
+        "Choose Restore, look at Home, then tap Undo. Tell us what landed in the wrong place."
+      ]
+    },
+    {
+      "id": "folder-size-by-apps",
+      "title": "Folders the size of their apps",
+      "where": "Home, cover screen and unfolded",
+      "steps": [
+        "Open a folder with two apps and one with many. Each should be just big enough for its apps, with nothing cut off, and grow when you add an app.",
+        "Hold Home to edit, open a folder and drag its corner mark to resize it. It should keep that size next time. Outside edit mode there should be no corner mark."
+      ]
+    },
+    {
+      "id": "folder-close-zoom",
+      "title": "Folders close with a zoom",
+      "where": "Home",
+      "steps": [
+        "Open a folder and press Home. It should shrink back into its tile, with the dim and blur fading out with it, the same as a tap outside.",
+        "Turn on Reduce Motion in Android's settings and try again. It should fade out with no shrink. Tell us if it ever vanishes at once or stutters."
+      ]
+    },
+    {
+      "id": "empty-pages-go",
+      "title": "Try leaving a Home page empty",
+      "where": "Home, edit mode",
+      "steps": [
+        "Hold Home, add two pages, put an app on the last one and tap Done. The empty page between should be gone and the app's page should move up.",
+        "Check that a page with only a widget or a folder stays. Tell us if a page you wanted to keep was removed."
+      ]
+    },
+    {
+      "id": "cover-home-after-fold",
+      "title": "Home on the cover after a fold",
+      "where": "Fold, with live Discover on",
+      "steps": [
+        "With Discover as the left page, open any app unfolded, fold the phone, then go Home on the cover screen. Home should show its icons and dock, not only the wallpaper.",
+        "Swipe to Discover after that. The feed should still open. Tell us if Home is ever empty, and what you did just before."
+      ]
+    },
+    {
+      "id": "wallpaper-customize-side",
+      "title": "Wallpaper Customize beside Home",
+      "where": "Settings > Wallpaper & Appearance > Moon Hills > Customize",
+      "steps": [
+        "Unfolded, tap Customize. The color panel should slide in at the side with Home still large beside it. On the cover screen it should rise under the name.",
+        "Drag Hue back and forth quickly. The picture should follow your finger with no flicker. Tell us if Home shrinks to a corner or the panel covers the picture."
+      ]
+    },
+    {
+      "id": "menus-close-back",
+      "title": "Edit menu and app panels close",
+      "where": "Home, with New motion on",
+      "steps": [
+        "Hold Home, tap Edit, then close the menu with Back, a tap outside and by choosing something. Each time it should shrink back into Edit as it fades, and the choice should open at once.",
+        "Flick up on an app icon to open its panel and close it the same ways. It should shrink back toward the icon. With Reduce Motion on, both should only fade."
+      ]
+    },
+    {
+      "id": "large-text-menus",
+      "title": "Menus at large text sizes",
+      "where": "Home, largest font size",
+      "steps": [
+        "Set the phone's font size to the largest. Open Home's Edit menu, an app's hold menu and its More page. Every label should show whole or wrap between words, never end in an ellipsis.",
+        "If you can, set Folio's language to Arabic or Hebrew and look again. Tell us which label is cut, and on which screen."
+      ]
     }
   ]
 }
