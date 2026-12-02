@@ -112,9 +112,9 @@ class FeatureGateTest {
         assertFalse("nobody", FeatureGate.opensFor(open = false, devBuild = false, devOnly = false, supporter = no))
     }
 
-    @Test fun `Dual-screen fold is the only gate held to Folio Dev, until it is seamless`() {
-        // Measured on a Fold8 on 1 Dec 2026: the cover goes bright, black for 0.3 to 0.4 s, then bright at close. Not for supporters yet.
-        assertTrue(FeatureGate.DUAL_SCREEN_FOLD.devOnly)
-        assertEquals(listOf(FeatureGate.DUAL_SCREEN_FOLD), FeatureGate.entries.filter { it.devOnly })
+    @Test fun `no gate is held to Folio Dev today, and Dual-screen fold is still not open to everyone`() {
+        // Dual-screen fold was Folio Dev only on 1 Dec 2026; with Home moved to the cover first, supporters on the beta may turn it on.
+        assertEquals(emptyList<FeatureGate>(), FeatureGate.entries.filter { it.devOnly })
+        assertFalse(FeatureGate.DUAL_SCREEN_FOLD.open)
     }
 }

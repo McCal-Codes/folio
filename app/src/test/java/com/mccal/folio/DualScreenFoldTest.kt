@@ -255,4 +255,59 @@ class DualScreenFoldTest {
         assertEquals(RearAreaStatus.AVAILABLE, RearAreaStatus.of(true, "AVAILABLE"))
         assertEquals(RearAreaStatus.ACTIVE, RearAreaStatus.of(true, "ACTIVE"))
     }
+
+    @Test fun `cover first asks for Home once, while the open screen is folding`() {
+        assertEquals(TransferStep.REQUEST, transferStep(closing = true, expanded = true, active = false, spent = false))
+        // Already asked, or already refused in this fold: not again.
+        assertEquals(TransferStep.NONE, transferStep(closing = true, expanded = true, active = true, spent = false))
+        assertEquals(TransferStep.NONE, transferStep(closing = true, expanded = true, active = false, spent = true))
+        // Nothing is folding.
+        assertEquals(TransferStep.NONE, transferStep(closing = false, expanded = true, active = false, spent = false))
+    }
+
+    @Test fun `cover first gives Home back when the fold ends on the open screen`() {
+        assertEquals(TransferStep.END, transferStep(closing = false, expanded = true, active = true, spent = false))
+        assertEquals(TransferStep.END, transferStep(closing = false, expanded = true, active = true, spent = true))
+    }
+
+    @Test fun `cover first never ends itself once Home is on the cover`() {
+        for (closing in listOf(true, false)) for (active in listOf(true, false)) for (spent in listOf(true, false))
+            assertEquals(TransferStep.NONE, transferStep(closing, expanded = false, active = active, spent = spent))
+    }
+
+    @Test fun `the cover-first angle is shut when shut, the sensor's when it is continuous, and timed when it steps`() {
+        assertEquals(0f, coverFirstAngle(shut = true, continuous = true, visual = 77f, sinceCloseStartMs = 100f, predictedCloseMs = 650f), 0f)
+        assertEquals(77f, coverFirstAngle(shut = false, continuous = true, visual = 77f, sinceCloseStartMs = 100f, predictedCloseMs = 650f), 0f)
+        assertEquals(90f, coverFirstAngle(shut = false, continuous = false, visual = 90f, sinceCloseStartMs = 325f, predictedCloseMs = 650f), .01f)
+        // A stepped fold that runs past its learned length reads as shut, never below it, and a nonsense length cannot divide by zero.
+        assertEquals(0f, coverFirstAngle(shut = false, continuous = false, visual = 90f, sinceCloseStartMs = 5_000f, predictedCloseMs = 650f), 0f)
+        assertEquals(0f, coverFirstAngle(shut = false, continuous = false, visual = null, sinceCloseStartMs = 10f, predictedCloseMs = 0f), 0f)
+    }
+
+    @Test fun `the cover's light on a cover-first fold rises evenly to clean and only then is it done`() {
+        val light = PreviewLight()
+        var now = 1_000L
+        var last = 0f
+        var shown = 0f
+        // A 650 ms stepped fold, drawn at 120 Hz, Home arriving on the cover 300 ms in.
+        while (now < 1_000L + 1_400L) {
+            val since = (now - 1_000L + 300L).toFloat()
+            val shut = since >= 650f
+            val angle = coverFirstAngle(shut, continuous = false, visual = null, sinceCloseStartMs = since, predictedCloseMs = 650f)
+            shown = light.step(now, previewLightAt(foldFraction(angle))) ?: 0f
+            assertTrue("the light never falls during the fold", shown >= last - 1e-4f)
+            assertTrue("and never moves faster than the cap", shown - last <= PREVIEW_LIGHT_PER_S * PREVIEW_STEP_MAX_MS / 1000f + 1e-4f)
+            assertFalse("not done while the phone is open", !shut && coverFirstDone(shut, shown))
+            last = shown
+            now += 8L
+        }
+        assertTrue("clean once the phone has been shut a moment", coverFirstDone(true, shown))
+    }
+
+    @Test fun `a hinge that comes back up gives the fold up, a wobble does not`() {
+        assertFalse(coverFirstReopened(value = 95f, lowest = 90f))
+        assertTrue(coverFirstReopened(value = 180f, lowest = 90f))
+        assertTrue(coverFirstReopened(value = 60f + COVER_FIRST_REOPEN_DEG, lowest = 60f))
+        assertFalse(coverFirstReopened(value = 40f, lowest = 60f))
+    }
 }

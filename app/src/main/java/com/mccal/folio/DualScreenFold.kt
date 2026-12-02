@@ -43,6 +43,8 @@ import androidx.window.area.WindowAreaCapability
 import androidx.window.area.WindowAreaController
 import androidx.window.area.WindowAreaInfo
 import androidx.window.area.WindowAreaPresentationSessionCallback
+import androidx.window.area.WindowAreaSession
+import androidx.window.area.WindowAreaSessionCallback
 import androidx.window.area.WindowAreaSessionPresenter
 import com.mccal.folio.duet.DuetClip
 import com.mccal.folio.duet.DuetShader
@@ -57,6 +59,13 @@ import com.mccal.folio.duet.DuetStyle
  * StandBy's ambient glow uses). Whether a Galaxy Z Fold8 grants that area, lights the cover while the hinge is moving, or keeps
  * it lit as the phone closes is not known from the documentation, so everything here is written to fall back: with no area, no
  * session or no first frame on the cover, Folio's fold plays exactly as before ([FoldTransitionHost]'s panel-lit path).
+ *
+ * Cover first (2 Dec 2026). Where the phone lets Folio move Home itself onto the cover ([WindowAreaController.transferActivityToWindowArea],
+ * the library's rear display mode), that is what a fold does: Home is asked across as the fold begins, runs live on the cover while the
+ * hinge is still moving, and closing the phone then changes nothing there. Measured on two Fold8s on 1 Dec 2026: the request is
+ * granted to a launcher with no dialog, and a real close from that state left the cover at a steady brightness, where the preview
+ * above left it black for 0.3 to 0.47 s while Android ended the session and moved Home. The open screen goes dark at the move. The
+ * preview is still what a phone without that operation gets, and what the test pattern uses.
  *
  * There is one owner of the hinge, the direction and the progress: [FoldTimeline]. The cover's light comes from
  * [FoldTimeline.coverPreviewLight], which rises evenly over the fold and can only change so fast, and is turned into the strength that
@@ -119,7 +128,10 @@ internal object DualFoldLog {
     /** The last capability read, for the status line in Settings. */
     val status = mutableStateOf(RearAreaStatus.UNKNOWN)
     fun event(name: String, detail: String = "") {
-        runCatching { Log.i(TAG, "t=${SystemClock.uptimeMillis()} $name${if (detail.isEmpty()) "" else " $detail"}") }
+        val now = SystemClock.uptimeMillis()
+        runCatching { Log.i(TAG, "t=$now $name${if (detail.isEmpty()) "" else " $detail"}") }
+        // The steps of a fold also go into its line in a bug report, without the detail.
+        FoldLog.dualEvent(name, now)
     }
 }
 
@@ -206,6 +218,21 @@ internal fun coverStrengthForLight(light: Float, style: DuetStyle): Float {
 internal fun coverPreviewStrength(light: Float, style: DuetStyle, intensity: Float): Float =
     (coverStrengthForLight(light, style) / intensity.coerceAtLeast(.05f)).coerceIn(0f, PREVIEW_MAX_STRENGTH)
 
+/** What the cover-first fold does on one frame. */
+internal enum class TransferStep { NONE, REQUEST, END }
+
+/**
+ * Cover first, decided once a frame. Home is asked onto the cover while the open screen is folding, once per fold ([spent]: a request
+ * that was refused or ended by itself is not repeated in the same fold). A fold that ends on the open screen with Home still on its
+ * way gives it back. Once Home is on the cover ([expanded] false) nothing here ends it: the hinge does, or [FoldTimeline] when the
+ * fold is given up.
+ */
+internal fun transferStep(closing: Boolean, expanded: Boolean, active: Boolean, spent: Boolean): TransferStep = when {
+    expanded && closing && !active && !spent -> TransferStep.REQUEST
+    expanded && !closing && active -> TransferStep.END
+    else -> TransferStep.NONE
+}
+
 /** How long after Android ends the cover's session Home may still carry on from it. */
 internal const val SEED_AFTER_END_MS = 800L
 
@@ -242,6 +269,72 @@ internal class DualFoldPresenter(private val activity: Activity) {
     private var refused = false
 
     val active get() = requestedAt >= 0
+
+    // Cover first: Android moves Home itself to the cover. One session a fold, ended by the hinge closing or by [endTransfer].
+    private var transfer: WindowAreaSession? = null
+    private var transferAt = -1L
+    private var transferGeneration = 0
+    private var transferSpent = false
+    /** True from the request until the session ends: Home is on its way to the cover, or there. */
+    val transferActive get() = transferAt >= 0
+    /** Whether this phone will move Home to the cover now, or already has. */
+    val canTransfer get() = transferActive ||
+        rear?.getCapability(WindowAreaCapability.Operation.OPERATION_TRANSFER_ACTIVITY_TO_AREA)?.status == WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE
+
+    /** Called once a frame by the fold's loop, and each time it wakes while idle. [closing]: the open screen is folding and a fold may play. */
+    fun tickTransfer(closing: Boolean, expanded: Boolean, hinge: Float?) {
+        if (expanded && !closing && !transferActive) transferSpent = false
+        when (transferStep(closing, expanded, transferActive, transferSpent)) {
+            TransferStep.REQUEST -> requestTransfer(hinge)
+            TransferStep.END -> endTransfer("the fold ended on the open screen")
+            TransferStep.NONE -> Unit
+        }
+    }
+
+    private fun requestTransfer(hinge: Float?) {
+        val c = controller ?: return
+        val info = rear ?: return
+        if (active) release("home is moving to the cover")
+        if (!RearPresentation.claim(RearPresentation.Holder.FOLD) { endTransfer("standby took the rear screen") }) {
+            transferSpent = true; DualFoldLog.event("transfer not requested", "StandBy has the rear screen"); return
+        }
+        transferAt = SystemClock.uptimeMillis()
+        val mine = ++transferGeneration
+        // The bridge stays up on the cover until the phone is shut, as it does in an ordinary fold, so One UI still sees an app carrying on.
+        FoldBridgeActivity.coverFirst = true
+        DualFoldLog.event("transfer request", "hinge=$hinge focused=${activity.hasWindowFocus()} homeState=${(activity as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState}")
+        runCatching {
+            c.transferActivityToWindowArea(info.token, activity, androidx.core.content.ContextCompat.getMainExecutor(activity),
+                object : WindowAreaSessionCallback {
+                    override fun onSessionStarted(session: WindowAreaSession) {
+                        if (mine != transferGeneration) { DualFoldLog.event("transfer started late", "closed, the fold had ended"); runCatching { session.close() }; return }
+                        transfer = session
+                        DualFoldLog.event("transfer started", "after=${SystemClock.uptimeMillis() - transferAt}ms focused=${activity.hasWindowFocus()}")
+                    }
+                    override fun onSessionEnded(t: Throwable?) {
+                        DualFoldLog.event(if (t == null) "transfer ended" else "transfer error", "${t ?: ""} mine=${mine == transferGeneration}")
+                        if (mine == transferGeneration) { transferSpent = true; transferCleared() }
+                    }
+                })
+        }.onFailure { DualFoldLog.event("transfer error", "request threw $it"); transferSpent = true; transferCleared() }
+    }
+
+    /** Gives Home back to the open screen, if it was asked across and the phone has not closed. */
+    fun endTransfer(reason: String) {
+        if (!transferActive) return
+        DualFoldLog.event("transfer end", "$reason session=${transfer != null}")
+        val s = transfer
+        transferGeneration++
+        transferSpent = true
+        transferCleared()
+        runCatching { s?.close() }
+    }
+
+    private fun transferCleared() {
+        transfer = null; transferAt = -1L
+        FoldBridgeActivity.coverFirst = false
+        RearPresentation.release(RearPresentation.Holder.FOLD)
+    }
 
     /** Follows what the phone says about its window areas, and logs every change. Runs while Home is started. */
     suspend fun watch() {
