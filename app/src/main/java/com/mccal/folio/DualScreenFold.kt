@@ -223,7 +223,7 @@ internal enum class TransferStep { NONE, REQUEST, END }
 
 /**
  * Cover first, decided once a frame. Home is asked onto the cover while the open screen is folding, once per fold ([spent]: a request
- * that was refused or ended by itself is not repeated in the same fold), and only once the open screen has played its own fold out
+ * that was refused or ended by itself is not repeated in the same fold), and only once the open screen has dimmed to black
  * ([ready]): Android turns that screen off the moment Home moves, so asking sooner cuts its fold off. A fold that ends on the open
  * screen with Home still on its way gives it back. Once Home is on the cover ([expanded] false) nothing here ends it: the hinge
  * does, or [FoldTimeline] when the fold is given up.
@@ -278,6 +278,8 @@ internal class DualFoldPresenter(private val activity: Activity) {
     private var transferSpent = false
     /** True from the request until the session ends: Home is on its way to the cover, or there. */
     val transferActive get() = transferAt >= 0
+    /** This fold's request was refused, ended by itself or was given back, and will not be made again in this fold. */
+    val transferRefused get() = transferSpent && !transferActive
     /** Whether this phone will move Home to the cover now, or already has. */
     val canTransfer get() = transferActive ||
         rear?.getCapability(WindowAreaCapability.Operation.OPERATION_TRANSFER_ACTIVITY_TO_AREA)?.status == WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE
