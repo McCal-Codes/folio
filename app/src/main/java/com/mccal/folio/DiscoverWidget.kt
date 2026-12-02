@@ -165,6 +165,12 @@ internal data class NewsLayout(
 
     /** Headline only: how much taller the lead story is than each story under it (their heights share the card's by these weights). */
     val leadWeight: Float get() = (NEWS_HEADLINE_LEAD_DP + (if (leadPicture) NEWS_HEADLINE_PICTURE_DP else 0f)) / NEWS_HEADLINE_ROW_DP
+
+    /**
+     * Headline only: the lead is as tall as its own words (at most [NEWS_HEADLINE_LEAD_LINES] lines) and the stories under it share what
+     * is left, so a short title leaves no empty band under it. A lead with a picture is not: its picture takes the slack. A lead alone fills the card.
+     */
+    val leadWraps: Boolean get() = shape == NewsShape.HEADLINE && !leadPicture && stories > 1
 }
 
 /** Below this height the card is a strip: no header, one story. */
@@ -199,17 +205,16 @@ internal const val NEWS_PICTURE_MAX_SHARE = .4f
 /** The most headline lines a row gives its story, and the fewest it is planned for. */
 internal const val NEWS_MAX_LINES = 4
 /**
- * Headline is not part of the row layout and keeps the room arithmetic it always had: 28 dp of padding and a 44 dp header off the top,
- * and on a card from 300 dp tall a 44 dp line for freshness. The lead story needs [NEWS_HEADLINE_LEAD_DP] and each story under it
+ * Headline plans in the room the card's own frame leaves ([newsFrame]: the padding and header above, and on a card from
+ * [NEWS_HEADLINE_FOOTER_FROM_DP] tall the line for freshness below). The lead story needs [NEWS_HEADLINE_LEAD_DP] and each story under it
  * [NEWS_HEADLINE_ROW_DP], so a tall card shows as many as it has room for instead of one story over an empty band. A lead with a
  * picture shows it in a band of [NEWS_HEADLINE_PICTURE_DP] or more under its words, when the card has room for that.
  */
 private const val NEWS_HEADLINE_LEAD_DP = 120f
+/** The lead's words keep to this many lines, which is what [NEWS_HEADLINE_LEAD_DP] has room for (outlet line and four lines of large type). */
+internal const val NEWS_HEADLINE_LEAD_LINES = 4
 private const val NEWS_HEADLINE_ROW_DP = 60f
 private const val NEWS_HEADLINE_PICTURE_DP = 96f
-private const val NEWS_HEADLINE_PADDING_DP = 28f
-private const val NEWS_HEADLINE_HEADER_DP = 44f
-private const val NEWS_HEADLINE_FOOTER_DP = 44f
 private const val NEWS_HEADLINE_FOOTER_FROM_DP = 300f
 /** The most stories a card shows. */
 internal const val NEWS_MAX_ROWS = 6
@@ -261,7 +266,9 @@ internal fun newsLayout(style: NewsStyle, widthDp: Float, heightDp: Float, fontS
         heightDp < NEWS_STRIP_BELOW_DP -> NewsLayout(NewsShape.STRIP, 1)
         style == NewsStyle.HEADLINE -> {
             val footer = heightDp >= NEWS_HEADLINE_FOOTER_FROM_DP
-            val room = heightDp - NEWS_HEADLINE_PADDING_DP - NEWS_HEADLINE_HEADER_DP - (if (footer) NEWS_HEADLINE_FOOTER_DP else 0f)
+            // The room the stories really have: the card's own frame (its padding and header above, the line or the padding below).
+            val frame = newsFrame(heightDp, fontScale)
+            val room = heightDp - frame.header - (if (footer) frame.footer else frame.pad)
             val withPicture = leadPicture && room >= (NEWS_HEADLINE_LEAD_DP + NEWS_HEADLINE_PICTURE_DP) * scale
             val lead = (NEWS_HEADLINE_LEAD_DP + (if (withPicture) NEWS_HEADLINE_PICTURE_DP else 0f)) * scale
             val more = ((room - lead) / (NEWS_HEADLINE_ROW_DP * scale)).toInt().coerceIn(0, NEWS_MAX_ROWS - 1)
@@ -828,8 +835,8 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
         if (menuStory != null && (menu == null || stories.none { it.url == menuStory })) onMenuStory(null)
     }
     // Keyed by address, so a row (and its picture and menu) follows its story when the list re-orders instead of staying in its slot.
-    @Composable fun row(story: NewsStory, look: NewsLook?, modifier: Modifier, headlineSp: Int = FolioType.SUBHEAD, withPicture: Boolean = true) = key(story.url) {
-        NewsRow(story, nowMs, look, headlineSp, modifier, isRead(story), if (withPicture) pictureFile(story) else null, menu, menuOpen = menuStory == story.url,
+    @Composable fun row(story: NewsStory, look: NewsLook?, modifier: Modifier, headlineSp: Int = FolioType.SUBHEAD, withPicture: Boolean = true, wrap: Boolean = false) = key(story.url) {
+        NewsRow(story, nowMs, look, headlineSp, modifier, isRead(story), if (withPicture) pictureFile(story) else null, menu, wrap = wrap, menuOpen = menuStory == story.url,
             onMenuOpen = { open -> onMenuStory(if (open) story.url else if (menuStory == story.url) null else menuStory) }) { onStory(story) }
     }
     when (layout.shape) {
@@ -837,9 +844,10 @@ private fun ColumnScope.NewsBody(shown: List<NewsStory>, empty: NewsEmpty, layou
         NewsShape.HERO -> row(stories[0], NewsLook.HERO, Modifier.fillMaxWidth().weight(1f))
         // One large story; on a tall card the next one sits under it, so the card is not mostly empty.
         NewsShape.HEADLINE -> {
-            // The stories share the height by the plan's weights (the lead as many times a row as it needs), so a tall card is filled with
-            // stories and not left with an empty band; a lead with a picture shows it under its words when the plan says it fits.
-            row(stories[0], NewsLook.BIG, Modifier.fillMaxWidth().weight(layout.leadWeight), withPicture = layout.leadPicture)
+            // A lead with only words is as tall as they are and the stories under it share what is left, so a short title leaves no empty
+            // band under it; a lead with a picture shares the height by the plan's weights and its picture takes the slack.
+            if (layout.leadWraps) row(stories[0], NewsLook.BIG, Modifier.fillMaxWidth(), withPicture = false, wrap = true)
+            else row(stories[0], NewsLook.BIG, Modifier.fillMaxWidth().weight(layout.leadWeight), withPicture = layout.leadPicture)
             stories.drop(1).forEach { story ->
                 HorizontalDivider(Modifier.testTag("news-divider"), color = line, thickness = .5.dp)
                 row(story, NewsLook.ROW, Modifier.fillMaxWidth().weight(1f))
@@ -904,7 +912,7 @@ private enum class NewsLook(val size: Int, val weight: FontWeight, val lines: In
     STRIP(FolioType.SUBHEAD, FontWeight.SemiBold, 2, false, picture = NEWS_THUMB_DP),
     HERO(FolioType.SUBHEAD, FontWeight.SemiBold, 5, true),
     /** The Headline lead: large type, and with a picture it is a band under the words (so the words keep to three lines). */
-    BIG(FolioType.TITLE3, FontWeight.SemiBold, 5, true, banner = true),
+    BIG(FolioType.TITLE3, FontWeight.SemiBold, NEWS_HEADLINE_LEAD_LINES, true, banner = true),
     ROW(FolioType.SUBHEAD, FontWeight.Medium, 2, false, picture = NEWS_THUMB_DP),
 }
 
@@ -928,7 +936,7 @@ private const val NEWS_READ_TITLE_ALPHA = .65f
 
 @Composable
 private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook?, headlineSp: Int, modifier: Modifier, read: Boolean, picture: File?, menu: StoryMenu?,
-    menuOpen: Boolean, onMenuOpen: (Boolean) -> Unit, onClick: () -> Unit) {
+    menuOpen: Boolean, onMenuOpen: (Boolean) -> Unit, wrap: Boolean = false, onClick: () -> Unit) {
     val ink = LocalHomeInk.current
     val time = newsAgeText(newsAge(story.publishedMs, nowMs))
     val open = stringResource(R.string.news_open_story)
@@ -984,9 +992,9 @@ private fun NewsRow(story: NewsStory, nowMs: Long, look: NewsLook?, headlineSp: 
                 Spacer(Modifier.height(FolioSpace.SMALL.dp))
                 NewsThumb(picture, Modifier.fillMaxWidth().weight(1f))
             }
-        } else Row(Modifier.fillMaxSize().then(tap).semantics(mergeDescendants = true, properties = rowSemantics)
+        } else Row((if (wrap) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).then(tap).semantics(mergeDescendants = true, properties = rowSemantics)
             .padding(vertical = FolioSpace.TINY.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = if (look.top) Arrangement.Top else Arrangement.Center) {
+            Column(Modifier.weight(1f).then(if (wrap) Modifier else Modifier.fillMaxHeight()), verticalArrangement = if (look.top) Arrangement.Top else Arrangement.Center) {
                 NewsOutletLine(story, time, lineDirection)
                 Spacer(Modifier.height(FolioSpace.HAIR.dp))
                 Text(story.title, color = titleInk, fontSize = look.size.sp, fontWeight = look.weight, maxLines = look.lines, overflow = TextOverflow.Ellipsis)

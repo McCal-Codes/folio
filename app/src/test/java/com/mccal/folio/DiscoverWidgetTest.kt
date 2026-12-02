@@ -291,14 +291,17 @@ class DiscoverWidgetTest {
     @Test fun `Headline is one large story, and a tall card is filled with as many stories as fit, not left with an empty band`() {
         assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 110f))
         assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 219f))
-        assertEquals("one story and its band under 180 dp of room", 1, newsLayout(NewsStyle.HEADLINE, 330f, 250f).stories)
+        assertEquals("one story under 180 dp of room (a 120 dp lead and a 60 dp story)", 1, newsLayout(NewsStyle.HEADLINE, 330f, 235f).stories)
+        assertEquals(2, newsLayout(NewsStyle.HEADLINE, 330f, 250f).stories)
         assertEquals(2, newsLayout(NewsStyle.HEADLINE, 330f, 280f).stories)
         assertEquals(2, newsLayout(NewsStyle.HEADLINE, 330f, 300f).stories)
-        assertEquals("a 400 dp card shows three (it was two, over a band)", 3, newsLayout(NewsStyle.HEADLINE, 330f, 400f).stories)
+        assertEquals("the 337 by 333 card shows three, in the room its frame really leaves (it showed two over a band)", 3, newsLayout(NewsStyle.HEADLINE, 337f, 333f).stories)
+        assertEquals("a 400 dp card shows four", 4, newsLayout(NewsStyle.HEADLINE, 330f, 400f).stories)
         assertEquals(NewsLayout(NewsShape.HEADLINE, NEWS_MAX_ROWS, footer = true), newsLayout(NewsStyle.HEADLINE, 150f, 900f))
         assertEquals("larger text needs more room for each story", 1, newsLayout(NewsStyle.HEADLINE, 330f, 280f, 1.3f).stories)
         assertEquals(5, newsLayout(NewsStyle.HEADLINE, 330f, 600f, 1.3f).stories)
         assertEquals("the lead is twice a row without a picture", 2f, newsLayout(NewsStyle.HEADLINE, 330f, 400f).leadWeight, 0f)
+        assertEquals("at 130% the 337 by 333 card has room for the lead and one more", 2, newsLayout(NewsStyle.HEADLINE, 337f, 333f, 1.3f).stories)
     }
 
     @Test fun `a Headline lead with a picture shows it when the card has room, and then the stories under it make room for it`() {
@@ -307,8 +310,9 @@ class DiscoverWidgetTest {
         assertTrue(picture.leadPicture)
         assertFalse(plain.leadPicture)
         assertEquals(2, picture.stories)
+        assertEquals("the 337 by 333 card shows the lead's picture and no second story, the picture takes the room", 1, newsLayout(NewsStyle.HEADLINE, 337f, 333f, leadPicture = true).stories)
         assertTrue("the lead is taller with its picture (${picture.leadWeight})", picture.leadWeight > plain.leadWeight)
-        assertEquals("a card with no room for the picture does not show it", NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 250f, leadPicture = true))
+        assertEquals("a card with no room for the picture does not show it", NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 235f, leadPicture = true))
         assertEquals(5, newsLayout(NewsStyle.HEADLINE, 330f, 600f, leadPicture = true).stories)
         assertFalse("only Headline has a lead picture", newsLayout(NewsStyle.LIST, 330f, 400f, leadPicture = true).leadPicture)
     }
@@ -441,11 +445,64 @@ class DiscoverWidgetTest {
         val rows = rowBounds(plan.stories)
         compose.onNodeWithText(title(plan.stories + 1), substring = true).assertDoesNotExist()
         rows.forEachIndexed { i, row -> assertTrue("story $i is at least 60 dp (${row.height / density})", row.height >= 60f * density - 1.5f) }
-        assertTrue("the lead is no more than ${plan.leadWeight} times a row (${rows[0].height / rows[1].height})", rows[0].height <= rows[1].height * plan.leadWeight + 2f)
+        assertTrue("the lead is no taller than its plan, 120 dp (${rows[0].height / density})", rows[0].height <= 120f * density + 1.5f)
         assertEquals("one hairline between neighbours", plan.stories - 1, boundsOf("news-divider").size)
         val line = compose.onNodeWithTag("news-offline-line").fetchSemanticsNode().boundsInRoot
         assertTrue("the last story runs to the line under it (${line.top - rows.last().bottom})", line.top - rows.last().bottom <= 2f)
     }
+
+    @Test fun `a Headline lead with only words is as tall as they are and a lead alone or with a picture is not`() {
+        assertTrue(newsLayout(NewsStyle.HEADLINE, 337f, 333f).leadWraps)
+        assertTrue(newsLayout(NewsStyle.HEADLINE, 337f, 333f).stories > 1)
+        assertFalse("a lead with a picture takes the slack with the picture", newsLayout(NewsStyle.HEADLINE, 337f, 400f, leadPicture = true).leadWraps)
+        assertFalse("a lead alone fills the card", newsLayout(NewsStyle.HEADLINE, 337f, 235f).leadWraps)
+        assertFalse("only Headline has a wrapping lead", newsLayout(NewsStyle.LIST, 337f, 400f).leadWraps)
+    }
+
+    @Test fun `on the 337 by 333 card a Headline lead leaves no empty band under it, with words only`() = checkHeadlineBand(337, 333, pictures = false, fontScale = 1f)
+
+    @Test fun `on the 337 by 333 card at 130 percent a Headline lead leaves no empty band under it, with words only`() = checkHeadlineBand(337, 333, pictures = false, fontScale = 1.3f)
+
+    @Test fun `on a 337 by 420 card at 130 percent a Headline lead leaves no empty band under it, with words only`() = checkHeadlineBand(337, 420, pictures = false, fontScale = 1.3f)
+
+    @Test fun `on the 337 by 333 card a Headline lead with Feed pictures is the one story and its picture fills the room under its words`() {
+        showHeadline(337, 333, pictures = true)
+        val plan = newsLayout(NewsStyle.HEADLINE, 337f, 333f, leadPicture = true)
+        val density = app.resources.displayMetrics.density
+        val thumbs = boundsOf("news-thumb")
+        val line = compose.onNodeWithTag("news-offline-line").fetchSemanticsNode().boundsInRoot
+        println("HEADLINE 337x333 pictures: plan=$plan thumbs=${thumbs.map { "${it.top / density}..${it.bottom / density}" }} lineTop=${line.top / density}")
+        assertEquals(1, plan.stories)
+        assertEquals("a picture for the lead", 1, thumbs.size)
+        assertTrue("the picture runs to the line under it (${(line.top - thumbs[0].bottom) / density} dp)", line.top - thumbs[0].bottom <= 6f * density)
+        assertTrue("and is at least 96 dp tall (${thumbs[0].height / density})", thumbs[0].height >= 96f * density - 1.5f)
+    }
+
+    /**
+     * The lead is no taller than its plan ([NEWS_HEADLINE_LEAD_DP_FOR_TEST], more at larger text), so it leaves no band under its words,
+     * the stories under it share the rest evenly, each at least a row's plan, and the last runs to the line under it.
+     */
+    private fun checkHeadlineBand(width: Int, height: Int, pictures: Boolean, fontScale: Float) {
+        showHeadline(width, height, pictures, fontScale = fontScale)
+        val plan = newsLayout(NewsStyle.HEADLINE, width.toFloat(), height.toFloat(), fontScale, leadPicture = pictures)
+        val density = app.resources.displayMetrics.density
+        val dividers = boundsOf("news-divider")
+        val rows = rowBounds(plan.stories)
+        val line = compose.onNodeWithTag("news-offline-line").fetchSemanticsNode().boundsInRoot
+        println("HEADLINE ${width}x$height at $fontScale: plan=$plan rows=${rows.map { "${it.top / density}..${it.bottom / density}" }} dividers=${dividers.map { it.top / density }} lineTop=${line.top / density}")
+        assertTrue("two stories or more at this size", plan.stories >= 2)
+        assertEquals(plan.stories - 1, dividers.size)
+        val lead = rows[0].height / density
+        assertTrue("the lead is no taller than its plan (${lead} dp)", lead <= NEWS_HEADLINE_LEAD_DP_FOR_TEST * fontScale + 1.5f)
+        val under = rows.drop(1)
+        under.forEachIndexed { i, row ->
+            assertTrue("story ${i + 1} under the lead has a row's room (${row.height / density} dp)", row.height / density >= 60f * fontScale - 1.5f)
+            assertEquals("the stories under the lead are the same height", under[0].height, row.height, 2f * density)
+        }
+        assertTrue("the last story runs to the line under it (${(line.top - rows.last().bottom) / density} dp)", line.top - rows.last().bottom <= 2f * density)
+    }
+
+    private val NEWS_HEADLINE_LEAD_DP_FOR_TEST = 120f
 
     @Test fun `a Headline lead with a picture shows it under its words and the stories under it keep their small pictures`() {
         showHeadline(330, 600, pictures = true)
@@ -464,7 +521,7 @@ class DiscoverWidgetTest {
     }
 
     @Test fun `a Headline card too short for the lead's picture keeps the words only`() {
-        showHeadline(330, 250, pictures = true)
+        showHeadline(330, 235, pictures = true)
         assertEquals("no picture for the lead", 0, boundsOf("news-thumb").size)
         compose.onNodeWithText(title(1), substring = true).assertIsDisplayed()
     }
@@ -472,7 +529,9 @@ class DiscoverWidgetTest {
     @Test fun `Headline with pictures off stays text only`() {
         showHeadline(330, 400, pictures = false)
         assertEquals(0, boundsOf("news-thumb").size)
-        assertEquals(newsLayout(NewsStyle.HEADLINE, 330f, 400f).stories, rowBounds(3).size)
+        assertEquals(4, newsLayout(NewsStyle.HEADLINE, 330f, 400f).stories)
+        assertEquals(4, rowBounds(4).size)
+        compose.onNodeWithText(title(5), substring = true).assertDoesNotExist()
     }
 
     @Test fun `on the 337 by 333 card four rows are the same height and the gap between pictures is the same in every row`() = checkRows(337, 333)
