@@ -1,6 +1,7 @@
 package com.mccal.folio
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -99,5 +100,21 @@ class FeatureGateTest {
         assertEquals("the gate reads MarketFeature for whether it has shipped", com.mccal.folio.market.MarketFeature.RELEASED, market.open)
         assertTrue("Folio Dev sees it", com.mccal.folio.market.MarketFeature.isDevBuild("com.mccal.folio.dev"))
         assertTrue("a plain build does not, on its own", !com.mccal.folio.market.MarketFeature.isDevBuild("com.mccal.folio"))
+    }
+
+    @Test fun `a gate opens for everyone once shipped, for Folio Dev always, and for a supporter unless it is Folio Dev only`() {
+        val yes = { true }; val no = { false }
+        assertTrue("shipped", FeatureGate.opensFor(open = true, devBuild = false, devOnly = false, supporter = no))
+        assertTrue("shipped wins over Folio Dev only", FeatureGate.opensFor(open = true, devBuild = false, devOnly = true, supporter = no))
+        assertTrue("Folio Dev", FeatureGate.opensFor(open = false, devBuild = true, devOnly = true, supporter = no))
+        assertTrue("a supporter", FeatureGate.opensFor(open = false, devBuild = false, devOnly = false, supporter = yes))
+        assertFalse("a supporter, Folio Dev only", FeatureGate.opensFor(open = false, devBuild = false, devOnly = true, supporter = yes))
+        assertFalse("nobody", FeatureGate.opensFor(open = false, devBuild = false, devOnly = false, supporter = no))
+    }
+
+    @Test fun `Dual-screen fold is the only gate held to Folio Dev, until it is seamless`() {
+        // Measured on a Fold8 on 1 Dec 2026: the cover goes bright, black for 0.3 to 0.4 s, then bright at close. Not for supporters yet.
+        assertTrue(FeatureGate.DUAL_SCREEN_FOLD.devOnly)
+        assertEquals(listOf(FeatureGate.DUAL_SCREEN_FOLD), FeatureGate.entries.filter { it.devOnly })
     }
 }

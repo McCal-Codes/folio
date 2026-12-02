@@ -342,7 +342,8 @@ internal fun AlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composabl
         // The accent's ink, not its fill: the alert is always dark, and a fill-weight color on its grey fails
         // contrast (iOS blue measures 3.82:1 there).
         val blue = LocalAccent.current.ink
-        fun buttons(weight: androidx.compose.ui.text.font.FontWeight) = base.copy(labelLarge = androidx.compose.ui.text.TextStyle(fontSize = FolioType.BODY.sp, fontWeight = weight))
+        fun buttons(weight: androidx.compose.ui.text.font.FontWeight) = base.copy(labelLarge = androidx.compose.ui.text.TextStyle(fontSize = FolioType.BODY.sp, fontWeight = weight,
+            textDirection = base.labelLarge.textDirection, textAlign = base.labelLarge.textAlign))
         FoldAvoidingBox(Modifier.windowInsetsPadding(WindowInsets.safeDrawing), role = FoldRole.INFO) {
             androidx.compose.runtime.CompositionLocalProvider(LocalOverlayExit provides exit) {
             MaterialTheme(colorScheme = FolioSheetColors.copy(primary = blue), typography = base) {

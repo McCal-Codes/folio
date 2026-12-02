@@ -79,6 +79,8 @@ class WidgetPickerAppRowTest {
 
     @Test fun `Folio's own widgets are capped like any app's, and have their own place in the row`() {
         show()
+        // Below the half-height sheet's first screen of cards; the gallery scrolls to it.
+        scrollTo("widget-show-all-folio")
         compose.onNodeWithTag("widget-show-all-folio", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("widget-app-folio", useUnmergedTree = true).performClick()
         compose.onAllNodes(hasTestTag("widget-show-all-folio"), useUnmergedTree = true).assertCountEquals(0)
@@ -138,6 +140,8 @@ class WidgetPickerWideTest {
         compose.onNodeWithText("Inbox").assertIsDisplayed()
         compose.onAllNodes(hasTestTag("widget-provider-com.clock/com.clock.Alarm"), useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithTag("widget-app-all", useUnmergedTree = true).performClick()
+        // Folio's own widgets come first, so at half height Clock's cards are a scroll away.
+        compose.onNodeWithTag("widget-catalog-list", useUnmergedTree = true).performScrollToNode(hasTestTag("widget-provider-com.clock/com.clock.Alarm"))
         compose.onNodeWithText("Alarm").assertIsDisplayed()
     }
 }

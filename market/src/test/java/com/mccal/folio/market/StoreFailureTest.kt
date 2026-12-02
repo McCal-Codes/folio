@@ -83,6 +83,19 @@ class StoreFailureTest {
         dir.deleteRecursively()
     }
 
+    @Test fun `a restore that can't write its packages down fails instead of reporting them`() {
+        val keyValue = FailingStore()
+        val store = InstalledStore(keyValue)
+        val installer = PackageInstaller(store, FakeHost())
+        assertTrue(installer.install(pack()) is InstallResult.Installed)
+        val backup = store.export()
+        keyValue.failFrom = keyValue.writes + 1 // the disk is full from here on
+        var layoutBack = false
+        val result = runCatching { installer.restoreBackup(backup, "couldn't") { layoutBack = true } }
+        assertTrue("a restore that wrote nothing must not come back as done: $result", result.isFailure)
+        assertTrue("the layout still went back", layoutBack)
+    }
+
     @Test fun `two writers to one key don't wipe it between them`() {
         val dir = Files.createTempDirectory("folio-store").toFile()
         val store = FileStore(dir)

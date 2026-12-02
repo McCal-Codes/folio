@@ -117,13 +117,14 @@ tasks.named("preBuild") { dependsOn(indexFolioSource) }
 
 /**
  * Folio Dev's "welcome back" page (docs/release-0.6.9-plan.md, G4). Writes dev-build.json for the debug and fast builds only:
- * the branch, commit, time, the last commits and, if the branch has one, the steps in docs/dev-notes.md. A release build
+ * the branch, commit, time, the last commits and, if the branch has one, the steps in docs/dev-notes.md, and the changelog lines of the beta being worked on. A release build
  * never gets the file, so the page has nothing to show there. Always runs, so the commit and time are never stale.
  */
 @UntrackedTask(because = "It records the commit and time of this build, so it has to run every time")
 abstract class DevBuildInfoTask @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:Internal abstract val repoDir: DirectoryProperty
     @get:Internal abstract val notesFile: RegularFileProperty
+    @get:Internal abstract val changelogFile: RegularFileProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     private fun git(vararg args: String): String = runCatching {
@@ -134,7 +135,28 @@ abstract class DevBuildInfoTask @Inject constructor(private val exec: ExecOperat
 
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ").replace("\t", " ") + "\""
 
+    /**
+     * The highest beta number tagged on the bullets of a changelog's top section, and one short line per bullet of that beta, in file order.
+     * A line is the bold lead-in without its asterisks and trailing colon, or else the first sentence cut to about 90 characters.
+     * (0, empty) when no bullet is tagged.
+     */
+    private fun betaLines(changelog: List<String>): Pair<Int, List<String>> {
+        val tag = Regex("""<!--\s*beta\s+(\d+)\s*-->""")
+        val top = changelog.dropWhile { !it.startsWith("## ") }.drop(1).takeWhile { !it.startsWith("## ") }
+        val bullets = top.filter { it.startsWith("- ") }.mapNotNull { line -> tag.find(line)?.let { it.groupValues[1].toInt() to line.removePrefix("- ").replace(tag, "").trim() } }
+        val beta = bullets.maxOfOrNull { it.first } ?: 0
+        fun plain(t: String) = t.replace(Regex("""\[([^\]]*)]\([^)]*\)"""), "$1").replace("*", "").replace("`", "").replace(Regex("""\s+"""), " ").trim()
+        fun short(text: String): String {
+            Regex("""^\*\*(.+?)\*\*""").find(text)?.let { return plain(it.groupValues[1]).trimEnd(':').trim() }
+            val p = plain(text)
+            val first = Regex("""^.*?[.!?](?=\s|$)""").find(p)?.value ?: p
+            return if (first.length <= 90) first else first.take(91).substringBeforeLast(' ', first.take(90)).trimEnd(',', ';', ':', ' ')
+        }
+        return beta to bullets.filter { it.first == beta }.map { short(it.second) }.filter { it.isNotEmpty() }
+    }
+
     @TaskAction fun write() {
+        val (beta, betaLines) = betaLines(changelogFile.get().asFile.takeIf { it.isFile }?.readLines().orEmpty())
         val commits = git("log", "-15", "--abbrev=8", "--format=%h%x09%s").lines().filter { it.contains('\t') }.map { it.substringBefore('\t') to it.substringAfter('\t') }
         val notes = notesFile.get().asFile.takeIf { it.isFile }?.readLines().orEmpty().map { it.trim() }.filter { it.startsWith("- ") }.map { it.removePrefix("- ").trim() }
         val json = buildString {
@@ -145,7 +167,9 @@ abstract class DevBuildInfoTask @Inject constructor(private val exec: ExecOperat
             append("\"dirty\":").append(git("status", "--porcelain", "--untracked-files=no").isNotEmpty()).append(",")
             append("\"builtAt\":").append(q(OffsetDateTime.now().toString())).append(",")
             append("\"commits\":[").append(commits.joinToString(",") { "{\"sha\":${q(it.first)},\"subject\":${q(it.second)}}" }).append("],")
-            append("\"notes\":[").append(notes.joinToString(",") { q(it) }).append("]")
+            append("\"notes\":[").append(notes.joinToString(",") { q(it) }).append("],")
+            append("\"beta\":").append(beta).append(",")
+            append("\"betaLines\":[").append(betaLines.joinToString(",") { q(it) }).append("]")
             append("}")
         }
         outputDir.get().asFile.also { it.mkdirs() }.resolve("dev-build.json").writeText(json)
@@ -154,6 +178,7 @@ abstract class DevBuildInfoTask @Inject constructor(private val exec: ExecOperat
 val generateDevBuildInfo = tasks.register<DevBuildInfoTask>("generateDevBuildInfo") {
     repoDir.set(rootProject.layout.projectDirectory)
     notesFile.set(rootProject.layout.projectDirectory.file("docs/dev-notes.md"))
+    changelogFile.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
     outputDir.set(layout.buildDirectory.dir("generated/devbuild"))
 }
 /**

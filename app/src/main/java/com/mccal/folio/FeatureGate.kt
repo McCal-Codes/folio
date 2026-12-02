@@ -28,6 +28,8 @@ internal enum class FeatureGate(
     /** The release it should open in. [FeatureGateTest] fails when that release arrives and it is still closed. */
     val opensIn: String,
     private val openToEveryone: () -> Boolean,
+    /** True while even supporters are kept out: only Folio Dev sees it. For an experiment that is not fit to hand anyone yet. */
+    val devOnly: Boolean = false,
 ) {
     /**
      * The Market. Supporters and Folio Dev have had it since 0.6.6; everyone gets it in 0.7.0, when
@@ -169,6 +171,13 @@ internal enum class FeatureGate(
     SEARCH_WIDGET("searchWidget", closedSince = "2026-11-15", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
 
     /**
+     * The Discover widget (a card on Home that opens Google's Discover feed, which Google draws in its own window) in the widget
+     * gallery. It adds a new widget to every Home, so supporters and Folio Dev try it first; everyone gets it in 0.7.0: flip
+     * [OPEN_IN_0_7_0] to open it. One already on Home (from a layout backup) keeps drawing either way.
+     */
+    DISCOVER_WIDGET("discoverWidget", closedSince = "2026-11-24", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+
+    /**
      * Adjust island: pull a handle to make the island wider, nudge it, or fit it to the camera Android reports. A supporter on a
      * smaller minimum width found the pill narrower than the camera area; the automatic fit stays the default.
      */
@@ -230,6 +239,21 @@ internal enum class FeatureGate(
     CC_TWO_PANE("ccTwoPane", closedSince = "2026-11-22", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
 
     /**
+     * The App Library revamp (McCal, 29 Nov 2026): categories you can change (Change Category in the app menu), a Recently Added
+     * tile, small categories folded into Other, and holding a tile's icon for the app menu. Supporters and Folio Dev try it in the
+     * 0.7.0 betas and everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut the App Library is drawn exactly as
+     * before and any saved arrangement ([LibraryOrganization]) is ignored, though kept.
+     */
+    LIBRARY_REVAMP("libraryRevamp", closedSince = "2026-11-29", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+
+    /**
+     * The Widgets page as a sheet over a dimmed Home (the Lab's widget-picker-resize option A, McCal, 30 Nov 2026): a grab handle, a half and a
+     * full height, centered two thirds of the width on the unfolded screen. Supporters and Folio Dev try it in the betas and everyone gets it in
+     * 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut, the Widgets page fills the screen as before.
+     */
+    WIDGET_SHEET("widgetSheet", closedSince = "2026-11-30", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+
+    /**
      * Moving controls in Control Center: in edit mode, press and hold a control and drag it onto another to put it there, on the same
      * page (the first step toward the free grid in the Lab's control-center-options). Supporters and Folio Dev try it in the betas and
      * everyone gets it in 0.6.9: flip [OPEN_IN_0_6_9] to open it. While shut, edit mode only adds and removes, as before.
@@ -286,21 +310,34 @@ internal enum class FeatureGate(
      * the betas and everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut the tweak is hidden from
      * the Tweak Library and [resolveStandByConfig] returns 0.6.9's exact defaults.
      */
-    STANDBY_2("standby2", closedSince = "2026-11-02", opensIn = "0.7.0", { OPEN_IN_0_7_0 });
+    STANDBY_2("standby2", closedSince = "2026-11-02", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+
+    /**
+     * Dual-screen fold (DualScreenFold.kt): an experiment on the Duet page, off until switched on, that lights the cover while the open
+     * screen is still folding and hands Home over without a second blur. A Fold8 grants the cover (measured 1 Dec 2026), but Android ends
+     * the preview at close and the cover is black for 0.3 to 0.4 s before Home arrives, and the preview draws at 25 to 40 frames a second.
+     * That is a bright, black, bright sequence, so it is Folio Dev only ([devOnly]) until it is seamless, and waits a release longer than
+     * the rest: flip [OPEN_IN_0_7_1] to open it. While shut, or with its switch off, nothing asks for the cover and the fold plays as before.
+     */
+    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 }, devOnly = true);
 
     /** True once the feature ships to everyone and the gate stops mattering. */
     val open: Boolean get() = openToEveryone()
 
     /**
      * Whether this phone sees the feature: everyone once it has shipped, Folio Dev always so it can be tested beside
-     * the signed release, and a supporter whose code carries the `beta` scope with early access still switched on.
+     * the signed release, and a supporter whose code carries the `beta` scope with early access still switched on,
+     * unless the gate is [devOnly].
      */
-    fun isOpen(context: Context): Boolean =
-        open ||
-            MarketFeature.isDevBuild(context.packageName) ||
-            runCatching { Supporter.has(context, BetaCodes.SCOPE_BETA) }.getOrDefault(false)
+    fun isOpen(context: Context): Boolean = opensFor(open, MarketFeature.isDevBuild(context.packageName), devOnly) {
+        runCatching { Supporter.has(context, BetaCodes.SCOPE_BETA) }.getOrDefault(false)
+    }
 
     companion object {
+        /** The rule behind [isOpen], apart from the phone so it can be tested plainly. A supporter is asked about only when it matters. */
+        internal fun opensFor(open: Boolean, devBuild: Boolean, devOnly: Boolean, supporter: () -> Boolean): Boolean =
+            open || devBuild || (!devOnly && supporter())
+
         /**
          * The features built during 0.6.7 for supporters to try, which open to everyone in 0.6.8. One flag rather than
          * one per feature, because they open together: `FeatureGateTest` fails at 0.6.8 while this is still false.

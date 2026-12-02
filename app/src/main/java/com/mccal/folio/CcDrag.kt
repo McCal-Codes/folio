@@ -50,15 +50,21 @@ internal fun ccPreviewDrop(slots: List<CcSlot>, id: String, col: Float, row: Flo
 }
 
 /**
- * Which edge of a page a held control is at, for carrying it to the next page: 1 within [edge] of the top (the next page comes from above) or
- * higher, -1 within [edge] of the bottom or lower (the page before), 0 anywhere else. The finger is at [fingerY] and the page shows [top] to
- * [bottom] (window pixels). A page too short to have a middle has no edges.
+ * Which edge of a page a held control is at, for carrying it to another page: 1 within [edge] of the top or higher, -1 within [edge] of the
+ * bottom or lower, 0 anywhere else. The finger is at [fingerY] and the page shows [top] to [bottom] (window pixels). A page too short to have
+ * a middle has no edges. [ccCarryStep] says which page each edge leads to.
  */
 internal fun ccEdgeZone(fingerY: Float, top: Float, bottom: Float, edge: Float): Int {
     if (bottom <= top || edge <= 0f) return 0
     val zone = min(edge, (bottom - top) / 2f)
     return if (fingerY < top + zone) 1 else if (fingerY > bottom - zone) -1 else 0
 }
+
+/**
+ * How many pages a held control is carried by when it rests at [zone] (see [ccEdgeZone]): 1, the next page, from the bottom edge, and -1, the
+ * page before, from the top edge. The same way a swipe down turns to the next page, so the finger always goes the way the page does. 0 away from an edge.
+ */
+internal fun ccCarryStep(zone: Int): Int = -zone.coerceIn(-1, 1)
 
 /** The page the Controls are on as one thing to put back: the chosen controls and the saved places (null: the default places). */
 internal data class CcEditState(val controls: List<String>, val layout: CcSavedLayout?)

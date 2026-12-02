@@ -20,7 +20,18 @@ internal object DiscoverAvailability {
     /** Reads the remembered answer into [refused] and returns it. */
     fun load(context: Context): Boolean = prefs(context).getBoolean(KEY, false).also { state.value = it }
 
+    private var lastAskedMs: Long? = null
+
+    /** [refresh] unless the Google app was asked in the last few minutes: the Discover widget asks as it appears, which can be often. */
+    suspend fun refreshIfStale(context: Context) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!discoverAnswerIsStale(lastAskedMs, now)) return
+        lastAskedMs = now
+        refresh(context)
+    }
+
     suspend fun refresh(context: Context) {
+        lastAskedMs = android.os.SystemClock.elapsedRealtime()
         val nowRefused = !DiscoverProbe.reachable(context)
         if (nowRefused != state.value) {
             state.value = nowRefused

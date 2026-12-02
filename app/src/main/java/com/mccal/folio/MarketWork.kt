@@ -71,6 +71,7 @@ internal object MarketWork {
      */
     fun install(id: String, name: String, failed: String, work: suspend () -> InstallResult): Boolean {
         if (busy) return false
+        closeConsole() // A new job: the last batch's log is no longer what the banner is about.
         busyId = id
         progress = MarketProgress(MarketProgress.Phase.APPLYING)
         scope.launch {
@@ -89,6 +90,64 @@ internal object MarketWork {
     fun taken(): Finished? = finished.also { finished = null }
 
     /**
+     * The latest batch's console, line by line. Kept until the next batch starts, so hiding the sheet, folding the
+     * phone or leaving the Market loses none of it, and Copy Log still works after it has finished.
+     */
+    var console by mutableStateOf<MarketConsole?>(null)
+        private set
+
+    /** Whether the console sheet is open. Hiding it stops nothing; the banner shows the step and a Show button. */
+    var consoleShown by mutableStateOf(false)
+
+    /**
+     * A finished log that was hidden rather than closed, so the banner can still offer Show: hiding it while it ran
+     * shouldn't cost its checks, warnings and Copy Log. Null while it runs, while it is open, and once it is closed.
+     */
+    val hiddenLog: MarketConsole? get() = console?.takeIf { !it.running && !consoleShown }
+
+    /** Done, Undo or Back to Review: the log is finished with, so the banner goes back to its own message. */
+    fun closeConsole() {
+        consoleShown = false
+        if (console?.running == false) console = null
+    }
+
+    /** What a batch is doing now, as "2 of 3: Blur Kit", for the banner and TalkBack. Null when no batch is running. */
+    val batchWords: String? get() = console?.takeIf { it.running }?.now
+
+    /** A finished batch the store hasn't shown yet. */
+    var finishedBatch by mutableStateOf<MarketSession.BatchEnd?>(null)
+        private set
+
+    /**
+     * Starts several changes as one (a package with the dependencies it needs, or a confirmed queue), in the same
+     * one-at-a-time slot as an install, and opens the console for it. [id] is the package whose row shows the ring.
+     * [work] reports each console line and runs to the end whether or not anyone is still looking, as an install does.
+     */
+    fun batch(id: String, failed: String, work: suspend (onConsole: (MarketConsole) -> Unit) -> MarketSession.BatchEnd): Boolean {
+        if (busy) return false
+        busyId = id
+        progress = MarketProgress(MarketProgress.Phase.APPLYING)
+        console = null
+        consoleShown = true
+        scope.launch {
+            val end = caught("Market: a batch of changes", rethrowCancellation = false) {
+                work { next -> console = next }
+            }.getOrElse {
+                // Something threw partway: say so plainly rather than leave the console looking busy.
+                console = console?.stopped(failed, null)
+                MarketSession.BatchEnd.NotDone(failed)
+            }
+            finishedBatch = end
+            busyId = null
+            progress = null
+        }
+        return true
+    }
+
+    /** Called by the store once it has said how a batch ended. */
+    fun takenBatch(): MarketSession.BatchEnd? = finishedBatch.also { finishedBatch = null }
+
+    /**
      * Work that takes the same turn as an install - the ring, and nothing else starting while it runs - but says
      * what happened itself rather than ending in an [InstallResult].
      *
@@ -99,6 +158,7 @@ internal object MarketWork {
      */
     fun run(id: String, work: suspend () -> Unit): Boolean {
         if (busy) return false
+        closeConsole() // A new job: the last batch's log is no longer what the banner is about.
         busyId = id
         progress = MarketProgress(MarketProgress.Phase.APPLYING)
         scope.launch {

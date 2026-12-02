@@ -3,6 +3,7 @@ package com.mccal.folio
 import android.graphics.Bitmap
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -60,6 +61,16 @@ class LayoutBackupTest {
         val saved = savedIds(encodeLayoutBackup(withExtras, emptyList(), "this-phone"))
         assertEquals(setOf(home.id, docked.id, inFolderA.id, inFolderB.id, renamed.id, unplaced.id, work.id), saved)
         assertFalse(hidden.id in saved)
+    }
+
+    @Test fun `the App Library's arrangement travels, but not a hidden app's category`() {
+        assertNull(decodeLayoutBackup(encodeLayoutBackup(state, emptyList(), "this-phone"), state.apps, emptyList(), "this-phone").libraryOrganization)
+        val arranged = state.copy(libraryOrganization = LibraryOrganization(
+            overrides = mapOf(home.packageName to LibraryCategory.GAMES, hidden.packageName to LibraryCategory.SOCIAL), sort = LibrarySort.A_TO_Z))
+        val preview = decodeLayoutBackup(encodeLayoutBackup(arranged, emptyList(), "this-phone"), state.apps, emptyList(), "this-phone")
+        assertEquals(LibrarySort.A_TO_Z, preview.libraryOrganization?.sort)
+        assertEquals(LibraryCategory.GAMES, preview.libraryOrganization?.overrides?.get(home.packageName))
+        if (hidden.packageName != home.packageName) assertFalse(hidden.packageName in preview.libraryOrganization!!.overrides)
     }
 
     @Test fun `a layout round-trips unchanged with the shorter list`() {

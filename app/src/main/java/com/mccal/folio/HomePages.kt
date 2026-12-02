@@ -88,11 +88,59 @@ internal object HomePages {
         return newShown.indices.minBy { kotlin.math.abs(newShown[it] - now) }
     }
 
+    /** True when Home page [page] has no app, folder or widget on it. The unfolded-only leading page (-1) is never a Home page. */
+    fun isEmptyPage(layout: HomeLayout, page: Int): Boolean =
+        page >= 0 && layout.slotsForPage(page).all { it == null } && layout.widgetPlacements.none { it.page == page }
+
+    /**
+     * Home and its page side with the empty pages dropped, like iOS does when editing ends: later pages move down, and every
+     * holder of a page number follows its page (it is a [reorder] that sends the empty pages to the end, then a shorter page
+     * count). The leading page, the dock, folders and widget slots are not page-numbered and stay. The only page left is
+     * never dropped. Null when there is nothing to drop.
+     */
+    fun pruneEmptyPages(layout: HomeLayout, side: PageSide): PagePrune? {
+        val count = layout.pageCount
+        val empty = (0 until count).filter { isEmptyPage(layout, it) }
+        if (empty.isEmpty()) return null
+        val kept = (0 until count).filterNot { it in empty }.ifEmpty { listOf(0) }
+        if (kept.size == count) return null
+        val order = kept + (0 until count).filterNot { it in kept }
+        val left = kept.size
+        val moved = reorder(layout, order).copy(minPages = left)
+        val focusModes = side.focusModes.map { mode ->
+            val remapped = remapFocus(mode, order)
+            remapped.copy(pages = remapped.pages?.filterTo(linkedSetOf()) { it < left }?.ifEmpty { null },
+                homePage = remapped.homePage?.takeIf { it < left })
+        }
+        val pageSide = PageSide(remapPageMap(side.pageStyles, order).filterKeys { it < left },
+            sanitizeHidden(remapPages(side.hiddenPages, order).filterTo(linkedSetOf()) { it < left }, left), focusModes)
+        return PagePrune(moved, pageSide, kept)
+    }
+
+    /** Where a page index drawn on screen goes after [prune]: a dropped page goes to the nearest page that is left, as drawn now. */
+    fun followPrunedIndex(index: Int, oldShown: List<Int>, prune: PagePrune, newShown: List<Int>): Int {
+        if (newShown.isEmpty()) return 0
+        val real = oldShown.getOrNull(index) ?: return index.coerceIn(0, newShown.lastIndex)
+        val now = prune.follow(real)
+        newShown.indexOf(now).takeIf { it >= 0 }?.let { return it }
+        return newShown.indices.minBy { kotlin.math.abs(newShown[it] - now) }
+    }
+
     /** Hidden pages that still exist after the page count shrank (an empty last page removed). */
     fun afterPageCount(hidden: Set<Int>, pageCount: Int): Set<Int> = sanitizeHidden(hidden, pageCount)
 
     /** The page a TalkBack move left or right ends on, or null at either end. */
     fun stepTarget(page: Int, count: Int, toEnd: Boolean): Int? = (if (toEnd) page + 1 else page - 1).takeIf { it in 0 until count }
+}
+
+/** What dropping the empty pages did: the new layout and page side, and [kept], the old numbers of the pages left, in order. */
+internal data class PagePrune(val layout: HomeLayout, val side: PageSide, val kept: List<Int>) {
+    /** Where old page [old] is now: its new number, or for a dropped page the nearest page left (the earlier one on a tie). */
+    fun follow(old: Int): Int {
+        if (old < 0) return old
+        kept.indexOf(old).takeIf { it >= 0 }?.let { return it }
+        return kept.indices.minBy { kotlin.math.abs(kept[it] - old) }
+    }
 }
 
 /** Everything besides the layout that a page move or hide changes, kept together so Undo can put it all back. */

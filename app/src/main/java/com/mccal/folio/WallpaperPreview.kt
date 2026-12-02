@@ -1,11 +1,9 @@
 package com.mccal.folio
 
 import android.graphics.Bitmap
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -31,6 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,16 +41,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -61,12 +66,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlin.math.roundToInt
 
 /*
@@ -75,13 +86,14 @@ import kotlin.math.roundToInt
  * writes, and both buttons go through the controller's own cancelPendingArt and setPendingArt, so this holds no state of its own.
  *
  * A Dialog, not an inline Box: on the Fold8 an inline full-screen Box is clipped by the window's insets.
- * Reduce Motion: a plain fade. Otherwise one 240 ms fade and scale on opening; nothing loops or flashes (WCAG 2.3.1).
+ * Reduce Motion: a plain fade. Otherwise one 240 ms fade and scale on opening, and the same reversed on Cancel or Back;
+ * nothing loops or flashes (WCAG 2.3.1).
  */
 
 /** How long the preview takes to appear, once. */
 private const val PREVIEW_MS = 240
 
-/** One picture melting into the next in the preview: long enough to read as a glide, short enough that a slider is never far ahead of it. */
+/** The first picture, or the sharp one, melting in over what the preview showed: long enough to read as a glide, too short to wait for. */
 private const val PICTURE_FADE_MS = 70
 
 /** The scale the preview grows from. */
@@ -142,23 +154,83 @@ internal fun previewHomePages(current: Int, homePages: Int, twoPanes: Boolean): 
     return (if (twoPanes) page - 1 else null) to page
 }
 
+/** Room kept under the name for the Customize and Done toggle, when the piece can be customized. */
+private const val CUSTOMIZE_TOGGLE_DP = 44
+
+/** The way Home tells the open Fold from a phone-shaped screen: wider than tall shows two pages, and the color panel at the side. */
+internal fun previewIsOpen(widthDp: Float, heightDp: Float) = widthDp > heightDp
+
+/** Room Home leaves at the end side for the side panel: the panel, the screen's edge margin, and a gap between the two. */
+internal const val TWEAK_SIDE_ROOM_DP = WALLPAPER_TWEAK_SIDE_MAX_WIDTH_DP + FolioSpace.XXL + FolioSpace.LARGE
+
+/** The height of [pages] Home pages fitted into a [width] by [height] area without cropping or stretching one. */
+internal fun homeFitHeight(width: Float, height: Float, pages: Int): Float = minOf(height, width / (HOME_PAGE_ASPECT * pages)).coerceAtLeast(0f)
+
+/**
+ * How large Home is drawn, as a fraction of its size without Customize, when Customize is [progress] of the way open (0 closed, 1 open)
+ * and the color panel takes [end] from the end side and [bottom] from the bottom of a [width] by [height] area (any one unit). Never
+ * larger than 1, and past either end of [progress] it holds, so a spring cannot push Home past where it settles.
+ */
+internal fun customizeHomeScale(width: Float, height: Float, pages: Int, end: Float, bottom: Float, progress: Float): Float {
+    val full = homeFitHeight(width, height, pages)
+    if (full <= 0f) return 1f
+    val open = homeFitHeight((width - end).coerceAtLeast(0f), (height - bottom).coerceAtLeast(0f), pages) / full
+    return 1f + (open.coerceAtMost(1f) - 1f) * progress.coerceIn(0f, 1f)
+}
+
 @Composable
 internal fun WallpaperPreviewDialog(
-    artId: String, thumbnail: Bitmap?, sharp: Bitmap?, state: LauncherState, onCancel: () -> Unit, onSet: () -> Unit,
-    tweaks: WallpaperTweaks = WallpaperTweaks.NONE, onTweaks: ((WallpaperTweaks) -> Unit)? = null,
+    artId: String, thumbnail: () -> Bitmap?, sharp: () -> Bitmap?, state: LauncherState, onCancel: () -> Unit, onSet: () -> Unit,
+    tweaks: () -> WallpaperTweaks = { WallpaperTweaks.NONE }, onTweaks: ((WallpaperTweaks) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    // Folio's own pieces can have their colors changed here; the panel opens under the name and Home's page shrinks to fit above it.
+    // Folio's own pieces can have their colors changed here. On the open Fold the panel is a column at the end side and Home moves
+    // over beside it; on a phone-shaped screen it opens under the name and Home shrinks to fit above it.
     val customizable = onTweaks != null && WallpaperRecipes.isCustomizable(artId)
     var customizing by remember { mutableStateOf(false) }
     val reduceMotion = LocalReduceMotion.current
     val art = produceState<Artwork?>(null, artId) { value = withContext(Dispatchers.IO) { BackgroundLibrary.find(context, artId) } }.value
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(if (reduceMotion) FolioMotion.FADE_MS else PREVIEW_MS)) }
+    // Cancel and Back close it the way it opened, reversed: it fades and shrinks back a little (a fade with Reduce Motion), then
+    // [onCancel] runs. Set still closes at once: the page that shows the preview takes it away as the wallpaper is set.
+    val scope = rememberCoroutineScope()
+    val exit = remember { SurfaceExit() }
+    val cancel: () -> Unit = { if (exit.leave()) scope.launch { appear.exit(tween(if (reduceMotion) FolioMotion.FADE_MS else PREVIEW_MS), onCancel) } }
+    RequestFastFrames(appear.isRunning)
     val description = stringResource(R.string.wallpaper_preview)
+    // The pictures are read through these, never here: a slider makes a new picture many times a second, and only the picture
+    // itself should redraw for it, not Home (the light or dark ink is worked out on the side and changes only when it flips).
+    val tone = rememberPictureTone { sharp() ?: thumbnail() }.value
 
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(
+    // Opening and closing Customize: [room] moves Home and makes room for the panel, [fade] shows the panel. Both follow the toggle from
+    // wherever they are, so a second tap mid-way turns them around. With Reduce Motion the room snaps and the panel only fades, and on
+    // closing it fades out before the room closes, so it is never drawn over Home.
+    val room = remember { Animatable(0f) }
+    val fade = remember { Animatable(0f) }
+    LaunchedEffect(customizing, reduceMotion) {
+        val target = if (customizing) 1f else 0f
+        if (reduceMotion) {
+            if (customizing) { room.snapTo(target); fade.animateTo(target, tween(FolioMotion.FADE_MS)) }
+            else { fade.animateTo(target, tween(FolioMotion.FADE_MS)); room.snapTo(target) }
+        } else coroutineScope {
+            launch { fade.animateTo(target, FolioMotion.spring(FolioMotion.Sheet)) }
+            room.animateTo(target, FolioMotion.spring(FolioMotion.Sheet))
+        }
+    }
+    val panelShown by remember { derivedStateOf { customizing || fade.value > 0f || room.value > 0f } }
+    // The panel's measured height, read only while drawing and laying out; the estimate stands in for the first frame.
+    var panelHeight by remember { mutableIntStateOf(0) }
+
+    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        RequestFastFrames(appear.isRunning)
+        // While it closes, its window takes no touches, so the page beneath answers at once and Set cannot be pressed on the way out.
+        LaunchedEffect(view, exit.leaving) {
+            if (exit.leaving) (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                ?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        }
+        BoxWithConstraints(
             Modifier.fillMaxSize().background(Color.Black)
                 .graphicsLayer {
                     alpha = appear.value
@@ -170,24 +242,46 @@ internal fun WallpaperPreviewDialog(
                 .semantics { contentDescription = description }
                 .testTag("wallpaper-preview-dialog"),
         ) {
-            // The sharp picture once it is decoded, the thumbnail until then (no blank frame). Every change of picture, the thumbnail
-            // arriving, the sharp one replacing it, or a recolor slider moving, cross-fades instead of cutting, so a moving slider
-            // glides from one color to the next; a snap with Reduce Motion. The fade is short so the picture is never far behind a finger.
-            Crossfade(sharp ?: thumbnail, Modifier.fillMaxSize(),
-                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(PICTURE_FADE_MS), label = "wallpaper picture") { picture ->
-                if (picture != null && !picture.isRecycled) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
+            val side = previewIsOpen(maxWidth.value, maxHeight.value)
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val density = LocalDensity.current.density
+            PreviewPicture(thumbnail, sharp)
             // Home has a scrim behind its text and so does this, so the bottom text and buttons read over a pale picture.
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .25f), Color.Transparent, Color.Black.copy(alpha = .6f)))))
 
             // Edge to edge like Apple's: Home fills the screen and the name and buttons float over its bottom edge.
-            RealHome(state, sharp ?: thumbnail, (WALLPAPER_CONTROLS_DP + (if (customizable) 44 else 0) + (if (customizable && customizing) WALLPAPER_TWEAK_PANEL_DP else 0)).dp)
+            RealHome(state, tone, (WALLPAPER_CONTROLS_DP + (if (customizable) CUSTOMIZE_TOGGLE_DP else 0)).dp,
+                endRoom = if (customizable && side) TWEAK_SIDE_ROOM_DP.dp else 0.dp,
+                bottomRoomPx = { if (side) 0f else (if (panelHeight > 0) panelHeight.toFloat() else WALLPAPER_TWEAK_PANEL_DP * density) + FolioSpace.SMALL * density },
+                progress = { room.value })
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = FolioSpace.XXL.dp, vertical = FolioSpace.LARGE.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.weight(1f))
-                if (customizable && customizing && onTweaks != null) WallpaperTweakPanel(tweaks, onTweaks)
+                val panel = customizable && panelShown && onTweaks != null
+                if (side) {
+                    // Centered in the room above the name, at the end side, sliding in a little from that edge as it fades in.
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        if (panel && onTweaks != null) WallpaperTweakPanel(tweaks, onTweaks, maxWidth = WALLPAPER_TWEAK_SIDE_MAX_WIDTH_DP,
+                            modifier = Modifier.graphicsLayer {
+                                val shown = fade.value.coerceIn(0f, 1f)
+                                alpha = shown
+                                translationX = (1f - shown) * FolioSpace.XXL.dp.toPx() * (if (rtl) -1f else 1f)
+                            })
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                    // Opens upward from behind the name: the room it takes grows with [room], so the name, the buttons and Home move together.
+                    if (panel && onTweaks != null) WallpaperTweakPanel(tweaks, onTweaks,
+                        modifier = Modifier
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val shown = (placeable.height * room.value.coerceIn(0f, 1f)).roundToInt()
+                                layout(placeable.width, shown) { placeable.place(0, shown - placeable.height) }
+                            }
+                            .graphicsLayer { alpha = fade.value.coerceIn(0f, 1f) }
+                            .onSizeChanged { panelHeight = it.height })
+                }
                 if (art != null) {
                     Text(art.title, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp))
@@ -203,8 +297,8 @@ internal fun WallpaperPreviewDialog(
                     )
                 }
                 Row(Modifier.fillMaxWidth().padding(top = FolioSpace.LARGE.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
-                    PreviewButton(stringResource(R.string.cancel), Color.White.copy(alpha = .22f), Color.White, "wallpaper-preview-cancel", onCancel, Modifier.weight(1f))
-                    PreviewButton(stringResource(R.string.set), LocalAccent.current.fill, Color.White, "wallpaper-preview-set", onSet, Modifier.weight(1f))
+                    PreviewButton(stringResource(R.string.cancel), Color.White.copy(alpha = .22f), Color.White, "wallpaper-preview-cancel", cancel, Modifier.weight(1f))
+                    PreviewButton(stringResource(R.string.set), LocalAccent.current.fill, Color.White, "wallpaper-preview-set", { if (!exit.leaving) onSet() }, Modifier.weight(1f))
                 }
             }
         }
@@ -294,7 +388,7 @@ internal fun PhotoFrameDialog(photo: Bitmap, state: LauncherState, onCancel: () 
             }
             if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dimAlpha(dim))))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .25f), Color.Transparent, Color.Black.copy(alpha = .6f)))))
-            RealHome(state, photo, FRAME_CONTROLS_DP.dp)
+            RealHome(state, rememberPictureTone { photo }.value, FRAME_CONTROLS_DP.dp)
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = FolioSpace.XXL.dp, vertical = FolioSpace.LARGE.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.weight(1f))
@@ -338,28 +432,94 @@ private const val PHOTO_ADJUST_MAX_WIDTH_DP = 520
  * over the picture this screen already draws, so the art is judged under what will really sit on it. A phone-shaped
  * screen shows one page; a wide one (the unfolded Fold) shows two pages and one Side Bar, as the open Fold does.
  */
+/**
+ * The light or dark tone of the picture [picture] returns, for Automatic ink, as Home reads it once the picture is set (the same
+ * WallpaperColors read), so dark text shows over a pale picture here too instead of the current wallpaper's white. Worked out on a
+ * background thread for each new picture.
+ *
+ * The last tone is kept while the next one is worked out: a recolor slider changes the picture many times a second, and falling back to
+ * the wallpaper in use each time showed that wallpaper's ink (dark text on a dark picture) between reads. And while pictures keep coming
+ * only a flip between light and dark ink is passed on at once; the rest of the tone (its colors, which change with every step of a
+ * slider) waits until the picture has rested for [TWEAK_SETTLE_MS]. Changing the tone redraws all of Home, so passing on every step
+ * would redraw it for every picture.
+ */
 @Composable
-private fun RealHome(state: LauncherState, picture: Bitmap?, reserve: androidx.compose.ui.unit.Dp) {
-    // Automatic ink follows the picture, as it does on Home once the picture is set (the same WallpaperColors read), so
-    // dark text shows over a pale picture here too instead of the current wallpaper's white.
-    // The last tone read is kept while the next one is worked out: a recolor slider changes the picture many times a second, and
-    // falling back to the wallpaper in use each time showed that wallpaper's ink (dark text on a dark picture) between reads.
+private fun rememberPictureTone(picture: () -> Bitmap?): androidx.compose.runtime.State<WallpaperTone> {
     val current = LocalWallpaperTone.current
-    var tone by remember { mutableStateOf(current) }
-    LaunchedEffect(picture) {
-        val source = picture?.takeUnless { it.isRecycled } ?: return@LaunchedEffect
-        tone = withContext(Dispatchers.Default) { runCatching { android.app.WallpaperColors.fromBitmap(source).tone() }.getOrDefault(tone) }
+    val tone = remember { mutableStateOf(current) }
+    val read by androidx.compose.runtime.rememberUpdatedState(picture)
+    LaunchedEffect(Unit) {
+        snapshotFlow { read() }.collectLatest { source ->
+            if (source == null || source.isRecycled) return@collectLatest
+            val next = withContext(Dispatchers.Default) { runCatching { android.app.WallpaperColors.fromBitmap(source).tone() }.getOrNull() }
+                ?: return@collectLatest
+            if (next.prefersDarkText == tone.value.prefersDarkText) delay(TWEAK_SETTLE_MS)
+            if (next != tone.value) tone.value = next
+        }
     }
+    return tone
+}
+
+/**
+ * The picture behind Home: the sharp one once it is decoded, the thumbnail until then (no blank frame). The first picture, and a sharp
+ * one replacing the quick copy or the thumbnail, fade in over what was there. While a slider moves, each quick copy simply replaces the
+ * last: two copies a step apart are nearly the same, so there is nothing to soften, and a fade per copy stacked several full-screen
+ * pictures mid-fade and kept the color behind the finger. A snap with Reduce Motion. Nothing cuts between pictures that differ a lot.
+ *
+ * Read and drawn in the draw phase only, so a new picture redraws this layer and nothing else.
+ */
+@Composable
+private fun PreviewPicture(thumbnail: () -> Bitmap?, sharp: () -> Bitmap?) {
+    val reduceMotion = LocalReduceMotion.current
+    var under by remember { mutableStateOf<Bitmap?>(null) }
+    var over by remember { mutableStateOf<Bitmap?>(null) }
+    val fade = remember { Animatable(0f) }
+    LaunchedEffect(reduceMotion) {
+        snapshotFlow { sharp() ?: thumbnail() }.collectLatest { next ->
+            val first = under == null && over == null
+            if (next == null || reduceMotion || !(first || next === sharp())) { under = next; over = null; return@collectLatest }
+            // A fade cut short by a newer picture leaves its picture underneath, and the new one fades in over it.
+            over?.let { under = it }
+            over = next
+            fade.snapTo(0f)
+            fade.animateTo(1f, tween(PICTURE_FADE_MS))
+            under = next; over = null
+        }
+    }
+    Box(Modifier.fillMaxSize().drawBehind {
+        under?.let { drawCovering(it, 1f) }
+        over?.let { drawCovering(it, fade.value) }
+    })
+}
+
+/** Draws [bitmap] centered and scaled to cover the whole area, cropping what does not fit, as ContentScale.Crop does. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCovering(bitmap: Bitmap, alpha: Float) {
+    if (bitmap.isRecycled || alpha <= 0f || bitmap.width <= 0 || bitmap.height <= 0) return
+    val scale = maxOf(size.width / bitmap.width, size.height / bitmap.height)
+    val width = bitmap.width * scale; val height = bitmap.height * scale
+    drawImage(bitmap.asImageBitmap(), dstOffset = IntOffset(((size.width - width) / 2f).roundToInt(), ((size.height - height) / 2f).roundToInt()),
+        dstSize = IntSize(width.roundToInt(), height.roundToInt()), alpha = alpha.coerceIn(0f, 1f))
+}
+
+/**
+ * [endRoom] and [bottomRoomPx] are what the color panel takes at the end side and the bottom once Customize is fully open, and
+ * [progress] how far open it is. They are read only while drawing: Home is laid out once at its size without the panel and scaled
+ * into the room left, so opening the panel, or a slider moving, never lays out or recomposes Home.
+ */
+@Composable
+private fun RealHome(state: LauncherState, tone: WallpaperTone, reserve: androidx.compose.ui.unit.Dp,
+    endRoom: androidx.compose.ui.unit.Dp = 0.dp, bottomRoomPx: () -> Float = { 0f }, progress: () -> Float = { 0f }) {
     // Home's own darkening and "Darken behind text" shade, from the same code, over the whole screen: white labels on a pale
     // picture are only readable on Home because of it.
     val ink = homeInkFor(state.homeInk, tone.prefersDarkText)
     val dim = if (state.dimWallpaperDark && LocalDuoPalette.current.dark) .3f else 0f
     val scrim = HomeScrim.of(state.homeScrim, ink.dark, dim)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     CompositionLocalProvider(LocalWallpaperTone provides tone) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Open or closed is the screen's shape, not the room left above the controls: with a panel open that room is wider than
             // tall even on a phone, and a phone's Home must stay one page.
-            val open = maxWidth > maxHeight
+            val open = previewIsOpen(maxWidth.value, maxHeight.value)
             if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
             if (scrim.draws) Box(Modifier.fillMaxSize().homeScrim(scrim))
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(bottom = reserve), contentAlignment = Alignment.TopCenter) {
@@ -369,8 +529,19 @@ private fun RealHome(state: LauncherState, picture: Bitmap?, reserve: androidx.c
                 // pane is left without apps (a page past the last one has none).
                 val leftShown = if (leftPage == LEADING_PAGE && state.leftPage == "TODAY" && state.todayUnfolded == "BESIDE") state.homePages else leftPage
                 // Home is drawn on a cover-sized page; fit as many of them as the room allows without cropping or stretching one.
-                val height = minOf(maxHeight, maxWidth / (HOME_PAGE_ASPECT * pages))
-                Row {
+                val height = homeFitHeight(maxWidth.value, maxHeight.value, pages).dp
+                val areaWidth = constraints.maxWidth.toFloat(); val areaHeight = constraints.maxHeight.toFloat()
+                Row(Modifier.graphicsLayer {
+                    val p = progress().coerceIn(0f, 1f)
+                    if (p > 0f) {
+                        // Shrunk about its top middle, and moved toward the start by half the side room, so it stays centered in what is left.
+                        val end = endRoom.toPx()
+                        val s = customizeHomeScale(areaWidth, areaHeight, pages, end, bottomRoomPx(), p)
+                        transformOrigin = TransformOrigin(.5f, 0f)
+                        scaleX = s; scaleY = s
+                        translationX = end / 2f * p * (if (rtl) 1f else -1f)
+                    }
+                }) {
                     if (open) {
                         MiniHomePreview(null, state, height, framed = false, sideBar = state.leftHanded, preset = state.expanded, page = leftShown ?: rightPage, background = false)
                         MiniHomePreview(null, state, height, framed = false, sideBar = !state.leftHanded, preset = state.expanded, page = rightPage, background = false)

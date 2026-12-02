@@ -124,6 +124,8 @@ class WidgetPickerDetailTest {
     }
 
     private fun openAlarm() {
+        // Folio's own widgets come first, so at half height the card is a scroll away.
+        compose.onNodeWithTag("widget-catalog-list", useUnmergedTree = true).performScrollToNode(hasTestTag("widget-provider-com.clock/com.clock.Alarm"))
         compose.onNodeWithTag("widget-provider-com.clock/com.clock.Alarm", useUnmergedTree = true).performClick()
         compose.onNodeWithTag("widget-detail", useUnmergedTree = true).assertIsDisplayed()
     }
