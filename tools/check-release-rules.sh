@@ -3,7 +3,7 @@
 #
 #   bash tools/check-release-rules.sh [base-ref]        # default base: origin/main
 #
-# Six rules. REL-7 and REL-13 were both broken in the week the standard was written; REL-5 on 28 Sep 2026; REL-4b
+# Seven rules. REL-7 and REL-13 were both broken in the week the standard was written; REL-5 on 28 Sep 2026; REL-4b
 # became "the same app" on 2 Oct 2026, so a fix to a tool or a note no longer waits a whole release:
 #
 #   REL-4b  A stable ships the same app as the last beta of its version: what goes into the APK matches that beta's
@@ -18,11 +18,16 @@
 #   REL-5   No AI attribution: no co-author, credit line or robot footer in a commit or the description, and no
 #           branch named after a tool. Not waivable.
 #
-#   REL-7   A change to what ships adds its own line to the Unreleased section of CHANGELOG.md, in the same pull
-#           request. Notes written later, or on a branch of their own, are how one version ends up meaning two
-#           different things.
+#   REL-7   A change to what ships adds its own line to the Unreleased notes, in the same pull request: a file under
+#           changelog.d/ (ADR 0014) or a line in the Unreleased section of CHANGELOG.md, either counts. Notes written
+#           later, or on a branch of their own, are how one version ends up meaning two different things. Every note
+#           waiting in changelog.d/ must also pass `tools/changelog.py check`.
+#
+#   REL-37  No tracked text file is stored with CRLF (.gitattributes keeps them LF), and the Unreleased notes do not hold
+#           the same bullet twice, the duplicate a union merge of CHANGELOG.md can leave. Not waivable.
+#
 #   REL-13  The version bump is its own commit and touches only the version, the notes, the roadmap and the release
-#           doc. A pull request that moves folioVersion and changes code at the same time hides the release in a
+#           doc, and nothing is left waiting in changelog.d/ (collect it first, so the tag's CHANGELOG.md holds it all). A pull request that moves folioVersion and changes code at the same time hides the release in a
 #           feature diff.
 #
 # REL-7, REL-13 and REL-4b can be waived by labelling the pull request, so the escape hatch is visible in the pull
@@ -70,6 +75,30 @@ else
     pass "REL-5  no AI credit in the commits, the branch name or the description"
 fi
 
+# REL-37: line endings and the merge duplicate. .gitattributes stores every text file with LF, so a text file stored
+# with CRLF (or a mix) means a tool rewrote it whole and the diff is unreadable. A path marked -text or binary is left
+# alone on purpose. CHANGELOG.md, docs/in-flight.md and docs/dev-notes.md merge with git's union driver, which keeps
+# both sides when they change the same line, so the Unreleased notes must not hold two identical bullets.
+crlf=$(git ls-files --eol | awk -F'\t' '{ split($1, f, " "); if ((f[1] == "i/crlf" || f[1] == "i/mixed") && $1 !~ /attr\/-text/) print $2 }')
+if [[ -n "$crlf" ]]; then
+    fail "REL-37 $(echo "$crlf" | wc -l | tr -d ' ') tracked text file(s) are stored with CRLF:
+$(echo "$crlf" | head -5 | sed 's/^/          /')
+        Convert them to LF (git add --renormalize <path> after .gitattributes is in place), or mark the path -text there
+        if its exact bytes matter."
+else
+    pass "REL-37 every tracked text file is stored with LF"
+fi
+duplicates=$(git show HEAD:CHANGELOG.md 2>/dev/null | awk '
+    /^## \[/ { inside = ($0 ~ /Unreleased/); next }
+    inside && /^- / { if (seen[$0]++) print substr($0, 1, 100) }')
+if [[ -n "$duplicates" ]]; then
+    fail "REL-37 the Unreleased notes in CHANGELOG.md hold the same bullet twice (a union merge keeps both versions):
+$(echo "$duplicates" | head -5 | sed 's/^/          /')
+        Delete the extra copy."
+else
+    pass "REL-37 no bullet appears twice in the Unreleased notes"
+fi
+
 changed=$(git diff --name-only "$merge_base" HEAD)
 if [[ -z "$changed" ]]; then
     echo "Nothing changed against $base."
@@ -78,18 +107,14 @@ fi
 
 has_label() { [[ ",$labels," == *",$1,"* ]]; }
 
-# Bullet lines inside the "## [x.y.z] - Unreleased" section of a CHANGELOG, from a given revision.
 # `grep -q` closes the pipe early, which makes `git show` die of SIGPIPE, which `pipefail` reads as failure. So read
 # each file into a variable first and match against that.
 changelog_at() { git show "$1:CHANGELOG.md" 2>/dev/null || true; }
 
-unreleased_bullets() {
-    awk '
-        /^## \[/ { inside = ($0 ~ /Unreleased/) ; next }
-        inside && /^- / { count++ }
-        END { print count + 0 }
-    ' <<< "$(changelog_at "$1")"
-}
+# The Unreleased notes at a revision: lines in the "## [x.y.z] - Unreleased" section of CHANGELOG.md plus lines in
+# changelog.d/, counted by the one tool that knows the format (tools/changelog.py, ADR 0014).
+unreleased_bullets() { python3 tools/changelog.py count --ref "$1"; }
+pending_notes() { git ls-tree --name-only "$1:changelog.d" 2>/dev/null | grep -E '\.md$' | grep -vx 'README.md' || true; }
 has_unreleased() {
     grep -qE '^## \[[^]]+\] - Unreleased' <<< "$(changelog_at "$1")"
 }
@@ -123,8 +148,21 @@ else
     else
         fail "REL-7  this changes what ships but adds no line to the Unreleased notes.
         Changed: $(echo "$ships" | head -3 | tr '\n' ' ')$([[ $(echo "$ships" | wc -l) -gt 3 ]] && echo '…')
-        Write what a person will see, or label the pull request no-changelog if they will see nothing."
+        Add a file under changelog.d/ (see changelog.d/README.md) or a line to the Unreleased section of
+        CHANGELOG.md saying what a person will see, or label the pull request no-changelog if they will see nothing."
     fi
+fi
+
+# REL-7 also: every waiting note is well formed and written once, whatever this change touched, since a broken note
+# breaks What's New in every dev build made after it.
+if [[ -z "$(pending_notes HEAD)" ]]; then
+    skip "REL-7  no notes waiting in changelog.d/"
+elif problems=$(python3 tools/changelog.py check 2>&1); then
+    pass "REL-7  the notes in changelog.d/ are well formed and written once"
+else
+    fail "REL-7  a note in changelog.d/ needs fixing:
+$(echo "$problems" | head -6 | sed 's/^/          /')
+        Fix it as the message says; python3 tools/changelog.py check runs this alone."
 fi
 
 # REL-13: the version bump is its own commit.
@@ -133,8 +171,13 @@ if [[ "$version_changed" != yes ]]; then
 elif has_label release-exception; then
     skip "REL-13 waived by the release-exception label"
 else
-    stray=$(echo "$changed" | grep -vE '^(app/build\.gradle\.kts|CHANGELOG\.md|app/src/main/assets/roadmap\.json|docs/)' || true)
-    if [[ -z "$stray" ]]; then
+    stray=$(echo "$changed" | grep -vE '^(app/build\.gradle\.kts|CHANGELOG\.md|changelog\.d/|app/src/main/assets/roadmap\.json|docs/)' || true)
+    waiting=$(pending_notes HEAD)
+    if [[ -n "$waiting" ]]; then
+        fail "REL-13 folioVersion moves to $new_version while notes still wait in changelog.d/:
+$(echo "$waiting" | head -5 | sed 's/^/          changelog.d\//')
+        Run python3 tools/changelog.py collect before the bump, so the tagged CHANGELOG.md holds every line."
+    elif [[ -z "$stray" ]]; then
         pass "REL-13 version bump $old_version to $new_version, and nothing else"
     else
         fail "REL-13 folioVersion moves to $new_version in a pull request that also changes:

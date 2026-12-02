@@ -41,6 +41,22 @@ Several people and sessions work on Folio at once, so [docs/in-flight.md](docs/i
 already being changed. Add a row when you start on one, and delete it in the pull request that finishes. The [user guide](docs/user-guide.md)
 and [troubleshooting guide](docs/troubleshooting.md) describe the behavior changes should preserve.
 
+Files are stored with LF on every OS (`.gitattributes`, REL-37), and `CHANGELOG.md`, `docs/in-flight.md` and
+`docs/dev-notes.md` merge by keeping both sides' lines. After a merge, check those three for a duplicated line.
+
+### Release notes
+
+A change someone will see gets a note in the same pull request ([REL-7](docs/standards/releases.md)). Write it as its
+own file so it never conflicts with another branch's ([ADR 0014](docs/adr/0014-changelog-fragments.md)):
+
+1. Make `changelog.d/<your-branch-with-slashes-as-dashes>.md`, for example `changelog.d/feat-big-clock.md`.
+2. Write the line under its heading, exactly as it would read in CHANGELOG.md: `### Added`, then
+   `- **A title of 40 characters or fewer:** what a person sees. <!-- beta 7 -->` (the beta that will first ship it).
+3. Check it with `python3 tools/changelog.py check`; `python3 tools/changelog.py preview` shows the whole section.
+
+A line added straight to the Unreleased section of CHANGELOG.md still counts. A change nobody can see gets no note and
+the `no-changelog` label.
+
 Folio builds with Java 17:
 
 ```bash
