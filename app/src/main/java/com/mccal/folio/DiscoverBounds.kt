@@ -66,7 +66,12 @@ internal object DiscoverBounds {
             val calculator = Proxy.newProxyInstance(functionType.classLoader, arrayOf(functionType)) { proxy, method, args ->
                 when (method.name) {
                     "apply" -> {
-                        val rect = measuredViewport?.let(::Rect) ?: runCatching {
+                        val parentBounds = runCatching { (getMetrics.invoke(getParent.invoke(args!![0])) as WindowMetrics).bounds }.getOrNull()
+                        // A viewport measured on the other screen is no use after a fold. Window Extensions drops bounds that
+                        // do not fit the task and lets the host fill it, which hides Home; hidden, Home never measures again.
+                        val measured = measuredViewport?.let(::Rect)?.takeIf { parentBounds == null ||
+                            discoverViewportFits(it.left, it.top, it.right, it.bottom, parentBounds.width(), parentBounds.height()) }
+                        val rect = measured ?: runCatching {
                             val parent = getParent.invoke(args!![0])
                             val metrics = getMetrics.invoke(parent) as WindowMetrics
                             val configuration = getConfig.invoke(parent) as Configuration
@@ -88,6 +93,8 @@ internal object DiscoverBounds {
                             // Fail closed, leaving the launcher's back arrow accessible.
                             Rect(0, 0, 1, 1)
                         }
+                        // The size now in force, so the host's own check agrees with it until Home measures again.
+                        if (measured == null && measuredViewport != null) measuredViewport = Rect(rect)
                         val builder = constructor.newInstance()
                         setBounds.invoke(builder, rect)
                         build.invoke(builder)
@@ -121,3 +128,10 @@ internal object DiscoverBounds {
             if (suppressForAuditedExtension) -2 else 0)
     } }
 }
+
+/**
+ * Whether a viewport measured earlier still fits the task it is about to be placed in. One measured on the inner screen
+ * does not fit the cover screen: after a fold with Home out of sight, that is the size Folio would still hand over.
+ */
+internal fun discoverViewportFits(left: Int, top: Int, right: Int, bottom: Int, parentWidth: Int, parentHeight: Int): Boolean =
+    left >= 0 && top >= 0 && right > left && bottom > top && right <= parentWidth && bottom <= parentHeight

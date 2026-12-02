@@ -94,9 +94,15 @@ class CcDragTest {
         assertEquals(0, ccEdgeZone(500f, 100f, 900f, 40f))
     }
 
-    @Test fun `near the top is the next page and near the bottom the page before`() {
+    @Test fun `near the top is the top zone and near the bottom the bottom zone`() {
         assertEquals(1, ccEdgeZone(120f, 100f, 900f, 40f))
         assertEquals(-1, ccEdgeZone(880f, 100f, 900f, 40f))
+    }
+
+    @Test fun `the bottom edge carries to the next page and the top edge to the page before`() {
+        assertEquals(1, ccCarryStep(ccEdgeZone(880f, 100f, 900f, 40f)))
+        assertEquals(-1, ccCarryStep(ccEdgeZone(120f, 100f, 900f, 40f)))
+        assertEquals(0, ccCarryStep(ccEdgeZone(500f, 100f, 900f, 40f)))
     }
 
     @Test fun `past the edge of the page counts as the edge`() {

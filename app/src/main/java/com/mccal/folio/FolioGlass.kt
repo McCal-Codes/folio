@@ -79,38 +79,70 @@ internal val FolioSheetColors = androidx.compose.material3.darkColorScheme(
  * Closing an entry twice does nothing, and [closeAllOf] clears whatever an instance leaves when it goes.
  */
 internal class OpenWindows {
-    class Entry internal constructor(internal val owner: Any?)
+    class Entry internal constructor(internal val owner: Any?, internal val ownBlur: Boolean)
 
     private val entries = androidx.compose.runtime.mutableStateListOf<Entry>()
 
-    /** Something belonging to [owner] (the activity showing it) is now open; hand the result to [close] when it is not. */
-    fun open(owner: Any?): Entry = Entry(owner).also { entries.add(it) }
+    /**
+     * Something belonging to [owner] (the activity showing it) is now open; hand the result to [close] when it is not.
+     * [ownBlur] is for a window that fades Home's blur with its own opening (see [MenuBlur]): it still counts as open, but Home
+     * does not also blur for it on the overlay spring, which would arrive after the window and outlast it.
+     */
+    fun open(owner: Any?, ownBlur: Boolean = false): Entry = Entry(owner, ownBlur).also { entries.add(it) }
     fun close(entry: Entry) { entries.remove(entry) }
     fun closeAllOf(owner: Any?) { entries.removeAll { it.owner === owner } }
     fun isOpen(owner: Any?): Boolean = entries.any { it.owner === owner }
+    /** True while [owner] has a window open that leaves Home's blur to the overlay spring. */
+    fun wantsHomeBlur(owner: Any?): Boolean = entries.any { it.owner === owner && !it.ownBlur }
     fun anyOpen(): Boolean = entries.isNotEmpty()
 }
 
 /**
- * How much of Home's blurred picture an open folder wants (0 to 1), per activity. The folder hands over a function that reads its own
- * open progress, and Home reads it while it draws, so the blur moves in the same frame as the folder's dim and card instead of one
+ * How much of Home's blurred picture something open over it wants (0 to 1), per activity. It hands over a function that reads its own
+ * open progress, and Home reads it while it draws, so the blur moves in the same frame as the dim and the card instead of one
  * frame after a state change and a spring of its own (see [FolderBackdrop.blurLevel]).
  */
-internal object FolderBlur {
+internal class HomeBlurLevels {
     private val sources = androidx.compose.runtime.mutableStateMapOf<Any, () -> Float>()
     fun level(owner: Any?): Float = owner?.let { sources[it] }?.invoke()?.coerceIn(0f, 1f) ?: 0f
+    /** True while something of [owner]'s is registered, whatever its level. */
+    fun active(owner: Any?): Boolean = owner != null && sources.containsKey(owner)
     internal fun register(owner: Any, source: () -> Float): () -> Unit {
         sources[owner] = source
         return { if (sources[owner] === source) sources.remove(owner) }
     }
 }
 
+/** An open folder's blur. Home reads it inside its own drawing, so Home redraws on each frame of the folder's opening. */
+internal val FolderBlur = HomeBlurLevels()
+
+/**
+ * The held-icon menu's blur. Home lays its blurred picture over itself on a layer of its own and reads this only for that layer's
+ * opacity, so the menu's 120 Hz opening changes one number a frame and Home is not drawn again (reading it inside Home's drawing,
+ * as [FolderBlur] is, halved the menu's frame rate on a Fold).
+ */
+internal val MenuBlur = HomeBlurLevels()
+
+/**
+ * The opacity of Home's blurred picture for the held-icon menu. From the moment the menu registers ([active]) the picture is drawn at
+ * one step of 255, too faint to see, so the phone has blurred Home once before the menu's first frame and the fade starts with the
+ * menu's dim rather than a few frames after it. [hidden] is a full page or a Settings peek over Home, which show Home sharp or not at all.
+ */
+internal fun menuBlurAlpha(active: Boolean, level: Float, hidden: Boolean): Float =
+    if (!active || hidden) 0f else level.coerceIn(MENU_BLUR_READY, 1f)
+
+internal const val MENU_BLUR_READY = 1f / 255f
+
 /** Gives the activity showing this composition [level] as the blur an open folder wants, for as long as the caller is on screen. */
 @androidx.compose.runtime.Composable
-internal fun RegisterFolderBlur(level: () -> Float) {
+internal fun RegisterFolderBlur(level: () -> Float) = RegisterHomeBlur(FolderBlur, level)
+
+/** Gives the activity showing this composition [level] in [levels], for as long as the caller is on screen. */
+@androidx.compose.runtime.Composable
+internal fun RegisterHomeBlur(levels: HomeBlurLevels, level: () -> Float) {
     val owner = androidx.compose.ui.platform.LocalContext.current.asActivity() ?: return
     val latest = androidx.compose.runtime.rememberUpdatedState(level)
-    androidx.compose.runtime.DisposableEffect(owner) { onDispose(FolderBlur.register(owner) { latest.value() }) }
+    androidx.compose.runtime.DisposableEffect(owner) { onDispose(levels.register(owner) { latest.value() }) }
 }
 
 /**
@@ -130,6 +162,12 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFolderBlur(
     }
 }
 
+/**
+ * True when the overlay's blur starts fully on instead of a few frames into its spring: an overlay that [blurs] Home has just
+ * replaced a window that was fading the blur itself ([ownBlurWasOpen], the held-icon menu), so the blur carries straight over.
+ */
+internal fun overlayBlursFromStart(blurs: Boolean, ownBlurWasOpen: Boolean): Boolean = blurs && ownBlurWasOpen
+
 /** Open while any launcher sheet is up, so Home blurs behind it like the other overlays. */
 internal val LauncherSheets = OpenWindows()
 
@@ -138,10 +176,10 @@ internal val LauncherPages = OpenWindows()
 
 /** Holds an entry in [windows] for the activity showing this composition while the caller is on screen. */
 @androidx.compose.runtime.Composable
-internal fun RegisterOpenWindow(windows: OpenWindows, active: Boolean = true) {
+internal fun RegisterOpenWindow(windows: OpenWindows, active: Boolean = true, ownBlur: Boolean = false) {
     val owner = androidx.compose.ui.platform.LocalContext.current.asActivity()
     androidx.compose.runtime.DisposableEffect(owner, active) {
-        val entry = if (active) windows.open(owner) else null
+        val entry = if (active) windows.open(owner, ownBlur) else null
         onDispose { entry?.let(windows::close) }
     }
 }
@@ -227,23 +265,24 @@ enum class MotionSpeed(@androidx.annotation.StringRes val label: Int, val factor
  * of each fade to show, from 0 to 1, given the fade depth in pixels.
  */
 internal fun androidx.compose.ui.Modifier.edgeFade(top: (Float) -> Float, bottom: (Float) -> Float,
-    size: androidx.compose.ui.unit.Dp = 28.dp): androidx.compose.ui.Modifier =
+    size: androidx.compose.ui.unit.Dp = 28.dp, bottomSize: androidx.compose.ui.unit.Dp = size): androidx.compose.ui.Modifier =
     // An offscreen layer only while an edge is actually fading, so a list at rest draws normally.
     graphicsLayer {
         val px = size.toPx()
-        compositingStrategy = if (top(px) > 0f || bottom(px) > 0f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        compositingStrategy = if (top(px) > 0f || bottom(bottomSize.toPx()) > 0f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
             else androidx.compose.ui.graphics.CompositingStrategy.Auto
     }.drawWithContent {
         drawContent()
         val px = size.toPx().coerceAtMost(this.size.height / 3f)
+        val pxB = bottomSize.toPx().coerceAtMost(this.size.height / 3f)
         val t = top(px).coerceIn(0f, 1f)
-        val b = bottom(px).coerceIn(0f, 1f)
+        val b = bottom(pxB).coerceIn(0f, 1f)
         if (t > 0f) drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*fadeStops(t, towardEnd = false), startY = 0f, endY = px),
             size = androidx.compose.ui.geometry.Size(this.size.width, px), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
         if (b > 0f) drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*fadeStops(b, towardEnd = true),
-            startY = this.size.height - px, endY = this.size.height),
-            topLeft = androidx.compose.ui.geometry.Offset(0f, this.size.height - px),
-            size = androidx.compose.ui.geometry.Size(this.size.width, px), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            startY = this.size.height - pxB, endY = this.size.height),
+            topLeft = androidx.compose.ui.geometry.Offset(0f, this.size.height - pxB),
+            size = androidx.compose.ui.geometry.Size(this.size.width, pxB), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
     }
 
 /** Mask stops for one fade: fully kept away from the edge, easing (smoothstep) down to 1 − [amount] at the edge. */
@@ -259,21 +298,98 @@ private const val FADE_STEPS = 6
 internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.ScrollState) =
     edgeFade({ px -> state.value / px }, { px -> if (state.maxValue == Int.MAX_VALUE) 0f else (state.maxValue - state.value) / px })
 
-internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.LazyListState) =
-    edgeFade({ px -> if (state.firstVisibleItemIndex > 0) 1f else state.firstVisibleItemScrollOffset / px }, { px ->
+internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.LazyListState, size: androidx.compose.ui.unit.Dp = 28.dp,
+    bottomSize: androidx.compose.ui.unit.Dp = size,
+    /** False where the top edge is drawn another way ([topEdgeBlur]). */
+    fadeTop: Boolean = true) =
+    edgeFade({ px -> if (fadeTop) scrolledPast(state, px) else 0f }, { px ->
         val info = state.layoutInfo
         val last = info.visibleItemsInfo.lastOrNull() ?: return@edgeFade 0f
         if (last.index < info.totalItemsCount - 1) 1f
         else (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset) / px
-    })
+    }, size, bottomSize = bottomSize)
 
-internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.grid.LazyGridState) =
+/** How far a list has scrolled past its top, as a share of [px]: 0 at the top, 1 once that much has gone by. */
+private fun scrolledPast(state: androidx.compose.foundation.lazy.LazyListState, px: Float): Float =
+    if (state.firstVisibleItemIndex > 0) 1f else if (px <= 0f) 0f else (state.firstVisibleItemScrollOffset / px).coerceIn(0f, 1f)
+
+/** The blur of [topEdgeBlur], and the share of its band, from the top, over which the blurred rows then fade away. */
+internal const val EDGE_BLUR_DP = 10
+internal const val EDGE_BLUR_FADE_PART = .45f
+/** Above this share of the band (from the top) rows are fully blurred; below it they ease back to sharp at the band's lower end. */
+internal const val EDGE_BLUR_FULL_PART = .4f
+
+/**
+ * How much of the blurred picture shows at [fromTop] (0 at the list's top edge, 1 at the band's lower end) once the list has
+ * scrolled [amount] (0 to 1) past its top: all of it near the edge, easing (smoothstep) to none where the band ends.
+ */
+internal fun edgeBlurLevel(fromTop: Float, amount: Float): Float {
+    val s = ((1f - fromTop.coerceIn(0f, 1f)) / (1f - EDGE_BLUR_FULL_PART)).coerceIn(0f, 1f)
+    return amount.coerceIn(0f, 1f) * s * s * (3f - 2f * s)
+}
+
+private fun blurStops(amount: Float): Array<Pair<Float, Color>> = Array(FADE_STEPS + 1) { i ->
+    val s = i / FADE_STEPS.toFloat()
+    s to Color.Black.copy(alpha = edgeBlurLevel(s, amount))
+}
+
+/**
+ * A scrolling list's top edge without the see-through rows of [edgeFade]: rows blur as they leave, the way the iPhone's App
+ * Library does it, and only the last part, already fully blurred, fades away. With the list at its top nothing is drawn
+ * differently and there is no extra layer. Only a strip [band] tall is blurred, so scrolling costs a strip, not the list.
+ * Reduce Transparency keeps the plain fade, and so does a phone that cannot blur (the blurred picture is then the sharp one).
+ */
+@androidx.compose.runtime.Composable
+internal fun androidx.compose.ui.Modifier.topEdgeBlur(state: androidx.compose.foundation.lazy.LazyListState,
+    band: androidx.compose.ui.unit.Dp): androidx.compose.ui.Modifier {
+    if (LocalSolidGlass.current) return edgeFade({ px -> scrolledPast(state, px) }, { 0f }, band)
+    val content = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val blurred = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val masked = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val blurPx = with(androidx.compose.ui.platform.LocalDensity.current) { EDGE_BLUR_DP.dp.toPx() }
+    val effect = androidx.compose.runtime.remember(blurPx) {
+        androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Clamp)
+    }
+    return graphicsLayer {
+        // An offscreen layer only while the edge is at work, so a list at its top draws normally.
+        compositingStrategy = if (scrolledPast(state, band.toPx()) > 0f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            else androidx.compose.ui.graphics.CompositingStrategy.Auto
+    }.drawWithContent {
+        val px = band.toPx().coerceAtMost(size.height / 3f)
+        val amount = scrolledPast(state, px)
+        if (amount <= 0f || px < 1f) { drawContent(); return@drawWithContent }
+        content.record { this@drawWithContent.drawContent() }
+        drawLayer(content)
+        val strip = androidx.compose.ui.geometry.Size(size.width, px)
+        val stops = blurStops(amount)
+        // The sharp rows give way over the band by exactly as much as the blurred ones come in, so no sharp edge shows through.
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*stops, startY = 0f, endY = px), size = strip,
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstOut)
+        // Blurred a little past the band, so the blur's own edge falls where the mask has already let go.
+        blurred.renderEffect = effect; blurred.clip = true
+        blurred.record(size = androidx.compose.ui.unit.IntSize(size.width.toInt(), (px + blurPx * 2).toInt())) { drawLayer(content) }
+        masked.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen; masked.clip = true
+        masked.record(size = androidx.compose.ui.unit.IntSize(size.width.toInt(), px.toInt())) {
+            drawLayer(blurred)
+            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*stops, startY = 0f, endY = px),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }
+        drawLayer(masked)
+        // The last part, where every row is already fully blurred, fades away, so the list has no cut line at its top.
+        val fade = px * EDGE_BLUR_FADE_PART
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*fadeStops(amount, towardEnd = false), startY = 0f, endY = fade),
+            size = androidx.compose.ui.geometry.Size(size.width, fade), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }
+}
+
+internal fun androidx.compose.ui.Modifier.edgeFade(state: androidx.compose.foundation.lazy.grid.LazyGridState,
+    bottomSize: androidx.compose.ui.unit.Dp = 28.dp) =
     edgeFade({ px -> if (state.firstVisibleItemIndex > 0) 1f else state.firstVisibleItemScrollOffset / px }, { px ->
         val info = state.layoutInfo
         val last = info.visibleItemsInfo.lastOrNull() ?: return@edgeFade 0f
         if (last.index < info.totalItemsCount - 1) 1f
         else (last.offset.y + last.size.height + info.afterContentPadding - info.viewportEndOffset) / px
-    })
+    }, bottomSize = bottomSize)
 
 /** Horizontal edge fade for scrollable rows or docks. */
 internal fun androidx.compose.ui.Modifier.horizontalEdgeFade(
