@@ -2663,7 +2663,7 @@
     <plurals name="backup_widgets_left_out">
         <item quantity="other">앱이 없어 위젯 %d개를 제외했습니다.</item>
     </plurals>
-    <string name="layout_backup_is_too_large">레이아웃 백업이 2MB보다 커서 Folio가 읽을 수 없습니다.</string>
+    <string name="layout_backup_is_too_large">레이아웃 백업이 8MB보다 커서 Folio가 읽을 수 없습니다.</string>
     <string name="layout_backup_is_from_a_newer_folio">더 최신 버전의 Folio에서 만든 레이아웃 백업입니다. 복원하려면 Folio를 업데이트하세요.</string>
     <string name="document_picker_unavailable">지금은 파일 선택기를 사용할 수 없습니다.</string>
     <string name="folio_was_updated_to_1_s">Folio가 %1$s 버전으로 업데이트되었습니다</string>
@@ -2992,6 +2992,41 @@
     <string name="help_translate">번역 돕기</string>
     <string name="known_issues">알려진 문제</string>
     <string name="release_notes">릴리스 노트</string>
+    <!-- Back up everything (0.7.0 beta 7) -->
+    <string name="restore_includes_settings">Folio 설정도 복원합니다: 트윅, 테마, 제어 센터, 아일랜드, Dock, 집중 모드 등.</string>
+    <string name="restore_search_goes_to">웹 검색 엔진도 설정합니다: 검색이 %1$s(으)로 전송됩니다.</string>
+    <string name="restore_includes_photo">홈 화면 뒤의 사진도 저장할 때의 모습 그대로 되돌립니다.</string>
+    <string name="restore_includes_wallpaper">백업할 때 사용하던 배경화면을 설정합니다.</string>
+    <string name="restore_photo_not_in_backup">이 백업에는 홈 화면 뒤의 사진이 빠져 있어서 지금 사진이 그대로 유지됩니다.</string>
+    <string name="restore_settings_from_newer_folio">설정이 더 새로운 Folio에서 만들어져 레이아웃만 복원하고 지금 설정은 그대로 둡니다.</string>
+    <plurals name="restore_includes_sources">
+        <item quantity="other">Market 소스 %1$d개를 추가합니다. 처음 열 때 Market에서 각 키를 확인할 수 있도록 보여줍니다.</item>
+    </plurals>
+    <string name="restore_settings_and_theme_are_back">설정과 테마도 복원했습니다.</string>
+    <string name="restore_settings_are_back">설정, 테마, 배경화면도 복원했습니다.</string>
+    <string name="restore_wallpaper_not_here">이 휴대전화에 백업의 배경화면이 없어서 지금 배경화면을 유지합니다.</string>
+    <string name="restore_settings_not_put_back">이 백업의 설정을 복원하지 못해 레이아웃만 복원했습니다.</string>
+    <string name="restore_settings_failed">이 백업의 설정을 복원하지 못해 홈 화면과 설정을 그대로 두었습니다.</string>
+    <string name="restore_failed_not_put_back">이 백업의 설정을 복원하지 못했고, 모든 것을 원래대로 되돌리지도 못했습니다. 홈 화면과 설정을 확인하세요.</string>
+    <string name="restore_undo_incomplete">이 복원으로 바뀐 내용을 모두 되돌리지 못했습니다. 홈 화면과 설정을 확인하세요.</string>
+    <string name="restore_undone_everything">홈 화면, 설정, 배경화면, Market 패키지를 이전 상태로 되돌렸습니다.</string>
+    <string name="restore_undone_layout_stays">설정과 배경화면을 이전 상태로 되돌렸습니다. 복원 후 홈 화면이 바뀌어서 복원된 레이아웃은 그대로 유지됩니다.</string>
+    <string name="restore_undone">홈 화면, 설정, 배경화면을 이전 상태로 되돌렸습니다. Market 패키지는 복원된 상태로 남아 있습니다.</string>
+    <string name="restore_undone_home">홈 화면을 이전 상태로 되돌렸습니다.</string>
+    <string name="restore_undone_home_and_packages">홈 화면과 Market 패키지를 이전 상태로 되돌렸습니다.</string>
+    <string name="restore_undone_home_stays">복원 후 홈 화면이 바뀌어서 복원된 레이아웃이 그대로 남아 있습니다.</string>
+    <string name="restore_interrupted_put_back">복원이 끝나기 전에 Folio가 닫혀서 설정과 배경화면을 이전 상태로 되돌렸습니다. 복원된 홈 화면은 그대로 남아 있으며, 이전 홈 화면은 레이아웃 기록에 있습니다.</string>
+    <string name="restore_interrupted_not_put_back">복원이 끝나기 전에 Folio가 닫혔고 설정을 이전 상태로 되돌리지 못했습니다. 홈 화면과 설정을 확인하세요.</string>
+    <string name="backup_photo_left_out">백업이 8MB를 넘게 되어 홈 화면 뒤의 사진은 제외했습니다. 복원한 뒤 사진을 다시 선택하세요.</string>
+    <string name="save_backup_note_everything">현재 홈 화면 레이아웃, 폴더, 위젯, 설정, 테마, 배경화면을 저장합니다.\u0020</string>
+    <string name="save_backup_note_everything_market">현재 홈 화면 레이아웃, 폴더, 위젯, 설정, 테마, 배경화면, Market 소스와 Market에서 받은 패키지를 저장합니다.\u0020</string>
+    <string name="backup_note_private">백업에는 후원자 코드, 비밀번호, 숨긴 앱, 위치가 절대 들어가지 않지만 홈 화면 뒤의 사진은 들어갈 수 있으니 공유할 때 주의하세요.\u0020</string>
+    <string name="import_from_nova_launcher">Nova Launcher에서 가져오기…</string>
+    <string name="nova_backup_could_not_be_read">Folio가 읽을 수 있는 Nova Launcher 백업 파일이 아닙니다. Nova 설정에서 백업을 만든 뒤 여기서 .novabackup 파일을 선택하세요.</string>
+    <string name="nova_settings_stay_in_nova">Nova의 설정, 제스처, 아이콘 팩, 서랍 그룹은 가져오지 않습니다. Folio 설정은 그대로 유지됩니다.</string>
+    <plurals name="nova_items_left_out">
+        <item quantity="other">Nova 항목 %1$d개가 제외됩니다: 바로가기 또는 Folio 홈 화면에 자리가 없는 항목입니다.</item>
+    </plurals>
     <!-- Market: dependencies added for you, and the queue (beta 7). -->
     <string name="market_list_too_old">이 소스의 목록이 오래되어 설치할 수 없습니다. 먼저 새로 고치세요</string>
     <string name="market_not_listed_any_more">더 이상 목록에 없습니다</string>

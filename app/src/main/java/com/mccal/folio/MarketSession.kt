@@ -362,6 +362,25 @@ internal class MarketSession(
     /** What a layout backup carries about packages, or null when this phone has none to carry. */
     fun exportPackages(): String? = store.installed().takeIf { it.isNotEmpty() }?.let { store.export() }
 
+    /** Every package this phone has, even none, so a restore's Undo can put exactly this list back. */
+    fun exportPackagesForUndo(): String = store.export()
+
+    /**
+     * The sources a person added by hand, for a backup: address and name only. Folio's own, the supporter source (it comes
+     * with a code) and the recommended one (Folio adds it for everyone) are left out, and no key or pin ever is.
+     */
+    fun exportSources(): List<SetupSource> = sources.sources().filter { it.kind == Source.Kind.ADDED && it.url.startsWith("https://") }
+        .map { SetupSource(it.url, it.name) }
+
+    /** Adds a backup's sources that this phone doesn't have, unconfirmed; returns the ones it added, for Undo. */
+    fun restoreSources(list: List<SetupSource>): List<String> = list.filter { sources.addUnconfirmed(it.url, it.name) }.map { it.url }
+
+    /** Takes out sources a restore added (Undo); any the person has trusted since are left alone. */
+    fun forgetRestoredSources(urls: List<String>) {
+        val pinned = urls.filter { sourceKeys.state(normalizeSourceUrl(it)).pinnedKey != null }
+        (urls - pinned.toSet()).forEach(sources::forget)
+    }
+
     /** How many packages a backup carries, for the restore sheet to say so before anything is touched. */
     fun countPackages(text: String?): Int = text?.let { store.readBackup(it)?.records?.size } ?: 0
 
@@ -370,14 +389,14 @@ internal class MarketSession(
      * [PackageInstaller.restoreBackup] for why the order matters. [putLayoutBack] always runs, including when there
      * are no packages to put back or Folio can't read the ones there are; null is returned in both of those cases.
      */
-    fun restorePackages(text: String?, offReason: String, putLayoutBack: () -> Unit): PackageInstaller.Restore? {
+    fun restorePackages(text: String?, offReason: String, fromThisPhone: Boolean = false, putLayoutBack: () -> Unit): PackageInstaller.Restore? {
         if (text == null) {
             putLayoutBack()
             return null
         }
         // The restore removes this phone's packages through the installer itself, past remove() above, so it prunes
         // for itself too: a wallpaper the backup doesn't carry would otherwise stay in the Installed grid.
-        return installer.restoreBackup(text, offReason, restoreChecks, putLayoutBack).also(Diagnostics::marketRestored).also { pruneArt() }
+        return installer.restoreBackup(text, offReason, restoreChecks, fromThisPhone, putLayoutBack).also(Diagnostics::marketRestored).also { pruneArt() }
     }
 
     /** What a restore asks instead of taking the backup's word: Folio's own packages and the lists its sources signed. */

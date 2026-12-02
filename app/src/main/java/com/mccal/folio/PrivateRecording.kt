@@ -119,6 +119,12 @@ internal object PrivateRecording {
         notificationWord = context.getString(R.string.private_notification_word)
     }
 
+    /** Reads the setting again after something other than [setEnabled] rewrote it (a restored backup or its Undo). */
+    fun reload(context: Context) {
+        load(context)
+        state.setEnabled(FeatureGate.PRIVATE_RECORDING.isOpen(context) && prefs(context).getBoolean(SettingKeys.PRIVATE_WHILE_RECORDING, false))
+    }
+
     fun setEnabled(context: Context, value: Boolean) {
         load(context)
         state.setEnabled(value)

@@ -7,7 +7,8 @@ import org.json.JSONObject
 
 /** 3: 36-cell Home pages (More rows); versions 1–2 had 24-cell pages and are moved on import. */
 const val LAYOUT_BACKUP_VERSION = 3
-const val MAX_LAYOUT_BACKUP_BYTES = 2 * 1024 * 1024
+/** 8 MB since 0.7.0 beta 7, so a backup can carry the photo behind Home (2 MB before; older Folio refuses a bigger file as too large). */
+const val MAX_LAYOUT_BACKUP_BYTES = 8 * 1024 * 1024
 private const val MAX_BACKUP_PAGES = 100
 
 data class BackupWidgetDescriptor(
@@ -48,6 +49,16 @@ data class LayoutImportPreview(
     val libraryOrganization: LibraryOrganization? = null,
     /** Widgets of a kind this Folio does not have (from a newer build): left out, and the rest restored. */
     val skippedWidgets: Int = 0,
+    /** Settings, theme, wallpaper and Market sources (since 0.7.0 beta 7); null in an older backup, which leaves them alone. */
+    val setup: SetupSection? = null,
+    /** The file has a setup section from a newer Folio: the layout is restored and the settings are left as they are. */
+    val setupFromNewerFolio: Boolean = false,
+    /** Made on this phone from another launcher's backup (Import from Nova Launcher), not by Folio. */
+    val fromNova: Boolean = false,
+    /** Items the other launcher had that Folio has no place for (shortcuts, items that didn't fit). */
+    val leftOutOnImport: Int = 0,
+    /** Names of some of those items (Nova's titles), for the review to list. */
+    val leftOutNamesOnImport: List<String> = emptyList(),
 )
 
 /** The widgets Folio draws itself, which a backup carries by id. A kind missing here is dropped on export and skipped on import. */
@@ -64,6 +75,8 @@ fun encodeLayoutBackup(
     sourceScope: String,
     /** What the Market installed, from `InstalledStore.export()`, or null when this phone has no packages to carry. */
     packages: String? = null,
+    /** Settings, theme, wallpaper and sources, from [encodeSetup]; null for a layout-only backup. */
+    setup: JSONObject? = null,
 ): String {
     require(sourceScope.isNotBlank())
     require(state.leadingSlots.size == HOME_CELLS) { "Unfolded-only page must contain exactly $HOME_CELLS cells" }
@@ -122,6 +135,8 @@ fun encodeLayoutBackup(
     // Added in 0.7.0, and deliberately not a new backup version: a Folio that has never heard of the Market reads
     // everything else in this file and ignores a key it doesn't know, so backups still travel backwards.
     packages?.let { root.put("packages", JSONObject(it)) }
+    // Added in 0.7.0 beta 7, also without a new version, for the same reason.
+    setup?.let { root.put("setup", it) }
     val text = root.toString(2)
     // A backup over the limit can never be imported, here or anywhere else, so say so while there is still someone
     // to tell rather than writing a file that only fails later.
@@ -150,7 +165,7 @@ internal fun withoutUnportableWidgets(state: LauncherState, descriptors: List<Ba
     return state.copy(widgetPlacements = kept) to (state.widgetPlacements.size - kept.size)
 }
 
-internal const val BACKUP_TOO_LARGE = "Layout backup is larger than 2 MB"
+internal const val BACKUP_TOO_LARGE = "Layout backup is larger than 8 MB"
 internal const val BACKUP_NEWER_VERSION = "Unsupported layout backup version"
 
 /** The few backup failures a person can act on; everything else gets the plain "could not be read" sentence. */
@@ -227,16 +242,17 @@ fun decodeLayoutBackup(raw: String, currentApps: List<AppEntry>, currentProfiles
     require(dockApps.none { it in leadingApps }) { "An app shortcut appears more than once" }
     val folderResults = importedFolders.associate { folder -> folder.id to folder.copy(appIds = folder.appIds.mapNotNull(::importedApp)) }
     val folders = folderResults.values.filter { it.appIds.size >= 2 }
+    // A folder none of whose apps are on this phone leaves its cell empty; only a folder the file never lists is an error.
+    fun folderSlot(value: String): String? = (folderResults[value] ?: error("Orphan folder reference"))
+        .let { folder -> when (folder.appIds.size) { 0 -> null; 1 -> folder.appIds.single(); else -> folder.id } }
     val slots = rawSlots.map { value -> when {
         value == null -> null
-        isReservedFolderId(value) -> folderResults[value]?.let { folder -> when (folder.appIds.size) { 0 -> null; 1 -> folder.appIds.single(); else -> folder.id } }
-            ?: error("Orphan folder reference")
+        isReservedFolderId(value) -> folderSlot(value)
         else -> importedApp(value)
     } }
     val leadingSlots = rawLeadingSlots.map { value -> when {
         value == null -> null
-        isReservedFolderId(value) -> folderResults[value]?.let { folder -> when (folder.appIds.size) { 0 -> null; 1 -> folder.appIds.single(); else -> folder.id } }
-            ?: error("Orphan folder reference")
+        isReservedFolderId(value) -> folderSlot(value)
         else -> importedApp(value)
     } }
     val dock = rawDock.map { value -> value?.also { require(!isReservedFolderId(it)) }?.let(::importedApp) }
@@ -304,6 +320,23 @@ fun decodeLayoutBackup(raw: String, currentApps: List<AppEntry>, currentProfiles
     val appNames = root.optJSONObject("appNames")?.let { o ->
         o.keys().asSequence().mapNotNull { id -> o.optString(id).takeIf { it.isNotBlank() }?.let { id to it.take(60) } }.toMap()
     }.orEmpty()
+    // Added in 0.7.0 beta 7. A damaged section refuses the whole file, like any other damaged part; one from a newer
+    // Folio is set aside and the layout still comes back, as a newer backup's unknown widgets do.
+    var setupFromNewerFolio = false
+    val setup = root.optJSONObject("setup")?.let { section ->
+        runCatching { decodeSetup(section) }.getOrElse { error ->
+            if (error.message != SETUP_NEWER_VERSION) throw error
+            setupFromNewerFolio = true
+            null
+        }
+    }
+    // Written only by Import from Nova Launcher, on this phone; it changes nothing but what the review says.
+    val imported = root.optJSONObject("importedFrom")
+    val fromNova = imported?.optString("app") == "nova"
+    val leftOutOnImport = imported?.optInt("leftOut", 0)?.coerceIn(0, 100_000) ?: 0
+    val leftOutNamesOnImport = imported?.optJSONArray("leftOutNames")?.let { names ->
+        (0 until minOf(names.length(), MAX_LEFT_OUT_NAMES)).mapNotNull { names.opt(it) as? String }.mapNotNull(::novaLabel).distinct()
+    }.orEmpty()
     return LayoutImportPreview(layout, missing.toList(), profileIssues.toList(),
         appCount = (slots + leadingSlots).count { it != null && !isReservedFolderId(it) } +
             dock.count { it != null } + folders.sumOf { it.appIds.size },
@@ -311,7 +344,9 @@ fun decodeLayoutBackup(raw: String, currentApps: List<AppEntry>, currentProfiles
         compact = compact, expanded = expanded, portrait = portrait, labels = labels, googleSearch = googleSearch, verticalStatus = verticalStatus,
         packages = packages, appNames = appNames, appIconStyles = appIconStylesFromJson(root.optJSONObject("appIconStyles")),
         iconActions = iconActionsFromJson(root.optJSONObject("iconActions")),
-        libraryOrganization = root.optJSONObject(LIBRARY_ORGANIZATION_KEY)?.let(LibraryOrganizer::fromJson), skippedWidgets = skippedWidgets)
+        libraryOrganization = root.optJSONObject(LIBRARY_ORGANIZATION_KEY)?.let(LibraryOrganizer::fromJson), skippedWidgets = skippedWidgets,
+        setup = setup, setupFromNewerFolio = setupFromNewerFolio, fromNova = fromNova, leftOutOnImport = leftOutOnImport,
+        leftOutNamesOnImport = leftOutNamesOnImport)
 }
 
 internal fun validBackupPlacement(value: WidgetPlacement): Boolean {

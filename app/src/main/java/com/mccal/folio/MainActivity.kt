@@ -184,6 +184,10 @@ class MainActivity : ComponentActivity() {
             val state = rememberDisguised(FocusPages.effective(if (safeMode.value) SafeMode.effective(savedState) else savedState)
                 .let { if (solidGlass) it.withSolidGlass() else it })
             androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(31_000); SafeMode.markStable(this@MainActivity) }
+            // A restored backup (or its Undo) rewrote the saved look: Home reads it again, so a later change in Settings
+            // doesn't save the old mode and accent back over it.
+            val appearanceReload = AppearanceReload.revision.intValue
+            androidx.compose.runtime.LaunchedEffect(appearanceReload) { if (appearanceReload > 0) appearance.reloadFromPreferences(systemDark()) }
             // The island and Notification Center show a swapped app by its stand-in while the private view is on.
             val privateView by PrivateRecording.on.collectAsStateWithLifecycle()
             androidx.compose.runtime.LaunchedEffect(state.apps) { PrivateRecording.standIns.value = swappedByPackage(state.apps) }
@@ -477,9 +481,10 @@ class MainActivity : ComponentActivity() {
                 // Simple Mode: nothing appears by itself over Simple Home. Held, not marked seen, so each still shows after.
                 val simpleQuiet = state.simple != null
                 // Nothing draws over StandBy while it's up: the headphones card, the setup reminder and the island wait.
-                AudioDeviceCard("BLUETOOTH" !in state.islandEventsOff, blocked = overlayOpen || standByShowing.value || simpleQuiet)
-                // One prompt at a time: the card also waits while the gestures dialog is up, and comes back when it closes.
-                SetupReminderCard(defaultHome.value, blocked = simpleQuiet || overlayOpen || standByShowing.value || showFirstRun.value || !defaultHome.value || shadeSetupUp.value, onMakeDefault = ::makeDefault,
+                AudioDeviceCard("BLUETOOTH" !in state.islandEventsOff, blocked = overlayOpen || standByShowing.value || simpleQuiet || backups.onScreen)
+                // One prompt at a time: the card also waits while the gestures dialog or a backup step is up, and comes back after.
+                SetupReminderCard(defaultHome.value, blocked = simpleQuiet || overlayOpen || standByShowing.value || showFirstRun.value || !defaultHome.value || shadeSetupUp.value ||
+                    backups.onScreen, onMakeDefault = ::makeDefault,
                     onShadeSetup = ::showShadeSetup) { SettingsLink.page = CustomizationPage.PERMISSIONS; settingsRequests.intValue++ }
                 sharedTheme.value?.let { theme ->
                     AlertDialog(onDismissRequest = { sharedTheme.value = null },
@@ -495,8 +500,10 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(startupSheet) {
                     if (!startupSheet && shadeSetupWaiting) { shadeSetupWaiting = false; showShadeSetup() }
                 }
-                // After What's New, not on top of it: the build page waits until that sheet has been closed.
-                if (!simpleQuiet && (showDevBuild.value || DevBuild.reopen.intValue > 0) && !showWhatsNew.value && !whatsNewRequested.value) DevBuild.load(this@MainActivity)?.let { dev ->
+                // After What's New, not on top of it: the build page waits until that sheet has been closed. It waits the
+                // same way for a backup's picker, review or restore message, which a new build often comes back to.
+                if (!simpleQuiet && (showDevBuild.value || DevBuild.reopen.intValue > 0) && !showWhatsNew.value && !whatsNewRequested.value &&
+                    !backups.onScreen) DevBuild.load(this@MainActivity)?.let { dev ->
                     val before = androidx.compose.runtime.remember { DevBuild.seen(this@MainActivity) }
                     DevBuildSheet(dev, before) { showDevBuild.value = false; DevBuild.reopen.intValue = 0; DevBuild.markSeen(this@MainActivity, dev) }
                 }
@@ -665,7 +672,7 @@ class MainActivity : ComponentActivity() {
 
     /** The build page or What's New is up, or about to be: the same conditions that show them in the content above. */
     private fun startupSheetUp() = showWhatsNew.value || whatsNewRequested.value ||
-        ((showDevBuild.value || DevBuild.reopen.intValue > 0) && DevBuild.load(this) != null)
+        ((showDevBuild.value || DevBuild.reopen.intValue > 0) && !backups.onScreen && DevBuild.load(this) != null)
 
     private fun showShadeSetup() {
         if (shadeSetupDialog?.isShowing == true) return
