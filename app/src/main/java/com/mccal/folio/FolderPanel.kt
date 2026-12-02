@@ -53,6 +53,8 @@ import kotlinx.coroutines.launch
 internal fun FolderPanel(
     folder: FolderEntry, apps: Map<String, AppEntry>, drag: HomeDragState, page: Int,
     homeDestinations: List<Int>, dockVacancies: List<Int>, onDismiss: () -> Unit,
+    /** Rises when something outside the panel (a Home press) asks it to close; the panel then runs its own close, so it zooms back into its tile. */
+    closeRequests: Int = 0,
     onRename: (String) -> Unit, onLaunch: (AppEntry, android.graphics.Rect?) -> Unit,
     onMoveOut: (String, DropTarget) -> Unit,
     color: Long? = null, onColor: (Long?) -> Unit = {}, onAddApps: (() -> Unit)? = null,
@@ -60,6 +62,8 @@ internal fun FolderPanel(
     onReorder: (String, Int) -> Unit = { _, _ -> }, onSortAlphabetically: (() -> Unit)? = null,
     /** Resize, reorder by drag, drag out past the edge and Sort A to Z: [FeatureGate.FOLDER_EDITING]. */
     editing: Boolean = true,
+    /** The resize mark shows only while Home is in edit mode (jiggle); a folder can be opened then, so that is where it is resized. */
+    resizable: Boolean = true,
     /**
      * Carrying an app out of the folder, like iPhone: once it crosses the card's edge the folder steps aside and Home's own
      * drag takes over, so the icon can be put on any cell, page or dock slot, with the others making room. [homeRootOnScreen]
@@ -97,6 +101,12 @@ internal fun FolderPanel(
             appear.animateTo(0f, FolioMotion.spring(FolioMotion.Firm)); onDismiss()
         } }
     }
+    val closeRequestsAtOpen = remember(folder.id) { closeRequests }
+    LaunchedEffect(closeRequests) { if (closeRequests != closeRequestsAtOpen) close() }
+    // Android 15+ runs a window that gives no motion hint at 60 Hz on a 120 Hz Fold. While the folder opens or closes, ask for the
+    // display's top rate: here for Home's window (its tile, dim and blur move too), and again inside the Dialog for the panel's own window.
+    val moving = appear.isRunning || closing || entrance.values.any { it.isRunning }
+    RequestFastFrames(moving)
     val tile = remember(folder.id) { IconBounds.of(folder.id) }
     var panelBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     DisposableEffect(folder.id) { onDispose { if (title.isNotBlank() && title != folder.title) onRename(title) } }
@@ -131,11 +141,11 @@ internal fun FolderPanel(
     val minFolderW = 280f; val minFolderH = 220f
     val maxFolderW = if (regular) 640f else 520f
     val maxFolderH = if (regular) 620f else 560f
-    val autoFolderW = (config.screenWidthDp * .86f).coerceIn(minFolderW, maxFolderW)
-    // -1 means "not sized yet": the real auto height depends on the title/swatches/Add Apps header's own measured
-    // height (it can wrap, grow with text scale, etc.) plus the real inset-adjusted window below, not a flat
-    // fraction of the screen - a flat fraction is what used to leave the card with almost no bottom margin, its
-    // rounded corners reading as hard edges because there was no visible gap left to round into.
+    // folderW and folderH are the size made by hand (or saved from one); -1 means none yet, and the card then fits its apps
+    // (FolderSizing.card). The room it may take depends on the title/swatches/Add Apps header's own measured height (it can wrap,
+    // grow with text scale, etc.) plus the real inset-adjusted window below, not a flat fraction of the screen - a flat fraction
+    // is what used to leave the card with almost no bottom margin, its rounded corners reading as hard edges because there was no
+    // visible gap left to round into.
     var folderW by remember(folder.id) { mutableFloatStateOf(size?.width?.coerceIn(minFolderW, maxFolderW) ?: -1f) }
     var folderH by remember(folder.id) { mutableFloatStateOf(size?.height?.coerceIn(minFolderH, maxFolderH) ?: -1f) }
     val density = LocalDensity.current.density
@@ -150,6 +160,7 @@ internal fun FolderPanel(
         // Inside the Dialog, on its own window's dispatcher: Back goes to the folder's window while it is open.
         DialogPredictiveBack(enabled = !closing, onProgress = { p -> scope.launch { appear.snapTo(1f - .35f * p) } },
             onCancel = { scope.launch { appear.animateTo(1f, FolioMotion.spring(FolioMotion.Quick)) } }, onBack = close)
+        RequestFastFrames(moving)
         val view = LocalView.current
         LaunchedEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.let { w ->
@@ -182,12 +193,20 @@ internal fun FolderPanel(
         val availableH = (maxHeight - with(LocalDensity.current) { headerHeightPx.toDp() } - marginDp * 2)
             .coerceAtLeast(minFolderH.dp)
         val effectiveMaxFolderH = minOf(maxFolderH.dp, availableH).value
-        if (folderW < 0f) folderW = autoFolderW
-        if (folderH < 0f) folderH = (effectiveMaxFolderH * (560f / maxFolderH)).coerceIn(minFolderH, effectiveMaxFolderH)
+        val handMade = folderW >= 0f && folderH >= 0f
+        val card = FolderSizing.card(
+            count = folder.appIds.count { apps[it] != null },
+            handMade = if (handMade) FolderSize(folderW, folderH) else null,
+            screenWidth = config.screenWidthDp.toFloat(), fontScale = LocalDensity.current.fontScale, regular = regular,
+            maxHeight = effectiveMaxFolderH, columnSetting = folderLook.columns,
+            profileLine = folder.appIds.any { id -> apps[id]?.let { it.isWork || !it.available } == true })
+        val cardW = card.width; val cardH = card.height
+        val latestCard by rememberUpdatedState(card)
         // A fold/unfold while open moves the ceiling live, and so does the header's own height (e.g. Reduce
         // Motion toggling text scale); follow both instead of leaving the card sitting where it no longer fits.
         LaunchedEffect(minFolderW, maxFolderW, minFolderH, effectiveMaxFolderH) {
-            folderW = folderW.coerceIn(minFolderW, maxFolderW); folderH = folderH.coerceIn(minFolderH, effectiveMaxFolderH)
+            if (folderW >= 0f) folderW = folderW.coerceIn(minFolderW, maxFolderW)
+            if (folderH >= 0f) folderH = folderH.coerceIn(minFolderH, effectiveMaxFolderH)
         }
         val hinge = LocalHinge.current?.takeIf { it.active && it.vertical }
         val targetDisplacementPx = remember(hinge, regular, tile, config.screenWidthDp, density) {
@@ -208,7 +227,7 @@ internal fun FolderPanel(
         }
         val animatedDisplacementDp by animateDpAsState(
             // Never so far that the card leaves the screen: a 640 dp card does not fit in a 375 dp half, so it sits as close to the half as fits.
-            targetValue = folderDisplacementDp(targetDisplacementPx / density, config.screenWidthDp.toFloat(), folderW).dp,
+            targetValue = folderDisplacementDp(targetDisplacementPx / density, config.screenWidthDp.toFloat(), cardW).dp,
             animationSpec = FolioMotion.spring(FolioMotion.Settle),
             label = "folder fold displacement" // english-only
         )
@@ -315,7 +334,7 @@ internal fun FolderPanel(
             return androidx.compose.ui.geometry.Offset((onScreen[0] - inWindow[0]).toFloat(), (onScreen[1] - inWindow[1]).toFloat()) +
                 windowPoint - latestHomeOrigin()
         }
-        Surface(Modifier.width(folderW.dp).height(folderH.dp)
+        Surface(Modifier.width(cardW.dp).height(cardH.dp)
             .onGloballyPositioned { cardBounds = it.boundsInWindow() }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -331,7 +350,7 @@ internal fun FolderPanel(
             border = if (folderLook.background == FolderBackground.CLEAR) null else FolioGlass.edge) {
             Column(Modifier.padding(FolioSpace.XL.dp)) {
                 val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-                LazyVerticalGrid(if (folderLook.columns > 0) FolderColumns(folderLook.columns) else GridCells.Adaptive(84.dp), Modifier.fillMaxWidth().weight(1f).edgeFade(gridState), state = gridState,
+                LazyVerticalGrid(if (!handMade) FolderColumns(card.columns) else if (folderLook.columns > 0) FolderColumns(folderLook.columns) else GridCells.Adaptive(84.dp), Modifier.fillMaxWidth().weight(1f).edgeFade(gridState), state = gridState,
                     contentPadding = PaddingValues(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
                     verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
                     items(order, key = { it }) { appId ->
@@ -429,9 +448,11 @@ internal fun FolderPanel(
         // Resize, the same corner-drag gesture as a Home widget (LauncherScreen.kt's resize handle) - free-form
         // in dp rather than snapped to grid cells, since a folder doesn't live on Home's app grid. Committed once
         // on release, like the widget gesture, not on every frame; the box itself already tracks live during drag.
-        if (editing) Box(Modifier.align(Alignment.BottomEnd).size(FolioTouch.MIN.dp)
+        if (editing && resizable) Box(Modifier.align(Alignment.BottomEnd).size(FolioTouch.MIN.dp)
             .pointerInput(folder.id, minFolderW, maxFolderW, minFolderH, maxFolderH) {
                 detectDragGestures(
+                    // The first drag of a folder that fits its apps starts from the size it has now.
+                    onDragStart = { if (folderW < 0f || folderH < 0f) { folderW = latestCard.width; folderH = latestCard.height } },
                     onDragEnd = { onSize(FolderSize(folderW, folderH)) },
                     onDragCancel = { onSize(FolderSize(folderW, folderH)) },
                 ) { change, dragAmount ->

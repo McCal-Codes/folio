@@ -4,6 +4,7 @@ import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.ui.res.stringResource
 import android.appwidget.AppWidgetProviderInfo
@@ -60,7 +61,23 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.layout
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.LinkedHashMap
 
@@ -86,6 +103,62 @@ internal data class WidgetPickerSession(
     val candidate: WidgetPlacement? = null,
     val builtinId: Int? = null,
 )
+
+/** What a held gallery card carries onto Home: another app's widget, or one of Folio's own by id. Both go through the same drag. */
+internal sealed interface WidgetDragSource {
+    data class Provider(val info: AppWidgetProviderInfo) : WidgetDragSource
+    data class Builtin(val id: Int) : WidgetDragSource
+}
+
+/**
+ * The session a drag out of the gallery starts, or null when it starts none: a stack or the Today View takes widgets by tap only (the same
+ * rule the tap path follows), and another app's widget needs a size that fits Home ([footprint]). Folio's own start at their default size.
+ */
+internal fun widgetDragSession(source: WidgetDragSource, slot: Int, pointer: Offset, toStackOrToday: Boolean,
+    footprint: (AppWidgetProviderInfo) -> WidgetSpan?): WidgetPickerSession? {
+    if (toStackOrToday) return null
+    return when (source) {
+        is WidgetDragSource.Provider -> footprint(source.info)?.let { WidgetPickerSession(source.info, slot, it, pointer, dragging = true) }
+        is WidgetDragSource.Builtin -> WidgetPickerSession(null, slot, builtinDefaultSpan(source.id), pointer, dragging = true, builtinId = source.id)
+    }
+}
+
+/** What letting go does: add the widget where [draft] says, or, with no room there (no draft), add nothing and go back to the gallery. */
+internal sealed interface WidgetDropOutcome {
+    data class AddProvider(val info: AppWidgetProviderInfo, val at: WidgetPlacement) : WidgetDropOutcome
+    data class AddBuiltin(val at: WidgetPlacement) : WidgetDropOutcome
+    data object Refused : WidgetDropOutcome
+}
+
+internal fun widgetDropOutcome(session: WidgetPickerSession?, draft: WidgetPlacement?): WidgetDropOutcome {
+    if (session == null || draft == null) return WidgetDropOutcome.Refused
+    session.provider?.let { return WidgetDropOutcome.AddProvider(it, draft) }
+    return session.builtinId?.let { WidgetDropOutcome.AddBuiltin(draft.copy(id = it)) } ?: WidgetDropOutcome.Refused
+}
+
+/**
+ * The cell a dragged widget's top left goes to when the finger is over [index]: moved left and up as far as it takes to keep the whole
+ * [span] inside the page's [GRID_COLUMNS] columns and [rows] rows, so a 2 x 2 held over the last column lands on the last two. Null when
+ * the widget is bigger than the page in either direction, which no move can fix. Only for a drag; the tap-and-place mode picks its cell itself.
+ */
+internal fun clampWidgetCell(index: Int, span: WidgetSpan, rows: Int): Int? {
+    if (span.width > GRID_COLUMNS || span.height > rows) return null
+    val local = homeCellLocal(index)
+    val column = (local % GRID_COLUMNS).coerceAtMost(GRID_COLUMNS - span.width)
+    val row = (local / GRID_COLUMNS).coerceAtMost(rows - span.height)
+    return homeCellIndex(homeCellPage(index), row * GRID_COLUMNS + column)
+}
+
+/**
+ * A widget's size as "width × height", kept left to right in a right-to-left layout so it reads the same way everywhere it is shown
+ * (the picker's cards, the bar over Home, the dragged preview) instead of being turned around into "height × width".
+ */
+internal fun widgetSizeLabel(span: WidgetSpan): String =
+    LEFT_TO_RIGHT_ISOLATE + "${span.width} × ${span.height}" + POP_DIRECTIONAL_ISOLATE
+
+/** Unicode's isolate marks (U+2066, U+2069), written as numbers so the source shows no invisible characters. */
+private val LEFT_TO_RIGHT_ISOLATE = 0x2066.toChar().toString()
+private val POP_DIRECTIONAL_ISOLATE = 0x2069.toChar().toString()
 
 internal fun widgetCatalog(context: Context, providers: List<AppWidgetProviderInfo>, profile: AppProfile): List<WidgetCatalogEntry> {
     val pm = context.packageManager
@@ -227,7 +300,7 @@ internal fun VisualWidgetPicker(
     onBack: () -> Unit,
     onTap: (AppWidgetProviderInfo) -> Unit,
     onBuiltin: (Int) -> Unit,
-    onDragStart: (AppWidgetProviderInfo, Offset) -> Unit,
+    onDragStart: (WidgetDragSource, Offset) -> Unit,
     onDrag: (Offset) -> Unit,
     onDrop: () -> Unit,
     onCancelDrag: () -> Unit,
@@ -241,8 +314,18 @@ internal fun VisualWidgetPicker(
     onAddAt: (AppWidgetProviderInfo?, Int?, Int, WidgetSpan) -> Unit = { _, _, _, _ -> },
     /** Told the size chosen in the second step just before [onTap] or [onBuiltin] starts choosing the spot on Home itself (the placement mode). */
     onPlaceSize: (WidgetSpan) -> Unit = {},
+    /**
+     * The system bars, camera and side strip that Home keeps clear of. The picker sits inside Home's padding, so given these it grows
+     * back out to the screen's edges and pads its own content by them (like Settings' full-page sheets); null keeps it inside its parent.
+     */
+    edgeInsets: WindowInsets? = null,
 ) {
-    val wide = LocalConfiguration.current.screenWidthDp >= WIDE_PICKER_MIN_DP
+    val windowWide = LocalConfiguration.current.screenWidthDp >= WIDE_PICKER_MIN_DP
+    val sheetMode = rememberGateOpen(FeatureGate.WIDGET_SHEET)
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val bleed = edgeInsets?.let { PickerBleed(it.getLeft(density, layoutDirection), it.getTop(density), it.getRight(density, layoutDirection), it.getBottom(density)) } ?: PickerBleed.NONE
+    val bleedBottom = with(density) { bleed.bottom.toDp() }
     val widgetPanelLabel = stringResource(R.string.widget_panel_title)
     val suggestionsLabel = stringResource(R.string.suggestions)
     val bigClockLabel = stringResource(R.string.big_clock)
@@ -252,6 +335,8 @@ internal fun VisualWidgetPicker(
     val photoWidgetOpen = rememberGateOpen(FeatureGate.PHOTO_WIDGET)
     val searchLabel = stringResource(R.string.search)
     val searchWidgetOpen = rememberGateOpen(FeatureGate.SEARCH_WIDGET)
+    val discoverLabel = stringResource(R.string.discover)
+    val discoverWidgetOpen = rememberGateOpen(FeatureGate.DISCOVER_WIDGET)
     val upNextLabel = stringResource(R.string.up_next)
     val dateLabel = stringResource(R.string.date)
     val clockLabel = stringResource(R.string.clock)
@@ -261,6 +346,19 @@ internal fun VisualWidgetPicker(
     val latestDrag by rememberUpdatedState(onDrag)
     val latestDrop by rememberUpdatedState(onDrop)
     val latestCancelDrag by rememberUpdatedState(onCancelDrag)
+    val focusForDrag = LocalFocusManager.current
+    val keyboardForDrag = LocalSoftwareKeyboardController.current
+    // One hold-and-drag for every card, another app's or Folio's own, so the two kinds cannot behave differently. [origin] is the card's
+    // top left in the root, so the pointer reaches Home in the same coordinates Home's cells use.
+    fun Modifier.cardDrag(source: WidgetDragSource, origin: () -> Offset): Modifier = pointerInput(source) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { point ->
+                focusForDrag.clearFocus(); keyboardForDrag?.hide()
+                latestDragStart(source, origin() + point)
+            },
+            onDrag = { change, _ -> change.consume(); latestDrag(origin() + change.position) },
+            onDragEnd = { latestDrop() }, onDragCancel = { latestCancelDrag() })
+    }
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -282,11 +380,12 @@ internal fun VisualWidgetPicker(
     } }
     val allBuiltins = listOf(Triple(CLOCK_WIDGET, clockLabel, Icons.Rounded.Schedule), Triple(DATE_WIDGET, dateLabel, Icons.Rounded.CalendarToday),
         Triple(UP_NEXT_WIDGET, upNextLabel, androidx.compose.material.icons.Icons.AutoMirrored.Rounded.EventNote), Triple(BIG_CLOCK_WIDGET, bigClockLabel, Icons.Rounded.LockClock), Triple(SUGGESTIONS_WIDGET, suggestionsLabel, androidx.compose.material.icons.Icons.Rounded.AutoAwesome),
-        Triple(MUSIC_WIDGET, musicWidgetLabel, Icons.Rounded.MusicNote), Triple(PHOTO_WIDGET, photosLabel, Icons.Rounded.PhotoLibrary), Triple(SEARCH_WIDGET, searchLabel, Icons.Rounded.Search),
+        Triple(MUSIC_WIDGET, musicWidgetLabel, Icons.Rounded.MusicNote), Triple(PHOTO_WIDGET, photosLabel, Icons.Rounded.PhotoLibrary), Triple(SEARCH_WIDGET, searchLabel, Icons.Rounded.Search), Triple(DISCOVER_WIDGET, discoverLabel, Icons.Rounded.Explore),
         Triple(INFO_WIDGET, widgetPanelLabel, Icons.Rounded.Widgets))
         .filter { it.first != MUSIC_WIDGET || musicWidgetOpen }
         .filter { it.first != PHOTO_WIDGET || photoWidgetOpen }
         .filter { it.first != SEARCH_WIDGET || searchWidgetOpen }
+        .filter { it.first != DISCOVER_WIDGET || discoverWidgetOpen }
     // Folio's own widgets are searchable like any app's, and shown with the Folio chip or while browsing.
     val builtins = if ((selectedApp == null || selectedApp == FOLIO_WIDGETS) && selectedProfile.isPersonal)
         allBuiltins.filter { matchesWidgetSearch(words, it.second, folioLabel) } else emptyList()
@@ -299,10 +398,98 @@ internal fun VisualWidgetPicker(
     val chosenEntry = chosen?.takeIf { it.startsWith("p:") }?.let { key -> entries.orEmpty().firstOrNull { providerKey(it) == key } }
     val chosenBuiltin = chosen?.takeIf { it.startsWith("b:") }?.drop(2)?.toIntOrNull()?.let { id -> allBuiltins.firstOrNull { it.first == id } }
     androidx.activity.compose.BackHandler(enabled = !hiddenForDrag && (chosenEntry != null || chosenBuiltin != null)) { chosen = null }
-    Surface(Modifier.fillMaxSize().alpha(if (hiddenForDrag) 0f else 1f)
+    val latestHidden by rememberUpdatedState(hiddenForDrag)
+    val latestBack by rememberUpdatedState(onBack)
+    BoxWithConstraints(Modifier.pickerBleed(bleed).alpha(if (hiddenForDrag) 0f else 1f)
         .then(if (hiddenForDrag) Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false } else Modifier)
-        .testTag("visual-widget-picker"),
-        color = Color(0xFF111114), contentColor = ink) {
+        .testTag("visual-widget-picker")) {
+    val gallery = chosenEntry == null && chosenBuiltin == null
+    // The sheet (FeatureGate.WIDGET_SHEET): all of it is sized from this box, which is the whole screen, and Home's insets. Shut, it is the
+    // full page it was before: the whole width and height, no handle and no dim.
+    val frame = if (sheetMode) pickerSheetFrame(maxWidth.value) else PickerSheetFrame(0f, maxWidth.value)
+    val wide = if (sheetMode) frame.widthDp >= PICKER_LIST_MIN_DP else windowWide
+    val fullDp = if (sheetMode) pickerFullHeight(maxHeight.value, with(density) { bleed.top.toDp() }.value) else maxHeight.value
+    var headerPx by remember { mutableIntStateOf(0) }
+    var headingPx by remember { mutableIntStateOf(0) }
+    val halfDp = pickerHalfHeight(maxHeight.value, fullDp, pickerMinHalfHeight(FolioTouch.MIN.toFloat(),
+        with(density) { headerPx.toDp() }.value, with(density) { headingPx.toDp() }.value, bleedBottom.value))
+    // Where half would be hardly shorter than full there is one height: no handle, no actions, and the handle's drags are not taken.
+    val twoHeights = sheetMode && pickerHasTwoHeights(halfDp, fullDp)
+    var full by remember { mutableStateOf(PickerSheetMemory.full) }
+    var animateNext by remember { mutableStateOf(false) }
+    // The second step (one widget, its sizes and the page map) needs the room, so it opens full; back in the gallery the sheet returns to
+    // the height it was left at.
+    LaunchedEffect(gallery) { val next = if (gallery) PickerSheetMemory.full else true; if (next != full) { animateNext = true; full = next } }
+    val targetDp = if (!twoHeights || full) fullDp else halfDp
+    val sheetHeight = remember { Animatable(targetDp) }
+    var dragging by remember { mutableStateOf(false) }
+    val reduceMotion = LocalReduceMotion.current
+    val latestReduce by rememberUpdatedState(reduceMotion)
+    val settleSpec = FolioMotion.spring<Float>(FolioMotion.Sheet)
+    // A tap, a key, the keyboard or a released drag settles with motion; a new window or a re-measured header just puts the sheet there.
+    LaunchedEffect(targetDp) {
+        if (dragging || (sheetHeight.isRunning && sheetHeight.targetValue == targetDp)) return@LaunchedEffect
+        val animate = animateNext && !reduceMotion
+        animateNext = false
+        if (animate) sheetHeight.animateTo(targetDp, settleSpec) else sheetHeight.snapTo(targetDp)
+    }
+    fun setFull(value: Boolean, remembered: Boolean) {
+        if (remembered) PickerSheetMemory.full = value
+        if (full != value) { animateNext = true; full = value }
+    }
+    val ime = WindowInsets.ime
+    // Typing a search wants the room for results, so the keyboard opening takes the sheet to full height.
+    LaunchedEffect(sheetMode) { if (sheetMode) snapshotFlow { ime.getBottom(density) > 0 }.collect { if (it) setFull(true, remembered = false) } }
+    val scope = rememberCoroutineScope()
+    val latestHalf by rememberUpdatedState(halfDp)
+    val latestFull by rememberUpdatedState(fullDp)
+    val pxPerDp = density.density
+    // The handle follows the finger 1:1 and can be caught mid-settle: grabbing it stops the settle where the sheet is.
+    val handleDrag = Modifier.pointerInput(Unit) {
+        val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+        var travelled = 0f
+        fun release(velocityDp: Float) {
+            dragging = false
+            val toFull = pickerSettlesFull(sheetHeight.value, velocityDp, latestHalf, latestFull)
+            PickerSheetMemory.full = toFull; full = toFull
+            val target = if (toFull) latestFull else latestHalf
+            scope.launch { if (latestReduce) sheetHeight.snapTo(target) else sheetHeight.animateTo(target, settleSpec, initialVelocity = velocityDp) }
+        }
+        detectVerticalDragGestures(
+            onDragStart = { dragging = true; travelled = 0f; tracker.resetTracking(); scope.launch { sheetHeight.stop() } },
+            onDragEnd = { release(-tracker.calculateVelocity().y / pxPerDp) },
+            onDragCancel = { release(0f) },
+        ) { change, dy ->
+            change.consume()
+            travelled += dy
+            tracker.addPosition(change.uptimeMillis, Offset(0f, travelled))
+            val range = pickerDragRange(latestHalf, latestFull)
+            scope.launch { sheetHeight.snapTo((sheetHeight.value - dy / pxPerDp).coerceIn(range.start, range.endInclusive)) }
+        }
+    }
+    // Home dimmed behind the sheet; a tap on it closes the sheet, as on Folio's other sheets. While a widget is dragged out the whole picker
+    // is hidden, and the dim still takes the touches it always did, so Home under it is not tapped by accident.
+    if (sheetMode) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = PICKER_SCRIM_ALPHA))
+        .pointerInput(Unit) { detectTapGestures { if (!latestHidden) latestBack() } })
+    val sideInset = with(density) { frame.xDp.dp.roundToPx() }
+    Surface(Modifier.align(Alignment.BottomCenter).width(frame.widthDp.dp).layout { measurable, constraints ->
+            // Read here, in layout, so the drag and the settle move the sheet without recomposing the gallery.
+            val h = sheetHeight.value.coerceIn(0f, fullDp).dp.roundToPx().coerceAtMost(constraints.maxHeight)
+            val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        },
+        // A sheet that reaches the bottom of the screen: rounded at the top, where Home shows past its corners, and clipped to that shape.
+        // Shut behind its gate it fills the screen, and its content is padded below the status area and cutout by hand, since Home's
+        // padding has already used those insets up; as a sheet its top never rises past them.
+        shape = RoundedCornerShape(topStart = FolioRadius.SHEET_TOP.dp, topEnd = FolioRadius.SHEET_TOP.dp), color = Color(0xFF111114), contentColor = ink) {
+        Column(Modifier.fillMaxSize()) {
+        if (twoHeights) PickerSheetHandle(full, handleDrag, onToggle = { setFull(!full, remembered = true) },
+            onSet = { setFull(it, remembered = true) })
+        // One height and no handle: keep the title clear of the rounded corners.
+        else if (sheetMode) Spacer(Modifier.height(FolioSpace.LARGE.dp))
+        Box(Modifier.weight(1f).fillMaxWidth().padding(PaddingValues.Absolute(
+            with(density) { (bleed.left - sideInset).coerceAtLeast(0).toDp() }, if (sheetMode) 0.dp else with(density) { bleed.top.toDp() },
+            with(density) { (bleed.right - sideInset).coerceAtLeast(0).toDp() }, if (gallery) 0.dp else bleedBottom))) {
         if (chosenEntry != null) WidgetDetail(chosenEntry.providerLabel, if (chosenEntry.isWork) "${chosenEntry.appLabel} · ${chosenEntry.profileLabel}" else chosenEntry.appLabel,
             chosenEntry.description, constraintsOf(chosenEntry.provider), footprint(chosenEntry.provider) ?: WidgetSpan(2, 2), placement,
             onBack = { chosen = null },
@@ -318,7 +505,10 @@ internal fun VisualWidgetPicker(
                 chosen = null
                 if (placement != null && index != null) onAddAt(null, chosenBuiltin.first, index, span) else { onPlaceSize(span); onBuiltin(chosenBuiltin.first) }
             }, onPlace = { span -> chosen = null; onPlaceSize(span); onBuiltin(chosenBuiltin.first) }) { BuiltinLivePreview(chosenBuiltin.first, Modifier.fillMaxSize()) }
-        else Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.folioSafeTop).navigationBarsPadding().padding(horizontal = 18.dp)) {
+        else Column(Modifier.fillMaxSize().then(if (sheetMode) Modifier else Modifier.windowInsetsPadding(WindowInsets.folioSafeTop))
+            .navigationBarsPadding().padding(horizontal = 18.dp)) {
+            // The header, measured so the half height can grow to keep it and a row of results in view at any text size.
+            Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
             Row(Modifier.fillMaxWidth().padding(top = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.widgets), color = ink, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Box(Modifier.size(FolioTouch.MIN.dp).clickable(onClickLabel = stringResource(R.string.close), onClick = onBack),
@@ -341,7 +531,8 @@ internal fun VisualWidgetPicker(
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text(stringResource(R.string.search_widgets), color = secondary, fontSize = FolioType.BODY.sp)
-                    androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("widget-catalog-search"),
+                    androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused && sheetMode) setFull(true, remembered = false) }.testTag("widget-catalog-search"),
                         singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = ink, fontSize = FolioType.BODY.sp),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(ink))
                 }
@@ -367,21 +558,37 @@ internal fun VisualWidgetPicker(
                         Modifier.padding(top = FolioSpace.MEDIUM.dp))
                 }
             }
+            }
             val catalogState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            // The gallery's first heading (or the loading spinner), for the half height: it keeps that and a peek of the first card in view.
+            LaunchedEffect(catalogState) {
+                snapshotFlow { catalogState.layoutInfo.visibleItemsInfo.filter { it.row == 0 }.maxOfOrNull { it.size.height } ?: 0 }
+                    .collect { headingPx = it }
+            }
             val appCounts = remember(entries, builtins.size) { entries.orEmpty().groupingBy { it.appLabel }.eachCount() }
             // Unfolded, the apps stand in a list beside the gallery instead of a row above it: no second step, every widget of the app at once.
-            Row(Modifier.fillMaxSize()) {
-            if (wide && apps.size > 1) WidgetAppList(apps, selectedApp, labelOf = { if (it == FOLIO_WIDGETS) folioLabel else it },
+            // As a sheet over the unfolded screen, the list ends a margin before the crease and the gallery starts a margin after it.
+            val hinge = LocalHinge.current
+            var hingeSplit by remember { mutableStateOf<PickerHingeSplit?>(null) }
+            Row(Modifier.fillMaxSize().then(if (sheetMode && wide) Modifier.onGloballyPositioned { row ->
+                hingeSplit = pickerHingeSplit(row.size.width / pxPerDp, ccHingeSpansDp(hinge, row.positionInWindow().x, row.size.width.toFloat(),
+                    layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl, pxPerDp))
+            } else Modifier)) {
+            if (wide && apps.size > 1) WidgetAppList(apps, selectedApp, bottomInset = bleedBottom,
+                width = hingeSplit?.galleryStartDp?.dp ?: PICKER_LIST_DP.dp,
+                endGap = hingeSplit?.let { (it.galleryStartDp - it.listDp).dp } ?: FolioSpace.MEDIUM.dp,
+                labelOf = { if (it == FOLIO_WIDGETS) folioLabel else it },
                 countOf = { if (it == FOLIO_WIDGETS) allBuiltins.size else appCounts[it] ?: 0 }, allLabel = stringResource(R.string.all_widgets)) { app ->
                 selectedApp = if (app == null || selectedApp == app) null else app
                 focusManager.clearFocus(); keyboard?.hide()
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-            // The same count GridCells.Adaptive(168.dp) arrives at, so a capped app is exactly one full row.
-            val columns = maxOf(((maxWidth + FolioSpace.COMFY.dp) / (168.dp + FolioSpace.COMFY.dp)).toInt(), 1)
-            LazyVerticalGrid(GridCells.Adaptive(168.dp), Modifier.fillMaxSize().edgeFade(catalogState).testTag("widget-catalog-list"), state = catalogState,
+            // The count from the pane's real width, so a capped app is exactly one full row. Beside the app list in the unfolded sheet the
+            // pane is narrow, so its cards may be a little narrower to keep two across instead of one huge one.
+            val columns = pickerGalleryColumns(maxWidth.value, if (sheetMode && wide) PICKER_SHEET_CARD_MIN_DP else PICKER_CARD_MIN_DP)
+            LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().edgeFade(catalogState, bleedBottom + PICKER_FADE_DP.dp).testTag("widget-catalog-list"), state = catalogState,
                 horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)) {
+                contentPadding = PaddingValues(bottom = bleedBottom + FolioSpace.XXL.dp)) {
                 fun showAll(app: String, count: Int) = item("more-$app", span = { GridItemSpan(maxLineSpan) }) {
                     Text(pluralStringResource(R.plurals.show_all_widgets, count, count), color = LocalAccent.current.fill,
                         fontSize = FolioType.BODY.sp, modifier = Modifier.heightIn(min = FolioTouch.MIN.dp).wrapContentHeight()
@@ -401,8 +608,10 @@ internal fun VisualWidgetPicker(
                     val cappedFolio = selectedApp == null && FOLIO_WIDGETS !in expandedApps && builtins.size > columns
                     header("duo-widgets", folioLabel, if (cappedFolio) builtins.size else null)
                     items(if (cappedFolio) builtins.take(columns) else builtins, key = { "builtin-${it.first}" }) { (id, label, _) ->
-                        GalleryCard(label, stringResource(R.string.folio), stringResource(when (id) { BIG_CLOCK_WIDGET, MUSIC_WIDGET, SEARCH_WIDGET -> R.string.wide; PHOTO_WIDGET -> R.string.tall; else -> R.string.small }), Modifier.testTag("widget-builtin-$id")
-                            .clickable { focusManager.clearFocus(); keyboard?.hide(); chosen = "b:$id" }) {
+                        var origin by remember { mutableStateOf(Offset.Zero) }
+                        GalleryCard(label, stringResource(R.string.folio), stringResource(when (id) { BIG_CLOCK_WIDGET, MUSIC_WIDGET, SEARCH_WIDGET, DISCOVER_WIDGET -> R.string.wide; PHOTO_WIDGET -> R.string.tall; else -> R.string.small }), Modifier.testTag("widget-builtin-$id")
+                            .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
+                            .cardDrag(WidgetDragSource.Builtin(id)) { origin }.clickable { focusManager.clearFocus(); keyboard?.hide(); chosen = "b:$id" }) {
                             // The widget itself, drawn live at the size it starts at: the Clock shows the time, Up Next the next event.
                             val start = builtinDefaultSpan(id)
                             val real = placement?.contentSize?.invoke(start, 2)
@@ -420,18 +629,10 @@ internal fun VisualWidgetPicker(
                         var origin by remember { mutableStateOf(Offset.Zero) }
                         val sizeName = span?.let { when { it.width <= 2 && it.height <= 2 -> stringResource(R.string.small); it.height <= 2 -> stringResource(R.string.medium); else -> stringResource(R.string.large) } }
                         GalleryCard(entry.providerLabel, if (entry.isWork) "${entry.appLabel} · ${entry.profileLabel}" else entry.appLabel,
-                            span?.let { "$sizeName · ${it.width} × ${it.height}" } ?: stringResource(R.string.doesn_t_fit_this_layout),
+                            span?.let { "$sizeName · ${widgetSizeLabel(it)}" } ?: stringResource(R.string.doesn_t_fit_this_layout),
                             Modifier.testTag("widget-provider-${entry.provider.provider.flattenToString()}${if (entry.isWork) "-profile-${entry.userSerial}" else ""}")
                                 .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
-                                .pointerInput(entry.provider) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = { point ->
-                                            focusManager.clearFocus(); keyboard?.hide()
-                                            latestDragStart(entry.provider, origin + point)
-                                        },
-                                        onDrag = { change, _ -> change.consume(); latestDrag(origin + change.position) },
-                                        onDragEnd = { latestDrop() }, onDragCancel = { latestCancelDrag() })
-                                }.clickable(enabled = span != null, onClick = {
+                                .cardDrag(WidgetDragSource.Provider(entry.provider)) { origin }.clickable(enabled = span != null, onClick = {
                                     focusManager.clearFocus(); keyboard?.hide(); chosen = providerKey(entry)
                                 }),
                             dimmed = span == null,
@@ -453,6 +654,35 @@ internal fun VisualWidgetPicker(
             }
             }
         }
+        }
+        }
+    }
+    }
+}
+
+/**
+ * The sheet's grab handle: a short bar in a touch target at least [FolioTouch.MIN] each way. A drag moves the sheet ([drag]), a tap
+ * toggles between the half and the full height, and TalkBack hears which height it is at and gets Expand and Collapse as actions.
+ */
+@Composable
+private fun PickerSheetHandle(full: Boolean, drag: Modifier, onToggle: () -> Unit, onSet: (Boolean) -> Unit) {
+    val label = stringResource(R.string.widget_picker_handle)
+    val state = stringResource(if (full) R.string.widget_picker_full_height else R.string.widget_picker_half_height)
+    val expand = stringResource(R.string.widget_picker_expand)
+    val collapse = stringResource(R.string.widget_picker_collapse)
+    Box(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.sizeIn(minWidth = (FolioTouch.MIN * 2).dp, minHeight = FolioTouch.MIN.dp).then(drag)
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                onClickLabel = if (full) collapse else expand, role = androidx.compose.ui.semantics.Role.Button, onClick = onToggle)
+            .semantics {
+                contentDescription = label
+                stateDescription = state
+                customActions = listOf(
+                    if (full) CustomAccessibilityAction(collapse) { onSet(false); true } else CustomAccessibilityAction(expand) { onSet(true); true })
+            }
+            .testTag("widget-picker-handle"), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(width = 36.dp, height = 5.dp).clip(CircleShape).background(Color.White.copy(alpha = .35f)))
+        }
     }
 }
 
@@ -464,7 +694,7 @@ private fun providerKey(entry: WidgetCatalogEntry) = "p:${entry.provider.provide
  * where the glass has something to show against. It does nothing when touched: the card or step around it takes the tap.
  */
 @Composable
-private fun BuiltinLivePreview(id: Int, modifier: Modifier = Modifier, real: WidgetContentSize? = null) {
+internal fun BuiltinLivePreview(id: Int, modifier: Modifier = Modifier, real: WidgetContentSize? = null) {
     CompositionLocalProvider(LocalHomeInk provides HomeInk(dark = false)) {
         BoxWithConstraints(modifier.clearAndSetSemantics { }) {
             // With the size it has on Home, the card is laid out at that size and scaled to the box, so it shows what Home shows; the backdrop follows its corners.
@@ -494,12 +724,14 @@ private fun GalleryCard(title: String, subtitle: String, detail: String, modifie
                 Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
-        Text(title, color = Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        // Two lines each, so a narrow card or large text wraps the name and the size line instead of cutting them off.
+        Text(title, color = Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = FolioSpace.COMPACT.dp, start = FolioSpace.HAIR.dp))
         Text(description?.takeIf { it.isNotBlank() } ?: subtitle, color = FolioColors.SecondaryLabel, fontSize = FolioType.FOOTNOTE.sp, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = FolioSpace.HAIR.dp))
         // Secondary, not fainter: at .45 on the picker's near-black the size line read about 4.3:1, under AA.
-        Text(detail, color = FolioColors.SecondaryLabel, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1, modifier = Modifier.padding(start = FolioSpace.HAIR.dp, bottom = FolioSpace.HAIR.dp))
+        Text(detail, color = FolioColors.SecondaryLabel, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = FolioSpace.HAIR.dp, bottom = FolioSpace.HAIR.dp))
     }
 }
 
@@ -520,7 +752,8 @@ private fun WidgetAppRow(apps: List<Pair<String, Bitmap?>>, selected: String?, l
         items(apps, key = { it.first }) { (key, icon) ->
             val on = key == selected
             val label = labelOf(key)
-            Column(Modifier.width(72.dp).clip(RoundedCornerShape(FolioRadius.PANEL.dp))
+            // Wider with larger text, and two lines, so "Calendar" is not cut to "Cale..." at 200%.
+            Column(Modifier.width((72f * LocalDensity.current.fontScale.coerceIn(1f, 2f)).dp).clip(RoundedCornerShape(FolioRadius.PANEL.dp))
                 .background(if (on) Color.White.copy(alpha = .16f) else Color.Transparent)
                 .selectable(on, onClick = { onSelect(key) }, role = androidx.compose.ui.semantics.Role.Tab)
                 .padding(vertical = FolioSpace.SMALL.dp).testTag("widget-app-${if (key == FOLIO_WIDGETS) "folio" else key}"),
@@ -529,7 +762,8 @@ private fun WidgetAppRow(apps: List<Pair<String, Bitmap?>>, selected: String?, l
                     icon?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
                         ?: Icon(Icons.Rounded.Widgets, null, tint = Color.White, modifier = Modifier.size(24.dp))
                 }
-                Text(label, color = if (on) Color.White else FolioColors.SecondaryLabel, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1,
+                Text(label, color = if (on) Color.White else FolioColors.SecondaryLabel, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 2,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = FolioSpace.HAIR.dp, start = 2.dp, end = 2.dp))
             }
         }
@@ -541,10 +775,11 @@ private fun WidgetAppRow(apps: List<Pair<String, Bitmap?>>, selected: String?, l
  * [WidgetAppRow] a phone shows, so choosing an app works the same; tapping the chosen one again (or All widgets) shows everything.
  */
 @Composable
-private fun WidgetAppList(apps: List<Pair<String, Bitmap?>>, selected: String?, labelOf: (String) -> String, countOf: (String) -> Int,
-    allLabel: String, onSelect: (String?) -> Unit) {
-    androidx.compose.foundation.lazy.LazyColumn(Modifier.width(264.dp).fillMaxHeight().padding(end = FolioSpace.MEDIUM.dp).testTag("widget-app-list"),
-        verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+private fun WidgetAppList(apps: List<Pair<String, Bitmap?>>, selected: String?, bottomInset: Dp, labelOf: (String) -> String, countOf: (String) -> Int,
+    allLabel: String, width: Dp = PICKER_LIST_DP.dp, endGap: Dp = FolioSpace.MEDIUM.dp, onSelect: (String?) -> Unit) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.width(width).fillMaxHeight().padding(end = endGap).edgeFade(listState, bottomInset + PICKER_FADE_DP.dp).testTag("widget-app-list"),
+        state = listState, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = bottomInset + FolioSpace.XXL.dp)) {
         item(key = "all") {
             Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.ROW.dp))
                 .background(if (selected == null) Color.White.copy(alpha = .16f) else Color.Transparent)
@@ -579,3 +814,25 @@ internal fun matchesWidgetSearch(words: String, vararg texts: String): Boolean =
 /** The "No Widgets Found" message belongs only to a loaded gallery with nothing to show, Folio's own widgets included. */
 internal fun galleryIsEmpty(loaded: Boolean, systemWidgets: Int, folioWidgets: Int): Boolean =
     loaded && systemWidgets == 0 && folioWidgets == 0
+
+/** How far above the navigation inset a pane's fade starts, so a row that continues below dissolves well before the gesture bar. */
+private const val PICKER_FADE_DP = 48
+
+/**
+ * How far the picker grows past its parent on each side, in pixels: the system bars, camera and side strip Home's own padding keeps clear of.
+ * Growing back out lets the panel reach the screen's edges, so no strip of Home shows above it or under it.
+ */
+internal data class PickerBleed(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    fun width(parent: Int) = parent + left + right
+    fun height(parent: Int) = parent + top + bottom
+
+    companion object { val NONE = PickerBleed(0, 0, 0, 0) }
+}
+
+/** Sizes the panel to its parent plus [bleed] and places it back over the padding; touches there reach nothing, as the padding is empty. */
+private fun Modifier.pickerBleed(bleed: PickerBleed): Modifier =
+    if (bleed == PickerBleed.NONE) fillMaxSize() else fillMaxSize().layout { measurable, constraints ->
+        val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
+            bleed.width(constraints.maxWidth), bleed.height(constraints.maxHeight)))
+        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-bleed.left, -bleed.top) }
+    }

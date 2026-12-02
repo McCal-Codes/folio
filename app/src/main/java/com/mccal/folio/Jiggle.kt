@@ -1,11 +1,6 @@
 package com.mccal.folio
 
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -85,12 +80,48 @@ internal val LocalHomeEdit = staticCompositionLocalOf { HomeEditMode() }
 /** Shared wiggle phase (0..1) while jiggling, null otherwise. Read only in the draw phase. */
 internal val LocalJiggle = compositionLocalOf<State<Float>?> { null }
 
+/** One full wiggle, in milliseconds. */
+internal const val JIGGLE_PERIOD_MS = 280
+
+/**
+ * Whether the edit wiggle should move this frame: only while editing, with motion allowed, and with Home on screen. Under a
+ * full-screen page (Settings, the Market) nobody sees it, and a wiggle that kept going there drew about 64 frames a second
+ * for nothing and kept the screen from ever going idle.
+ */
+internal fun homeEditAnimates(editing: Boolean, reduceMotion: Boolean, homeHidden: Boolean): Boolean =
+    editing && !reduceMotion && !homeHidden
+
+/** Home is out of sight: a full-screen page covers it, and is not fading away for a Home layout slider ([SettingsPeek]). */
+internal fun homeHiddenByPage(pageCovers: Boolean, peeking: Boolean): Boolean = pageCovers && !peeking
+
+/** Where the wiggle is after [elapsedNanos] more of it, starting from [phase] (0..1); [scale] is Android's animation speed. */
+internal fun advanceJigglePhase(phase: Float, elapsedNanos: Long, scale: Float = 1f): Float {
+    if (scale <= 0f || elapsedNanos <= 0L) return phase
+    val next = phase + elapsedNanos / (JIGGLE_PERIOD_MS * 1_000_000f * scale)
+    return next - kotlin.math.floor(next)
+}
+
+/**
+ * Provides the shared wiggle phase while [edit] is active. [homeHidden] pauses it where it is, so the icons hold their pose
+ * and carry on from it when Home shows again: no jump, and no one's phase starts over.
+ */
 @Composable
-internal fun ProvideJiggle(edit: HomeEditMode, content: @Composable () -> Unit) {
-    val clock = if (edit.active && !LocalReduceMotion.current) {
-        val transition = rememberInfiniteTransition(label = "jiggle")
-        transition.animateFloat(0f, 1f, infiniteRepeatable(tween(280, easing = LinearEasing)), label = "jiggle phase")
-    } else null
+internal fun ProvideJiggle(edit: HomeEditMode, homeHidden: () -> Boolean = { false }, content: @Composable () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
+    val phase = remember { mutableFloatStateOf(0f) }
+    val running = homeEditAnimates(edit.active, reduceMotion, homeHidden())
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        val scale = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
+        if (scale <= 0f) return@LaunchedEffect // Android's animations are off: the icons hold still, as an infinite transition does
+        // The infinite-animation frame call, as an infinite transition uses: UI tests and idling checks know it never ends.
+        var last = androidx.compose.animation.core.withInfiniteAnimationFrameNanos { it }
+        while (true) androidx.compose.animation.core.withInfiniteAnimationFrameNanos { now ->
+            phase.floatValue = advanceJigglePhase(phase.floatValue, now - last, scale)
+            last = now
+        }
+    }
+    val clock = if (edit.active && !reduceMotion) phase else null
     CompositionLocalProvider(LocalHomeEdit provides edit, LocalJiggle provides clock, content = content)
 }
 

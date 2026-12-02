@@ -163,6 +163,11 @@ internal fun MarketScreen(
     var statuses by remember { mutableStateOf(emptyList<SourceStatus>()) }
     val scope = rememberCoroutineScope()
     var undo by remember { mutableStateOf<InstallResult.Installed?>(null) }
+    /** A batch that went on as one (a package with what it needs, or a confirmed queue): one Undo takes all of it back. */
+    var batchUndo by remember { mutableStateOf<com.mccal.folio.market.PackageBatch.Outcome.Finished?>(null) }
+    /** Whether the queue's Review sheet is open. The queue itself lives in [MarketQueueHolder], past this screen. */
+    var reviewing by rememberSaveable { mutableStateOf(false) }
+    SaveMarketQueue()
     var message by remember { mutableStateOf<String?>(null) }
     /** An action the message offers other than Undo, such as getting the tweak an add-on needs. */
     var offer by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -175,7 +180,7 @@ internal fun MarketScreen(
     var revision by rememberSaveable { mutableIntStateOf(0) }
     val index by produceState<RepoIndex?>(null, revision) { value = withContext(session.io) { session.index() } }
     val entries by produceState(emptyList<MarketEntry>(), revision, statuses) {
-        value = withContext(session.io) { session.entries() }
+        value = withContext(session.io) { session.entries() }.also { session.known = it }
     }
     val installed by produceState(emptyMap<String, InstalledPackage>(), revision) {
         value = withContext(session.io) { session.installed().associateBy { it.id } }
@@ -196,11 +201,19 @@ internal fun MarketScreen(
 
     fun refresh() { revision++ }
 
+    /** A batch's Undo went away unused: the wallpaper pictures it kept for that can go. */
+    fun releaseKeptArt() = MarketWork.background { session.releaseKeptArt() }
+    // Leaving the Market loses a batch's Undo, as it does a single install's.
+    DisposableEffect(Unit) { onDispose { if (batchUndo != null) releaseKeptArt() } }
+
     /**
      * Says something in the banner. Undo belongs to the install it came from, so any other message takes it away:
      * an Undo left over from an earlier install would remove a package the user is happy with.
      */
-    fun say(text: String?) { message = text; undo = null; offer = null; said++ }
+    fun say(text: String?) {
+        if (batchUndo != null) releaseKeptArt()
+        message = text; undo = null; batchUndo = null; offer = null; said++
+    }
 
     /** The tweak [manifest]'s package is an add-on to, by the name Settings shows, and whether it's on the phone. */
     fun hostFor(manifest: com.mccal.folio.market.PackageManifest?): HostTweak? =
@@ -246,19 +259,89 @@ internal fun MarketScreen(
     // An install waiting on "Turn on Installing apps?": the setting is only ever turned on by someone saying yes to it.
     var turningOn by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    fun apply(entry: MarketEntry) {
+    /**
+     * Puts a whole plan on as one change, in the same one-at-a-time slot as an install. [confirmed] is the queue that was
+     * confirmed, taken out of the queue once it has all gone on; if anything fails nothing changes, and the queue stays
+     * to be fixed and confirmed again. Null for a Get with Also installs.
+     */
+    fun runPlan(plan: com.mccal.folio.market.DependencyPlan.Ready, rowId: String, confirmed: com.mccal.folio.market.MarketQueue?) {
+        val started = MarketWork.batch(rowId, context.getString(R.string.folio_couldn_t_finish_that_install)) { onConsole ->
+            session.runPlan(plan, keepsQueue = confirmed != null, onConsole = onConsole).also {
+                // Only what was confirmed comes out of the queue: a change added while the batch ran stays.
+                if (confirmed != null && it is MarketSession.BatchEnd.Done) MarketQueueHolder.queue = MarketQueueHolder.queue.without(confirmed)
+            }
+        }
+        // An automatic update or another install holds the one slot: say so rather than close the sheet on nothing.
+        if (!started) say(context.getString(R.string.market_busy_try_again))
+    }
+
+    /**
+     * Get. [shown] is the plan the sheet showed, so what goes on is what the person saw: Also installs as listed, or
+     * the package alone when the sheet listed nothing. Callers without a sheet plan here and now.
+     */
+    fun apply(entry: MarketEntry, shown: com.mccal.folio.market.DependencyPlan? = session.plan(listOf(entry))) {
         confirming = null
+        // What it needs comes with it, all checked before anything changes. A package that needs nothing goes on
+        // exactly as it always has.
+        if (shown is com.mccal.folio.market.DependencyPlan.Ready && shown.alsoInstalls.isNotEmpty()) {
+            runPlan(shown, entry.id, confirmed = null)
+            return
+        }
         // One at a time. Two installs at once would each write the list of what's installed from a copy read before
         // the other started, so one package would be applied to Home and forgotten, with no way left to remove it.
-        MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install)) { session.get(entry) }
+        val started = MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install)) { session.get(entry) }
+        if (!started) say(context.getString(R.string.market_busy_try_again))
+    }
+
+    /** Lines [entry] up instead of getting it now: an update if a version of it is installed, an install otherwise. */
+    fun enqueue(entry: MarketEntry) {
+        confirming = null
+        val op = if (installed[entry.id] != null) com.mccal.folio.market.MarketQueue.Op.UPDATE else com.mccal.folio.market.MarketQueue.Op.INSTALL
+        val before = MarketQueueHolder.queue
+        val after = before.add(com.mccal.folio.market.MarketQueue.QueuedChange(op, entry.id, entry.name, entry.listingKey))
+        MarketQueueHolder.queue = after
+        say(context.getString(if (after === before) R.string.market_queue_full else R.string.market_1_s_queued, entry.name))
+    }
+
+    /** Lines up removing [id], or takes it back out of the queue when it is already there. */
+    fun toggleQueuedRemoval(id: String, name: String) {
+        val queue = MarketQueueHolder.queue
+        if (queue.forId(id) != null) {
+            MarketQueueHolder.queue = queue.remove(id)
+            say(context.getString(R.string.market_1_s_taken_out, name))
+            return
+        }
+        val after = queue.add(com.mccal.folio.market.MarketQueue.QueuedChange(com.mccal.folio.market.MarketQueue.Op.REMOVE, id, name, ""))
+        MarketQueueHolder.queue = after
+        say(context.getString(if (after === queue) R.string.market_queue_full else R.string.market_removing_1_s_queued, name))
     }
 
     val appContext = context.applicationContext
+
+    /** Takes a whole batch back, from the banner's Undo or the console's. Only a step that couldn't come back is said. */
+    fun undoWholeBatch(done: com.mccal.folio.market.PackageBatch.Outcome.Finished) {
+        batchUndo = null
+        message = null
+        scope.launch {
+            session.undoBatch(done)?.let { say(it) }
+            refresh()
+        }
+    }
 
     // What finished while nobody was looking. Closing the Market during a download used to lose the message and the
     // Undo that went with it; now the store picks them up when it opens.
     LaunchedEffect(MarketWork.finished) {
         MarketWork.taken()?.let { announce(it.name, it.result) }
+    }
+    LaunchedEffect(MarketWork.finishedBatch) {
+        when (val end = MarketWork.takenBatch() ?: return@LaunchedEffect) {
+            is MarketSession.BatchEnd.Done -> {
+                message = context.resources.getQuantityString(R.plurals.market_n_changes_made, end.count, end.count)
+                undo = null; offer = null; batchUndo = end.undo; said++
+            }
+            is MarketSession.BatchEnd.NotDone -> say(end.message)
+        }
+        refresh()
     }
 
     /**
@@ -633,6 +716,7 @@ internal fun MarketScreen(
                             onBack = { openId = null },
                             onGet = { onExternalOrConfirm(open) },
                             onRemove = { remove(open.id, open.name) },
+                            onQueueRemove = { toggleQueuedRemoval(open.id, installed[open.id]?.name ?: open.name) },
                             onTryAgain = { tryAgain(open.id, open.name) },
                             onShare = { share(context, it) },
                             onReport = { report(context, index?.issuesUrl, it) },
@@ -651,8 +735,10 @@ internal fun MarketScreen(
             // it's dismissed or replaced, because dismissing it is what ends the chance to undo. The time is
             // Android's recommended one, which is longer for someone using TalkBack or a longer timeout setting.
             val a11y = remember { context.getSystemService(android.view.accessibility.AccessibilityManager::class.java) }
-            LaunchedEffect(message, undo, said) {
-                if (message != null && undo == null && offer == null) {
+            // A batch log hidden before it finished keeps its banner, with Show, until it is dismissed.
+            val hiddenLog = MarketWork.hiddenLog
+            LaunchedEffect(message, undo, said, hiddenLog) {
+                if (message != null && undo == null && batchUndo == null && offer == null && hiddenLog == null) {
                     val wait = a11y?.getRecommendedTimeoutMillis(
                         MESSAGE_MILLIS, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT,
                     ) ?: MESSAGE_MILLIS
@@ -660,7 +746,19 @@ internal fun MarketScreen(
                     message = null
                 }
             }
-            message?.let { text ->
+            // While a batch runs with its console hidden, what it is doing ("2 of 3: Blur Kit") stands in for the
+            // message, read out politely, with Show to open the console again. While the console is open it says all
+            // of this itself, so the banner stays away rather than announce every step twice.
+            val batchWords = MarketWork.batchWords
+            if (MarketWork.consoleShown && MarketWork.console != null) {
+                // The console is speaking.
+            } else if (batchWords != null) {
+                MarketMessage(
+                    text = batchWords,
+                    action = stringResource(R.string.market_console_show) to { MarketWork.consoleShown = true },
+                    onDismiss = {},
+                )
+            } else message?.let { text ->
                 val undoAction: (() -> Unit)? = undo?.let { result ->
                     {
                         val undone = result
@@ -672,12 +770,24 @@ internal fun MarketScreen(
                         }
                     }
                 }
+                // A log hidden before it finished opens again from here, and carries the batch's Undo itself.
+                val showLog: Pair<String, () -> Unit>? = hiddenLog?.let { stringResource(R.string.market_console_show) to { MarketWork.consoleShown = true } }
+                val batchUndoAction: (() -> Unit)? = batchUndo?.let { done -> { undoWholeBatch(done) } }
                 MarketMessage(
                     text = text,
-                    action = undoAction?.let { stringResource(R.string.undo) to it } ?: offer,
-                    onDismiss = { message = null; offer = null },
+                    action = undoAction?.let { stringResource(R.string.undo) to it }
+                        ?: showLog
+                        ?: batchUndoAction?.let { stringResource(R.string.undo) to it }
+                        ?: offer,
+                    onDismiss = {
+                        // Dismissing a batch's message ends its Undo, and closes a log nobody closed.
+                        if (batchUndo != null) { batchUndo = null; releaseKeptArt() }
+                        message = null; offer = null
+                        if (hiddenLog != null) MarketWork.closeConsole()
+                    },
                 )
             }
+            MarketQueueBar(if (MarketWork.busy || reviewing) 0 else MarketQueueHolder.queue.size, onReview = { reviewing = true })
             if (tabs == TabPlacement.BOTTOM) MarketTabs(tab, selectTab)
         }
         if (tabs == TabPlacement.RAIL) MarketRail(tab, selectTab)
@@ -825,16 +935,91 @@ internal fun MarketScreen(
                             .clickable(enabled = false) {},
                     ) {
                         val sheetHost = hostFor(entry.entry.manifest)
+                        // What it needs, from sources the person has. Only planned when something is missing: most packages need nothing.
+                        val sheetChecks = remember(entry, installed) { entry.entry.manifest?.let { session.compatibility(it) }.orEmpty() }
+                        val needsMore = sheetChecks.any { it is com.mccal.folio.market.CompatCheck.Needs && it.missing.isNotEmpty() }
+                        // Planned again when a source refresh changes the listings, so the sheet never shows an older plan than Get runs.
+                        val sheetPlan = remember(entry, installed, needsMore, entries) { if (needsMore) session.plan(listOf(entry)) else null }
+                        val nameOf = remember(entries, installed) { { id: String -> entries.firstOrNull { it.id == id }?.name ?: installed[id]?.name ?: id } }
                         MarketInstallSheet(
                             entry = entry.entry,
                             builtIn = entry.source.kind == Source.Kind.BUILT_IN,
-                            onGet = { apply(entry) },
+                            onGet = { apply(entry, sheetPlan) },
                             onCancel = { confirming = null },
                             host = sheetHost,
                             onGetHost = { confirming = null; sheetHost?.let { getHost(it.id, it.name) } },
-                            checks = entry.entry.manifest?.let { session.compatibility(it) }.orEmpty(),
+                            // The Needs line goes quiet when the plan fills it; "Also installs" says what with.
+                            checks = if (sheetPlan is com.mccal.folio.market.DependencyPlan.Ready) entry.entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else sheetChecks,
+                            alsoInstalls = (sheetPlan as? com.mccal.folio.market.DependencyPlan.Ready)?.alsoInstalls.orEmpty(),
+                            blocked = planProblems(sheetPlan, nameOf),
+                            onQueue = { enqueue(entry) },
                         )
                     }
+                }
+            }
+        }
+        if (reviewing) {
+            val queue = MarketQueueHolder.queue
+            // Taking the last change out closes Review: there is nothing left to confirm.
+            LaunchedEffect(queue.isEmpty()) { if (queue.isEmpty()) reviewing = false }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable { reviewing = false }) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(FolioColors.SecondaryBackground)
+                        .clickable(enabled = false) {},
+                ) {
+                    val byKey = remember(entries) { entries.associateBy { it.listingKey } }
+                    val nameOf = remember(entries, installed) { { id: String -> entries.firstOrNull { it.id == id }?.name ?: installed[id]?.name ?: id } }
+                    val reviewPlan = remember(queue, entries, installed) { session.planQueue(queue, byKey, installed.keys) }
+                    MarketReviewSheet(
+                        queue = queue,
+                        plan = reviewPlan,
+                        problems = planProblems(reviewPlan, nameOf),
+                        installed = installed,
+                        versionOf = { key -> byKey[key]?.entry?.version?.toString() },
+                        onTakeOut = { id -> MarketQueueHolder.queue = MarketQueueHolder.queue.remove(id) },
+                        onClear = { MarketQueueHolder.queue = MarketQueueHolder.queue.clear(); reviewing = false },
+                        onConfirm = { ready ->
+                            reviewing = false
+                            runPlan(ready, ready.steps.lastOrNull()?.id ?: ready.removing.firstOrNull()?.id ?: "queue", confirmed = queue)
+                        },
+                    )
+                }
+            }
+        }
+        val console = MarketWork.console
+        if (MarketWork.consoleShown && console != null) {
+            // Back and the scrim hide it; neither stops the batch, which goes on as an install does.
+            BackHandler { MarketWork.consoleShown = false }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable { MarketWork.consoleShown = false }) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(FolioColors.SecondaryBackground)
+                        .clickable(enabled = false) {},
+                ) {
+                    MarketConsoleSheet(
+                        console = console,
+                        canUndo = batchUndo != null,
+                        backToReview = !MarketQueueHolder.queue.isEmpty(),
+                        onHide = { MarketWork.consoleShown = false },
+                        onDone = { MarketWork.closeConsole() },
+                        onCopy = {
+                            // Android 13 and later confirm a copy themselves; before that, a short toast does.
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("Folio Market log", console.text())) // english-only
+                            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                                android.widget.Toast.makeText(context, R.string.market_console_log_copied, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onUndo = {
+                            batchUndo?.let { undoWholeBatch(it) }
+                            MarketWork.closeConsole()
+                        },
+                        onBackToReview = {
+                            MarketWork.closeConsole()
+                            reviewing = true
+                        },
+                    )
                 }
             }
         }
@@ -1293,7 +1478,7 @@ private fun MarketRow(
     // Whether it can be had here, before the person taps. A package already on the phone has been through that, unless
     // this row offers a newer version of it: that version can need more than the one installed did.
     val checks = remember(entry, installed, installedAll, update, MarketWork.busyId) {
-        if (installed == null || update) entry.entry.manifest?.let { session.compatibility(it) }.orEmpty() else emptyList()
+        if (installed == null || update) entry.entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else emptyList()
     }
     val compat = remember(checks) { compatLines(checks) }
     // The same verdict the installer refuses on, and the install sheet and package page read.
@@ -1369,6 +1554,8 @@ private fun MarketRow(
             // The line under its name says why; there is nothing to install until that changes. What is already on the
             // phone can still be removed.
             verdict.stopsGet -> if (installed != null) MarketActionButton(R.string.remove, name, onRemove)
+            // Waiting in the queue: said in words, so it isn't Get or Remove a second time.
+            !external && MarketQueueHolder.queue.forId(entry.id) != null -> QueuedLabel(MarketQueueHolder.queue.forId(entry.id)!!.op)
             update || appUpdate != null -> MarketActionButton(R.string.update, name, onGet)
             // An app of its own is Get until Android has it, then Open, and Update when its source lists a newer one.
             external ->
@@ -1502,6 +1689,21 @@ private fun MarketActionButton(@androidx.annotation.StringRes label: Int, name: 
     )
 }
 
+/** In place of Get, Update or Remove while that change waits in the queue. Words, not a button: Review is where it changes. */
+@Composable
+private fun QueuedLabel(op: com.mccal.folio.market.MarketQueue.Op) {
+    Text(
+        stringResource(when (op) {
+            com.mccal.folio.market.MarketQueue.Op.INSTALL -> R.string.market_queued
+            com.mccal.folio.market.MarketQueue.Op.UPDATE -> R.string.market_update_queued
+            com.mccal.folio.market.MarketQueue.Op.REMOVE -> R.string.market_removal_queued
+        }),
+        color = LocalAccent.current.ink, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold,
+        // The same 48 dp as the button it stands in for, so the page under it doesn't jump when a change is queued.
+        modifier = Modifier.heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(horizontal = FolioSpace.COMFY.dp).testTag("market-queued"),
+    )
+}
+
 /** Puts back a package Safe Mode turned off. A word under what it's about, with its name for TalkBack as Remove has. */
 @Composable
 private fun TryAgainButton(name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -1536,6 +1738,8 @@ private fun MarketPackagePage(
     onBack: () -> Unit,
     onGet: () -> Unit,
     onRemove: () -> Unit,
+    /** Lines up removing it, or takes that back out of the queue. */
+    onQueueRemove: () -> Unit = {},
     onTryAgain: () -> Unit,
     onShare: (IndexPackage) -> Unit,
     onReport: (IndexPackage) -> Unit,
@@ -1565,7 +1769,7 @@ private fun MarketPackagePage(
     // A newer listing of what is installed offers Update, and has to be checked like anything else being got.
     val updateAvailable = installed != null && entry.version > installed.version
     val checks = remember(entry, installed, installedAll, updateAvailable, MarketWork.busyId) {
-        if (installed == null || updateAvailable) entry.manifest?.let { session.compatibility(it) }.orEmpty() else emptyList()
+        if (installed == null || updateAvailable) entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else emptyList()
     }
     val compat = remember(checks) { compatLines(checks) }
     // The same verdict the installer refuses on, and the install sheet and package row read.
@@ -1593,6 +1797,7 @@ private fun MarketPackagePage(
             // A listing this Folio could not read has no page of its own to install from: it says so, as its row does.
             entry.needs.isNotEmpty() && installed == null ->
                 Text(stringResource(R.string.needs_a_newer_folio), color = Color.White.copy(alpha = .55f), fontSize = FolioType.SUBHEAD.sp)
+            !external && MarketQueueHolder.queue.forId(entry.id) != null -> QueuedLabel(MarketQueueHolder.queue.forId(entry.id)!!.op)
             updateAvailable && entry.needs.isEmpty() && !verdict.stopsGet && revoked == null && incompatible == null ->
                 MarketActionButton(R.string.update, name, onGet)
             installed != null -> MarketActionButton(R.string.remove, name, onRemove)
@@ -1668,6 +1873,20 @@ private fun MarketPackagePage(
                     else -> stringResource(R.string.version_1, entry.version.text)
                 },
                 color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+            )
+        }
+        // Remove can wait for the queue too, to go with other changes under one Confirm and one Undo.
+        val queuedHere = MarketQueueHolder.queue.forId(entry.id)
+        if (installed != null && !external && (queuedHere == null || queuedHere.op == com.mccal.folio.market.MarketQueue.Op.REMOVE)) {
+            val queueWord = stringResource(if (queuedHere == null) R.string.add_removal_to_queue else R.string.take_out_of_queue)
+            Text(
+                queueWord,
+                color = LocalAccent.current.ink, fontSize = FolioType.SUBHEAD.sp,
+                modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onQueueRemove)
+                    .heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(horizontal = FolioSpace.COMFY.dp)
+                    .semantics { contentDescription = "$queueWord, $name" }
+                    .testTag("package-queue-remove"),
             )
         }
         MarketStats(
@@ -1883,6 +2102,8 @@ private fun MarketMessage(text: String, action: Pair<String, () -> Unit>?, onDis
         Modifier.fillMaxWidth().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp)
             .clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(FolioColors.SheetSurface)
             .clickable(onClickLabel = stringResource(R.string.dismiss), onClick = onDismiss)
+            // Said politely when it changes (A11Y-7): a finished install, a queued change, how far a batch has got.
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
             .padding(horizontal = FolioSpace.COMFY.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

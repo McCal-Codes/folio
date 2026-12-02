@@ -118,7 +118,7 @@ private fun linearize(channel: Float): Float {
     val c = channel / 255f
     return if (c <= .03928f) c / 12.92f else ((c + .055f) / 1.055f).toDouble().pow(2.4).toFloat()
 }
-private fun luminance(r: Float, g: Float, b: Float) = .2126f * linearize(r) + .7152f * linearize(g) + .0722f * linearize(b)
+internal fun luminance(r: Float, g: Float, b: Float) = .2126f * linearize(r) + .7152f * linearize(g) + .0722f * linearize(b)
 private fun luminance(argb: Int) = luminance((argb shr 16 and 0xFF).toFloat(), (argb shr 8 and 0xFF).toFloat(), (argb and 0xFF).toFloat())
 internal fun contrastRatio(a: Float, b: Float) = (max(a, b) + .05f) / (min(a, b) + .05f)
 

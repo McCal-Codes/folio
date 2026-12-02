@@ -333,6 +333,8 @@ data class LauncherState(
     val appIconStyles: Map<String, AppIconOverride> = emptyMap(),
     /** Swipe up, swipe down and double tap actions chosen for single apps; an app not here keeps today's behavior. */
     val iconActions: Map<String, IconActions> = emptyMap(),
+    /** The App Library as the person arranged it ([FeatureGate.LIBRARY_REVAMP]); the default is today's library. */
+    val libraryOrganization: LibraryOrganization = LibraryOrganization(),
     /** Per-page looks by real Home page number (pages without an entry use Home's settings). */
     val pageStyles: Map<Int, PageStyle> = emptyMap(),
     val islandEverywhere: Boolean = false,
@@ -471,10 +473,13 @@ fun effectiveHomeRows(setting: Int, fitCompact: Int, fitExpanded: Int, fitUprigh
         .coerceIn(BASE_APP_ROWS, MAX_APP_ROWS)
 
 /**
- * The newest saved-state schema this build reads. 11: Hide in Landscape on the unfolded screen; 10: icon actions; 9: 36-cell Home pages (More rows); 6–8 had 24.
+ * The newest saved-state schema this build reads. 12: an arranged App Library; 11: Hide in Landscape on the unfolded screen; 10: icon actions; 9: 36-cell Home pages (More rows); 6–8 had 24.
  * A save is written with [stateSchemaFor], not always with this number.
  */
-const val STATE_SCHEMA = 11
+const val STATE_SCHEMA = 12
+
+/** Where [LauncherState.libraryOrganization] is saved, in `launcher/state` and in Layout Backup; only when it is not the default. */
+internal const val LIBRARY_ORGANIZATION_KEY = "libraryOrganization"
 
 /**
  * The schema a save is written with: the lowest one that holds everything in it. A phone that uses nothing from schema 10
@@ -483,6 +488,7 @@ const val STATE_SCHEMA = 11
  * them without a word when the newer Folio comes back.
  */
 internal fun stateSchemaFor(s: LauncherState) = when {
+    !s.libraryOrganization.isDefault -> 12
     s.islandHideLandscapeInner -> 11
     s.iconActions.isNotEmpty() -> 10
     else -> 9
@@ -493,6 +499,9 @@ internal fun v9BackupNeeded(sourceSchema: Int, writtenSchema: Int, hasBackup: Bo
 
 /** Same for the first save that writes schema 11 over a schema 10 file. */
 internal fun v10BackupNeeded(sourceSchema: Int, writtenSchema: Int, hasBackup: Boolean) = sourceSchema < 11 && writtenSchema >= 11 && !hasBackup
+
+/** Same for the first save that writes schema 12 (an arranged App Library) over a schema 11 file. */
+internal fun v11BackupNeeded(sourceSchema: Int, writtenSchema: Int, hasBackup: Boolean) = sourceSchema < 12 && writtenSchema >= 12 && !hasBackup
 
 /**
  * The schema that brought More rows. A save older than this was arranged in four rows, and keeps them; anything
@@ -1078,8 +1087,11 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     /**
      * [before] is the Home the user had when they chose to restore. It differs from the current state when the Market
      * has already taken this phone's packages off, and it is what Layout History and Undo should give back.
+     *
+     * [settings] is a backup's setup section ([SetupSection.state]): its settings go on in the same change as the
+     * layout, so their Smart Stacks and Big Clock looks follow the widgets' new slot numbers. Null leaves settings alone.
      */
-    fun applyImportedLayout(preview: LayoutImportPreview, before: LauncherState? = null): Boolean {
+    fun applyImportedLayout(preview: LayoutImportPreview, before: LauncherState? = null, settings: JSONObject? = null): Boolean {
         // Over a damaged layout this is the way back (the notice's Restore): the basic Home shown in its place is
         // nothing to undo to or keep in Layout History.
         val recovering = statePayloadInvalid
@@ -1087,10 +1099,11 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         if (recovering && !appsListed) return false
         val old = mutable.value
         val kept = before ?: old
-        if (!recovering && old.layout == preview.layout && old.compact == preview.compact && old.expanded == preview.expanded &&
+        if (settings == null && !recovering && old.layout == preview.layout && old.compact == preview.compact && old.expanded == preview.expanded &&
             old.portrait == preview.portrait && old.labels == preview.labels && old.googleSearch == preview.googleSearch && old.verticalStatus == preview.verticalStatus &&
             old.appNames + preview.appNames == old.appNames && old.appIconStyles + preview.appIconStyles == old.appIconStyles &&
-            old.iconActions + preview.iconActions == old.iconActions) return false
+            old.iconActions + preview.iconActions == old.iconActions &&
+            (preview.libraryOrganization == null || preview.libraryOrganization == old.libraryOrganization)) return false
         if (recovering) leaveDamagedLayout(restoring = true)
         else if (old.layoutHistory && !old.loading) LayoutHistory.add(getApplication(), "Before restoring a backup", kept.layout)
         // The backup's widgets get slot numbers nothing here uses, so a stack or clock look kept for Undo stays on its own widget.
@@ -1103,7 +1116,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         undoImportSettings = UndoImportSettings(kept.compact, kept.expanded, kept.labels, kept.googleSearch, kept.verticalStatus, kept.portrait).takeUnless { recovering }
         // A restored name replaces the one on this phone; names this backup says nothing about are left alone.
         val names = old.appNames + preview.appNames
-        mutable.value = old.copy(appNames = names, appIconStyles = old.appIconStyles + preview.appIconStyles, iconActions = old.iconActions + preview.iconActions, apps = old.apps.withAppNames(names),
+        val next = old.copy(appNames = names, appIconStyles = old.appIconStyles + preview.appIconStyles, iconActions = old.iconActions + preview.iconActions,
+            libraryOrganization = preview.libraryOrganization ?: old.libraryOrganization, apps = old.apps.withAppNames(names),
             homeSlots = restored.slots, leadingSlots = restored.leadingSlots, dock = trimmedDock(restored.dock),
             // The hidden pages were numbers in the old layout; in a restored one they would hide other pages, so every page shows.
             hiddenPages = emptySet(),
@@ -1120,9 +1134,54 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             labels = preview.labels, googleSearch = preview.googleSearch, verticalStatus = preview.verticalStatus,
             // The backup brings its own presets and Side Bar, so what Full-Width Home remembered no longer applies.
             fullWidthRestore = emptyMap(), error = old.error.takeUnless { recovering },
-            editRevision = old.editRevision + 1, canUndoEdit = !recovering)
+            // A full restore changed settings, theme and wallpaper too, which Home's own Undo can't put back: its Undo is
+            // the one on the restore's message ([undoRestore]), and Layout History keeps the Home from before.
+            editRevision = old.editRevision + 1, canUndoEdit = !recovering && settings == null)
+        // Checked before anything here changed (decodeSetup), so this only fails on a file damaged in a way no check
+        // foresaw; then nothing changes at all, as for any other unreadable backup.
+        val final = settings?.let { withRestoredSettings(next, it, newSlots) } ?: next
+        // A backup's settings can change what Home's layout is compared by (the page count), so Undo is told the layout
+        // Home really shows now; otherwise it would see a different Home and quietly leave the layout restored.
+        if (!recovering && final.layout != restored) {
+            undoLayout = kept.layout to final.layout
+            setAsideStacks = setAsideStacks?.let { final.layout to it.second }
+        }
+        mutable.value = final
         persist()
+        // Restored Focus schedules need their alarms now, not at the next start.
+        if (settings != null) FocusScheduler.schedule(getApplication(), final.focusModes)
         return true
+    }
+
+    /** A restore's settings still waiting behind a theme; Undo cancels it, so they don't go back on after it. */
+    private var settling: kotlinx.coroutines.Job? = null
+
+    /**
+     * Puts a restore's [settings] (a setup section's state) back over what its Market packages changed as they went
+     * back on. Queued behind any theme a package is still applying, since themes go through the same lock in order.
+     */
+    fun settleRestoredSettings(settings: JSONObject) {
+        settling = viewModelScope.launch { themeLock.withLock {
+            updateSettings(soon = false) { withRestoredSettingsKeepingSlots(it, settings) }
+            FocusScheduler.schedule(getApplication(), mutable.value.focusModes)
+        } }
+    }
+
+    /**
+     * Puts back what a full restore replaced: the layout through Undo (so widgets keep their bindings), then every setting
+     * [before] had. Used by the restore's Undo, and to put things back when a later step of a restore fails. Returns
+     * whether the layout went back too; it can't once Home has changed since the restore (an app installed).
+     */
+    fun undoRestore(before: LauncherState): Boolean {
+        if (statePayloadInvalid) return false
+        settling?.cancel()
+        settling = null
+        val layoutBack = undoEdit(offered = false)
+        // Redo would bring back the restored layout alone, without the settings that came with it.
+        if (layoutBack) redoPair = null
+        updateSettings(soon = false) { withSettingsOf(it, before) }
+        FocusScheduler.schedule(getApplication(), mutable.value.focusModes)
+        return layoutBack
     }
 
     fun moveWidget(from: Int, to: Int): Boolean {
@@ -1458,10 +1517,13 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         return true
     }
 
-    fun undoEdit(): Boolean {
+    fun undoEdit(): Boolean = undoEdit(offered = true)
+
+    /** [offered]: only while Home offers Undo. A full restore's Undo ([undoRestore]) isn't offered on Home, but still undoes. */
+    private fun undoEdit(offered: Boolean): Boolean {
         val (before, after) = undoLayout ?: return false
         val old = mutable.value
-        if (!old.canUndoEdit || old.layout != after) return false
+        if ((offered && !old.canUndoEdit) || old.layout != after) return false
         val installed = (old.apps.map { it.id } + before.folders.map { it.id }).toSet()
         val settings = undoImportSettings
         val side = pageSideUndo?.takeIf { it.third == after }?.first
@@ -1509,6 +1571,24 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val left = s.homePages - 1
         undoLayout = null; mutable.update { it.copy(minPages = maxOf(1, left), hiddenPages = it.hiddenPages.filter { p -> p < left }.toSet(),
             pageStyles = it.pageStyles.filterKeys { p -> p < left }, canUndoEdit = false) }; persist(); return true }
+
+    /**
+     * Drops the Home pages with nothing on them, as editing ends (iOS does the same); later pages move down and everything holding a
+     * page number follows its page. Returns what was done, so the screen can keep the page it was on, or null when nothing changed.
+     * Like [addPage] it ends Undo: Undo puts back cells, not the page count and page side, so it could not put this back whole.
+     */
+    internal fun dropEmptyPages(): PagePrune? {
+        if (statePayloadInvalid) return null
+        val old = mutable.value
+        if (FocusPages.lockingFocus(old) != null) return null
+        val prune = HomePages.pruneEmptyPages(old.layout, PageSide(old.pageStyles, old.hiddenPages, old.focusModes)) ?: return null
+        undoLayout = null; redoPair = null; undoImportSettings = null; pageSideUndo = null; lastMoveOrder = null
+        mutable.value = old.copy(homeSlots = prune.layout.slots, widgetPlacements = prune.layout.widgetPlacements,
+            minPages = prune.layout.minPages, pageStyles = prune.side.pageStyles, hiddenPages = prune.side.hiddenPages,
+            focusModes = prune.side.focusModes, editRevision = old.editRevision + 1, canUndoEdit = false)
+        persist()
+        return prune
+    }
 
     /**
      * Moves Home page [from] to place [to] (the Page overview's drag, or a TalkBack move). Every holder of a page number follows the
@@ -1653,6 +1733,18 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     fun setFolioPanels(value: Boolean) = updateSettings(soon = false) { it.copy(folioPanels = value) }
     fun setIsland(value: Boolean) = updateSettings(soon = false) { it.copy(island = value) }
     fun setHidden(id: String, hidden: Boolean) = updateSettings(soon = false) { it.copy(hiddenApps = if (hidden) it.hiddenApps + id else it.hiddenApps - id) }
+    /** App Library arrangement ([LibraryOrganizer]): an app's category (null or [builtIn] puts Folio's own back), a category's name, hidden flag and place, the sort, and Reset. */
+    internal fun setLibraryCategory(packageName: String, category: LibraryCategory?, builtIn: LibraryCategory?) =
+        updateLibrary { LibraryOrganizer.withCategory(it, packageName, category, builtIn) }
+    internal fun renameLibraryCategory(category: LibraryCategory, name: String?) = updateLibrary { LibraryOrganizer.withName(it, category, name) }
+    internal fun setLibraryCategoryHidden(category: LibraryCategory, hidden: Boolean) = updateLibrary { LibraryOrganizer.withHidden(it, category, hidden) }
+    internal fun setLibraryCategoryOrder(ordered: List<LibraryCategory>) = updateLibrary { LibraryOrganizer.withOrder(it, ordered) }
+    internal fun setLibrarySort(sort: LibrarySort) = updateLibrary { it.copy(sort = sort) }
+    internal fun resetLibraryOrganization() = updateLibrary { LibraryOrganizer.reset(it) }
+    internal fun moveLibraryCategory(category: LibraryCategory, by: Int) = updateLibrary { LibraryOrganizer.moved(it, category, by) }
+    internal fun setLibraryHiddenTile(on: Boolean) = updateLibrary { it.copy(hiddenTile = on) }
+    private fun updateLibrary(change: (LibraryOrganization) -> LibraryOrganization) =
+        updateSettings(soon = false) { it.copy(libraryOrganization = change(it.libraryOrganization)) }
     /** Renames one app everywhere it appears; a blank name puts the name Android reports back. */
     fun setAppIconStyle(id: String, override: AppIconOverride) {
         // A picture that is no longer chosen (Reset Icon, Remove Picture) is deleted, so nothing stale is kept.
@@ -1815,90 +1907,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
 
     private fun writeState() {
         val s = mutable.value
-        fun preset(p: LayoutPreset) = JSONObject().put("iconSize", p.iconSize).put("rowGap", p.rowGap)
-            .put("dockWidth", p.dockWidth).put("dockPosition", p.dockPosition).put("dockAlignToGrid", p.dockAlignToGrid)
-            .put("dockPlacement", p.dockPlacement.name).put("statusAlignToGrid", p.statusAlignToGrid).put("statusPosition", p.statusPosition)
-            .put("columnGap", p.columnGap).put("dockSpacing", p.dockSpacing).put("widgetScale", p.widgetScale).put("pageTop", p.pageTop).put("dockSize", p.dockSize).put("dockCentered", p.dockCentered).put("dockCompact", p.dockCompact)
-        val widgets = JSONArray().also { array -> s.widgetPlacements.forEach { w -> array.put(JSONObject()
-            .put("slot", w.slot).put("id", w.id).put("page", w.page).put("column", w.column).put("row", w.row)
-            .put("spanX", w.spanX).put("spanY", w.spanY)
-            .apply { if (w.offsetX != 0f) put("offsetX", w.offsetX.toDouble()); if (w.offsetY != 0f) put("offsetY", w.offsetY.toDouble()) }) } }
-        val folders = JSONArray().also { array -> s.folders.forEach { folder -> array.put(JSONObject()
-            .put("id", folder.id).put("title", folder.title).put("apps", JSONArray(folder.appIds))) } }
-        val restores = JSONArray().also { array -> s.widgetRestores.forEach { restore -> array.put(JSONObject()
-            .put("slot", restore.slot).put("provider", restore.providerComponent).put("userSerial", restore.userSerial)
-            .put("title", restore.title).put("profileLabel", restore.profileLabel).put("work", restore.isWork)
-            .put("sourceScope", restore.sourceScope)) } }
-        val data = JSONObject().put("schema", stateSchemaFor(s)).put("pinned", JSONArray(s.order)).put("homeSlots", JSONArray(s.homeSlots))
-            .put("leadingSlots", JSONArray(s.leadingSlots)).put("dock", JSONArray(s.dock.take(STANDARD_DOCK_SLOTS)))
-            .put("widgets", widgets).put("labels", s.labels)
-            .put("folders", folders)
-            .put("restores", restores)
-            .put("googleSearch", s.googleSearch)
-            .put("verticalStatus", s.verticalStatus)
-            .also { o -> if (s.fullWidthRestore.isNotEmpty()) o.put("fullWidthRestore", JSONObject(s.fullWidthRestore)) }
-            .put(SettingKeys.LEFT_HANDED, s.leftHanded)
-            .put("hiddenApps", JSONArray(s.hiddenApps.toList()))
-            .put("island", s.island)
-            .put("folioPanels", s.folioPanels)
-            .put("minPages", s.minPages)
-            // Only when a page is hidden, so a save from before the Page overview keeps its shape (and an older Folio simply shows every page).
-            .also { o -> if (s.hiddenPages.isNotEmpty()) o.put("hiddenPages", JSONArray(s.hiddenPages.sorted())) }
-            .put("statusStyle", s.statusStyle.toJson())
-            .put("foldEffect", s.foldEffect).put("foldSnapshot", s.foldSnapshot).put("foldIntensity", s.foldIntensity.toDouble()).put("duet", s.duet.toJson()).put("stayAwakeOnFold", s.stayAwakeOnFold)
-            .put("panelBlur", s.panelBlur.toDouble()).put("notificationClock", s.notificationClock).put("groupNotifications", s.groupNotifications).put("notificationSections", s.notificationSections)
-            .put("searchCustomUrl", s.searchCustomUrl).put("standBy", s.standBy).put("standByCharging", s.standByCharging).put("standByTent", s.standByTent).put("standBy2", s.standBy2).put("spotlightHidden", JSONArray(s.spotlightHidden.toList())).put("searchEngine", s.searchEngine)
-            .put(SettingKeys.ISLAND_EVENTS_OFF, JSONArray(s.islandEventsOff.toList())).put("libraryCategories", s.libraryCategories).put("libraryWork", s.libraryWork).put("iconStyle", s.iconStyle.name).put("iconTint", s.iconTint)
-            .put("iconShape", s.iconShape.name).put("iconPack", s.iconPack ?: JSONObject.NULL).put("badgeStyle", s.badgeStyle.name).put("badgeColor", s.badgeColor.name).put("badgeLook", s.badgeLook.name).put("badgeSize", s.badgeSize.name).put("badgesWhenOpened", s.badgesWhenOpened)
-            .put("badgesSeen", JSONObject().apply { s.badgesSeen.forEach { (pkg, count) -> put(pkg, count) } }).put("searchPill", s.searchPill).put("homeStrip", s.homeStrip.key).put("swipeDownHome", s.swipeDownHome).put("messagesApp", s.messagesApp ?: JSONObject.NULL).put(SettingKeys.MESSAGES_AVOID_DOUBLE, s.messagesAvoidDouble)
-            .put(SettingKeys.ISLAND_ALERTS, s.islandAlerts).put(SettingKeys.ISLAND_ALERT_APPS_OFF, JSONArray(s.islandAlertAppsOff.toList())).put("ccControls", JSONArray(s.ccControls)).also { j -> s.ccLayout?.let { j.put("ccLayout", ccLayoutToJson(it)) } }
-            .put("ccSize", s.ccSize.name).put("ccCentered", s.ccCentered).put("ccLeft", s.ccLeft).put("ccLook", s.ccLook.name).also { s.ccOptions.writeTo(it) }.put("ncLayout", s.ncLayout.name)
-            // The old switch is kept, so a backup restored in an earlier Folio still opens the same way.
-            .put("ncSplit", s.ncLayout == NcLayout.FULL_SCREEN).put("shadeOverApps", s.shadeOverApps).put("shadePull", s.shadePull).put("shadePullTab", s.shadePullTab).put("pullTarget", s.pullTarget.name)
-            .put("widgetStacks", JSONObject().apply { s.widgetStacks.forEach { (slot, ids) -> put(slot.toString(), JSONArray(ids)) } })
-            .put("stackRotate", s.stackRotate).put("railActivitiesUnderStatus", s.railActivities).put("addNewAppsToHome", s.addNewAppsToHome)
-            .put("layoutHistory", s.layoutHistory).put("dockRecentDots", s.dockRecentDots)
-            .put("installedTweaks", JSONArray(s.installedTweaks.toList()))
-            .put("folderColumns", s.folderColumns).put("folderBackground", s.folderBackground.name)
-            .put("labelSize", s.labelSize.name).put("motionSpeed", s.motionSpeed.name).put("holdDelay", s.holdDelay.name).put("pageEffect", s.pageEffect.name)
-            .put("lastPageEffect", s.lastPageEffect.name)
-            .put("packagedEffects", JSONArray().apply { s.packagedEffects.forEach { put(it.toJson()) } })
-            .put("packagedEffectId", s.packagedEffectId ?: JSONObject.NULL)
-            .put("widgetGlass", s.widgetGlass.toDouble()).put("glassOutline", s.glassOutline.toDouble())
-            .put("focusModes", focusModesToJson(s.focusModes))
-            .put("activeFocus", s.activeFocus ?: "").put("leftPage", s.leftPage).put("todayUnfolded", s.todayUnfolded).put("unfoldedSeamlessGap", s.unfoldedSeamlessGap).put("todaySuggestions", s.todaySuggestions).put("systemWallpaper", s.systemWallpaper).put("homeInk", s.homeInk).put("tintedGlass", s.tintedGlass).put("glassTint", s.glassTint.toDouble()).put("reduceTransparency", s.reduceTransparency)
-            .put("roundedCorners", s.roundedCorners).put("cornerRadius", s.cornerRadius.toDouble())
-            .put("dimWallpaperDark", s.dimWallpaperDark).put("homeScrim", s.homeScrim).put("iconTintFromWallpaper", s.iconTintFromWallpaper)
-            .put("tintNotifications", s.tintNotifications).put("tintMedia", s.tintMedia).put("dockMagnify", s.dockMagnify).put("appPanels", s.appPanels).put("haptics", s.haptics).put("lockCover", s.lockCover)
-            .put("featureScopes", JSONObject().apply { s.featureScopes.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } })
-            .put("tweakOptions", JSONObject().apply { s.tweakOptions.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } }).put("notificationAppRow", s.notificationAppRow)
-            .put("pageScrub", s.pageScrub).put("reduceMotion", s.reduceMotion).put("wallpaperMotion", s.wallpaperMotion).put("liveIcons", s.liveIcons).put("liveIconLook", s.liveIconLook)
-            .put("triggerActions", JSONObject().apply { s.triggerActions.forEach { (k, v) -> put(k, v) } })
-            .put("todayWidgets", JSONArray().apply { s.todayWidgets.forEach { put(JSONObject().put("id", it.id).put("size", it.size.name)) } })
-            .put("folderColors", JSONObject().apply { s.folderColors.forEach { (id, c) -> put(id, c) } })
-            .put("folderSizes", JSONObject().apply { s.folderSizes.forEach { (id, sz) -> put(id, JSONObject().put("w", sz.width.toDouble()).put("h", sz.height.toDouble())) } })
-            .put("bigClockStyles", JSONObject().apply { s.bigClockStyles.forEach { (slot, st) ->
-                put(slot.toString(), JSONObject().put("mode", st.mode).put("customIndex", st.customIndex).put("weight", st.weight)
-                    .put("size", st.size.toDouble()).put("face", st.face).put("shadow", st.shadow).put("date", st.date)
-                    .put("showNext", st.showNext).put("align", st.align)
-                    .put("stacked", st.stacked).put("hours", st.hours).put("ampm", st.ampm)) } })
-            .put("iconStacks", JSONObject().apply { s.iconStacks.forEach { (id, apps) -> put(id, JSONArray(apps)) } })
-            .put("appNames", JSONObject().apply { s.appNames.forEach { (id, name) -> put(id, name) } })
-            .put("appIconStyles", appIconStylesToJson(s.appIconStyles))
-            // Only when there are some, so a save from before this existed keeps its shape.
-            .also { o -> if (s.iconActions.isNotEmpty()) o.put("iconActions", iconActionsToJson(s.iconActions)) }
-            .put("pageStyles", JSONObject().apply { s.pageStyles.forEach { (page, style) -> put(page.toString(), JSONObject().put("scale", style.iconScale.toDouble())
-                .apply { style.labels?.let { put("labels", it) } }) } })
-            .put(SettingKeys.DOCK_EVERYWHERE, s.dockEverywhere).put(SettingKeys.ISLAND_EVERYWHERE, s.islandEverywhere)
-            .put(SettingKeys.ISLAND_HIDE_FULL_SCREEN, s.islandHideFullScreen).put(SettingKeys.ISLAND_HIDE_LANDSCAPE, s.islandHideLandscape)
-            .also { o -> if (s.islandHideLandscapeInner) o.put(SettingKeys.ISLAND_HIDE_LANDSCAPE_INNER, true) }
-            .put(SettingKeys.BUTTON_BAR, s.buttonBar).put(SettingKeys.BUTTON_BAR_HEIGHT, s.buttonBarHeight.toDouble())
-            .put(SettingKeys.BUTTON_BAR_WIDTH, s.buttonBarWidth.toDouble()).put(SettingKeys.BUTTON_BAR_ANDROID_ORDER, s.buttonBarAndroidOrder)
-            .put(SettingKeys.BUTTON_BAR_LIGHT, s.buttonBarLight).put(SettingKeys.BUTTON_BAR_FADE, s.buttonBarFade)
-            .put("compact", preset(s.compact)).put("expanded", preset(s.expanded))
-            .also { o -> s.portrait?.let { o.put("portrait", preset(it)) } }
-            .put("homeRows", s.homeRows).put("homeFitCompact", s.homeFitCompact).put("homeFitExpanded", s.homeFitExpanded).put("homeFitUpright", s.homeFitUpright)
-            .also { o -> s.simple?.let { o.put("simple", it.toJson()) } }
+        val data = encodeLauncherState(s)
         val editor = prefs.edit()
         if (legacyRaw != null && sourceSchema == 2 && !prefs.contains("state_v2_backup"))
             editor.putString("state_v2_backup", legacyRaw)
@@ -1919,6 +1928,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             editor.putString("state_v9_backup", legacyRaw)
         if (legacyRaw != null && v10BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v10_backup")))
             editor.putString("state_v10_backup", legacyRaw)
+        if (legacyRaw != null && v11BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v11_backup")))
+            editor.putString("state_v11_backup", legacyRaw)
         dockMirrorJson(s.dock).let { if (it != null) editor.putString(DOCK_MIRROR_KEY, it) else editor.remove(DOCK_MIRROR_KEY) }
         editor.putString("state", data.toString()).putBoolean("initialized", true)
             // Kept beside the state so a restore or theme import that changes it chooses the right window next time.
@@ -1956,6 +1967,98 @@ private fun launcherIcon(drawable: Drawable): Bitmap {
     drawable.background?.draw(canvas)
     drawable.foreground?.draw(canvas)
     return bitmap
+}
+
+/**
+ * Folio's saved state as the JSON `launcher/state` holds, with nothing written yet. Pure, so a backup can carry the same
+ * settings Home saves, and a test can tell when a new key appears that no backup rule has been written for ([SetupBackup]).
+ */
+internal fun encodeLauncherState(s: LauncherState): JSONObject {
+    fun preset(p: LayoutPreset) = JSONObject().put("iconSize", p.iconSize).put("rowGap", p.rowGap)
+        .put("dockWidth", p.dockWidth).put("dockPosition", p.dockPosition).put("dockAlignToGrid", p.dockAlignToGrid)
+        .put("dockPlacement", p.dockPlacement.name).put("statusAlignToGrid", p.statusAlignToGrid).put("statusPosition", p.statusPosition)
+        .put("columnGap", p.columnGap).put("dockSpacing", p.dockSpacing).put("widgetScale", p.widgetScale).put("pageTop", p.pageTop).put("dockSize", p.dockSize).put("dockCentered", p.dockCentered).put("dockCompact", p.dockCompact)
+    val widgets = JSONArray().also { array -> s.widgetPlacements.forEach { w -> array.put(JSONObject()
+        .put("slot", w.slot).put("id", w.id).put("page", w.page).put("column", w.column).put("row", w.row)
+        .put("spanX", w.spanX).put("spanY", w.spanY)
+        .apply { if (w.offsetX != 0f) put("offsetX", w.offsetX.toDouble()); if (w.offsetY != 0f) put("offsetY", w.offsetY.toDouble()) }) } }
+    val folders = JSONArray().also { array -> s.folders.forEach { folder -> array.put(JSONObject()
+        .put("id", folder.id).put("title", folder.title).put("apps", JSONArray(folder.appIds))) } }
+    val restores = JSONArray().also { array -> s.widgetRestores.forEach { restore -> array.put(JSONObject()
+        .put("slot", restore.slot).put("provider", restore.providerComponent).put("userSerial", restore.userSerial)
+        .put("title", restore.title).put("profileLabel", restore.profileLabel).put("work", restore.isWork)
+        .put("sourceScope", restore.sourceScope)) } }
+    return JSONObject().put("schema", stateSchemaFor(s)).put("pinned", JSONArray(s.order)).put("homeSlots", JSONArray(s.homeSlots))
+        .put("leadingSlots", JSONArray(s.leadingSlots)).put("dock", JSONArray(s.dock.take(STANDARD_DOCK_SLOTS)))
+        .put("widgets", widgets).put("labels", s.labels)
+        .put("folders", folders)
+        .put("restores", restores)
+        .put("googleSearch", s.googleSearch)
+        .put("verticalStatus", s.verticalStatus)
+        .also { o -> if (s.fullWidthRestore.isNotEmpty()) o.put("fullWidthRestore", JSONObject(s.fullWidthRestore)) }
+        .put(SettingKeys.LEFT_HANDED, s.leftHanded)
+        .put("hiddenApps", JSONArray(s.hiddenApps.toList()))
+        .put("island", s.island)
+        .put("folioPanels", s.folioPanels)
+        .put("minPages", s.minPages)
+        // Only when a page is hidden, so a save from before the Page overview keeps its shape (and an older Folio simply shows every page).
+        .also { o -> if (s.hiddenPages.isNotEmpty()) o.put("hiddenPages", JSONArray(s.hiddenPages.sorted())) }
+        .put("statusStyle", s.statusStyle.toJson())
+        .put("foldEffect", s.foldEffect).put("foldSnapshot", s.foldSnapshot).put("foldIntensity", s.foldIntensity.toDouble()).put("duet", s.duet.toJson()).put("stayAwakeOnFold", s.stayAwakeOnFold)
+        .put("panelBlur", s.panelBlur.toDouble()).put("notificationClock", s.notificationClock).put("groupNotifications", s.groupNotifications).put("notificationSections", s.notificationSections)
+        .put("searchCustomUrl", s.searchCustomUrl).put("standBy", s.standBy).put("standByCharging", s.standByCharging).put("standByTent", s.standByTent).put("standBy2", s.standBy2).put("spotlightHidden", JSONArray(s.spotlightHidden.toList())).put("searchEngine", s.searchEngine)
+        .put(SettingKeys.ISLAND_EVENTS_OFF, JSONArray(s.islandEventsOff.toList())).put("libraryCategories", s.libraryCategories).put("libraryWork", s.libraryWork).put("iconStyle", s.iconStyle.name).put("iconTint", s.iconTint)
+        .put("iconShape", s.iconShape.name).put("iconPack", s.iconPack ?: JSONObject.NULL).put("badgeStyle", s.badgeStyle.name).put("badgeColor", s.badgeColor.name).put("badgeLook", s.badgeLook.name).put("badgeSize", s.badgeSize.name).put("badgesWhenOpened", s.badgesWhenOpened)
+        .put("badgesSeen", JSONObject().apply { s.badgesSeen.forEach { (pkg, count) -> put(pkg, count) } }).put("searchPill", s.searchPill).put("homeStrip", s.homeStrip.key).put("swipeDownHome", s.swipeDownHome).put("messagesApp", s.messagesApp ?: JSONObject.NULL).put(SettingKeys.MESSAGES_AVOID_DOUBLE, s.messagesAvoidDouble)
+        .put(SettingKeys.ISLAND_ALERTS, s.islandAlerts).put(SettingKeys.ISLAND_ALERT_APPS_OFF, JSONArray(s.islandAlertAppsOff.toList())).put("ccControls", JSONArray(s.ccControls)).also { j -> s.ccLayout?.let { j.put("ccLayout", ccLayoutToJson(it)) } }
+        .put("ccSize", s.ccSize.name).put("ccCentered", s.ccCentered).put("ccLeft", s.ccLeft).put("ccLook", s.ccLook.name).also { s.ccOptions.writeTo(it) }.put("ncLayout", s.ncLayout.name)
+        // The old switch is kept, so a backup restored in an earlier Folio still opens the same way.
+        .put("ncSplit", s.ncLayout == NcLayout.FULL_SCREEN).put("shadeOverApps", s.shadeOverApps).put("shadePull", s.shadePull).put("shadePullTab", s.shadePullTab).put("pullTarget", s.pullTarget.name)
+        .put("widgetStacks", JSONObject().apply { s.widgetStacks.forEach { (slot, ids) -> put(slot.toString(), JSONArray(ids)) } })
+        .put("stackRotate", s.stackRotate).put("railActivitiesUnderStatus", s.railActivities).put("addNewAppsToHome", s.addNewAppsToHome)
+        .put("layoutHistory", s.layoutHistory).put("dockRecentDots", s.dockRecentDots)
+        .put("installedTweaks", JSONArray(s.installedTweaks.toList()))
+        .put("folderColumns", s.folderColumns).put("folderBackground", s.folderBackground.name)
+        .put("labelSize", s.labelSize.name).put("motionSpeed", s.motionSpeed.name).put("holdDelay", s.holdDelay.name).put("pageEffect", s.pageEffect.name)
+        .put("lastPageEffect", s.lastPageEffect.name)
+        .put("packagedEffects", JSONArray().apply { s.packagedEffects.forEach { put(it.toJson()) } })
+        .put("packagedEffectId", s.packagedEffectId ?: JSONObject.NULL)
+        .put("widgetGlass", s.widgetGlass.toDouble()).put("glassOutline", s.glassOutline.toDouble())
+        .put("focusModes", focusModesToJson(s.focusModes))
+        .put("activeFocus", s.activeFocus ?: "").put("leftPage", s.leftPage).put("todayUnfolded", s.todayUnfolded).put("unfoldedSeamlessGap", s.unfoldedSeamlessGap).put("todaySuggestions", s.todaySuggestions).put("systemWallpaper", s.systemWallpaper).put("homeInk", s.homeInk).put("tintedGlass", s.tintedGlass).put("glassTint", s.glassTint.toDouble()).put("reduceTransparency", s.reduceTransparency)
+        .put("roundedCorners", s.roundedCorners).put("cornerRadius", s.cornerRadius.toDouble())
+        .put("dimWallpaperDark", s.dimWallpaperDark).put("homeScrim", s.homeScrim).put("iconTintFromWallpaper", s.iconTintFromWallpaper)
+        .put("tintNotifications", s.tintNotifications).put("tintMedia", s.tintMedia).put("dockMagnify", s.dockMagnify).put("appPanels", s.appPanels).put("haptics", s.haptics).put("lockCover", s.lockCover)
+        .put("featureScopes", JSONObject().apply { s.featureScopes.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } })
+        .put("tweakOptions", JSONObject().apply { s.tweakOptions.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } }).put("notificationAppRow", s.notificationAppRow)
+        .put("pageScrub", s.pageScrub).put("reduceMotion", s.reduceMotion).put("wallpaperMotion", s.wallpaperMotion).put("liveIcons", s.liveIcons).put("liveIconLook", s.liveIconLook)
+        .put("triggerActions", JSONObject().apply { s.triggerActions.forEach { (k, v) -> put(k, v) } })
+        .put("todayWidgets", JSONArray().apply { s.todayWidgets.forEach { put(JSONObject().put("id", it.id).put("size", it.size.name)) } })
+        .put("folderColors", JSONObject().apply { s.folderColors.forEach { (id, c) -> put(id, c) } })
+        .put("folderSizes", JSONObject().apply { s.folderSizes.forEach { (id, sz) -> put(id, JSONObject().put("w", sz.width.toDouble()).put("h", sz.height.toDouble())) } })
+        .put("bigClockStyles", JSONObject().apply { s.bigClockStyles.forEach { (slot, st) ->
+            put(slot.toString(), JSONObject().put("mode", st.mode).put("customIndex", st.customIndex).put("weight", st.weight)
+                .put("size", st.size.toDouble()).put("face", st.face).put("shadow", st.shadow).put("date", st.date)
+                .put("showNext", st.showNext).put("align", st.align)
+                .put("stacked", st.stacked).put("hours", st.hours).put("ampm", st.ampm)) } })
+        .put("iconStacks", JSONObject().apply { s.iconStacks.forEach { (id, apps) -> put(id, JSONArray(apps)) } })
+        .put("appNames", JSONObject().apply { s.appNames.forEach { (id, name) -> put(id, name) } })
+        .put("appIconStyles", appIconStylesToJson(s.appIconStyles))
+        // Only when there are some, so a save from before this existed keeps its shape.
+        .also { o -> if (s.iconActions.isNotEmpty()) o.put("iconActions", iconActionsToJson(s.iconActions)) }
+        .also { o -> if (!s.libraryOrganization.isDefault) o.put(LIBRARY_ORGANIZATION_KEY, LibraryOrganizer.toJson(s.libraryOrganization)) }
+        .put("pageStyles", JSONObject().apply { s.pageStyles.forEach { (page, style) -> put(page.toString(), JSONObject().put("scale", style.iconScale.toDouble())
+            .apply { style.labels?.let { put("labels", it) } }) } })
+        .put(SettingKeys.DOCK_EVERYWHERE, s.dockEverywhere).put(SettingKeys.ISLAND_EVERYWHERE, s.islandEverywhere)
+        .put(SettingKeys.ISLAND_HIDE_FULL_SCREEN, s.islandHideFullScreen).put(SettingKeys.ISLAND_HIDE_LANDSCAPE, s.islandHideLandscape)
+        .also { o -> if (s.islandHideLandscapeInner) o.put(SettingKeys.ISLAND_HIDE_LANDSCAPE_INNER, true) }
+        .put(SettingKeys.BUTTON_BAR, s.buttonBar).put(SettingKeys.BUTTON_BAR_HEIGHT, s.buttonBarHeight.toDouble())
+        .put(SettingKeys.BUTTON_BAR_WIDTH, s.buttonBarWidth.toDouble()).put(SettingKeys.BUTTON_BAR_ANDROID_ORDER, s.buttonBarAndroidOrder)
+        .put(SettingKeys.BUTTON_BAR_LIGHT, s.buttonBarLight).put(SettingKeys.BUTTON_BAR_FADE, s.buttonBarFade)
+        .put("compact", preset(s.compact)).put("expanded", preset(s.expanded))
+        .also { o -> s.portrait?.let { o.put("portrait", preset(it)) } }
+        .put("homeRows", s.homeRows).put("homeFitCompact", s.homeFitCompact).put("homeFitExpanded", s.homeFitExpanded).put("homeFitUpright", s.homeFitUpright)
+        .also { o -> s.simple?.let { o.put("simple", it.toJson()) } }
 }
 
 /**
@@ -2230,6 +2333,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
             .filterValues(String::isNotBlank) } ?: emptyMap(),
         appIconStyles = appIconStylesFromJson(j.optJSONObject("appIconStyles")),
         iconActions = iconActionsFromJson(j.optJSONObject("iconActions")),
+        libraryOrganization = LibraryOrganizer.fromJson(j.optJSONObject(LIBRARY_ORGANIZATION_KEY)),
         iconStacks = j.optJSONObject("iconStacks")?.let { o -> o.keys().asSequence().associateWith { key ->
             o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }.orEmpty()
         }.filterValues { it.isNotEmpty() } } ?: emptyMap(),

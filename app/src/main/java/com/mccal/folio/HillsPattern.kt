@@ -1,6 +1,8 @@
 package com.mccal.folio
 
 import android.graphics.Bitmap
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -26,6 +28,49 @@ internal class HillsPattern private constructor(
 
     /** Draws the piece with [tweaks], a row at a time into [row] and handed to [emit], asking [keepGoing] before each row. */
     fun renderRows(tweaks: WallpaperTweaks, keepGoing: () -> Boolean = { true }, emit: (y: Int, row: IntArray) -> Unit) {
+        val palette = palette(tweaks)
+        val row = IntArray(n)
+        for (y in 0 until n) {
+            if (!keepGoing()) return
+            renderRow(y, palette, row)
+            emit(y, row)
+        }
+    }
+
+    /**
+     * The whole piece with [tweaks] as [n] by [n] pixels, row after row, or null when [keepGoing] said stop. The rows are split into
+     * [bands] runs of neighbouring rows drawn at the same time on [Dispatchers.Default][kotlinx.coroutines.Dispatchers.Default]:
+     * a pixel depends only on its own x and y (the noise too), so the result is exactly [renderRows]'s whatever the split.
+     */
+    suspend fun renderPixels(tweaks: WallpaperTweaks, bands: Int = RENDER_BANDS, keepGoing: () -> Boolean = { true }): IntArray? {
+        val palette = palette(tweaks)
+        val out = IntArray(n * n)
+        val count = bands.coerceIn(1, n)
+        val finished = kotlinx.coroutines.coroutineScope {
+            (0 until count).map { band ->
+                async(kotlinx.coroutines.Dispatchers.Default) {
+                    val row = IntArray(n)
+                    for (y in band * n / count until (band + 1) * n / count) {
+                        if (!keepGoing()) return@async false
+                        renderRow(y, palette, row)
+                        row.copyInto(out, y * n)
+                    }
+                    true
+                }
+            }.awaitAll()
+        }
+        return out.takeIf { finished.all { it } }
+    }
+
+    /** The piece with [tweaks] as an [n] by [n] bitmap, or null when [keepGoing] said stop. Call off the main thread. */
+    suspend fun render(tweaks: WallpaperTweaks, keepGoing: () -> Boolean = { true }): Bitmap? {
+        val pixels = renderPixels(tweaks, keepGoing = keepGoing) ?: return null
+        // One copy into the bitmap, not one call per row.
+        return Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888).apply { setPixels(pixels, 0, n, 0, 0, n, n) }
+    }
+
+    /** The palette's colors with [tweaks] applied, three floats each, in the order the weights use. */
+    private fun palette(tweaks: WallpaperTweaks): FloatArray {
         val palette = FloatArray(colors * 3)
         fun put(index: Int, rgb: Int, tweak: ColorTweak) {
             val c = tweakedRgb(rgb, tweak)
@@ -38,44 +83,37 @@ internal class HillsPattern private constructor(
         val glowTweak = tweaks.effective(TweakPart.GLOW)
         put(glowAt, recipe.glow, glowTweak)
         recipe.moon?.let { put(glowAt + 1, it.disc, glowTweak); put(glowAt + 2, it.halo, glowTweak) }
-
-        val row = IntArray(n)
-        for (y in 0 until n) {
-            if (!keepGoing()) return
-            for (x in 0 until n) {
-                val base = (y * n + x) * colors
-                var r = 0f; var g = 0f; var b = 0f
-                for (q in 0 until colors) {
-                    val w = weights[base + q]
-                    if (w == 0f) continue
-                    r += palette[q * 3] * w; g += palette[q * 3 + 1] * w; b += palette[q * 3 + 2] * w
-                }
-                // The same fine noise as renderHills, so a long soft gradient does not band.
-                var h = x * 374761393 + y * 668265263
-                h = (h xor (h ushr 13)) * 1274126177
-                h = h xor (h ushr 16)
-                val noise = ((h and 0xFF) / 255f - .5f) * (3f / 255f)
-                val ri = ((r + noise).coerceIn(0f, 1f) * 255f + .5f).toInt()
-                val gi = ((g + noise).coerceIn(0f, 1f) * 255f + .5f).toInt()
-                val bi = ((b + noise).coerceIn(0f, 1f) * 255f + .5f).toInt()
-                row[x] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
-            }
-            emit(y, row)
-        }
+        return palette
     }
 
-    /** The piece with [tweaks] as an [n] by [n] bitmap, or null when [keepGoing] said stop. Call off the main thread. */
-    fun render(tweaks: WallpaperTweaks, keepGoing: () -> Boolean = { true }): Bitmap? {
-        val bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-        var stopped = false
-        renderRows(tweaks, { keepGoing().also { if (!it) stopped = true } }) { y, row -> bitmap.setPixels(row, 0, n, 0, y, n, 1) }
-        if (stopped) { bitmap.recycle(); return null }
-        return bitmap
+    /** Row [y] mixed through [palette] into [row]. Reads only what [build] made, so rows can be drawn on several threads at once. */
+    private fun renderRow(y: Int, palette: FloatArray, row: IntArray) {
+        for (x in 0 until n) {
+            val base = (y * n + x) * colors
+            var r = 0f; var g = 0f; var b = 0f
+            for (q in 0 until colors) {
+                val w = weights[base + q]
+                if (w == 0f) continue
+                r += palette[q * 3] * w; g += palette[q * 3 + 1] * w; b += palette[q * 3 + 2] * w
+            }
+            // The same fine noise as renderHills, so a long soft gradient does not band.
+            var h = x * 374761393 + y * 668265263
+            h = (h xor (h ushr 13)) * 1274126177
+            h = h xor (h ushr 16)
+            val noise = ((h and 0xFF) / 255f - .5f) * (3f / 255f)
+            val ri = ((r + noise).coerceIn(0f, 1f) * 255f + .5f).toInt()
+            val gi = ((g + noise).coerceIn(0f, 1f) * 255f + .5f).toInt()
+            val bi = ((b + noise).coerceIn(0f, 1f) * 255f + .5f).toInt()
+            row[x] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
+        }
     }
 
     companion object {
         /** Sizes above this are drawn the ordinary way: the amounts for one pixel take [colors] floats each. */
         const val MAX_SIZE = 512
+
+        /** How many runs of rows a quick copy is split into: the phone's cores, at most four, so the sharp copy and the UI keep some. */
+        val RENDER_BANDS = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
 
         /** Works out the amounts for [recipe] at [size] pixels square, or null when [keepGoing] said stop. Call off the main thread. */
         fun build(recipe: HillsRecipe, size: Int, keepGoing: () -> Boolean = { true }): HillsPattern? {

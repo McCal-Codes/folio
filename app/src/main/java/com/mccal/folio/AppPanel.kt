@@ -52,6 +52,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -89,20 +90,39 @@ internal fun rememberPanelActions(app: AppEntry?, openPanel: ((AppEntry) -> Unit
 
 /** iOS-style app panel above the icon: shortcuts, the app's latest notifications and its music controls. */
 @Composable
-internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) {
+internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
+    /** Rises each time the panel is asked to open; a request while it is closing opens it again from where it is. */
+    openRequests: Int = 0) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val appear = remember { Animatable(0f) }
     // Reduce Motion (DYN-11): the panel only fades in, once and briefly, instead of growing out of the icon.
     val still = LocalReduceMotion.current
-    LaunchedEffect(Unit) { appear.animateTo(1f, if (still) tween(FolioMotion.FADE_MS) else FolioMotion.spring(FolioMotion.Appear)) }
+    val openSpec = if (still) tween(FolioMotion.FADE_MS) else FolioMotion.spring<Float>(FolioMotion.Appear)
+    LaunchedEffect(Unit) { appear.animateTo(1f, openSpec) }
+    // Closing is the opening reversed: the panel shrinks back toward the icon as it fades (only the fade with Reduce Motion).
+    // [onDismiss] runs once it is gone; an action chosen in it runs first, at once.
+    val scope = rememberCoroutineScope()
+    val exit = remember { SurfaceExit() }
+    val close: () -> Unit = { if (exit.leave()) scope.launch { appear.exit(exitSpec(still), onDismiss) } }
+    val opensAtStart = remember { openRequests }
+    LaunchedEffect(openRequests) { if (openRequests != opensAtStart && exit.reopen()) appear.animateTo(1f, openSpec) }
+    RequestFastFrames(appear.isRunning)
     RegisterOpenWindow(LauncherSheets)
     val actions by produceState(emptyList<QuickAction>(), app.id, app.iconFrom) { value = withContext(Dispatchers.IO) { loadQuickActions(context, app, 4) } }
     val notifications = IslandListenerService.notifications.collectAsStateWithLifecycle().value.filter { it.packageName == app.component.packageName }.take(3)
     val media = (IslandListenerService.activity.collectAsStateWithLifecycle().value as? IslandActivity.Media)?.takeIf { it.packageName == app.component.packageName }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
+        RequestFastFrames(appear.isRunning)
+        // While it closes the panel's window takes no touches, so taps reach Home beneath it (PNL-12).
+        LaunchedEffect(view, exit.leaving) {
+            (view.parent as? DialogWindowProvider)?.window?.let { w ->
+                if (exit.leaving) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+                else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+            }
+        }
         LaunchedEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.let { w ->
                 w.setDimAmount(0f)
@@ -115,7 +135,7 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) 
         var origin by remember { mutableStateOf(Offset.Zero) }
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionOnScreen() }
             .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }.background(Color.Black.copy(alpha = .3f))
-            .then(dismissScrim(onDismiss))) {
+            .then(dismissScrim(close))) {
             val screenW = with(density) { maxWidth.toPx() }
             val icon = IconBounds.of(app.id)
             val panelW = with(density) { minOf(320.dp, maxWidth - 24.dp).toPx() }
@@ -151,7 +171,7 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) 
                     Text(app.label, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     // The pill is drawn as before; its tap is FolioTouch.MIN tall (A11Y-1).
-                    Box(Modifier.heightIn(min = FolioTouch.MIN.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onOpen), contentAlignment = Alignment.Center) {
+                    Box(Modifier.heightIn(min = FolioTouch.MIN.dp).clip(CircleShape).clickable(role = Role.Button) { if (!exit.leaving) { onOpen(); close() } }, contentAlignment = Alignment.Center) {
                         Text(stringResource(R.string.open), color = Color.Black, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clip(CircleShape).background(Color.White).padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.SNUG.dp))
                     }
@@ -178,7 +198,7 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) 
                     if (notifications.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(Color.White.copy(alpha = .08f))) {
                         notifications.forEachIndexed { index, item ->
                             if (index > 0) MenuDivider()
-                            Column(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).clickable { onDismiss(); IslandListenerService.openNotification(context, item) }
+                            Column(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).clickable { if (!exit.leaving) { IslandListenerService.openNotification(context, item); close() } }
                                 .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.COMPACT.dp), verticalArrangement = Arrangement.Center) {
                                 Text(item.title ?: item.appLabel, color = Color.White, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 item.text?.let { Text(it, color = Color.White.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -189,8 +209,7 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) 
                         actions.forEachIndexed { index, action ->
                             if (index > 0) MenuDivider()
                             MenuRow(action.label, bitmap = action.icon) {
-                                onDismiss()
-                                startQuickAction(context, app, action)
+                                if (!exit.leaving) { startQuickAction(context, app, action); close() }
                             }
                         }
                     }
