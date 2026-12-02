@@ -60,7 +60,7 @@ ALLOWED = {
 DEV_ONLY_HOSTS = {"localhost", "127.0.0.1"}
 
 # A file that opens connections. A host written in one is contacted; a host written anywhere else is only a link.
-CONTACTING = re.compile(r"openConnection\(|UrlHttpClient\(|HttpsURLConnection|okhttp3|\bSocket\(|DownloadManager")
+CONTACTING = re.compile(r"openConnection\(|UrlHttpClient\(|HttpsURLConnection|okhttp3|\bSocket\(|DownloadManager|NewsHttp\.get\(")
 # Code that can reach the network, or show a page, in a way the host list would not see.
 BROWSING = re.compile(r"\bWebView\b|CustomTabs|loadUrl\(")
 
@@ -77,6 +77,10 @@ KNOWN_CALL_SITES = {
         "only from the source's own host",
     "market/src/main/java/com/mccal/folio/market/Http.kt": "UrlHttpClient, the one HTTPS client the Market uses "
         "(HTTPS only, no cookies, User-Agent: Folio)",
+    "app/src/main/java/com/mccal/folio/NewsFeed.kt": "the Discover widget: one GET of the chosen news source's feed, "
+        "through NewsHttp and only on that source's own host",
+    "app/src/main/java/com/mccal/folio/NewsPictures.kt": "NewsHttp, the one client the Discover widget uses (HTTPS only, "
+        "no cookies, User-Agent: Folio), and the pictures a feed names when Feed pictures is on",
 }
 
 # Code paths whose host is chosen by the person or by data fetched at run time, so it cannot be listed by name. Each is
@@ -92,6 +96,9 @@ USER_SUPPLIED = [
     ("app/src/main/java/com/mccal/folio/SoftwareUpdate.kt", r"browser_download_url",
      "the release APK's address is read from GitHub's (or the worker's) answer; the worker's redirect is followed by hand, "
      "without the supporter code"),
+    ("app/src/main/java/com/mccal/folio/NewsPictures.kt", r"NewsHttp\.get\(image",
+     "a story's picture: the address comes from the news feed (the outlet's own picture host), fetched only with Feed "
+     "pictures on, over public https with at most three redirects"),
     ("app/src/main/java/com/mccal/folio/WebSearch.kt", r"fun customSearchUrl",
      "a web search address the person types in (opened in the browser, not fetched by Folio)"),
 ]
