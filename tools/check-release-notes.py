@@ -8,8 +8,8 @@ the sections are there, it does not say DRAFT, it carries no hash (the release p
 the catalog row exists in docs/releases/README.md.
 
 Warns, without failing, about the thing that went wrong in beta 4's first draft: claims with no changelog behind
-them. It lists every line added to CHANGELOG.md since the previous tag whose title the notes never mention, so a
-change that shipped without a word in the notes shows up, and prints the notes' bold lead phrases that match no
+them. It lists every line added to CHANGELOG.md since the previous tag, and every note still waiting in changelog.d/
+(ADR 0014), whose title the notes never mention, so a change that shipped without a word in the notes shows up, and prints the notes' bold lead phrases that match no
 changelog line so an invented one can be questioned. Matching is by shared words, so read both lists; neither is proof.
 
 The previous tag defaults to the newest v* tag reachable from --ref. Run it from the repository (or a worktree) that
@@ -19,6 +19,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import changelog  # noqa: E402  the one reader of the note format, shared with check-release-rules.sh
 
 REQUIRED = ["## What's new", "## Please try first", "## About the betas", "## Verify it"]
 STOP = {"with", "from", "that", "this", "your", "have", "into", "when", "than", "them", "then", "more", "only", "also",
@@ -72,10 +75,13 @@ def main(argv):
 
     added = []
     for line in git("diff", previous, ref, "--", "CHANGELOG.md").splitlines():
-        if line.startswith("+") and not line.startswith("+++"):
-            m = re.match(r"\+- \*\*(.+?)\*\*", line)
-            if m:
-                added.append((m.group(1).rstrip(":"), line[1:]))
+        if line.startswith("+") and not line.startswith("+++") and (title := changelog.title_of(line[1:])):
+            added.append((title, line[1:]))
+    # Notes not yet collected into CHANGELOG.md ship in this release too.
+    for _, text in changelog.at_revision(ref)[1]:
+        for _, line in changelog.parse_fragment(text)[0]:
+            if (title := changelog.title_of(line)):
+                added.append((title, line))
     notes_words = words(notes)
     unmentioned = []
     for title, line in added:
