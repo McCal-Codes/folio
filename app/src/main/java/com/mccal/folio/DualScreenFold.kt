@@ -44,6 +44,7 @@ import androidx.window.area.WindowAreaController
 import androidx.window.area.WindowAreaInfo
 import androidx.window.area.WindowAreaPresentationSessionCallback
 import androidx.window.area.WindowAreaSessionPresenter
+import com.mccal.folio.duet.DuetClip
 import com.mccal.folio.duet.DuetShader
 import com.mccal.folio.duet.DuetStyle
 
@@ -57,8 +58,9 @@ import com.mccal.folio.duet.DuetStyle
  * it lit as the phone closes is not known from the documentation, so everything here is written to fall back: with no area, no
  * session or no first frame on the cover, Folio's fold plays exactly as before ([FoldTransitionHost]'s panel-lit path).
  *
- * There is one owner of the hinge, the direction and the progress: [FoldTimeline]. The cover's strength comes from
- * [FoldTimeline.coverPreviewM] and is written here once a frame by the fold's own frame loop; nothing in this file has a clock.
+ * There is one owner of the hinge, the direction and the progress: [FoldTimeline]. The cover's light comes from
+ * [FoldTimeline.coverPreviewLight], which rises evenly over the fold and can only change so fast, and is turned into the strength that
+ * shows that much light ([coverPreviewStrength]) once a frame by the fold's own frame loop; nothing in this file has a clock.
  */
 internal data class DualFoldOptions(val on: Boolean = false, val probe: Boolean = false) {
     companion object {
@@ -156,6 +158,54 @@ internal object RearPresentation {
 internal fun dualFoldSeed(becameVisible: Boolean, drewThisFold: Boolean, lastDrawnM: Float, msSinceEnded: Long?): Float? =
     if (becameVisible && drewThisFold && lastDrawnM >= 0f && (msSinceEnded == null || msSinceEnded in 0..SEED_AFTER_END_MS)) lastDrawnM.coerceIn(0f, 1f) else null
 
+/**
+ * The share of its light the cover keeps when the Duet shader is driven at [strength] (Intensity already applied): 1 is untouched,
+ * 0 is black. It is the shader's own shade arithmetic for the cover (DuetShader.kt: Duo Clip's shade with its lift, or the older
+ * looks' darkening toward the free edge), averaged across the screen. The reflection Duo Clip adds part way is left out.
+ */
+internal fun coverLightAt(strength: Float, style: DuetStyle): Float {
+    var kept = 0f
+    if (style.clip) {
+        val fold = DuetClip.progress(strength)
+        for (i in 0 until LIGHT_SAMPLES) {
+            val edge = (i + .5f) / LIGHT_SAMPLES
+            kept += 1f - DuetClip.lifted(minOf(1f, DuetClip.shade(fold, edge) * style.darkening), edge)
+        }
+    } else {
+        val m = strength.coerceIn(0f, 1f)
+        val eased = m * m * (3f - 2f * m) * maxOf(1f, strength)
+        for (i in 0 until LIGHT_SAMPLES) {
+            val away = (((i + .5f) / LIGHT_SAMPLES - .2f) / .8f).coerceIn(0f, 1f)
+            kept += 1f - minOf(1f, 2f * eased * style.darkening * Math.pow(away.toDouble(), 1.35).toFloat())
+        }
+    }
+    return kept / LIGHT_SAMPLES
+}
+private const val LIGHT_SAMPLES = 32
+/** The preview is never driven harder than the cover's own start after a fold. */
+internal const val PREVIEW_MAX_STRENGTH = 1f
+/** A style that darkens the cover by less than this at full strength (Darkening turned right down) has no light to steer by. */
+private const val FLAT_STYLE_SPAN = .05f
+
+/**
+ * The strength at which the cover shows [light] of its light under [style]: [coverLightAt] turned round, found by halving (the light
+ * only falls as the strength grows). Darker than the style can go gives its full strength. A style that hardly darkens at all is
+ * driven straight from the light instead, so its blur still clears evenly.
+ */
+internal fun coverStrengthForLight(light: Float, style: DuetStyle): Float {
+    val darkest = coverLightAt(PREVIEW_MAX_STRENGTH, style)
+    if (1f - darkest < FLAT_STYLE_SPAN) return PREVIEW_MAX_STRENGTH * (1f - light.coerceIn(0f, 1f))
+    if (light >= 1f) return 0f
+    if (light <= darkest) return PREVIEW_MAX_STRENGTH
+    var low = 0f; var high = PREVIEW_MAX_STRENGTH
+    repeat(20) { val mid = (low + high) / 2f; if (coverLightAt(mid, style) > light) low = mid else high = mid }
+    return (low + high) / 2f
+}
+
+/** The strength to hand the preview (before Intensity, as Home's own is) so the cover shows [light] of its light. */
+internal fun coverPreviewStrength(light: Float, style: DuetStyle, intensity: Float): Float =
+    (coverStrengthForLight(light, style) / intensity.coerceAtLeast(.05f)).coerceIn(0f, PREVIEW_MAX_STRENGTH)
+
 /** How long after Android ends the cover's session Home may still carry on from it. */
 internal const val SEED_AFTER_END_MS = 800L
 
@@ -166,7 +216,7 @@ private const val HANDOFF_FRAMES = 2
  * The cover's window during a fold. Made only while the option or the probe is on. All calls are on the main thread.
  */
 internal class DualFoldPresenter(private val activity: Activity) {
-    /** The cover's effect strength, written by the fold's frame loop ([FoldTimeline.coverPreviewM]). */
+    /** The cover's effect strength, written by the fold's frame loop from [FoldTimeline.coverPreviewLight] ([coverPreviewStrength]). */
     var coverM by mutableFloatStateOf(0f)
     /** What the cover draws, set by [FoldTransitionHost]. */
     var content: @Composable () -> Unit = {}

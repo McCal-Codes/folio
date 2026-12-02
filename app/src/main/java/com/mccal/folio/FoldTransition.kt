@@ -133,6 +133,8 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     val dualPresenter = remember(dualActivity, dualOn || dualProbe) { if ((dualOn || dualProbe) && dualActivity != null) DualFoldPresenter(dualActivity) else null }
     val dual by androidx.compose.runtime.rememberUpdatedState(dualPresenter)
     val dualPlays by androidx.compose.runtime.rememberUpdatedState(direction)
+    val previewStyle by androidx.compose.runtime.rememberUpdatedState(style)
+    val previewIntensity by androidx.compose.runtime.rememberUpdatedState(intensity)
     // The cover's Home as it was last left, in memory only: taken as the cover starts to open, dropped when Home changes underneath it.
     var coverStill by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(coverKey, dualPresenter == null) { if (fold.expanded || dualPresenter == null) coverStill = null }
@@ -177,7 +179,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
         while (true) {
             // Idle: sleep until the hinge moves or the display switches, so a fold starts on its first frame rather
             // than up to one poll later. The timeout is only a backstop.
-            if (!fold.busy && m == 0f) {
+            if (!fold.busy && m == 0f && !(dual != null && fold.previewShowing)) {
                 if (measuring) { PerfLog.end(PerfScenario.FOLD); measuring = false }
                 // Nothing is folding: the cover's preview has no reason to be up (the probe keeps it lit while Home is open, to test with).
                 dual?.let { it.coverM = 0f; it.tick(wanted = dualProbe && fold.expanded, onCover = !fold.expanded, hinge = fold.hingeAngle, idle = true) }
@@ -207,11 +209,12 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                 val next = m + (target - m) * (1f - exp(-dt / fold.followMs))
                 fold.trace(now, target, next)
                 m = if (target == 0f && next < settleBelow(clipStyle)) 0f else next
-                // The cover's preview takes its strength from the same timeline, on the same frame; it is wanted only while a fold is under way,
+                // The cover's preview takes its light from the same timeline, on the same frame, and is driven at the strength that shows that
+                // much light under this style; it is wanted only while a fold is under way (or its light is still being let down),
                 // and only with a picture of the cover's Home to show (without one the cover would light up empty, so the fold plays as before).
                 dual?.let { d ->
-                    val preview = fold.coverPreviewM(now)
-                    d.coverM = preview ?: 0f
+                    val preview = fold.coverPreviewLight(now)
+                    d.coverM = if (preview == null) 0f else coverPreviewStrength(preview, previewStyle, previewIntensity)
                     d.tick(wanted = fold.expanded && (dualProbe || (dualOn && coverStill != null && preview != null && dualPlays.allows(false))), onCover = !fold.expanded, hinge = fold.hingeAngle)
                 }
                 if (fold.morphFrom >= 0) {
@@ -726,20 +729,29 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     val closingAngleEstimated get() = !continuous
 
     /**
-     * Dual-screen fold: how strong the cover's effect is right now while the open screen folds, or null when no fold is under way. It is the
-     * cover's own opening run backwards ([coverBuildAtAngle]): full while the phone is more than half open, clearing as it closes, and clean at
-     * closed, where Home takes over. On a continuous angle it follows the hinge; on a stepped one the angle is estimated from how long this
-     * person's fold takes ([estimatedClosingAngle]), so the motion between steps is a prediction, as the open screen's is.
+     * Dual-screen fold: how much of its light the cover shows right now while the open screen folds (0 dark, 1 clean), or null when no fold
+     * is under way and nothing is left showing. The light aims at a straight line across the whole fold ([previewLightAt]) and moves toward
+     * it by at most [PREVIEW_LIGHT_PER_S] ([PreviewLight]), so it rises evenly and nothing can make it jump: not a hinge that reports
+     * "closed" early, not a late frame, not a fast hand. A fold that is abandoned lets the light down the same way instead of cutting it.
+     * On a continuous angle it follows the hinge; on a stepped one the angle is estimated from how long this person's fold takes
+     * ([estimatedClosingAngle]), so the motion between steps is a prediction, as the open screen's is.
+     *
+     * It used to be the cover's opening look run backwards ([coverBuildAtAngle]): Duo Clip then kept the lit cover 97% dark until about
+     * 38 degrees from shut and brought the last quarter of its light in over the final two degrees, a frame or two (1 Dec 2026).
      */
-    fun coverPreviewM(now: Long): Float? {
-        if (!closing) return null
-        val angle = when {
+    fun coverPreviewLight(now: Long): Float? {
+        // Home is on the cover now: the preview has handed over, and its light starts from nothing at the next fold.
+        if (!expanded) { preview.reset(); return null }
+        val target = if (!closing) null else previewLightAt(foldFraction(when {
             continuous -> tracker.visual ?: HingeTracker.FLAT_ENTER_DEG
             closedAt >= 0 -> 0f
             else -> estimatedClosingAngle((now - closeStartAt) / predictedCloseMs)
-        }
-        return coverBuildAtAngle(angle)
+        }))
+        return preview.step(now, target)
     }
+    private val preview = PreviewLight()
+    /** True while the cover's preview still shows some light, so the frame loop keeps running until it has been let down. */
+    val previewShowing get() = expanded && preview.showing
 
     private fun learnOpen(ms: Float) {
         predictedOpenMs = (predictedOpenMs * .7f + ms.coerceIn(200f, 1400f) * .3f)
@@ -822,6 +834,50 @@ internal fun coverFocusStartFor(m: Float, byProgress: Boolean): Float {
     var low = 0f; var high = 1f
     repeat(24) { val mid = (low + high) / 2f; if (coverFocusM(mid, byProgress) > m) low = mid else high = mid }
     return (low + high) / 2f
+}
+
+/** How far a fold has gone at a hinge angle: 0 while flat, 1 at closed, a straight line between. */
+internal fun foldFraction(angle: Float): Float =
+    ((HingeTracker.FLAT_ENTER_DEG - angle) / (HingeTracker.FLAT_ENTER_DEG - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(0f, 1f)
+
+/** The light the cover's preview aims for at [fraction] of the fold: a dim, frosted Home as the fold begins, clean at closed, a straight line between. */
+internal fun previewLightAt(fraction: Float): Float = PREVIEW_LIGHT_START + (1f - PREVIEW_LIGHT_START) * fraction.coerceIn(0f, 1f)
+
+/** Where the preview's light begins: dim enough to read as a screen waking, far from black so the cover never sits lit and empty. */
+internal const val PREVIEW_LIGHT_START = .2f
+/** The most the preview's light may change in a second, up or down: all of it takes at least 0.4 s. An ordinary fold asks for about 1 a second. */
+internal const val PREVIEW_LIGHT_PER_S = 2.5f
+/** A late frame counts as at most this long, so a hitch cannot be made up in one step (at the cap that is 8% of the cover's light). */
+internal const val PREVIEW_STEP_MAX_MS = 32f
+/** Under this the preview shows nothing, and an abandoned fold's light is done going down. */
+internal const val PREVIEW_LIGHT_GONE = .01f
+
+/** One frame's move of the preview's light toward [target]: never more than the cap allows for the time that passed. */
+internal fun previewLightStep(light: Float, target: Float, dtMs: Float): Float {
+    val most = PREVIEW_LIGHT_PER_S * dtMs.coerceIn(0f, PREVIEW_STEP_MAX_MS) / 1000f
+    return (light + (target - light).coerceIn(-most, most)).coerceIn(0f, 1f)
+}
+
+/**
+ * The cover preview's light through one fold. It starts from nothing (the cover was dark), follows the target under the cap, and when the
+ * fold stops being a fold (reopened, or a false reading) it is let down to nothing the same way before it says there is nothing to show.
+ */
+internal class PreviewLight {
+    var light = 0f; private set
+    private var at = -1L
+    val showing get() = light > 0f
+
+    /** [target]: the light to aim for, or null when no fold is under way. Returns the light to show now, or null once nothing shows. */
+    fun step(now: Long, target: Float?): Float? {
+        if (target == null && light <= 0f) { at = -1L; return null }
+        val dt = if (at < 0) 0f else (now - at).toFloat()
+        at = now
+        light = previewLightStep(light, target ?: 0f, dt)
+        if (target == null && light <= PREVIEW_LIGHT_GONE) { reset(); return null }
+        return light
+    }
+
+    fun reset() { light = 0f; at = -1L }
 }
 
 /** The hinge angle guessed at [fraction] (0 to 1) of a fold whose length was learned, where the sensor reports only steps: a steady close from flat. */
