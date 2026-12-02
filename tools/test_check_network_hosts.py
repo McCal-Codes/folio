@@ -217,7 +217,9 @@ class TheRealRepository(unittest.TestCase):
         found = self.found
         contacted = {h for h in found.hosts if found.kind(h) == "contacted"}
         self.assertEqual({"api.github.com", "raw.githubusercontent.com", "folio-supporter-codes.mccal.workers.dev",
-                          "mccal-codes.github.io"}, contacted)
+                          "mccal-codes.github.io",
+                          # The Discover widget's three news sources (0.7.0 beta 7); only the one chosen is asked.
+                          "news.google.com", "feeds.bbci.co.uk", "www.theguardian.com"}, contacted)
 
     def test_the_user_supplied_paths_are_all_found(self):
         found = self.found
