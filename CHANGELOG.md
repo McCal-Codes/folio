@@ -8,7 +8,6 @@ Folio shows the newest section on the phone after an update, and every version u
 ## [0.7.0] - Unreleased
 
 ### Added
-- **Dual-screen fold (experimental):** a new switch under Settings › Fold & Displays › Duet, off until you turn it on. When you close the phone from Home, the cover screen lights early and comes into focus while the open screen is still folding, and Home carries on from there instead of blurring in again. It needs a phone that lets an app use both screens at once; the card says what your phone answers, and where it cannot, the fold plays as before. Opening the phone is unchanged. Supporters and Folio Dev first. Nothing flashes. <!-- beta 7 -->
 - **Folio Dev lists the beta so far:** the This build page in Folio Dev now has an "In beta 7 so far" group with a short line for each change in the beta being built, after What to try. Folio Dev only, and nothing in it moves. <!-- beta 7 -->
 - **Share Diagnostics on the build page:** Folio Dev's "New build" page has a Share Diagnostics button under Copy, so a tester can send the diagnostics file in one tap. The file's first lines already name the build it came from. Folio Dev only. <!-- beta 7 -->
 - **Change an app's category:** hold an app in the App Library, then More › Change Category, and pick where it belongs; the current one has a checkmark. The choice is kept by the app, saved with your layout and carried by Layout Backup. Supporters on the beta see it first. <!-- beta 7 -->

@@ -28,6 +28,8 @@ internal enum class FeatureGate(
     /** The release it should open in. [FeatureGateTest] fails when that release arrives and it is still closed. */
     val opensIn: String,
     private val openToEveryone: () -> Boolean,
+    /** True while even supporters are kept out: only Folio Dev sees it. For an experiment that is not fit to hand anyone yet. */
+    val devOnly: Boolean = false,
 ) {
     /**
      * The Market. Supporters and Folio Dev have had it since 0.6.6; everyone gets it in 0.7.0, when
@@ -312,25 +314,30 @@ internal enum class FeatureGate(
 
     /**
      * Dual-screen fold (DualScreenFold.kt): an experiment on the Duet page, off until switched on, that lights the cover while the open
-     * screen is still folding and hands Home over without a second blur. It asks Android for the rear-facing screen, which no Fold8 has
-     * been seen to grant during a fold yet, so supporters and Folio Dev try it first and it waits a release longer than the rest: flip
-     * [OPEN_IN_0_7_1] to open it. While shut, or with its switch off, nothing asks for the cover and the fold plays as before.
+     * screen is still folding and hands Home over without a second blur. A Fold8 grants the cover (measured 1 Dec 2026), but Android ends
+     * the preview at close and the cover is black for 0.3 to 0.4 s before Home arrives, and the preview draws at 25 to 40 frames a second.
+     * That is a bright, black, bright sequence, so it is Folio Dev only ([devOnly]) until it is seamless, and waits a release longer than
+     * the rest: flip [OPEN_IN_0_7_1] to open it. While shut, or with its switch off, nothing asks for the cover and the fold plays as before.
      */
-    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 });
+    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 }, devOnly = true);
 
     /** True once the feature ships to everyone and the gate stops mattering. */
     val open: Boolean get() = openToEveryone()
 
     /**
      * Whether this phone sees the feature: everyone once it has shipped, Folio Dev always so it can be tested beside
-     * the signed release, and a supporter whose code carries the `beta` scope with early access still switched on.
+     * the signed release, and a supporter whose code carries the `beta` scope with early access still switched on,
+     * unless the gate is [devOnly].
      */
-    fun isOpen(context: Context): Boolean =
-        open ||
-            MarketFeature.isDevBuild(context.packageName) ||
-            runCatching { Supporter.has(context, BetaCodes.SCOPE_BETA) }.getOrDefault(false)
+    fun isOpen(context: Context): Boolean = opensFor(open, MarketFeature.isDevBuild(context.packageName), devOnly) {
+        runCatching { Supporter.has(context, BetaCodes.SCOPE_BETA) }.getOrDefault(false)
+    }
 
     companion object {
+        /** The rule behind [isOpen], apart from the phone so it can be tested plainly. A supporter is asked about only when it matters. */
+        internal fun opensFor(open: Boolean, devBuild: Boolean, devOnly: Boolean, supporter: () -> Boolean): Boolean =
+            open || devBuild || (!devOnly && supporter())
+
         /**
          * The features built during 0.6.7 for supporters to try, which open to everyone in 0.6.8. One flag rather than
          * one per feature, because they open together: `FeatureGateTest` fails at 0.6.8 while this is still false.

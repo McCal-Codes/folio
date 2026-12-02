@@ -22,7 +22,6 @@ lock: the real state is `gh pr list` and `git worktree list`. Keep it honest rat
 
 | Branch | What it changes | Files it holds |
 |---|---|---|
-| `feat/dual-screen-fold` | Dual-screen fold experiment behind the closed `DUAL_SCREEN_FOLD` gate and an off-by-default switch on the Duet page: the cover is lit while the open screen folds. Not verified on a Fold8 yet (no PR yet). | `CHANGELOG.md`, `strings.xml` (en, ko, zh), `FoldTransition.kt`, `StandBy.kt` (the rear-screen session only), `FeatureGate.kt`, `CustomizationSheet.kt` (one line on the Duet page), `MainActivity.kt` (one argument), new `DualScreenFold.kt`, `docs/dev-notes.md`, this file |
 | `fix/home-page-level-after-hinge-nudge` | Home pages that fit their pane no longer scroll by the 8 dp room under the last row, so a short upward drag cannot leave the right page 8 dp above the left. | `HomeWorkspace.kt`, `HomePageBottomRoomTest.kt`, `CHANGELOG.md`, `docs/dev-notes.md`, this file |
 | `fix/home-edit-idle-under-sheets` | Home's edit wiggle pauses while a full-screen page (Settings, Market) covers Home (PR not opened yet) | CHANGELOG.md, Jiggle.kt, LauncherScreen.kt (the ProvideJiggle call only), docs/dev-notes.md |
 | folder-size-by-count | Folders open at the size of their apps; the resize mark shows only in Home edit mode | CHANGELOG.md, docs/in-flight.md, docs/dev-notes.md, FolderPanel.kt, FolderSizing.kt, LauncherScreen.kt (one argument at the FolderPanel call) |
