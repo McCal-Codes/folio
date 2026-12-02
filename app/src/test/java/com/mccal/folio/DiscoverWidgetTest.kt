@@ -288,12 +288,29 @@ class DiscoverWidgetTest {
             androidx.compose.ui.semantics.SemanticsProperties.StateDescription, app.getString(R.string.news_topic_top)))
     }
 
-    @Test fun `Headline is one large story, and a tall card shows the next one under it so it is not mostly empty`() {
+    @Test fun `Headline is one large story, and a tall card is filled with as many stories as fit, not left with an empty band`() {
         assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 110f))
         assertEquals(NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 219f))
-        assertEquals(NewsLayout(NewsShape.HEADLINE, 2, footer = true), newsLayout(NewsStyle.HEADLINE, 150f, 600f))
-        assertEquals("larger text needs more room for the second story", 1, newsLayout(NewsStyle.HEADLINE, 330f, 280f, 1.3f).stories)
+        assertEquals("one story and its band under 180 dp of room", 1, newsLayout(NewsStyle.HEADLINE, 330f, 250f).stories)
         assertEquals(2, newsLayout(NewsStyle.HEADLINE, 330f, 280f).stories)
+        assertEquals(2, newsLayout(NewsStyle.HEADLINE, 330f, 300f).stories)
+        assertEquals("a 400 dp card shows three (it was two, over a band)", 3, newsLayout(NewsStyle.HEADLINE, 330f, 400f).stories)
+        assertEquals(NewsLayout(NewsShape.HEADLINE, NEWS_MAX_ROWS, footer = true), newsLayout(NewsStyle.HEADLINE, 150f, 900f))
+        assertEquals("larger text needs more room for each story", 1, newsLayout(NewsStyle.HEADLINE, 330f, 280f, 1.3f).stories)
+        assertEquals(5, newsLayout(NewsStyle.HEADLINE, 330f, 600f, 1.3f).stories)
+        assertEquals("the lead is twice a row without a picture", 2f, newsLayout(NewsStyle.HEADLINE, 330f, 400f).leadWeight, 0f)
+    }
+
+    @Test fun `a Headline lead with a picture shows it when the card has room, and then the stories under it make room for it`() {
+        val plain = newsLayout(NewsStyle.HEADLINE, 330f, 400f)
+        val picture = newsLayout(NewsStyle.HEADLINE, 330f, 400f, leadPicture = true)
+        assertTrue(picture.leadPicture)
+        assertFalse(plain.leadPicture)
+        assertEquals(2, picture.stories)
+        assertTrue("the lead is taller with its picture (${picture.leadWeight})", picture.leadWeight > plain.leadWeight)
+        assertEquals("a card with no room for the picture does not show it", NewsLayout(NewsShape.HEADLINE, 1), newsLayout(NewsStyle.HEADLINE, 330f, 250f, leadPicture = true))
+        assertEquals(5, newsLayout(NewsStyle.HEADLINE, 330f, 600f, leadPicture = true).stories)
+        assertFalse("only Headline has a lead picture", newsLayout(NewsStyle.LIST, 330f, 400f, leadPicture = true).leadPicture)
     }
 
     @Test fun `Photos lays out as the list until a feed has pictures`() {
@@ -405,6 +422,57 @@ class DiscoverWidgetTest {
         (1 until rows.size).forEach { assertEquals("the rows are ${plan.gapDp} dp apart", plan.gapDp * density, rows[it].top - rows[it - 1].bottom, 1.5f) }
         // The pictures sit at the end of the row and the words keep the rest: nothing overlaps.
         thumbs.forEachIndexed { i, thumb -> assertTrue("the picture ends at the row's edge", rows[i].right - thumb.right <= 1.5f) }
+    }
+
+    private val NEWS_HEADLINE_PICTURE_DP_FOR_TEST = 96f
+
+    private fun showHeadline(width: Int, height: Int, pictures: Boolean, count: Int = 8, fontScale: Float = 1f) {
+        savedStories(count, pictures)
+        DiscoverNews.setStyle(app, NewsStyle.HEADLINE)
+        showCard(width, height, fontScale)
+        compose.waitForIdle()
+    }
+
+    @Test fun `a tall Headline card shows every story the plan has room for, each at least 60 dp, with no empty band under the lead`() {
+        showHeadline(330, 600, pictures = false)
+        val plan = newsLayout(NewsStyle.HEADLINE, 330f, 600f)
+        assertEquals(NEWS_MAX_ROWS, plan.stories)
+        val density = app.resources.displayMetrics.density
+        val rows = rowBounds(plan.stories)
+        compose.onNodeWithText(title(plan.stories + 1), substring = true).assertDoesNotExist()
+        rows.forEachIndexed { i, row -> assertTrue("story $i is at least 60 dp (${row.height / density})", row.height >= 60f * density - 1.5f) }
+        assertTrue("the lead is no more than ${plan.leadWeight} times a row (${rows[0].height / rows[1].height})", rows[0].height <= rows[1].height * plan.leadWeight + 2f)
+        assertEquals("one hairline between neighbours", plan.stories - 1, boundsOf("news-divider").size)
+        val line = compose.onNodeWithTag("news-offline-line").fetchSemanticsNode().boundsInRoot
+        assertTrue("the last story runs to the line under it (${line.top - rows.last().bottom})", line.top - rows.last().bottom <= 2f)
+    }
+
+    @Test fun `a Headline lead with a picture shows it under its words and the stories under it keep their small pictures`() {
+        showHeadline(330, 600, pictures = true)
+        val density = app.resources.displayMetrics.density
+        val plan = newsLayout(NewsStyle.HEADLINE, 330f, 600f, leadPicture = true)
+        assertTrue(plan.leadPicture)
+        val thumbs = boundsOf("news-thumb")
+        assertEquals("a picture for each story the card shows", plan.stories, thumbs.size)
+        val lead = thumbs.first()
+        assertEquals("the lead's picture spans the card's width", (330f - 2f * FolioSpace.LARGE) * density, lead.width, 1.5f)
+        assertTrue("and is at least ${NEWS_HEADLINE_PICTURE_DP_FOR_TEST} dp tall (${lead.height / density})", lead.height >= NEWS_HEADLINE_PICTURE_DP_FOR_TEST * density - 1.5f)
+        thumbs.drop(1).forEach { assertEquals("the others are small squares", NEWS_THUMB_DP * density, it.width, 1.5f) }
+        val leadTitle = compose.onNodeWithText(title(1), substring = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the picture is under the words (${lead.top} under ${leadTitle.top})", lead.top >= leadTitle.top)
+        assertTrue("and inside the lead's story", lead.bottom <= leadTitle.bottom + 1.5f)
+    }
+
+    @Test fun `a Headline card too short for the lead's picture keeps the words only`() {
+        showHeadline(330, 250, pictures = true)
+        assertEquals("no picture for the lead", 0, boundsOf("news-thumb").size)
+        compose.onNodeWithText(title(1), substring = true).assertIsDisplayed()
+    }
+
+    @Test fun `Headline with pictures off stays text only`() {
+        showHeadline(330, 400, pictures = false)
+        assertEquals(0, boundsOf("news-thumb").size)
+        assertEquals(newsLayout(NewsStyle.HEADLINE, 330f, 400f).stories, rowBounds(3).size)
     }
 
     @Test fun `on the 337 by 333 card four rows are the same height and the gap between pictures is the same in every row`() = checkRows(337, 333)
@@ -639,12 +707,12 @@ class DiscoverWidgetTest {
 
     // ---- A Headline card's second story keeps its hairline and its 44 dp picture ----
 
-    @Test fun `a Headline card's second story is still set off by a hairline`() {
+    @Test fun `each Headline story under the first is still set off by a hairline`() {
         savedStories(3, pictures = false)
         DiscoverNews.setStyle(app, NewsStyle.HEADLINE)
         showCard(337, 600)
         compose.waitForIdle()
-        assertEquals(1, boundsOf("news-divider").size)
+        assertEquals(2, boundsOf("news-divider").size)
     }
 
     @Test fun `the menu is short, with a topic row, a style switch and the updated line, and the section list one step in`() {
@@ -990,13 +1058,14 @@ class DiscoverWidgetTest {
             androidx.compose.ui.semantics.SemanticsProperties.StateDescription))
     }
 
-    @Test fun `a tall Headline card shows the next story under the first`() {
-        savedAt(now, "Outlet", "First story", "Second story", "Third story")
+    @Test fun `a tall Headline card shows the stories under the first as far as the card has room`() {
+        savedAt(now, "Outlet", "First story", "Second story", "Third story", "Fourth story", "Fifth story", "Sixth story", "Seventh story")
         DiscoverNews.setStyle(app, NewsStyle.HEADLINE)
         show(opensApp = true, opener = DiscoverOpener())
         compose.onNodeWithText("First story").assertIsDisplayed()
         compose.onNodeWithText("Second story").assertIsDisplayed()
-        compose.onNodeWithText("Third story").assertDoesNotExist()
+        compose.onNodeWithText("Third story").assertIsDisplayed()
+        compose.onNodeWithText("Seventh story").assertDoesNotExist() // at most NEWS_MAX_ROWS (6)
     }
 
     @Test fun `while editing, holding a story opens no menu and a tap still chooses the widget`() {
