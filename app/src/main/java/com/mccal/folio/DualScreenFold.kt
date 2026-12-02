@@ -223,12 +223,13 @@ internal enum class TransferStep { NONE, REQUEST, END }
 
 /**
  * Cover first, decided once a frame. Home is asked onto the cover while the open screen is folding, once per fold ([spent]: a request
- * that was refused or ended by itself is not repeated in the same fold). A fold that ends on the open screen with Home still on its
- * way gives it back. Once Home is on the cover ([expanded] false) nothing here ends it: the hinge does, or [FoldTimeline] when the
- * fold is given up.
+ * that was refused or ended by itself is not repeated in the same fold), and only once the open screen has played its own fold out
+ * ([ready]): Android turns that screen off the moment Home moves, so asking sooner cuts its fold off. A fold that ends on the open
+ * screen with Home still on its way gives it back. Once Home is on the cover ([expanded] false) nothing here ends it: the hinge
+ * does, or [FoldTimeline] when the fold is given up.
  */
-internal fun transferStep(closing: Boolean, expanded: Boolean, active: Boolean, spent: Boolean): TransferStep = when {
-    expanded && closing && !active && !spent -> TransferStep.REQUEST
+internal fun transferStep(closing: Boolean, ready: Boolean, expanded: Boolean, active: Boolean, spent: Boolean): TransferStep = when {
+    expanded && closing && ready && !active && !spent -> TransferStep.REQUEST
     expanded && !closing && active -> TransferStep.END
     else -> TransferStep.NONE
 }
@@ -282,9 +283,9 @@ internal class DualFoldPresenter(private val activity: Activity) {
         rear?.getCapability(WindowAreaCapability.Operation.OPERATION_TRANSFER_ACTIVITY_TO_AREA)?.status == WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE
 
     /** Called once a frame by the fold's loop, and each time it wakes while idle. [closing]: the open screen is folding and a fold may play. */
-    fun tickTransfer(closing: Boolean, expanded: Boolean, hinge: Float?) {
+    fun tickTransfer(closing: Boolean, ready: Boolean, expanded: Boolean, hinge: Float?) {
         if (expanded && !closing && !transferActive) transferSpent = false
-        when (transferStep(closing, expanded, transferActive, transferSpent)) {
+        when (transferStep(closing, ready, expanded, transferActive, transferSpent)) {
             TransferStep.REQUEST -> requestTransfer(hinge)
             TransferStep.END -> endTransfer("the fold ended on the open screen")
             TransferStep.NONE -> Unit

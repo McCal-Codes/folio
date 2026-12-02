@@ -256,23 +256,53 @@ class DualScreenFoldTest {
         assertEquals(RearAreaStatus.ACTIVE, RearAreaStatus.of(true, "ACTIVE"))
     }
 
-    @Test fun `cover first asks for Home once, while the open screen is folding`() {
-        assertEquals(TransferStep.REQUEST, transferStep(closing = true, expanded = true, active = false, spent = false))
+    @Test fun `cover first asks for Home once, after the open screen has played its fold out`() {
+        assertEquals(TransferStep.REQUEST, transferStep(closing = true, ready = true, expanded = true, active = false, spent = false))
+        // The open screen is still folding to dark: asking now would cut it off, since Android turns that screen off at the move.
+        assertEquals(TransferStep.NONE, transferStep(closing = true, ready = false, expanded = true, active = false, spent = false))
         // Already asked, or already refused in this fold: not again.
-        assertEquals(TransferStep.NONE, transferStep(closing = true, expanded = true, active = true, spent = false))
-        assertEquals(TransferStep.NONE, transferStep(closing = true, expanded = true, active = false, spent = true))
+        assertEquals(TransferStep.NONE, transferStep(closing = true, ready = true, expanded = true, active = true, spent = false))
+        assertEquals(TransferStep.NONE, transferStep(closing = true, ready = true, expanded = true, active = false, spent = true))
         // Nothing is folding.
-        assertEquals(TransferStep.NONE, transferStep(closing = false, expanded = true, active = false, spent = false))
+        assertEquals(TransferStep.NONE, transferStep(closing = false, ready = true, expanded = true, active = false, spent = false))
     }
 
     @Test fun `cover first gives Home back when the fold ends on the open screen`() {
-        assertEquals(TransferStep.END, transferStep(closing = false, expanded = true, active = true, spent = false))
-        assertEquals(TransferStep.END, transferStep(closing = false, expanded = true, active = true, spent = true))
+        for (ready in listOf(true, false)) {
+            assertEquals(TransferStep.END, transferStep(closing = false, ready = ready, expanded = true, active = true, spent = false))
+            assertEquals(TransferStep.END, transferStep(closing = false, ready = ready, expanded = true, active = true, spent = true))
+        }
     }
 
     @Test fun `cover first never ends itself once Home is on the cover`() {
-        for (closing in listOf(true, false)) for (active in listOf(true, false)) for (spent in listOf(true, false))
-            assertEquals(TransferStep.NONE, transferStep(closing, expanded = false, active = active, spent = spent))
+        for (closing in listOf(true, false)) for (ready in listOf(true, false)) for (active in listOf(true, false)) for (spent in listOf(true, false))
+            assertEquals(TransferStep.NONE, transferStep(closing, ready, expanded = false, active = active, spent = spent))
+    }
+
+    @Test fun `the open screen's lead is a share of the fold, never too short to see nor long enough to miss the cover`() {
+        assertEquals(COVER_FIRST_LEAD_MIN_MS, coverFirstLeadMs(250f), 0f)
+        assertEquals(650f * COVER_FIRST_LEAD_PART, coverFirstLeadMs(650f), .01f)
+        assertEquals(COVER_FIRST_LEAD_MAX_MS, coverFirstLeadMs(1_800f), 0f)
+        // Home takes about 150 ms to arrive once asked for (measured on a Fold8), and should still be there before a fold of the learned length ends.
+        for (close in listOf(650f, 900f, 1_200f, 1_800f)) assertTrue("lead leaves room at $close ms", coverFirstLeadMs(close) + 150f < close)
+    }
+
+    @Test fun `the open screen fades evenly to the fold's end within the lead`() {
+        val lead = coverFirstLeadMs(900f)
+        assertEquals(0f, coverFirstLeadM(0f, lead), 0f)
+        var last = 0f
+        var since = 0f
+        while (since <= lead) {
+            val m = coverFirstLeadM(since, lead)
+            assertTrue("never falls", m >= last)
+            // At 120 Hz no frame moves the strength by more than a small step: a fade, not a cut.
+            assertTrue("no jump at $since ms", m - last < .08f)
+            last = m
+            since += 8f
+        }
+        assertEquals("dark before Home is asked across", 1f, coverFirstLeadM(lead, lead), 0f)
+        assertEquals(1f, coverFirstLeadM(lead * 5f, lead), 0f)
+        assertEquals(1f, coverFirstLeadM(10f, 0f), 0f)
     }
 
     @Test fun `the cover-first angle is shut when shut, the sensor's when it is continuous, and timed when it steps`() {
