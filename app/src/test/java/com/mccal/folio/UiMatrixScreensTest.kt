@@ -35,35 +35,15 @@ class UiMatrixScreensTest(private val config: UiConfig) {
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun configs(): List<Array<Any>> = UiMatrix.configs.map { arrayOf(it) }
 
-        private const val LARGE_TEXT_RTL = "fix/large-text-rtl-polish"
-        private const val MENU_ROW_ONE_LINE = "MenuRow is one line, so a long (en-XA) or 200% label ends in an ellipsis"
-        private const val MENU_ROW_SQUEEZED = "IosMenuRow gives its value the room first and squeezes the title until it breaks letter by letter"
         private const val SWITCH_TARGET = "IosSwitch is a 51 x 31 dp tap target and the row around it does not toggle (A11Y-1)"
 
         /**
-         * Defects on main on 1 Dec 2026 (b12d4db0); see KnownUiGap. Each count is exact, so a new defect or a fixed one
+         * Defects on main on 1 Dec 2026 (df48baa2, after the large text and right-to-left fixes landed); see KnownUiGap.
+         * Each count is exact, so a new defect or a fixed one
          * fails until this list is updated. Checked for typos by the last test.
          */
-        internal val KNOWN_GAPS: List<KnownUiGap> = listOf(
-            KnownUiGap("home-edit-menu", "cover-100-xa", UiDefectKind.TEXT_CUT, 4, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("home-edit-menu", "cover-200-en", UiDefectKind.TEXT_CUT, 3, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("home-edit-menu", "cover-200-xa", UiDefectKind.TEXT_CUT, 8, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("home-edit-menu", "cover-200-xb", UiDefectKind.TEXT_CUT, 3, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("home-edit-menu", "inner-100-xa", UiDefectKind.TEXT_CUT, 4, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("home-edit-menu", "inner-200-en", UiDefectKind.TEXT_CUT, 3, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("home-edit-menu", "inner-200-xa", UiDefectKind.TEXT_CUT, 8, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("home-edit-menu", "inner-200-xb", UiDefectKind.TEXT_CUT, 3, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("app-menu", "cover-100-xa", UiDefectKind.TEXT_CUT, 1, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("app-menu", "cover-200-en", UiDefectKind.TEXT_CUT, 1, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("app-menu", "cover-200-xa", UiDefectKind.TEXT_CUT, 2, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("app-menu", "cover-200-xb", UiDefectKind.TEXT_CUT, 1, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("app-menu", "inner-100-xa", UiDefectKind.TEXT_CUT, 1, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("app-menu", "inner-200-en", UiDefectKind.TEXT_CUT, 1, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("app-menu", "inner-200-xa", UiDefectKind.TEXT_CUT, 2, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("app-menu", "inner-200-xb", UiDefectKind.TEXT_CUT, 1, MENU_ROW_ONE_LINE, LARGE_TEXT_RTL),
-            KnownUiGap("search-settings", "cover-200-xa", UiDefectKind.MID_WORD_BREAK, 20, MENU_ROW_SQUEEZED, LARGE_TEXT_RTL),
-            KnownUiGap("search-settings", "cover-200-xa", UiDefectKind.TEXT_CUT, 1, MENU_ROW_SQUEEZED, LARGE_TEXT_RTL),
-        ) + UiMatrix.configs.map { KnownUiGap("search-settings", it.name, UiDefectKind.SMALL_TARGET, 8, SWITCH_TARGET, "none yet, needs its own change") }
+        internal val KNOWN_GAPS: List<KnownUiGap> =
+            UiMatrix.configs.map { KnownUiGap("search-settings", it.name, UiDefectKind.SMALL_TARGET, 8, SWITCH_TARGET, "none yet, needs its own change") }
 
         internal val SCREENS = setOf("home-edit-menu", "app-menu", "search-settings")
     }
