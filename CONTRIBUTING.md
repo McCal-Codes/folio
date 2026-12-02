@@ -41,6 +41,9 @@ Several people and sessions work on Folio at once, so [docs/in-flight.md](docs/i
 already being changed. Add a row when you start on one, and delete it in the pull request that finishes. The [user guide](docs/user-guide.md)
 and [troubleshooting guide](docs/troubleshooting.md) describe the behavior changes should preserve.
 
+Files are stored with LF on every OS (`.gitattributes`, REL-37), and `CHANGELOG.md`, `docs/in-flight.md` and
+`docs/dev-notes.md` merge by keeping both sides' lines. After a merge, check those three for a duplicated line.
+
 ### Release notes
 
 A change someone will see gets a note in the same pull request ([REL-7](docs/standards/releases.md)). Write it as its
