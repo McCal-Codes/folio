@@ -3,10 +3,18 @@ package com.mccal.folio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+
+/**
+ * The id Home's own icons and the dock compare against to lift and show their menu, given the open menu ([menu]) and the
+ * app whose menu the App Library opened ([libraryMenu]). A hold in the library opens the library's menu at the held icon;
+ * the same app on Home or in the dock must not lift or claim it, so the library's menu hands Home nothing.
+ */
+internal fun homeLiftedMenuId(menu: String?, libraryMenu: String?): String? = menu.takeUnless { it != null && it == libraryMenu }
 
 /**
  * What is open over Home: the context menu on an icon, the rename alert, an App Panel, an Icon Stack's fan or its
@@ -32,6 +40,16 @@ internal class HomeOverlays(
 ) {
     /** The icon whose context menu is showing. */
     var menu by mutableStateOf(menu)
+
+    /**
+     * The app whose menu was opened from the App Library, which adds Change Category ([FeatureGate.LIBRARY_REVAMP]). Cleared with [menu].
+     * While it is set the held icon's place is kept ([IconBounds.hold]), so the menu stays at the library icon when the same app is
+     * also in the dock or on Home.
+     */
+    var libraryMenu: String?
+        get() = libraryMenuState
+        set(value) { libraryMenuState = value; IconBounds.hold(value) }
+    private var libraryMenuState by mutableStateOf<String?>(null)
 
     /** The app being given a name of your own. */
     var rename by mutableStateOf(rename)
@@ -63,6 +81,20 @@ internal class HomeOverlays(
     val anyOpen: Boolean
         get() = menu != null || rename != null || panel != null || stackFan != null || stackEditor != null || folder != null ||
             newFolder != null || emptyCell != null || addToFolder != null || iconEditor != null || removeApp != null
+
+    /** Counts the times something other than the folder itself asked the open folder to close, so its panel can zoom back into its tile. */
+    var folderCloseRequests by mutableIntStateOf(0)
+        private set
+
+    /**
+     * Closes every one of them, except that an open folder is asked to close itself: its panel runs its own zoom back into the
+     * tile and clears [folder] when that ends (a Home press, say). Everything else closes at once, as in [closeAll].
+     */
+    fun closeAllAnimatingFolder() {
+        val keep = folder
+        closeAll()
+        if (keep != null) { folder = keep; folderCloseRequests++ }
+    }
 
     /** Closes every one of them. */
     fun closeAll() {

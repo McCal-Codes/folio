@@ -103,7 +103,7 @@ internal class SettingsScroll(private var page: CustomizationPage, offset: Int) 
     }
 }
 
-internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS, GESTURES, FOLD, BACKUP, HELP, SIDE_KEY, LOCK, CREDITS, TWEAKS, TWEAK, MARKET, ADVANCED, NOTIFICATIONS, SEARCH, TODAY, ISLAND, PERMISSIONS, FOCUS, FOCUS_MODE, THEMES, COMING_SOON, TWEAK_LIBRARY, SOFTWARE_UPDATE, LIBRARY_TWEAK, ISLAND_APPS, ISLAND_ADVANCED, SUPPORTER, SUPPORTERS, GENERAL, SUPPORT, FOLD_TWEAK, ACCESSIBILITY, SYSTEM_BRIDGE, WHAT_TO_TEST, DEVELOPER, SCREENSHOT_SWAP, STORAGE, ICON_ACTIONS, TIPS;
+internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS, GESTURES, FOLD, BACKUP, HELP, SIDE_KEY, LOCK, CREDITS, TWEAKS, TWEAK, MARKET, ADVANCED, NOTIFICATIONS, SEARCH, TODAY, ISLAND, PERMISSIONS, FOCUS, FOCUS_MODE, THEMES, COMING_SOON, TWEAK_LIBRARY, SOFTWARE_UPDATE, LIBRARY_TWEAK, ISLAND_APPS, ISLAND_ADVANCED, SUPPORTER, SUPPORTERS, GENERAL, SUPPORT, FOLD_TWEAK, ACCESSIBILITY, SYSTEM_BRIDGE, WHAT_TO_TEST, DEVELOPER, SCREENSHOT_SWAP, STORAGE, ICON_ACTIONS, TIPS, LIBRARY_CATEGORIES;
 
     /** The page Back returns to: the nav bar button and the system Back gesture both use it. */
     val parent: CustomizationPage get() = when (this) {
@@ -118,6 +118,7 @@ internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS
         SYSTEM_BRIDGE, SCREENSHOT_SWAP -> ADVANCED
         WHAT_TO_TEST -> HELP
         ICON_ACTIONS -> GESTURES
+        LIBRARY_CATEGORIES -> SEARCH
         DEVELOPER -> ADVANCED
         MARKET -> TWEAKS // where tweaks come from
         THEMES -> WALLPAPER // a theme is a look: wallpaper, accent and icons together
@@ -136,6 +137,7 @@ internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS
         STATUS -> R.string.icons_side_bar
         GESTURES -> R.string.gestures_actions
         ICON_ACTIONS -> R.string.icon_actions_title
+        LIBRARY_CATEGORIES -> R.string.library_categories
         FOLD -> R.string.fold_displays
         BACKUP -> R.string.backup
         STORAGE -> R.string.storage
@@ -365,11 +367,17 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     // stages, Set writes.
                     // "Once" means once: leaving the page ends the offer as well as taking it.
                     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { backgrounds.offerTaken() } }
-                    val candidate = backgrounds.pendingArtBitmap ?: backgrounds.previewBitmap
-                    val staging = backgrounds.pendingArt != null || backgrounds.previewPending
                     // Gated for 0.7.0: staged art opens full screen with Cancel and Set at the bottom.
-                    backgrounds.pendingArt?.takeIf { FeatureGate.WALLPAPER_PREVIEW.isOpen(wallpaperContext) }?.let { art ->
-                        WallpaperPreviewDialog(art.id, backgrounds.pendingArtBitmap, backgrounds.pendingArtPreviewBitmap, state, backgrounds::cancelPendingArt, backgrounds::setPendingArt, backgrounds.pendingTweaks, backgrounds::tweakPending)
+                    val fullScreenArt = backgrounds.pendingArt?.takeIf { FeatureGate.WALLPAPER_PREVIEW.isOpen(wallpaperContext) }
+                    // While the full-screen preview is up it draws the candidate itself, and a recolor slider makes a new one many times a
+                    // second. Reading it here too would redo this whole page, hidden under the preview, for every one, so the page keeps
+                    // the one it had until the preview closes.
+                    val candidate = if (fullScreenArt == null) backgrounds.pendingArtBitmap ?: backgrounds.previewBitmap
+                        else androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { backgrounds.pendingArtBitmap ?: backgrounds.previewBitmap }
+                    val staging = backgrounds.pendingArt != null || backgrounds.previewPending
+                    fullScreenArt?.let { art ->
+                        WallpaperPreviewDialog(art.id, { backgrounds.pendingArtBitmap }, { backgrounds.pendingArtPreviewBitmap }, state, backgrounds::cancelPendingArt,
+                            backgrounds::setPendingArt, { backgrounds.pendingTweaks }, backgrounds::tweakPending)
                     }
                     // A photo opens full screen too, to frame and blur. That screen belongs to Home (LauncherScreen), so it also opens
                     // without this page: from the Edit menu and from a shared photo.
@@ -430,6 +438,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     }
                     SettingsCard(stringResource(R.string.text_on_home)) {
                         IosMenuRow(stringResource(R.string.text_color), listOf("AUTO" to stringResource(R.string.automatic), "LIGHT" to stringResource(R.string.light), "DARK" to stringResource(R.string.dark)), state.homeInk, model::setHomeInk, tag = "home-ink")
+                        HomeInkSmartHint(state.homeInk)
                         // Beside the text colour it exists for: the scrim is the other half of the same job, for a pale
                         // wallpaper that white text still has to read over.
                         SettingsSwitch(stringResource(R.string.darken_behind_text), state.homeScrim, model::setHomeScrim, "home-scrim-switch")
@@ -580,6 +589,11 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         SettingsSwitch(stringResource(R.string.group_apps_into_categories), state.libraryCategories, model::setLibraryCategories, "library-categories-switch")
                         if (state.profiles.any { it.isWork }) SettingsSwitch(stringResource(R.string.work_apps), state.libraryWork, model::setLibraryWork, "library-work-switch")
                         HiddenAppsRow(state, model)
+                        // The App Library revamp ([FeatureGate.LIBRARY_REVAMP]): the Categories page and the locked Hidden tile.
+                        if (state.libraryCategories && rememberGateOpen(FeatureGate.LIBRARY_REVAMP)) {
+                            IosNavRow(stringResource(R.string.library_categories), null, { onPage(CustomizationPage.LIBRARY_CATEGORIES) }, "library-categories-row")
+                            SettingsSwitch(stringResource(R.string.library_show_hidden_tile), state.libraryOrganization.hiddenTile, model::setLibraryHiddenTile, "library-hidden-tile-switch")
+                        }
                         SettingsSwitch(stringResource(R.string.add_new_apps_to_home_screen), state.addNewAppsToHome, model::setAddNewAppsToHome, "add-new-apps-switch")
                         CardNote(stringResource(R.string.off_new_downloads_go_to_the_app_library))
                     }
@@ -1156,6 +1170,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 // The model's apps, not the sheet's state: Home's state is disguised while Screenshot Mode is on.
                 CustomizationPage.SCREENSHOT_SWAP -> ScreenshotSwapPage(model.state.collectAsStateWithLifecycle().value.apps)
                 // The real apps for the same reason: in Screenshot Mode the editor should name the apps it changes.
+                CustomizationPage.LIBRARY_CATEGORIES -> LibraryCategoriesPage(state.libraryOrganization, model)
                 CustomizationPage.ICON_ACTIONS -> IconActionsSettingsPage(model.state.collectAsStateWithLifecycle().value.apps, state.iconActions, model::setIconActions, model::setAllIconActions)
                 CustomizationPage.DEVELOPER -> DeveloperPage(onShowBuild = { onClose(); DevBuild.reopen.intValue++ }, onClose = onClose)
                 CustomizationPage.PERMISSIONS -> PermissionsPage(isDefaultHome, onMakeDefault, onShadeSetup)
@@ -1289,18 +1304,31 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
     }
 }
 
+/** Whether a Settings title bar's back link shows its parent's name: only when the name ([label]) fits whole beside the chevron ([chrome]) in [room]. */
+internal fun backLabelFits(label: Int, chrome: Int, room: Int): Boolean = label + chrome <= room
+
 @Composable private fun SettingsNavBar(backLabel: String?, onBack: () -> Unit, onClose: () -> Unit, leading: (@Composable () -> Unit)? = null) {
     // iOS navigation bar: the sidebar button and "‹ Back" on the left, Done on the right. Back gives way to Done (it
-    // shortens with an ellipsis), so at a large font size the two never touch or overlap.
+    // drops to its chevron), so at a large font size the two never touch or overlap.
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             leading?.invoke()
-            if (backLabel != null) Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(FolioRadius.CONTROL.dp))
-                .clickable(onClick = onBack).padding(vertical = FolioSpace.SMALL.dp, horizontal = FolioSpace.HAIR.dp).testTag("customization-back"),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.ChevronLeft, null, tint = LocalAccent.current.ink, modifier = Modifier.mirroredForRtl().size(28.dp))
-                Text(backLabel, color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            // Done keeps its size and the back link takes the rest. A parent's name that does not fit there whole is
+            // left out rather than cut ("Search & App Libra…"): the chevron alone stays, and says the name to TalkBack.
+            if (backLabel != null) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = FolioType.BODY.sp)
+                val labelPx = remember(backLabel, measurer, style) { measurer.measure(backLabel, style, maxLines = 1, softWrap = false).size.width }
+                val chromePx = with(LocalDensity.current) { (28.dp + (FolioSpace.HAIR * 2).dp).roundToPx() }
+                val showName = backLabelFits(labelPx, chromePx, constraints.maxWidth)
+                val back = stringResource(R.string.back)
+                Row(Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp))
+                    .clickable(onClick = onBack).padding(vertical = FolioSpace.SMALL.dp, horizontal = FolioSpace.HAIR.dp).testTag("customization-back")
+                    .then(if (showName) Modifier else Modifier.semantics { contentDescription = "$back, $backLabel" }), // english-only: joins two strings
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.ChevronLeft, null, tint = LocalAccent.current.ink, modifier = Modifier.mirroredForRtl().size(28.dp))
+                    if (showName) Text(backLabel, color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, maxLines = 1)
+                }
             }
         }
         Text(stringResource(R.string.done), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -1619,6 +1647,8 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.touch_and_hold to CustomizationPage.GESTURES,
     R.string.add_new_apps_to_home_screen to CustomizationPage.SEARCH,
     R.string.group_apps_into_categories to CustomizationPage.SEARCH,
+    R.string.library_categories to CustomizationPage.SEARCH,
+    R.string.library_show_hidden_tile to CustomizationPage.SEARCH,
     R.string.message_contacts_with to CustomizationPage.SEARCH,
     R.string.home_strip to CustomizationPage.SEARCH,
     R.string.stronger_rings to CustomizationPage.STATUS,
@@ -2601,6 +2631,7 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
     }
     if (rememberGateOpen(FeatureGate.HINGE_DETENTS)) HingeDetentsCard(state.haptics)
     if (rememberGateOpen(FeatureGate.CRACKGATE)) CrackgateCard(state, model)
+    if (rememberGateOpen(FeatureGate.DUAL_SCREEN_FOLD) && hasHinge(motionContext)) DualFoldCard()
     SettingsCard(stringResource(R.string.duet_handover)) {
         IosSegmented(listOf(false to stringResource(R.string.iphone_duo_fade), true to stringResource(R.string.screenshot_morph)),
             state.foldSnapshot, model::setFoldSnapshot, Modifier.padding(vertical = FolioSpace.SNUG.dp), tag = "fold-style")
@@ -3072,6 +3103,26 @@ private class DuetHome(val layer: androidx.compose.ui.graphics.layer.GraphicsLay
  * Hidden apps, like iOS: kept out of the App Library, and listed here only after unlocking with a fingerprint, face or
  * the phone's PIN (straight away on a phone with no screen lock, where there's nothing to ask).
  */
+/**
+ * Asks for the phone's lock (fingerprint, face or the screen lock) before hidden apps are shown, here and on the App Library's Hidden tile.
+ * A phone with no screen lock at all has nothing to ask, so it opens, as it always has.
+ */
+internal fun unlockHiddenApps(context: android.content.Context, onUnlocked: () -> Unit) {
+    val authenticators = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+        android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    runCatching {
+        android.hardware.biometrics.BiometricPrompt.Builder(context).setTitle(context.getString(R.string.hidden_apps_title))
+            .setSubtitle(context.getString(R.string.unlock_to_see_the_apps_you_ve_hidden)).setAllowedAuthenticators(authenticators).build()
+            .authenticate(android.os.CancellationSignal(), context.mainExecutor,
+                object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) { onUnlocked() }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        if (errorCode == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL) onUnlocked()
+                    }
+                })
+    }
+}
+
 @Composable private fun HiddenAppsRow(state: LauncherState, model: LauncherModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val hidden = state.apps.filter { it.id in state.hiddenApps }.sortedBy { it.label.lowercase() }
@@ -3081,21 +3132,7 @@ private class DuetHome(val layer: androidx.compose.ui.graphics.layer.GraphicsLay
     androidx.compose.runtime.LaunchedEffect(recording) { if (recording) unlocked = false }
     if (hidden.isEmpty() || recording) return
     if (!unlocked) {
-        IosActionRow(stringResource(R.string.hidden_apps_count, hidden.size), "hidden-apps") {
-            val authenticators = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            runCatching {
-                android.hardware.biometrics.BiometricPrompt.Builder(context).setTitle(context.getString(R.string.hidden_apps_title))
-                    .setSubtitle(context.getString(R.string.unlock_to_see_the_apps_you_ve_hidden)).setAllowedAuthenticators(authenticators).build()
-                    .authenticate(android.os.CancellationSignal(), context.mainExecutor,
-                        object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
-                            override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) { unlocked = true }
-                            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                                if (errorCode == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL) unlocked = true
-                            }
-                        })
-            }
-        }
+        IosActionRow(stringResource(R.string.hidden_apps_count, hidden.size), "hidden-apps") { unlockHiddenApps(context) { unlocked = true } }
         return
     }
     Text(stringResource(R.string.hidden_apps), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = FolioSpace.SNUG.dp))
@@ -3532,6 +3569,17 @@ internal fun layoutSnapshotsShown(layoutHistory: Boolean, layoutDamaged: Boolean
         },
         confirmButton = { TextButton(onClick = { onSave(name) }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } })
+}
+
+/**
+ * Under Text color on Automatic, only when Android shares no colors for its own wallpaper (so Automatic can only use white)
+ * and Smart clock ink is off: turning it on, with the switch just below, lets Automatic follow the wallpaper.
+ */
+@Composable private fun HomeInkSmartHint(setting: String) {
+    val tone = LocalWallpaperTone.current
+    val on by SmartInkService.connected.collectAsStateWithLifecycle()
+    if (homeInkFor(setting, false).automatic && tone.fromAndroid && tone.primary == null && !on)
+        CardNote(stringResource(R.string.home_ink_smart_hint))
 }
 
 /** Before Android's screen saver list opens: the one choice to make there, and what it gives. */

@@ -38,6 +38,7 @@ internal const val SETUP_NEWER_VERSION = "Unsupported setup version"
 internal val SETUP_LAYOUT_KEYS = setOf(
     "schema", "pinned", "homeSlots", "leadingSlots", "dock", "widgets", "labels", "folders", "restores", "googleSearch",
     "verticalStatus", "compact", "expanded", "portrait", "appNames", "appIconStyles", "iconActions", "fullWidthRestore",
+    LIBRARY_ORGANIZATION_KEY,
 )
 
 /**
