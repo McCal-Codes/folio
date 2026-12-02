@@ -45,6 +45,8 @@ class FoldBridgeActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Cover first: Folio moved Home to the cover while the phone is still closing, so stay up until the fold has finished.
+        if (coverFirst) return
         if (!newConfig.fitsRegularHomeLayout()) {
             // On the cover now: hand back to Home after the switch settles.
             handler.removeCallbacks(giveUp)
@@ -88,6 +90,18 @@ class FoldBridgeActivity : Activity() {
             }.onFailure { Log.w(TAG, "bridge failed", it) }
         }
 
-        fun cancel() { wanted = false; instance.get()?.finishQuietly("reopened") }
+        fun cancel() { wanted = false; coverFirst = false; instance.get()?.finishQuietly("reopened") }
+
+        /**
+         * Dual-screen fold moved Home to the cover ahead of the hinge: the bridge then waits for [handOff] instead of leaving at the
+         * first cover-sized configuration. The timeout still applies.
+         */
+        @Volatile var coverFirst = false
+
+        /** The phone is shut after a cover-first fold: leave as after any fold. */
+        fun handOff() {
+            coverFirst = false
+            instance.get()?.let { a -> a.handler.removeCallbacks(a.giveUp); a.handler.postDelayed({ a.finishQuietly("cover") }, HANDOFF_MS) }
+        }
     }
 }

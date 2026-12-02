@@ -142,6 +142,8 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
         if (morphEnabled && direction.allows(true) && !fold.expanded) scope.launch { coverShot = runCatching { contentLayer.toImageBitmap() }.getOrNull() }
         if (dual != null && !fold.expanded && rotation == android.view.Surface.ROTATION_0) scope.launch { coverStill = runCatching { contentLayer.toImageBitmap() }.getOrNull() }
     }
+    fold.coverFirstStyle = style; fold.coverFirstIntensity = intensity
+    fold.onCoverFirstAbandoned = { why -> DualFoldLog.event("cover first abandoned", why); dual?.endTransfer(why) }
     fold.onClosingStarted = { if (dual != null) DualFoldLog.event("closing started", "hinge=${fold.hingeAngle} angleEstimated=${fold.closingAngleEstimated} coverPicture=${coverStill != null}"); if (morphEnabled && direction.allows(false) && fold.expanded) scope.launch { innerShot = runCatching { contentLayer.toImageBitmap() }.getOrNull() } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -149,7 +151,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_START -> fold.start()
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { fold.stop(); dual?.release("home left the foreground") }
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { fold.stop(); dual?.release("home left the foreground"); dual?.endTransfer("home left the foreground") }
                 else -> Unit
             }
         }
@@ -161,13 +163,16 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     if (expanded != fold.expanded) {
         // Dual-screen fold: if the cover's preview was really on screen during this fold, Home carries on from the strength it was last
         // drawn at. Otherwise (no session, refused, ended early, or the option off) this is null and the cover starts as it always has.
-        val seed = if (!expanded && dualOn && coverStill != null) dual?.takeSeed() else null
+        // Cover first: Folio asked Android to move Home here while the phone is still closing, so the fold carries on, on the cover.
+        val coverFirst = !expanded && dualOn && dual?.transferActive == true
+        val seed = if (!expanded && dualOn && coverStill != null && !coverFirst) dual?.takeSeed() else null
         fold.expanded = expanded
-        fold.onDisplaySwitched(SystemClock.uptimeMillis(), seed)
-        if (dual != null) DualFoldLog.event("home layout switch", "expanded=$expanded seed=$seed")
+        fold.onDisplaySwitched(SystemClock.uptimeMillis(), seed, coverFirst)
+        FoldLog.mark(if (expanded) "Home on the open screen" else if (coverFirst) "Home on the cover, ahead of the hinge" else "Home on the cover", SystemClock.uptimeMillis())
+        if (dual != null) DualFoldLog.event("home layout switch", "expanded=$expanded seed=$seed coverFirst=$coverFirst hinge=${fold.hingeAngle}")
         m = if (expanded) fold.unfoldStart else seed ?: START_M_ON_COVER
         // Cover the very first frame on the new display with the snapshot (held until the panel is lit).
-        if (seed == null && enabled && snapshotMorph && (if (expanded) coverShot != null else innerShot != null)) morph = 0f
+        if (seed == null && !coverFirst && enabled && snapshotMorph && (if (expanded) coverShot != null else innerShot != null)) morph = 0f
     }
 
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
@@ -180,12 +185,21 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
             // Idle: sleep until the hinge moves or the display switches, so a fold starts on its first frame rather
             // than up to one poll later. The timeout is only a backstop.
             if (!fold.busy && m == 0f && !(dual != null && fold.previewShowing)) {
-                if (measuring) { PerfLog.end(PerfScenario.FOLD); measuring = false }
+                if (measuring) {
+                    PerfLog.end(PerfScenario.FOLD); measuring = false
+                    // One line for this fold, kept for a bug report and added to its recent events.
+                    FoldLog.end(SystemClock.uptimeMillis())?.let { Diagnostics.event("Fold: $it") }
+                }
                 // Nothing is folding: the cover's preview has no reason to be up (the probe keeps it lit while Home is open, to test with).
-                dual?.let { it.coverM = 0f; it.tick(wanted = dualProbe && fold.expanded, onCover = !fold.expanded, hinge = fold.hingeAngle, idle = true) }
+                dual?.let { it.coverM = 0f; it.tick(wanted = dualProbe && fold.expanded, onCover = !fold.expanded, hinge = fold.hingeAngle, idle = true)
+                    it.tickTransfer(closing = false, expanded = fold.expanded, hinge = fold.hingeAngle) }
                 animating(false); lastFrame = 0L; kotlinx.coroutines.withTimeoutOrNull(IDLE_WAIT_MS) { fold.wake.receive() }; continue
             }
-            if (!measuring) { PerfLog.noteFold(); PerfLog.begin(PerfScenario.FOLD); measuring = true }
+            if (!measuring) {
+                PerfLog.noteFold(); PerfLog.begin(PerfScenario.FOLD); measuring = true
+                FoldLog.begin(SystemClock.uptimeMillis(), closing = !fold.opening, setup = foldSetup(enabled, clipStyle, fold.closingAngleEstimated, fold.stayAwake,
+                    dualOn = dualOn, testPattern = dualProbe, canTransfer = dual?.canTransfer == true, reduceMotion = fold.reduceMotion))
+            }
             animating(enabled)
             if (cornerPx == 0f) cornerPx = screenCornerPx(view)
             withFrameNanos { frame ->
@@ -194,13 +208,15 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                 val dt = frameMs.coerceIn(1f, FRAME_STEP_MAX_MS)
                 // A frame the phone held up (it does for 50 to 120 ms just after the new screen lights) pushes the fades back by the time lost,
                 // so they carry on from where they froze instead of jumping ahead to catch up.
-                if (lastFrame != 0L) fold.absorbStall(stallToAbsorb(frameMs))
+                if (lastFrame != 0L) { fold.absorbStall(stallToAbsorb(frameMs)); FoldLog.frame(frameMs) }
+                if (fold.opening) { if (fold.flat) FoldLog.mark("flat", now) } else if (fold.shut) FoldLog.mark("shut", now)
                 lastFrame = frame
                 if (fold.waitingForPanel) {
                     val lit = view.display?.state == Display.STATE_ON
                     litFrames = if (lit) litFrames + 1 else 0
                     if (litFrames >= 2 || now - fold.switchedAt > LIT_TIMEOUT_MS) {
                         fold.onPanelLit(now); litFrames = 0
+                        FoldLog.mark(if (fold.expanded) "open screen lit" else "cover lit", now)
                         if (!fold.coverSeeded && morphEnabled && (if (fold.expanded) coverShot != null else innerShot != null)) { fold.morphFrom = now; morph = 0f }
                     }
                 }
@@ -214,8 +230,11 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                 // and only with a picture of the cover's Home to show (without one the cover would light up empty, so the fold plays as before).
                 dual?.let { d ->
                     val preview = fold.coverPreviewLight(now)
-                    d.coverM = if (preview == null) 0f else coverPreviewStrength(preview, previewStyle, previewIntensity)
-                    d.tick(wanted = fold.expanded && (dualProbe || (dualOn && coverStill != null && preview != null && dualPlays.allows(false))), onCover = !fold.expanded, hinge = fold.hingeAngle)
+                    // Cover first where the phone can move Home itself across; the test pattern keeps the older preview, which needs the cover for itself.
+                    val coverFirst = dualOn && !dualProbe && d.canTransfer
+                    d.coverM = if (preview == null || coverFirst) 0f else coverPreviewStrength(preview, previewStyle, previewIntensity)
+                    d.tick(wanted = !coverFirst && fold.expanded && (dualProbe || (dualOn && coverStill != null && preview != null && dualPlays.allows(false))), onCover = !fold.expanded, hinge = fold.hingeAngle)
+                    d.tickTransfer(closing = coverFirst && fold.closing && dualPlays.allows(false), expanded = fold.expanded, hinge = fold.hingeAngle)
                 }
                 if (fold.morphFrom >= 0) {
                     val t = ((now - fold.morphFrom) / (if (fold.expanded) MORPH_UNFOLD_MS else MORPH_FOLD_MS)).coerceIn(0f, 1f)
@@ -224,7 +243,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                 }
             }
         }
-        } finally { if (measuring) PerfLog.end(PerfScenario.FOLD) }
+        } finally { if (measuring) { PerfLog.end(PerfScenario.FOLD); FoldLog.end(SystemClock.uptimeMillis())?.let { Diagnostics.event("Fold: $it") } } }
     } }
 
     // The Duo shader always drives the rotating half; the iPhone Duo style adds the still right half on top.
@@ -244,7 +263,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
             p.parentComposition = dualParent
             p.content = { DualFoldCover(p, { coverStill }, { dualWallpaper }, { dualStyle }, { dualIntensity }, { dualProbe }) }
         }
-        onDispose { dualPresenter?.release("the option was turned off or Home closed") }
+        onDispose { dualPresenter?.release("the option was turned off or Home closed"); dualPresenter?.endTransfer("the option was turned off or Home closed") }
     }
     if (dualPresenter != null) LaunchedEffect(dualPresenter, lifecycle) { lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { dualPresenter.watch() } }
     // Duo Clip turns the glass with the phone while the fold plays; the sensor runs only then, and not at all with Tilt at zero or Reduce Motion on.
@@ -453,7 +472,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     /** Which way the hinge last went: true once it starts opening or lands on the open screen, false once it folds. */
     var opening = true
         private set
-    val busy get() = morphFrom >= 0 || waitingForPanel || litAt >= 0 || closeStartAt >= 0 || reopenedAt >= 0 || coverLitAt >= 0 || coverOpeningAt >= 0
+    val busy get() = morphFrom >= 0 || waitingForPanel || litAt >= 0 || closeStartAt >= 0 || reopenedAt >= 0 || coverLitAt >= 0 || coverOpeningAt >= 0 || coverFirstAt >= 0
 
     fun start() {
         tracing = runCatching { android.util.Log.isLoggable(TRACE_TAG, android.util.Log.DEBUG) }.getOrDefault(false)
@@ -527,15 +546,24 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     /**
      * [coverSeed]: Dual-screen fold only. The strength the cover's preview was last drawn at, when it was really on screen during this fold;
      * the cover then carries on from there instead of starting again at [START_M_ON_COVER]. Null is the usual start.
+     *
+     * [coverFirst]: Dual-screen fold moved Home to the cover itself while the phone is still closing (see [coverFirstM]). The fold that
+     * was under way carries on from the same start, now on the cover.
      */
-    fun onDisplaySwitched(now: Long, coverSeed: Float? = null) {
-        traceEvent("display switched, now expanded=$expanded seed=$coverSeed")
+    fun onDisplaySwitched(now: Long, coverSeed: Float? = null, coverFirst: Boolean = false) {
+        traceEvent("display switched, now expanded=$expanded seed=$coverSeed coverFirst=$coverFirst")
         coverSeeded = coverSeed != null && !expanded
         coverStartM = if (coverSeed != null && !expanded) coverSeed.coerceIn(0f, START_M_ON_COVER) else START_M_ON_COVER
+        val closeStarted = closeStartAt
         switchedAt = now; waitingForPanel = true; opening = expanded
         falseFolds.realFold()
         wake.trySend(Unit)
         litAt = -1L; flatAt = -1L; closeStartAt = -1L; closedAt = -1L; reopenedAt = -1L; coverLitAt = -1L; coverOpeningAt = -1L
+        coverFirstLight.reset()
+        if (coverFirst && !expanded) {
+            coverFirstAt = now; coverFirstCloseStart = if (closeStarted >= 0) closeStarted else now
+            coverFirstTrough = tracker.raw ?: HingeTracker.FLAT_ENTER_DEG; opening = false
+        } else coverFirstAt = -1L
     }
 
     fun onPanelLit(now: Long) {
@@ -543,6 +571,8 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         waitingForPanel = false
         if (expanded) { litAt = now; litAngle = tracker.visual ?: HingeTracker.FLAT_ENTER_DEG; if (tracker.flat) flatAt = now }
         // Seeded from the cover's preview: join the usual focus fade at the point that already looks like the preview did, and play out the rest.
+        // Cover first: the cover's light follows the fold itself, so the timed focus fade is not started.
+        else if (coverFirstAt >= 0) coverLitAt = -1L
         else coverLitAt = if (coverSeeded) now - (coverFocusStartFor(coverStartM, coverByProgress) * coverFocusMs(reduceMotion)).toLong() else now
     }
 
@@ -618,10 +648,15 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
             if (closeStartAt >= 0) trough = minOf(trough, value) else peak = maxOf(peak, value)
         } else {
             when {
+                // Cover first, and the hand went back before the phone closed: Home returns to the open screen.
+                coverFirstAt >= 0 && coverFirstReopened(value, coverFirstTrough) -> abandonCoverFirst("the phone was opened again")
+                // Cover first, and the phone is shut: this is how long the fold took.
+                coverFirstAt >= 0 && tracker.closed && !wasClosed -> { learnClose((now - coverFirstCloseStart).toFloat()); FoldBridgeActivity.handOff() }
                 // Starting to open on the cover: blur the whole cover screen.
                 wasClosed && !tracker.closed -> { followMs = FOLLOW_MS; coverOpeningAt = now; coverTarget = 0f; coverTargetAt = 0L; opening = true; onOpeningStarted?.invoke() }
                 tracker.closed -> { coverOpeningAt = -1L; coverTarget = 0f; coverTargetAt = 0L }
             }
+            if (coverFirstAt >= 0) coverFirstTrough = minOf(coverFirstTrough, value)
         }
     }
 
@@ -691,6 +726,9 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
             } else { if (now - reopenedAt > FINISH_MS * 2) reopenedAt = -1L; 0f }
         }
 
+        // Cover first (Dual-screen fold): Home is already on the cover and the phone is still closing.
+        !expanded && coverFirstAt >= 0 -> coverFirstM(now)
+
         // Opening from the cover: quick whole-screen blur until the inner display takes over.
         !expanded && coverOpeningAt >= 0 -> {
             if (now - coverOpeningAt > COVER_OPEN_STALL_MS) { coverOpeningAt = -1L; 0f }
@@ -723,6 +761,9 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     /** Whether this switch to the cover carried on from the cover's preview (Dual-screen fold), so nothing else covers its first frames. */
     var coverSeeded = false; private set
     private var coverStartM = START_M_ON_COVER
+    /** The hinge reads shut, or flat: steps of a fold worth a line in a bug report ([FoldLog]). */
+    val shut get() = tracker.closed
+    val flat get() = tracker.flat
     /** The hinge angle as the fold effect sees it, for the Dual-screen fold log. */
     val hingeAngle: Float? get() = tracker.visual
     /** True where the angle between the hinge's steps is a guess from learned timing (the Fold8's public sensor reports only 0, 90 and 180). */
@@ -752,6 +793,43 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private val preview = PreviewLight()
     /** True while the cover's preview still shows some light, so the frame loop keeps running until it has been let down. */
     val previewShowing get() = expanded && preview.showing
+
+    // Cover first (Dual-screen fold). Folio asked Android to move Home onto the cover as the fold began, so Home itself is live there
+    // while the hinge is still moving, and closing the phone changes nothing on the cover: no black frame and no second start.
+    private var coverFirstAt = -1L
+    private var coverFirstCloseStart = -1L
+    private var coverFirstTrough = 0f
+    private val coverFirstLight = PreviewLight()
+    /** True while Home is on the cover ahead of the hinge. */
+    val coverFirst get() = coverFirstAt >= 0 && !expanded
+    /** The look and Intensity the cover is drawn with, so its light can be turned into a strength. Set by [FoldTransitionHost]. */
+    var coverFirstStyle: com.mccal.folio.duet.DuetStyle? = null
+    var coverFirstIntensity = 1f
+    /** The fold was given up with Home already on the cover: whoever moved Home there moves it back. */
+    var onCoverFirstAbandoned: ((String) -> Unit)? = null
+
+    private fun abandonCoverFirst(why: String) {
+        if (coverFirstAt < 0) return
+        traceEvent("cover first abandoned: $why")
+        coverFirstAt = -1L; coverFirstLight.reset(); opening = true
+        FoldBridgeActivity.cancel()
+        onCoverFirstAbandoned?.invoke(why)
+    }
+
+    /**
+     * The cover's strength while Home is there ahead of the hinge. Its light rises with the fold exactly as the preview's did
+     * ([previewLightAt] under [PreviewLight]'s cap), so it follows the hand, cannot jump, and is clean as the phone shuts. A phone that
+     * stays part open gives Home back to the open screen after [COVER_FIRST_STALL_MS].
+     */
+    private fun coverFirstM(now: Long): Float {
+        val shut = tracker.closed
+        if (!shut && now - coverFirstAt > COVER_FIRST_STALL_MS) { abandonCoverFirst("the phone stayed part open"); return 0f }
+        val angle = coverFirstAngle(shut, continuous, tracker.visual, (now - coverFirstCloseStart).toFloat(), predictedCloseMs)
+        val light = coverFirstLight.step(now, previewLightAt(foldFraction(angle))) ?: 0f
+        if (coverFirstDone(shut, light)) { coverFirstAt = -1L; coverFirstLight.reset(); FoldBridgeActivity.handOff(); return 0f }
+        val style = coverFirstStyle ?: return 1f - light
+        return coverPreviewStrength(light, style, coverFirstIntensity)
+    }
 
     private fun learnOpen(ms: Float) {
         predictedOpenMs = (predictedOpenMs * .7f + ms.coerceIn(200f, 1400f) * .3f)
@@ -882,6 +960,29 @@ internal class PreviewLight {
 
 /** The hinge angle guessed at [fraction] (0 to 1) of a fold whose length was learned, where the sensor reports only steps: a steady close from flat. */
 internal fun estimatedClosingAngle(fraction: Float): Float = 180f * (1f - fraction.coerceIn(0f, 1f))
+
+/**
+ * Cover first: the hinge angle the cover's light follows. Shut is shut; a continuous sensor is read as it is; a stepped one is guessed
+ * from how long this person's fold takes, counted from where the fold began on the open screen.
+ */
+internal fun coverFirstAngle(shut: Boolean, continuous: Boolean, visual: Float?, sinceCloseStartMs: Float, predictedCloseMs: Float): Float = when {
+    shut -> 0f
+    continuous -> visual ?: HingeTracker.FLAT_ENTER_DEG
+    else -> estimatedClosingAngle(sinceCloseStartMs / predictedCloseMs.coerceAtLeast(1f))
+}
+
+/** Cover first is over once the phone is shut and the cover shows all of its light. */
+internal fun coverFirstDone(shut: Boolean, light: Float): Boolean = shut && light >= COVER_FIRST_CLEAN
+
+/** Cover first: the hinge came back up by a real amount from its lowest reading, so the fold was given up. */
+internal fun coverFirstReopened(value: Float, lowest: Float): Boolean = value - lowest >= COVER_FIRST_REOPEN_DEG
+
+/** The cover counts as clean from here; the last sliver is not worth another frame. */
+internal const val COVER_FIRST_CLEAN = .995f
+/** With Home on the cover, a phone still not shut after this long is being held part open, and Home goes back to the open screen. */
+internal const val COVER_FIRST_STALL_MS = 3_000L
+/** A real change of the hinge, the same size that counts as opening again on the open screen. */
+internal const val COVER_FIRST_REOPEN_DEG = 15f
 
 /** The same while the cover opens: an ease in how far the fold has gone, so the blur comes in over about 70 ms instead of a few frames. */
 internal fun coverOpenProgress(t: Float): Float = easeInOutSine(t.coerceIn(0f, 1f))
