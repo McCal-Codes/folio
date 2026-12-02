@@ -1,2 +1,0 @@
-### Fixed
-- **Headline card fills its room:** on a large Discover card in the Headline style, the first story is now as tall as its own words and the stories under it share the rest, instead of leaving an empty band under it. The card also counts the room it really has, so it can show one more story at the same size, and the first story keeps to four lines. With Feed pictures on, the first story's picture fills the room under its words. <!-- beta 7 -->
