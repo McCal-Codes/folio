@@ -279,30 +279,35 @@ class DualScreenFoldTest {
             assertEquals(TransferStep.NONE, transferStep(closing, ready, expanded = false, active = active, spent = spent))
     }
 
-    @Test fun `the open screen's lead is a share of the fold, never too short to see nor long enough to miss the cover`() {
+    @Test fun `the open screen's lead is most of the fold, and still leaves Home time to reach the cover`() {
         assertEquals(COVER_FIRST_LEAD_MIN_MS, coverFirstLeadMs(250f), 0f)
         assertEquals(650f * COVER_FIRST_LEAD_PART, coverFirstLeadMs(650f), .01f)
-        assertEquals(COVER_FIRST_LEAD_MAX_MS, coverFirstLeadMs(1_800f), 0f)
-        // Home takes about 150 ms to arrive once asked for (measured on a Fold8), and should still be there before a fold of the learned length ends.
-        for (close in listOf(650f, 900f, 1_200f, 1_800f)) assertTrue("lead leaves room at $close ms", coverFirstLeadMs(close) + 150f < close)
+        assertEquals(1_200f * COVER_FIRST_LEAD_PART, coverFirstLeadMs(1_200f), .01f)
+        assertEquals(COVER_FIRST_LEAD_MAX_MS, coverFirstLeadMs(5_000f), 0f)
+        // Home takes about 150 ms to arrive once asked for (measured on a Fold8), and should be there as a fold of the learned length ends.
+        for (close in listOf(650f, 900f, 1_200f, 1_800f)) assertTrue("lead leaves room at $close ms", coverFirstLeadMs(close) + 150f <= close)
     }
 
-    @Test fun `the open screen fades evenly to the fold's end within the lead`() {
-        val lead = coverFirstLeadMs(900f)
-        assertEquals(0f, coverFirstLeadM(0f, lead), 0f)
+    @Test fun `the open screen dims to black evenly, at the Duo's pace, and is black before Home is asked across`() {
+        val lead = coverFirstLeadMs(1_200f)
+        assertEquals(0f, coverFirstBlackout(0f, lead), 0f)
         var last = 0f
         var since = 0f
         while (since <= lead) {
-            val m = coverFirstLeadM(since, lead)
-            assertTrue("never falls", m >= last)
-            // At 120 Hz no frame moves the strength by more than a small step: a fade, not a cut.
-            assertTrue("no jump at $since ms", m - last < .08f)
-            last = m
+            val black = coverFirstBlackout(since, lead)
+            assertTrue("never lets go during the fold", black >= last)
+            // At 120 Hz no frame moves the black by more than a small step: a dim, not a cut.
+            assertTrue("no jump at $since ms", black - last < .02f)
+            last = black
             since += 8f
         }
-        assertEquals("dark before Home is asked across", 1f, coverFirstLeadM(lead, lead), 0f)
-        assertEquals(1f, coverFirstLeadM(lead * 5f, lead), 0f)
-        assertEquals(1f, coverFirstLeadM(10f, 0f), 0f)
+        // Half way through, about a quarter of the light is left (the Duo's recording shows 26 to 39 percent there).
+        val halfLight = Math.pow(1.0 - coverFirstBlackout(lead / 2f, lead), 2.2)
+        assertTrue("light half way is $halfLight", halfLight in .15..0.4)
+        assertEquals("black before Home is asked across", 1f, coverFirstBlackout(lead, lead), 0f)
+        assertTrue(coverFirstBlackout(lead, lead) >= COVER_FIRST_BLACK_ENOUGH)
+        assertEquals(1f, coverFirstBlackout(lead * 5f, lead), 0f)
+        assertEquals(1f, coverFirstBlackout(10f, 0f), 0f)
     }
 
     @Test fun `the cover-first angle is shut when shut, the sensor's when it is continuous, and timed when it steps`() {
