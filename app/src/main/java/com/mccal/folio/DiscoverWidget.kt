@@ -83,6 +83,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
@@ -535,6 +537,7 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, offline: Boolean, of
     val ink = LocalHomeInk.current
     var menu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(NewsMenuPage.MAIN) }
+    var anchorBounds by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
     val close = { menu = false; page = NewsMenuPage.MAIN }
     // With the last hidden source shown again there is no list left to stand on.
     val shownPage = if (page == NewsMenuPage.SOURCES && news.hidden.isEmpty()) NewsMenuPage.MAIN else page
@@ -556,7 +559,7 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, offline: Boolean, of
     val slice = frame.headerSlice.dp
     val accent = LocalAccent.current.ink
     Row(Modifier.fillMaxWidth().height(strip), verticalAlignment = Alignment.Top) {
-        Box(Modifier.weight(1f)) { Box(Modifier.align(Alignment.TopStart)) {
+        Box(Modifier.weight(1f)) { Box(Modifier.align(Alignment.TopStart).onGloballyPositioned { anchorBounds = it.boundsInWindow().let { r -> androidx.compose.ui.unit.IntRect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()) } }) {
             Row(Modifier.height(strip).widthIn(min = FolioTouch.MIN.dp).widgetTap { if (interact) { page = NewsMenuPage.MAIN; menu = true } else onOpen() }
                 // Said aloud as "Choose a topic, Top stories": without the state a screen reader hears only the action.
                 .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = choose; stateDescription = topicState }
@@ -570,7 +573,8 @@ private fun NewsHeader(news: NewsState, footer: NewsFooter, offline: Boolean, of
             }
             // A short menu: three or four rows, with the section list and the hidden sources one step in, so it opens under the card
             // instead of flipping up over the widget above (the old list was 14 rows).
-            FolioMenuPopup(menu, onDismiss = close, tag = "news-menu") {
+            // Hung from the section button by its start edge, so it does not move with the label; kept inside the window (see menuPlacement).
+            FolioAnchoredMenu(menu, onDismiss = close, anchorBounds = anchorBounds, tag = "news-menu") {
                 when (shownPage) {
                     NewsMenuPage.MAIN -> {
                         NewsMenuValueRow(stringResource(R.string.news_menu_topic), topicName, chevron = true, tag = "news-menu-topic") { page = NewsMenuPage.TOPICS }
