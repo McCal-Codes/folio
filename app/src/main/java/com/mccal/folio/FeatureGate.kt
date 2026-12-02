@@ -313,13 +313,14 @@ internal enum class FeatureGate(
     STANDBY_2("standby2", closedSince = "2026-11-02", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
 
     /**
-     * Dual-screen fold (DualScreenFold.kt): an experiment on the Duet page, off until switched on, that lights the cover while the open
-     * screen is still folding and hands Home over without a second blur. A Fold8 grants the cover (measured 1 Dec 2026), but Android ends
-     * the preview at close and the cover is black for 0.3 to 0.4 s before Home arrives, and the preview draws at 25 to 40 frames a second.
-     * That is a bright, black, bright sequence, so it is Folio Dev only ([devOnly]) until it is seamless, and waits a release longer than
-     * the rest: flip [OPEN_IN_0_7_1] to open it. While shut, or with its switch off, nothing asks for the cover and the fold plays as before.
+     * Dual-screen fold (DualScreenFold.kt): an experiment on the Duet page, off until switched on. Its first form lit the cover with a
+     * preview while the open screen folded; on a Fold8 Android ended that preview at close and left the cover black for 0.3 to 0.4 s
+     * (measured 1 Dec 2026), so it was held to Folio Dev. From 2 Dec 2026 it moves Home itself onto the cover as the fold begins, the
+     * state a real close leaves untouched, and supporters on the beta can turn it on (McCal, 2 Dec 2026), with each fold's timings in
+     * their bug reports ([FoldLog]). It waits a release longer than the rest: flip [OPEN_IN_0_7_1] to open it to everyone. While
+     * shut, or with its switch off, nothing asks for the cover and the fold plays as before.
      */
-    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 }, devOnly = true);
+    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 });
 
     /** True once the feature ships to everyone and the gate stops mattering. */
     val open: Boolean get() = openToEveryone()

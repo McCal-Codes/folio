@@ -1984,7 +1984,7 @@
     <string name="duet_handover">화면 전환</string>
     <string name="duet_dual_title">듀얼 스크린 폴드</string>
     <string name="duet_dual_switch">접는 동안 커버 화면 켜기</string>
-    <string name="duet_dual_note">실험 기능입니다. 홈에서 휴대전화를 접으면 펼친 화면이 접히는 동안 커버 화면이 먼저 켜져 선명해지고, 홈이 그 상태에서 이어집니다. 앱이 두 화면을 동시에 사용할 수 있는 휴대전화가 필요합니다. 지원하지 않으면 이전과 같은 폴드 효과가 재생됩니다.</string>
+    <string name="duet_dual_note">실험 기능입니다. 홈에서 휴대전화를 접으면 접기 시작할 때 Folio가 홈을 커버 화면으로 옮겨, 휴대전화가 닫힐 때 커버 화면에 이미 홈이 표시됩니다. 펼친 화면은 조금 일찍 어두워집니다. 앱이 두 화면을 동시에 사용할 수 있는 휴대전화가 필요합니다. 지원하지 않으면 이전과 같은 폴드 효과가 재생됩니다. 이상해 보이면 바로 버그 신고를 보내 주세요. 최근 접은 동작의 시간 기록이 함께 담깁니다.</string>
     <string name="duet_dual_status">이 휴대전화의 응답: %1$s</string>
     <string name="duet_dual_status_unknown">아직 확인하지 않았습니다. 내부 화면에서 홈을 연 다음 다시 오세요.</string>
     <string name="duet_dual_status_no_area">앱이 사용할 수 있는 두 번째 화면이 없습니다.</string>
