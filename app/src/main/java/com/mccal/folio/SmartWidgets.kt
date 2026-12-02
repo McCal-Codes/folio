@@ -43,6 +43,8 @@ const val BIG_CLOCK_WIDGET = -8
 const val MUSIC_WIDGET = -9
 /** Home's Search widget (SearchWidget.kt). -10 is the Photos widget (PhotoWidgetModel.kt). */
 const val SEARCH_WIDGET = -11
+/** Home's Discover widget (DiscoverWidget.kt): a card that opens the Discover feed. */
+const val DISCOVER_WIDGET = -12
 
 /** The size of a Home icon in dp, for widgets that show apps and must never draw them bigger than Home does. */
 internal val LocalHomeIconSize = staticCompositionLocalOf { 66f }

@@ -119,6 +119,15 @@ than Apple", "there should be some standards for the control center and notifica
 - **PNL-28 MUST** apply a changed setting at once and show it in a live preview on the Settings page, with no restart.
 - **PNL-29 MUST NOT** let a Market package change either panel with code. A package names the settings it sets
   ([MKT](market.md)); the panel decides what is allowed.
+- **PNL-30 MUST** bring a window's dim, its blur of Home and its content in on one clock, and take them away on one clock. A
+  dialog window sets its dim before its first frame (a `DisposableEffect`, not a `LaunchedEffect`, which is a frame late and lets
+  Android's own dim start first). Blur behind a menu follows the menu's own open and close value (`MenuBlur`, `FolderBlur`),
+  never a second spring. Measured on a Fold at 120 Hz for the held-icon menu: the late dim led the menu by 4 to 8 frames, and
+  the second spring kept Home blurred about 200 ms after the menu had gone.
+- **PNL-31 SHOULD** change one number a frame while a blur fades: the opacity of a blurred picture on a layer of its own.
+  Reading the fade inside Home's own drawing redraws Home every frame, and animating the radius blurs again every frame.
+- **PNL-32 MUST** time a change to a menu, sheet or panel's opening or closing from a screen recording of a Fold, frame by
+  frame, before and after. A screenshot of the open menu shows none of this.
 
 ## Where Folio is today
 

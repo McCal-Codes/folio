@@ -134,6 +134,8 @@ internal fun ExpandedWorkspace(
     onFolder: (String) -> Unit,
     onEmptyWidget: (Int) -> Unit,
     onMove: (String, Int) -> Unit = { _, _ -> },
+    /** The app menu opened from the App Library rather than from Home. */
+    onLibraryActions: (AppEntry) -> Unit = onActions,
     /** Back swipe progress over the App Library (predictive back), 0–1. */
     libraryBack: () -> Float = { 0f },
     /** Where the App Library was left, kept by Home across a fold or an unfold. */
@@ -252,7 +254,7 @@ internal fun ExpandedWorkspace(
             key("library-pane") {
                 Box(Modifier.place((visibleHomePages - 1) * stride + viewportWidth).fillMaxSize()) {
                     AppLibrary(state, libraryQuery, onLibraryQuery, onLaunch, onPinned,
-                        onActions = onActions,
+                        onActions = onLibraryActions,
                         modifier = Modifier.fillMaxSize()
                             .graphicsLayer { val b = libraryBack(); scaleX = 1f - .14f * b; scaleY = scaleX; alpha = 1f - .35f * b; translationX = size.width * .08f * b }
                             .padding(start = FolioSpace.LARGE.dp, top = FolioSpace.LARGE.dp, bottom = bottomSpace)
@@ -363,7 +365,15 @@ internal fun HomePagePane(
                 layout(placeable.width, placeable.height.coerceIn(constraints.minHeight, constraints.maxHeight)) { placeable.placeRelative(0, 0) }
             }.offset(x = 16.dp).width(geometry.gridWidth.dp).fillMaxHeight()
             // A page taller than its window (a flip's cover) fades at the edge it scrolls toward, instead of ending in a hard cut.
-            .edgeFade(homeScroll).verticalScroll(homeScroll).padding(top = geometry.contentTop.dp + editRoom, bottom = FolioSpace.SMALL.dp)) {
+            .edgeFade(homeScroll).verticalScroll(homeScroll)
+            // Room under the last row, but only as much as the pane has left: rows that fill the pane must not make the page
+            // scrollable, or a short upward drag left one page 8 dp above the other until Folio restarted.
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val room = homePageBottomRoom(placeable.height, homeScroll.viewportSize, FolioSpace.SMALL.dp.roundToPx())
+                layout(placeable.width, placeable.height + room) { placeable.placeRelative(0, 0) }
+            }
+            .padding(top = geometry.contentTop.dp + editRoom)) {
             val (pageIcon, pageLabels) = (state.pageStyles[page] ?: PageStyle()).apply(geometry, state.labels)
             SharedHomeGrid(page, state.homeSlots, state.leadingSlots, previewSlots, previewLeadingSlots, previewWidgetPlacements,
                 appsById, geometry.copy(iconSize = pageIcon), pageLabels, widgets, drag, target,
@@ -660,3 +670,11 @@ private fun Modifier.moveActions(id: String, page: Int, onMove: (String, Int) ->
  */
 internal fun showsDropHint(dragging: Boolean, carryingApp: Boolean, gap: Boolean, previewId: String?, underWidget: Boolean) =
     dragging && carryingApp && !underWidget && (gap || previewId == null)
+
+/**
+ * The room (px) a Home page leaves under its last row. A page taller than its pane (a flip's cover) scrolls and keeps the full
+ * [roomPx] at the end; a page that fits gets only the slack it has, so it never becomes scrollable by the room alone.
+ * [viewportPx] is 0 before the pane's first measure.
+ */
+internal fun homePageBottomRoom(contentPx: Int, viewportPx: Int, roomPx: Int): Int =
+    if (viewportPx <= 0 || contentPx > viewportPx) roomPx else minOf(roomPx, viewportPx - contentPx)

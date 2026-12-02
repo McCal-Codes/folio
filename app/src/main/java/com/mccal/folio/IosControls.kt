@@ -167,8 +167,9 @@ internal fun IosCheckRow(text: String, selected: Boolean, onClick: () -> Unit, t
 internal fun IosNavRow(text: String, value: String?, onClick: () -> Unit, tag: String? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.NAV.dp).settingsFocus(text).clickable(role = Role.Button, onClick = onClick)
         .then(if (tag != null) Modifier.testTag(tag) else Modifier), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Text(text, color = Color.White, fontSize = FolioType.BODY.sp, modifier = Modifier.weight(1f))
-        value?.let { androidx.compose.material3.Text(it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp) }
+        LabelValueLayout(Modifier.weight(1f),
+            label = { androidx.compose.material3.Text(text, color = Color.White, fontSize = FolioType.BODY.sp) },
+            value = { value?.let { androidx.compose.material3.Text(it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp) } })
         androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.ChevronRight, null, tint = Color.White.copy(alpha = .3f), modifier = Modifier.mirroredForRtl())
     }
 }
@@ -238,10 +239,10 @@ internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selec
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.choose_1_s, title)) { open = true }
         .then(if (tag != null) Modifier.testTag(tag) else Modifier)
         .androidxAlpha(if (enabled) 1f else .4f), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Text(title, color = Color.White, fontSize = FolioType.BODY.sp, modifier = Modifier.weight(1f))
+        LabelValueLayout(Modifier.weight(1f), label = { androidx.compose.material3.Text(title, color = Color.White, fontSize = FolioType.BODY.sp) }) {
         Box {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Text(current, color = Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp, maxLines = 1)
+                androidx.compose.material3.Text(current, color = Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp)
                 androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.UnfoldMore, null, tint = Color.White.copy(alpha = .4f),
                     modifier = Modifier.padding(start = FolioSpace.HAIR.dp).size(18.dp))
             }
@@ -261,13 +262,57 @@ internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selec
                     }
             }
         }
+        }
+    }
+}
+
+/**
+ * Whether a row's trailing value goes on its own line under the label: when the label's widest word ([labelLongestWord])
+ * and the value ([value]) cannot share a line [room] wide, so the label would have to break inside a word to keep the
+ * value beside it. Every unit is the same (px).
+ */
+internal fun valueGoesUnder(labelLongestWord: Int, value: Int, room: Int): Boolean = value > 0 && labelLongestWord + value > room
+
+/**
+ * A Settings row's label and its trailing value. They share a line, the label taking the room the value leaves and
+ * wrapping between words, until even the label's widest word does not fit beside the value ([valueGoesUnder]); then
+ * the value moves under the label, at its start, so a label never breaks inside a word ("Searc" / "h with" at 200%).
+ */
+@Composable
+internal fun LabelValueLayout(modifier: Modifier = Modifier, label: @Composable () -> Unit, value: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(label, value), modifier = modifier) { (labels, values), constraints ->
+        val room = constraints.maxWidth
+        val valueNeed = values.maxOfOrNull { it.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) } ?: 0
+        val longestWord = labels.maxOfOrNull { it.minIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) } ?: 0
+        val under = constraints.hasBoundedWidth && valueGoesUnder(longestWord, valueNeed, room)
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val valuePlaced = values.map { it.measure(loose) }
+        val valueW = valuePlaced.maxOfOrNull { it.width } ?: 0
+        val labelRoom = if (under || !constraints.hasBoundedWidth) loose else loose.copy(maxWidth = (room - valueW).coerceAtLeast(0))
+        // Beside the value the label fills the rest of the line, as a weighted Text did, so the value sits at the end.
+        val labelPlaced = labels.map { it.measure(if (under || !constraints.hasBoundedWidth) labelRoom else labelRoom.copy(minWidth = labelRoom.maxWidth)) }
+        val labelW = labelPlaced.maxOfOrNull { it.width } ?: 0
+        val labelH = labelPlaced.maxOfOrNull { it.height } ?: 0
+        val valueH = valuePlaced.maxOfOrNull { it.height } ?: 0
+        val width = if (constraints.hasBoundedWidth) room else labelW + valueW
+        val height = (if (under) labelH + valueH else maxOf(labelH, valueH)).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            if (under) {
+                labelPlaced.forEach { it.placeRelative(0, 0) }
+                valuePlaced.forEach { it.placeRelative(0, labelH) }
+            } else {
+                val line = maxOf(labelH, valueH)
+                labelPlaced.forEach { it.placeRelative(0, (line - it.height) / 2) }
+                valuePlaced.forEach { it.placeRelative(width - it.width, (line - it.height) / 2) }
+            }
+        }
     }
 }
 
 /**
  * The shell every Folio pop-up menu shares: Android's anchored menu doing the placing and the dismissing, wearing
  * Folio's dark iOS surface. It hangs under the control that opened it, flips above it near the bottom of the window,
- * stays inside the window, sizes itself to its rows between 200 and 280 dp, scrolls when there are more rows than
+ * stays inside the window, sizes itself to its rows from 200 dp up to the window less its margins, scrolls when there are more rows than
  * there's room for (a folder on a page of twelve offers a row per page), grows from the corner it was opened at the
  * way iOS's menus do, and closes on a tap outside it or on Back. Use it with [MenuRow] items for a menu of actions,
  * as the folder panel does.
@@ -283,7 +328,8 @@ internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selec
 @Composable
 internal fun FolioMenuPopup(expanded: Boolean, onDismiss: () -> Unit, tag: String? = null, content: @Composable ColumnScope.() -> Unit) {
     androidx.compose.material3.DropdownMenu(expanded, onDismiss,
-        modifier = Modifier.widthIn(min = 200.dp, max = 280.dp).then(if (tag != null) Modifier.testTag("$tag-menu") else Modifier),
+        // As wide as its longest choice needs, from 200 dp up to the window less a margin each side; longer wraps between words.
+        modifier = Modifier.widthIn(min = 200.dp, max = maxOf(200f, menuWidthRange(200f, androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat(), 12f).endInclusive).dp).then(if (tag != null) Modifier.testTag("$tag-menu") else Modifier),
         shape = RoundedCornerShape(FolioRadius.CARD.dp), containerColor = FolioColors.MenuSurface,
         tonalElevation = 0.dp, shadowElevation = 24.dp,
         border = androidx.compose.foundation.BorderStroke(.5.dp, Color.White.copy(alpha = .12f)),

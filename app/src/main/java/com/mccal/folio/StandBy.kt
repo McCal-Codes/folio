@@ -312,11 +312,15 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
 
     LaunchedEffect(active, wantAmbient, ambientClockInk, ambientNight, activity, ambientController, config.steadyClock) {
         if (!active || !wantAmbient || activity == null || ambientController == null) return@LaunchedEffect
+        // The rear screen has one presentation at a time, and Home's dual-screen fold asks for the same one: StandBy claims it here (ending the
+        // fold's, if one is up) and gives it back when the glow is no longer wanted, closing its own session rather than leaving it to Android.
+        var rearSession: androidx.window.area.WindowAreaSessionPresenter? = null
         try {
             ambientController.windowAreaInfos.collect { infos ->
                 val rearInfo = infos.firstOrNull { it.type == androidx.window.area.WindowAreaInfo.Type.TYPE_REAR_FACING }
                 val capability = rearInfo?.getCapability(androidx.window.area.WindowAreaCapability.Operation.OPERATION_PRESENT_ON_AREA)
-                if (capability != null && capability.status == androidx.window.area.WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE) {
+                if (capability != null && capability.status == androidx.window.area.WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE &&
+                    RearPresentation.claim(RearPresentation.Holder.STANDBY)) {
                     val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
                     ambientController.presentContentOnWindowArea(
                         rearInfo.token,
@@ -327,6 +331,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
                             // (without one, Compose throws "ViewTreeLifecycleOwner not found" when the view attaches).
                             private var owner: OverlayOwner? = null
                             override fun onSessionStarted(session: androidx.window.area.WindowAreaSessionPresenter) {
+                                rearSession = session
                                 val glowOwner = OverlayOwner().also { it.start(); owner = it }
                                 val composeView = ComposeView(session.context).apply {
                                     setViewTreeLifecycleOwner(glowOwner)
@@ -337,13 +342,17 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
                                 }
                                 session.setContentView(composeView)
                             }
-                            override fun onSessionEnded(t: Throwable?) { owner?.stop(); owner = null }
+                            override fun onSessionEnded(t: Throwable?) { owner?.stop(); owner = null; rearSession = null }
                             override fun onContainerVisibilityChanged(isVisible: Boolean) {}
                         }
                     )
                 }
             }
-        } catch (_: Throwable) {}
+        } catch (_: Throwable) {
+        } finally {
+            runCatching { rearSession?.close() }
+            RearPresentation.release(RearPresentation.Holder.STANDBY)
+        }
     }
 
     val reduceMotion = LocalReduceMotion.current

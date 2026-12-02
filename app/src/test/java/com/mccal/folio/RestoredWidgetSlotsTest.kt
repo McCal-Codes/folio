@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +68,36 @@ class RestoredWidgetSlotsTest {
         // Undo puts the old widget back with its stack.
         assertTrue(model.undoEdit())
         assertEquals(listOf(41, 42), model.stackCards(0))
+    }
+
+    @Test fun `after a full restore only the restore's own Undo puts the layout back`() {
+        val model = home()
+        val before = model.state.value
+        val defaults = LauncherState()
+        assertTrue(model.applyImportedLayout(LayoutImportPreview(backup, emptyList(), emptyList(), appCount = 0, folderCount = 0,
+            widgetCount = 2, compact = defaults.compact, expanded = defaults.expanded, labels = true, googleSearch = true, verticalStatus = true),
+            before, encodeSetupState(before)))
+
+        // Home's Undo would put back the layout and leave the restored settings, theme and wallpaper: it isn't offered.
+        assertFalse(model.state.value.canUndoEdit)
+        assertFalse(model.undoEdit())
+        assertTrue(model.undoRestore(before))
+        assertEquals(listOf(41, 42), model.stackCards(0))
+        assertFalse("no Redo of the layout alone", model.canRedoEdit(model.state.value.layout))
+    }
+
+    @Test fun `a restore without settings, like a Nova import, is taken back by the restore's Undo`() {
+        val model = home()
+        val before = model.state.value
+        val defaults = LauncherState()
+        assertTrue(model.applyImportedLayout(LayoutImportPreview(backup, emptyList(), emptyList(), appCount = 0, folderCount = 0,
+            widgetCount = 2, compact = defaults.compact, expanded = defaults.expanded, labels = true, googleSearch = true, verticalStatus = true),
+            before))
+        assertTrue(model.undoRestore(before))
+        assertEquals(listOf(41, 42), model.stackCards(0))
+        assertEquals(before.widgetPlacements, model.state.value.widgetPlacements)
+        assertEquals(before.bigClockStyles, model.state.value.bigClockStyles)
+        assertFalse(model.canRedoEdit(model.state.value.layout))
     }
 
     @Test fun `a stack whose number an old overflow widget keeps comes back whole with Undo`() {

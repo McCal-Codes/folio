@@ -24,6 +24,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -183,6 +184,10 @@ class MainActivity : ComponentActivity() {
             val state = rememberDisguised(FocusPages.effective(if (safeMode.value) SafeMode.effective(savedState) else savedState)
                 .let { if (solidGlass) it.withSolidGlass() else it })
             androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(31_000); SafeMode.markStable(this@MainActivity) }
+            // A restored backup (or its Undo) rewrote the saved look: Home reads it again, so a later change in Settings
+            // doesn't save the old mode and accent back over it.
+            val appearanceReload = AppearanceReload.revision.intValue
+            androidx.compose.runtime.LaunchedEffect(appearanceReload) { if (appearanceReload > 0) appearance.reloadFromPreferences(systemDark()) }
             // The island and Notification Center show a swapped app by its stand-in while the private view is on.
             val privateView by PrivateRecording.on.collectAsStateWithLifecycle()
             androidx.compose.runtime.LaunchedEffect(state.apps) { PrivateRecording.standIns.value = swappedByPackage(state.apps) }
@@ -243,8 +248,17 @@ class MainActivity : ComponentActivity() {
                     while (true) { kotlinx.coroutines.delay(30_000); Diagnostics.checkpoint(this@MainActivity, visible = true) }
                 }
             }
-            val overlayProgress by rememberSettlingProgress(if (overlayOpen) 1f else 0f,
+            // What the overlay spring blurs Home for: everything above except a window that fades the blur itself (the held-icon menu).
+            val overlayBlurs = topPanel.value != null || spotlightVisible.value || LauncherSheets.wantsHomeBlur(this@MainActivity) ||
+                (lockCoverVisible.value && state.lockCover)
+            val overlayProgress by rememberSettlingProgress(if (overlayBlurs) 1f else 0f,
                 MotionSpeed.spring(.86f, androidx.compose.animation.core.Spring.StiffnessMediumLow))
+            // A menu row that opens a sheet (Rename, Remove App) swaps the menu's own blur for the overlay's in one composition: the
+            // overlay's blur is on from that frame instead of a few frames into its spring, so Home is never sharp in between.
+            val ownBlurOpen = LauncherSheets.isOpen(this@MainActivity) && !LauncherSheets.wantsHomeBlur(this@MainActivity)
+            val ownBlurWasOpen = androidx.compose.runtime.remember { booleanArrayOf(false) }
+            val blurFromStart = androidx.compose.runtime.remember(overlayBlurs) { overlayBlursFromStart(overlayBlurs, ownBlurWasOpen[0]) }
+            androidx.compose.runtime.SideEffect { ownBlurWasOpen[0] = ownBlurOpen }
             // Something of Folio's own is over Home, or still fading off it; the clock ink sample must not look at that.
             val overlayOpenNow by androidx.compose.runtime.rememberUpdatedState(overlayOpen)
             val homeCovered by androidx.compose.runtime.remember {
@@ -263,6 +277,7 @@ class MainActivity : ComponentActivity() {
             val homeLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val smallLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val folderBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+            val menuBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val pictureDensity = androidx.compose.ui.platform.LocalDensity.current
             val pictureDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
             var panelSession by androidx.compose.runtime.remember { mutableStateOf(false) }
@@ -394,7 +409,8 @@ class MainActivity : ComponentActivity() {
                     // Reduce Motion: a plain shade, no frost, tilt, shrink or picture moving (DYN-11: motion becomes a fade).
                     state.foldSnapshot && !reduceMotion, state.haptics,
                     if (reduceMotion) com.mccal.folio.duet.DuetStyles.reducedMotion(state.duet.resolved()) else state.duet.resolved(), state.duet.plays,
-                    reduceMotion = reduceMotion) {
+                    reduceMotion = reduceMotion,
+                    coverKey = listOf(state.homeSlots, state.dock, state.widgetPlacements, state.folders, state.compact)) {
                 // The launcher blurs behind every overlay with the same spring the overlay uses.
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()
                     .graphicsLayer {
@@ -402,7 +418,7 @@ class MainActivity : ComponentActivity() {
                     // Fixed radius while any overlay is showing: a constant blur is cached by the RenderThread,
                     // whereas animating the radius re-blurred the whole Home every frame (~14ms of GPU per
                     // frame). The overlay's scrim fades in over it, which hides the switch.
-                    renderEffect = if (p > .02f && backdropBlurPx >= 2f && !LauncherPages.isOpen(this@MainActivity) && SettingsPeek.value == null &&
+                    renderEffect = if ((p > .02f || blurFromStart) && backdropBlurPx >= 2f && !LauncherPages.isOpen(this@MainActivity) && SettingsPeek.value == null &&
                         (!panelSession || panelSnapshotFailed)) backdropBlur else null
                 }
                     // Home is recorded into a layer of its own so a panel can take its picture; the effect above sits outside it.
@@ -427,6 +443,19 @@ class MainActivity : ComponentActivity() {
                     onFinishFirstRun = ::finishFirstRun,
                     onShadeSetup = ::showShadeSetup, onShowWelcome = { SetupReplay.active = true; showFirstRun.value = true }, onShowWhatsNew = { whatsNewRequested.value = true })
                 }
+                // The held-icon menu's blur: Home's blurred picture over the sharp one, on a layer of its own. The picture is recorded once
+                // when the menu registers; after that only this layer's opacity follows the menu (MenuBlur), so Home is not drawn again.
+                if (backdropBlurPx >= 2f) androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        alpha = menuBlurAlpha(MenuBlur.active(this@MainActivity), MenuBlur.level(this@MainActivity),
+                            hidden = LauncherPages.isOpen(this@MainActivity) || SettingsPeek.value != null)
+                    }
+                    .drawBehind {
+                        if (!MenuBlur.active(this@MainActivity)) return@drawBehind
+                        menuBlurLayer.renderEffect = backdropBlur
+                        menuBlurLayer.record(size = homeLayer.size) { drawLayer(homeLayer) }
+                        drawLayer(menuBlurLayer)
+                    })
                 // StandBy's ways in (Settings › Fold & Displays): half-open as before, and behind the 0.6.8 gate,
                 // charging on its side and a tent on the cover.
                 val standByMore = androidx.compose.runtime.remember { FeatureGate.STANDBY_CHARGING.isOpen(this@MainActivity) }
@@ -452,9 +481,10 @@ class MainActivity : ComponentActivity() {
                 // Simple Mode: nothing appears by itself over Simple Home. Held, not marked seen, so each still shows after.
                 val simpleQuiet = state.simple != null
                 // Nothing draws over StandBy while it's up: the headphones card, the setup reminder and the island wait.
-                AudioDeviceCard("BLUETOOTH" !in state.islandEventsOff, blocked = overlayOpen || standByShowing.value || simpleQuiet)
-                // One prompt at a time: the card also waits while the gestures dialog is up, and comes back when it closes.
-                SetupReminderCard(defaultHome.value, blocked = simpleQuiet || overlayOpen || standByShowing.value || showFirstRun.value || !defaultHome.value || shadeSetupUp.value, onMakeDefault = ::makeDefault,
+                AudioDeviceCard("BLUETOOTH" !in state.islandEventsOff, blocked = overlayOpen || standByShowing.value || simpleQuiet || backups.onScreen)
+                // One prompt at a time: the card also waits while the gestures dialog or a backup step is up, and comes back after.
+                SetupReminderCard(defaultHome.value, blocked = simpleQuiet || overlayOpen || standByShowing.value || showFirstRun.value || !defaultHome.value || shadeSetupUp.value ||
+                    backups.onScreen, onMakeDefault = ::makeDefault,
                     onShadeSetup = ::showShadeSetup) { SettingsLink.page = CustomizationPage.PERMISSIONS; settingsRequests.intValue++ }
                 sharedTheme.value?.let { theme ->
                     AlertDialog(onDismissRequest = { sharedTheme.value = null },
@@ -470,8 +500,10 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(startupSheet) {
                     if (!startupSheet && shadeSetupWaiting) { shadeSetupWaiting = false; showShadeSetup() }
                 }
-                // After What's New, not on top of it: the build page waits until that sheet has been closed.
-                if (!simpleQuiet && (showDevBuild.value || DevBuild.reopen.intValue > 0) && !showWhatsNew.value && !whatsNewRequested.value) DevBuild.load(this@MainActivity)?.let { dev ->
+                // After What's New, not on top of it: the build page waits until that sheet has been closed. It waits the
+                // same way for a backup's picker, review or restore message, which a new build often comes back to.
+                if (!simpleQuiet && (showDevBuild.value || DevBuild.reopen.intValue > 0) && !showWhatsNew.value && !whatsNewRequested.value &&
+                    !backups.onScreen) DevBuild.load(this@MainActivity)?.let { dev ->
                     val before = androidx.compose.runtime.remember { DevBuild.seen(this@MainActivity) }
                     DevBuildSheet(dev, before) { showDevBuild.value = false; DevBuild.reopen.intValue = 0; DevBuild.markSeen(this@MainActivity, dev) }
                 }
@@ -640,7 +672,7 @@ class MainActivity : ComponentActivity() {
 
     /** The build page or What's New is up, or about to be: the same conditions that show them in the content above. */
     private fun startupSheetUp() = showWhatsNew.value || whatsNewRequested.value ||
-        ((showDevBuild.value || DevBuild.reopen.intValue > 0) && DevBuild.load(this) != null)
+        ((showDevBuild.value || DevBuild.reopen.intValue > 0) && !backups.onScreen && DevBuild.load(this) != null)
 
     private fun showShadeSetup() {
         if (shadeSetupDialog?.isShowing == true) return
