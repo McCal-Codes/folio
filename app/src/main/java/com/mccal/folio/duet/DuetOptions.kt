@@ -143,12 +143,20 @@ object DuetClip {
     const val HELD_BLUR_BY = .45f
 
     /**
+     * With steps, the most of the learned time to shut the curve may take. Recorded on a Fold8 (3 Dec 2026, seven folds): the
+     * halfway step is reported with the hinge still near 145 degrees, the shut one 0.8 to 1.0 s later, and the open screen stops
+     * drawing about two thirds of the way through that. A curve given the Duo's whole 0.9 s was cut off about 70% of the way to
+     * its end picture and never held. Half the learned time puts the end picture up while the inside can still be seen.
+     */
+    const val STEPPED_DONE_SHARE = .5f
+
+    /**
      * How far into the fold a tune that levels off reaches its end picture. With a real angle, half way shut. With steps the fold
-     * only starts at the halfway reading and runs on the learned time to shut ([closeMs]), so it plays the Duo's own length, or
-     * the whole of a quicker fold.
+     * only starts at the halfway reading and runs on the learned time to shut ([closeMs]): it plays the Duo's own length when the
+     * hand is slow enough for that, and otherwise [STEPPED_DONE_SHARE] of the time, so the picture is there before the phone shuts.
      */
     fun doneAt(continuous: Boolean, closeMs: Float): Float =
-        if (continuous) DONE_AT_ANGLE else (DUO_FOLD_MS / closeMs.coerceAtLeast(1f)).coerceAtMost(1f)
+        if (continuous) DONE_AT_ANGLE else (DUO_FOLD_MS / closeMs.coerceAtLeast(1f)).coerceAtMost(STEPPED_DONE_SHARE)
 
     /** The end picture's shade [edge] of the way from the hinge (0) to the outer edge (1). The shader writes the same sum out. */
     fun endShade(edge: Float): Float {
