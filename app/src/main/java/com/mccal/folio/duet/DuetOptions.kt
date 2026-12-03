@@ -137,14 +137,16 @@ object DuetClip {
     /**
      * How each part of the half goes to [END]: a small step at once ([HELD_STEP] at the hinge, [HELD_STEP_OUTER] more at the outer
      * edge, in by [HELD_STEP_BY] of the way), then a steady rise that is a little slower to start beside the hinge ([HELD_POWER]
-     * there, 1 at the outer edge). The blur is half there by [HELD_JUMP_BY] of the way and all there by [HELD_BLUR_BY].
+     * there, 1 at the outer edge). The blur is half there by [HELD_JUMP_BY] of the way and all there by [HELD_BLUR_BY]. In the Duo's recording the
+     * sharpness is half gone 30 to 120 ms into a fold of 900; this is the slow end of that, because a fold's first frames on a Fold8 are
+     * its busiest (the cover is being lit), and the less the picture changes in them the less a late frame shows.
      */
     const val HELD_STEP = .03f
     const val HELD_STEP_OUTER = .19f
     const val HELD_STEP_BY = .03f
     const val HELD_POWER = 1.15f
     const val HELD_POWER_OUTER = .15f
-    const val HELD_JUMP_BY = .05f
+    const val HELD_JUMP_BY = .13f
     const val HELD_BLUR_BY = .45f
 
     /**

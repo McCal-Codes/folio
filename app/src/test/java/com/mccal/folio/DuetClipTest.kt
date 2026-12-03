@@ -161,7 +161,7 @@ class DuetClipTest {
     @Test fun `the open screen's first frame at the Fold8's panel is part of the way to the end picture`() {
         val start = DuetClip.progress(DuetStyles.CLIP.startAt)
         // With a real angle the panel lights a third of the way to the end picture: most of the blur, under half the outer edge's shade.
-        assertEquals(.89f, DuetClip.blur(start, DuetClip.OPEN), .04f)
+        assertEquals(.84f, DuetClip.blur(start, DuetClip.OPEN), .04f)
         assertEquals(.44f, DuetClip.shade(start, 1f, DuetClip.OPEN), .04f)
         // With steps the timed fold gets there in half its time, so the panel lights 60% of the way: fully blurred, two thirds of the shade.
         val stepped = DuetClip.doneAt(continuous = false, closeMs = 968f)

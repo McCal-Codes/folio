@@ -453,6 +453,8 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
      * already a tenth of the way in on its first frame, and half the blur arrived in that one frame (recorded on a Fold8, 3 Dec 2026).
      */
     private var zeroDeg = HingeTracker.FLAT_ENTER_DEG
+    /** This fold's stay-awake helper has been started (see [startClosing]). */
+    private var bridgeAsked = false
     /**
      * The hinge angle the open screen draws from on a real angle: a glide from where it stood to each new reading, over the time
      * between readings. A Fold8's angle sensor reports every 40 ms while it moves, 25 times a second, and its screen draws 120: read
@@ -720,6 +722,10 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
                 }
             }
             if (closeStartAt >= 0) trough = minOf(trough, value) else peak = maxOf(peak, value)
+            if (stayAwake && closeStartAt >= 0 && !bridgeAsked && value <= BRIDGE_START_DEG) {
+                bridgeAsked = true
+                FoldLog.timed("stay-awake bridge") { FoldBridgeActivity.start(appContext) }
+            }
         } else {
             when {
                 // Cover first, and the hand went back before the phone closed: Home returns to the open screen.
@@ -741,7 +747,12 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         if (!opensByHinge) { litAt = -1L; flatAt = -1L }
         closeStartAt = now; closedAt = -1L; reopenedAt = -1L; trough = value; opening = false
         onClosingStarted?.invoke()
-        if (stayAwake) FoldLog.timed("stay-awake bridge") { FoldBridgeActivity.start(appContext) }
+        // The stay-awake helper is an activity in this app: starting it costs the main thread 40 to 60 ms over the next few frames, and at
+        // the very start of a fold that left about ten frames drawn in the first quarter second where thirty were due (frame statistics
+        // from a Fold8, 3 Dec 2026). With a real hinge angle it is started further into the fold, where the open screen can hardly be
+        // seen ([BRIDGE_START_DEG]); it is only needed by the time the phone shuts, and the shut reading starts it anyway if this did not.
+        bridgeAsked = !continuous
+        if (stayAwake && !continuous) FoldLog.timed("stay-awake bridge") { FoldBridgeActivity.start(appContext) }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -1173,6 +1184,8 @@ private const val TRACE_TAG = "FolioFoldTrace"
 private const val RELEASE_FOLLOW_MS = 150f
 /** After reopening, how long the effect may keep following the hinge before it lets go on its own. */
 private const val REOPEN_FOLLOW_MS = 4_000L
+/** With a real hinge angle, the angle at which a fold starts the stay-awake helper. */
+private const val BRIDGE_START_DEG = 70f
 /** The hinge angle at which Duo Clip's open screen has reached its end picture on a real angle (see DuetClip.DONE_AT_ANGLE). */
 internal const val CLIP_DONE_DEG = 20f
 /** The glide between hinge readings: the usual gap on a Fold8, and the least and most one gap is taken to be. */
