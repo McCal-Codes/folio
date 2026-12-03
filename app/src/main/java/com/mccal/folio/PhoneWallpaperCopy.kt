@@ -12,10 +12,10 @@ import android.provider.Settings
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -75,12 +75,18 @@ internal fun rememberWallpaperAccess(): Boolean {
     return granted
 }
 
+/** The wallpaper copies of a phone's two screens: [open] for the open screen (or a wide phone's only screen), [cover] for the cover. */
+internal class PhoneWallpapers(val open: ImageBitmap?, val cover: ImageBitmap?)
+
 /**
- * The phone's wallpaper as a picture, or null when [use] is false, the access is off, the wallpaper is a live one (there is no
- * picture to read) or it cannot be read. Loaded off the main thread, and again when the wallpaper changes.
+ * The phone's wallpaper as a picture for each screen, or nulls when [use] is false, the access is off, the wallpaper is a live one
+ * (there is no picture to read) or it cannot be read. A folding phone can show a different wallpaper, or a different cut of the same
+ * one, on each screen, and Android hands out the one for the screen in use: so each copy is read while Home is on that screen
+ * ([onOpenScreen]) and kept for the next fold. One read on the cover used to be drawn on the open screen too, and the background
+ * changed on a fold's first frame (recorded on a Fold8, 3 Dec 2026). Loaded off the main thread, and again when the wallpaper changes.
  */
 @Composable
-internal fun rememberPhoneWallpaper(use: Boolean): ImageBitmap? {
+internal fun rememberPhoneWallpapers(use: Boolean, onOpenScreen: Boolean): PhoneWallpapers {
     val context = LocalContext.current
     val access = rememberWallpaperAccess()
     var version by remember { mutableIntStateOf(0) }
@@ -90,11 +96,20 @@ internal fun rememberPhoneWallpaper(use: Boolean): ImageBitmap? {
         if (use && manager != null) runCatching { manager.addOnColorsChangedListener(listener, android.os.Handler(android.os.Looper.getMainLooper())) }
         onDispose { if (manager != null) runCatching { manager.removeOnColorsChangedListener(listener) } }
     }
-    val image by produceState<ImageBitmap?>(null, use, access, version) {
-        value = if (!use || !access) null else withContext(Dispatchers.IO) { loadPhoneWallpaper(context) }
+    // Each copy remembers which wallpaper it was read from, so a copy from before a change is not drawn.
+    var open by remember { mutableStateOf<Pair<Int, ImageBitmap>?>(null) }
+    var cover by remember { mutableStateOf<Pair<Int, ImageBitmap>?>(null) }
+    LaunchedEffect(use, access, version, onOpenScreen) {
+        if (!use || !access) { open = null; cover = null; return@LaunchedEffect }
+        val image = withContext(Dispatchers.IO) { loadPhoneWallpaper(context) }
+        runCatching { android.util.Log.i(WALLPAPER_COPY_TAG, "read on=${if (onOpenScreen) "open" else "cover"} size=${image?.width}x${image?.height}") }
+        if (onOpenScreen) open = image?.let { version to it } else cover = image?.let { version to it }
     }
-    return image
+    return PhoneWallpapers(open?.takeIf { it.first == version }?.second, cover?.takeIf { it.first == version }?.second)
 }
+
+/** One line a read, in the phone's own log: which screen it was read on and the picture's size, to tell the two screens' wallpapers apart in a bug report. */
+private const val WALLPAPER_COPY_TAG = "FolioWallpaperCopy"
 
 private fun loadPhoneWallpaper(context: Context): ImageBitmap? = runCatching {
     val manager = WallpaperManager.getInstance(context)
