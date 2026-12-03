@@ -189,18 +189,18 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
     // Half folded, Control Center moves off the hinge like iPhone Duo's controls; Notification Center is a
     // scrolling list, which adapts by scrolling instead.
     val hinge = LocalHinge.current?.takeIf { it.active && current == ShadePanel.QUICK_SETTINGS }
+    // Notification Center is pulled from the top left and Control Center from the top right: each card sits under its own corner.
+    fun alignFor(which: ShadePanel): Alignment = when {
+        shape == ShadeShape.CARD -> if (which == ShadePanel.NOTIFICATIONS) Alignment.TopStart else Alignment.TopEnd
+        split -> Alignment.TopEnd
+        which == ShadePanel.NOTIFICATIONS -> if (wide) Alignment.TopCenter else Alignment.TopStart
+        wide && ccCentered -> Alignment.TopCenter
+        wide && ccLeft -> Alignment.TopStart
+        else -> Alignment.TopEnd
+    }
     CompositionLocalProvider(LocalWindowHinge provides LocalHinge.current, LocalHinge provides hinge, LocalCcLook provides ccLook, LocalCcTone provides tone, LocalPanelPull provides pull) {
     FoldAvoidingBox(Modifier.windowInsetsPadding(WindowInsets.folioSafeTop).navigationBarsPadding().padding(start = FolioSpace.LARGE.dp, end = FolioSpace.LARGE.dp, top = FolioSpace.XXL.dp, bottom = FolioSpace.MEDIUM.dp),
-        contentAlignment = when {
-            shape == ShadeShape.BOTH -> Alignment.TopCenter
-            // Notification Center is pulled from the top left and Control Center from the top right: each card sits under its own corner.
-            shape == ShadeShape.CARD -> if (current == ShadePanel.NOTIFICATIONS) Alignment.TopStart else Alignment.TopEnd
-            split -> Alignment.TopEnd
-            current == ShadePanel.NOTIFICATIONS -> if (wide) Alignment.TopCenter else Alignment.TopStart
-            wide && ccCentered -> Alignment.TopCenter
-            wide && ccLeft -> Alignment.TopStart
-            else -> Alignment.TopEnd
-        }) {
+        contentAlignment = if (shape == ShadeShape.BOTH) Alignment.TopCenter else alignFor(current)) {
         // Notification Center uses the width; Control Center is a compact fixed grid (like iPad) so it isn't oversized.
         // Beside the clock the list takes at most 60 percent of the width, so the clock (40 percent) is never drawn under it.
         // A compact Control Center slides in from the side it sits on and back to it when it closes (the same progress runs both ways); in the
@@ -261,14 +261,6 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
         else {
             // Moving between the panels is a plain cross-fade in place: the container always spans the width, and each panel sits where it sits when it
             // is open on its own, so the outgoing panel does not jump to the incoming one's place. With the switch drawn once (hoistSwitch) it does not move.
-            fun alignFor(which: ShadePanel): Alignment = when {
-                shape == ShadeShape.CARD -> if (which == ShadePanel.NOTIFICATIONS) Alignment.TopStart else Alignment.TopEnd
-                split -> Alignment.TopEnd
-                which == ShadePanel.NOTIFICATIONS -> if (wide) Alignment.TopCenter else Alignment.TopStart
-                wide && ccCentered -> Alignment.TopCenter
-                wide && ccLeft -> Alignment.TopStart
-                else -> Alignment.TopEnd
-            }
             androidx.compose.animation.AnimatedContent(current, Modifier.fillMaxWidth().then(if (tall) Modifier.fillMaxHeight() else Modifier), transitionSpec = {
                 androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200))
                     .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)))
@@ -334,15 +326,15 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                 Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = Color.White.copy(alpha = .9f), fontSize = FolioType.FOOTNOTE.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            else Text(stringResource(R.string.notification_center), color = Color.White, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            else Text(stringResource(R.string.notification_center), color = Color.White, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             // Three different things wear a slider ("Tune") icon elsewhere: Folio's Control Center (panel switch, tile).
             // So the two buttons that open the phone's own panels use other icons: the gear is the phone's Quick Settings,
             // the phone glyph is the phone's own notification shade.
             GlassIconButton(Icons.Rounded.Settings, stringResource(R.string.phone_quick_settings)) { onClose(); onSystemQuickSettings() }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(FolioSpace.SMALL.dp))
             GlassIconButton(Icons.Rounded.PhoneAndroid, stringResource(R.string.android_notifications)) { onClose(); onSystem() }
             if (items.any { it.clearable }) {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(FolioSpace.SMALL.dp))
                 // Like iPhone: the × turns into "Clear" and a second tap clears everything.
                 var confirmClear by remember { mutableStateOf(false) }
                 LaunchedEffect(confirmClear) { if (confirmClear) { kotlinx.coroutines.delay(3_000); confirmClear = false } }
@@ -362,11 +354,11 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
             else -> {
             val appRow: @Composable () -> Unit = {
             if (allGroups.size > 1 && LocalTintOptions.current.notificationAppRow) androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp)) {
+                contentPadding = PaddingValues(horizontal = FolioSpace.TINY.dp)) {
                 items(allGroups, key = { it.first().packageName }) { group ->
                     val first = group.first()
                     val selected = filterApp == first.packageName
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(13.dp))
+                    Box(Modifier.size(FolioTouch.MIN.dp).clip(RoundedCornerShape(13.dp))
                         .background(if (selected) Color.White.copy(alpha = .3f) else Color.Transparent)
                         .clickable(onClickLabel = stringResource(R.string.show_notifications, first.appLabel)) { filterApp = if (selected) null else first.packageName }
                         .padding(5.dp)) {
@@ -387,7 +379,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
             val pullConnection = rememberPanelPullConnection(LocalPanelPull.current, onClose)
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = listMax).edgeFade(listState)
                 .then(if (pullConnection != null) Modifier.nestedScroll(pullConnection) else Modifier), state = listState,
-                verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
+                verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp), contentPadding = PaddingValues(bottom = FolioSpace.MEDIUM.dp)) {
                 sectioned.forEach { (bucket, bucketGroups) ->
                   if (bucket == NotificationBucket.QUIET && !quietOpen) item("section-quiet") {
                     SectionLabel(stringResource(R.string.nc_section_quiet, bucketGroups.sumOf { it.size }),
@@ -408,7 +400,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                         if (group.size > 1) item("$bucket-$pkg-header") {
                             Row(settle().fillMaxWidth().padding(horizontal = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(group.first().appLabel, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                if (sections && group.any { it.clearable }) { ClearAppPill(group.filter { it.clearable }); Spacer(Modifier.width(8.dp)) }
+                                if (sections && group.any { it.clearable }) { ClearAppPill(group.filter { it.clearable }); Spacer(Modifier.width(FolioSpace.SMALL.dp)) }
                                 PanelPill(stringResource(R.string.show_less)) { expandedGroup = null }
                             }
                         }
@@ -431,7 +423,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
             }
             if (detail) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
                 Column(Modifier.weight(LIST_DETAIL_LIST_SHARE).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) { appRow(); list() }
-                NotificationPreviewPane(picked, Modifier.weight(1f - LIST_DETAIL_LIST_SHARE).fillMaxHeight().padding(bottom = 12.dp), onClose)
+                NotificationPreviewPane(picked, Modifier.weight(1f - LIST_DETAIL_LIST_SHARE).fillMaxHeight().padding(bottom = FolioSpace.MEDIUM.dp), onClose, onPick = { pickedKey = it })
             } else { appRow(); list() }
             }
         }
@@ -450,7 +442,7 @@ internal fun previewPick(shown: List<NotificationItem>, pickedKey: String?): Not
  * out. Moving to another notification cross-fades the pane's content (160 ms; with Reduce Motion a plain 120 ms fade; nothing slides).
  */
 @Composable
-private fun NotificationPreviewPane(item: NotificationItem?, modifier: Modifier, onClose: () -> Unit) {
+private fun NotificationPreviewPane(item: NotificationItem?, modifier: Modifier, onClose: () -> Unit, onPick: (String) -> Unit) {
     val context = LocalContext.current
     val reduce = LocalReduceMotion.current
     val overApps = LocalShadeOverApps.current
@@ -480,7 +472,7 @@ private fun NotificationPreviewPane(item: NotificationItem?, modifier: Modifier,
                 else FlowRow(horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                     MessageActionPill(stringResource(R.string.open)) { onClose(); IslandListenerService.openNotification(context, shown) }
                     // Typing needs a focusable window, so over another app Reply starts a small box to type in, as the card's does.
-                    if (shown.canReply) MessageActionPill(stringResource(R.string.reply)) { if (overApps) (replyOverApp?.invoke(shown) ?: run { onClose(); IslandListenerService.openNotification(context, shown) }) else replying = true }
+                    if (shown.canReply) MessageActionPill(stringResource(R.string.reply)) { if (overApps) (replyOverApp?.invoke(shown) ?: run { onClose(); IslandListenerService.openNotification(context, shown) }) else { replying = true; onPick(shown.key) } }
                     if (shown.canMarkRead) MessageActionPill(stringResource(R.string.mark_as_read)) { IslandListenerService.markRead(shown.key) }
                     if (shown.clearable) MessageActionPill(stringResource(R.string.clear)) { IslandListenerService.dismiss(shown.key) }
                 }
@@ -522,7 +514,7 @@ private fun clearPillTransition(reduce: Boolean) = androidx.compose.animation.Co
 /** A section's name above its cards; with [trailing] a control at the end (Quiet's Show Less). A heading for TalkBack. */
 @Composable
 private fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).padding(horizontal = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = Color.White.copy(alpha = .75f), fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f).semantics { heading() })
         trailing?.invoke()
@@ -613,12 +605,12 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
             }, onLongClickLabel = stringResource(R.string.notification_options))
             .padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.MEDIUM.dp), verticalAlignment = Alignment.CenterVertically) {
             item.icon?.let { Image(it.asImageBitmap(), null, Modifier.size(38.dp).clip(RoundedCornerShape(9.dp))) }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(FolioSpace.MEDIUM.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(item.title ?: item.appLabel, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = FolioType.SUBHEAD.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(FolioSpace.SMALL.dp))
                     Text(relativeTime(item.postTime), color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp)
                 }
                 item.text?.let { Text(it.lines().filter(String::isNotBlank).joinToString(" "), color = Color.White.copy(alpha = .88f),
@@ -630,7 +622,7 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
                     var replying by remember(item.key) { mutableStateOf(false) }
                     if (replying) QuickReplyField(item.title, Modifier.padding(top = FolioSpace.SMALL.dp),
                         onSend = { IslandListenerService.reply(context, item.key, it) }, onDone = { replying = false })
-                    else Row(Modifier.padding(top = FolioSpace.SMALL.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+                    else FlowRow(Modifier.padding(top = FolioSpace.SMALL.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                         // Typing needs a focusable window, so over another app Reply starts a small box to type in; without one, the conversation opens.
                         val replyOverApp = LocalShadeReply.current
                         if (item.canReply) MessageActionPill(stringResource(R.string.reply)) { if (overApps) (replyOverApp?.invoke(item) ?: onOpen()) else replying = true }
@@ -640,7 +632,7 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
             }
             // The same menu as a long press or a swipe, always on screen (Settings › Notification sections).
             // Not over other apps: the menu is a dialog, which needs an activity's window (Options are on Home only there).
-            if (showMore && !overApps) Box(Modifier.size(48.dp).clickable(onClickLabel = stringResource(R.string.notification_options),
+            if (showMore && !overApps) Box(Modifier.size(FolioTouch.MIN.dp).clickable(onClickLabel = stringResource(R.string.notification_options),
                 role = androidx.compose.ui.semantics.Role.Button) { options = true }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.notification_options), tint = FolioGlass.secondary)
             }
@@ -671,9 +663,10 @@ internal const val SWIPE_FLICK_PX_S = 1500f
 
 @Composable
 private fun SwipeAction(label: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxHeight().width(80.dp).clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(NotifGlass)
+    Box(Modifier.fillMaxHeight().widthIn(min = 80.dp).clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(NotifGlass)
         .border(FolioGlass.edge, RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, color = Color.White, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = Color.White, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = FolioSpace.SMALL.dp))
     }
 }
 
