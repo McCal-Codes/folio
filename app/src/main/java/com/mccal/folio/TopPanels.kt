@@ -545,10 +545,11 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
     val widthPxState = remember { mutableStateOf(0f) }
     // No overshoot: a settle that passes 0 would shift the card right of its clip.
     fun settle(to: Float) = scope.launch { swipe.animateTo(to, FolioMotion.spring(FolioMotion.Firm)) }
-    // The service removes the card; if it never does, the card slides back so it is not left off screen where it cannot be grabbed.
+    // The card slides off, then the service removes it, as before. If the service never does, the card slides back so it is not left
+    // off screen where it cannot be grabbed.
     fun clearCard() = scope.launch {
-        IslandListenerService.dismiss(item.key)
         swipe.animateTo(-widthPxState.value, FolioMotion.spring(FolioMotion.Firm))
+        IslandListenerService.dismiss(item.key)
         delay(SWIPE_DISMISS_WAIT_MS)
         swipe.animateTo(0f, FolioMotion.spring(FolioMotion.Firm))
     }
@@ -567,8 +568,11 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
         Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(swipe.value.roundToInt(), 0) }
             .then(if (swipeEnabled(overApps, item.clearable)) Modifier.pointerInput(item.key, widthPx) {
                 val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                // The card moves with the finger, so the finger's place on the card hardly changes during a drag. Speed is read from
+                // how far the drag has gone instead.
+                var travelled = 0f
                 detectHorizontalDragGestures(
-                    onDragStart = { tracker.resetTracking() },
+                    onDragStart = { tracker.resetTracking(); travelled = 0f },
                     onDragEnd = {
                         // A fast flick counts even when the finger stopped short of the line.
                         val velocity = tracker.calculateVelocity().x
@@ -580,7 +584,8 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
                     },
                     onDragCancel = { settle(0f) },
                 ) { change, amount ->
-                    change.consume(); tracker.addPosition(change.uptimeMillis, change.position)
+                    change.consume(); travelled += amount
+                    tracker.addPosition(change.uptimeMillis, androidx.compose.ui.geometry.Offset(travelled, 0f))
                     scope.launch { swipe.snapTo((swipe.value + amount).coerceIn(-widthPx, 0f)) }
                 }
             } else Modifier)) {
