@@ -585,7 +585,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     fun onPanelLit(now: Long) {
         traceEvent("panel lit")
         waitingForPanel = false
-        if (expanded) { litAt = now; litAngle = tracker.visual ?: HingeTracker.FLAT_ENTER_DEG; if (tracker.flat) flatAt = now }
+        if (expanded) { litAt = now; litAngle = tracker.visual ?: HingeTracker.FLAT_ENTER_DEG; if (tracker.flat) flatAt = now; if (opensByHinge) followMs = FOLLOW_MS }
         // Seeded from the cover's preview: join the usual focus fade at the point that already looks like the preview did, and play out the rest.
         // Cover first: the cover's light follows the fold itself, so the timed focus fade is not started.
         else if (coverFirstAt >= 0) coverLitAt = -1L
@@ -692,8 +692,23 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private fun foldStrengthAtAngle(): Float = easeInOutSine(((HingeTracker.FLAT_ENTER_DEG - (tracker.visual ?: HingeTracker.FLAT_ENTER_DEG)) /
         (HingeTracker.FLAT_ENTER_DEG - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(0f, 1f)) * HOLD_M_BEFORE_CLOSED
 
+    /**
+     * With a real hinge angle, opening is the fold played backward, as the Duo's is: at each angle the open screen shows what the
+     * fold showed there, so it follows the hand and not a clock. Steps cannot say where the hinge is, and Reduce Motion keeps its
+     * short fade, so both stay timed.
+     */
+    private val opensByHinge get() = continuous && !reduceMotion
+
     fun targetM(now: Long): Float = when {
-        waitingForPanel -> if (expanded) unfoldStart else coverStartM
+        waitingForPanel -> if (expanded) (if (opensByHinge) foldStrengthAtAngle() else unfoldStart) else coverStartM
+
+        // Unfold with a real hinge angle: the fold played backward, from the angle where the panel lights to flat.
+        expanded && litAt >= 0 && opensByHinge -> when {
+            tracker.flat -> { litAt = -1L; flatAt = -1L; 0f }
+            // Held part way (flex mode) or never reaching flat: let go, gently, so Home is never left blurred.
+            now - maxOf(movedAt, litAt) > STALL_MS || now - litAt > REOPEN_FOLLOW_MS -> { litAt = -1L; flatAt = -1L; followMs = RELEASE_FOLLOW_MS; 0f }
+            else -> foldStrengthAtAngle()
+        }
 
         // Unfold, like iPhone Duo: the rotating (left) half fades from dark and blurred to clear. Recording the
         // Fold8 showed the panel lights only as the hinge is nearly flat, so a hinge-bound fade was over before it

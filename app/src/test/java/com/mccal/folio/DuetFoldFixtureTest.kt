@@ -186,6 +186,48 @@ class DuetFoldFixtureTest {
         assertEquals("the same angle gives nearly the same strength", down, up, .12f)
     }
 
+    /** Opening from shut on a continuous angle, 100 degrees a second, with the open screen lit at 110 degrees. */
+    private fun openByHand(fold: FoldTimeline, stopAt: Float = 180f, until: Long = 2_000, at: (Long) -> Unit = {}): List<Float> {
+        val seen = mutableListOf<Float>()
+        fold.play(sweep(0, 0f, stopAt, (stopAt * 10).toLong()), until = until) { t ->
+            if (t == 1_050L) { fold.expanded = true; fold.onDisplaySwitched(t) }
+            if (t == 1_100L) fold.onPanelLit(t)
+            if (t >= 1_100L) seen += fold.targetM(t)
+            at(t)
+        }
+        return seen
+    }
+
+    @Test fun `with a real hinge angle, opening plays the fold backward and follows the hand`() {
+        // The same angle on the way down, to compare with.
+        val down = timeline(expanded = true)
+        var down130 = -1f
+        down.play(sweep(0, 180f, 80f, 1_000), until = 1_000) { t -> if (t == 500L) down130 = down.targetM(t) }
+        val fold = timeline(expanded = false)
+        var up130 = -1f
+        val seen = openByHand(fold) { t -> if (t == 1_300L) up130 = fold.targetM(t) }
+        assertTrue("it starts where the fold was at that angle, not clear: ${seen.first()}", seen.first() > .2f)
+        assertTrue("it only ever clears: $seen", seen.zipWithNext().all { (a, b) -> b <= a + 1e-4f })
+        assertTrue("it is still clearing half a second after the panel lit, because the hand is still opening", seen[50] > 0f)
+        assertEquals("130 degrees looks as it did on the way down ($down130, $up130)", down130, up130, .12f)
+        assertEquals("clear once flat", 0f, seen.last(), 1e-4f)
+        assertTrue(fold.opening)
+    }
+
+    @Test fun `opening and stopping part way lets the open screen clear gently, never leaving Home blurred`() {
+        val fold = timeline(expanded = false)
+        val seen = openByHand(fold, stopAt = 130f, until = 2_600)
+        assertTrue("held at 130 degrees it keeps the fold's picture for a moment: ${seen[30]}", seen[30] > .05f)
+        assertEquals("then lets go", 0f, seen.last(), 1e-4f)
+        assertTrue("with the slower follow, so it is a fade and not a snap", fold.followMs > 100f)
+    }
+
+    @Test fun `with Reduce Motion on, opening with a real hinge angle keeps its short timed fade`() {
+        val fold = timeline(expanded = false).also { it.reduceMotion = true }
+        val seen = openByHand(fold, stopAt = 130f, until = 1_800)
+        assertEquals("clear well within a second of the panel lighting, hand still or not", 0f, seen[65], 1e-4f)
+    }
+
     @Test fun `closing again after reopening carries straight on`() {
         val fold = timeline(expanded = true)
         val readings = sweep(0, 180f, 90f, 800) + sweep(820, 90f, 150f, 600) + sweep(1_440, 150f, 40f, 900)
