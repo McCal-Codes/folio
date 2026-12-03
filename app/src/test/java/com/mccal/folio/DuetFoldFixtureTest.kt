@@ -285,6 +285,25 @@ class DuetFoldFixtureTest {
         assertTrue(fold.opening)
     }
 
+    /** A Fold8's angle sensor reports every 40 ms while it moves; its screen draws every 8. The fold must not move in the sensor's steps. */
+    @Test fun `between hinge readings the fold glides, it does not step with them`() {
+        val fold = timeline(expanded = true)
+        // 100 degrees a second with a reading every 40 ms, sampled every 10 ms as the screen would draw it.
+        val m = fold.play(sweep(0, 180f, 60f, 1_200, stepMs = 40), until = 1_200)
+        val progress = m.map { com.mccal.folio.duet.DuetClip.progress(it) }
+        // The steady middle of the fold, well clear of its start and of half way.
+        val steps = progress.subList(40, 100).zipWithNext { a, b -> b - a }
+        val usual = steps.sorted()[steps.size / 2]
+        assertTrue("it is moving: $usual", usual > .003f)
+        assertTrue("every frame moves it, none stalls: ${steps.min()}", steps.min() > usual * .5f)
+        assertTrue("and none rushes: ${steps.max()}", steps.max() < usual * 1.6f)
+        // When the hinge stops, the fold comes to rest on the last reading, not short of it.
+        val rest = timeline(expanded = true)
+        val held = rest.play(sweep(0, 180f, 100f, 800, stepMs = 40), until = 1_200).last()
+        val there = (HingeTracker.FLAT_ENTER_DEG - 100f) / (HingeTracker.FLAT_ENTER_DEG - HingeTracker.CLOSED_ENTER_DEG)
+        assertEquals("at rest on the hinge's own angle", there, com.mccal.folio.duet.DuetClip.progress(held), .06f)
+    }
+
     @Test fun `closing again after reopening carries straight on`() {
         val fold = timeline(expanded = true)
         val readings = sweep(0, 180f, 90f, 800) + sweep(820, 90f, 150f, 600) + sweep(1_440, 150f, 40f, 900)

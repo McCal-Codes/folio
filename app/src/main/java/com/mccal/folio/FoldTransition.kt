@@ -450,6 +450,30 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
      * already a tenth of the way in on its first frame, and half the blur arrived in that one frame (recorded on a Fold8, 3 Dec 2026).
      */
     private var zeroDeg = HingeTracker.FLAT_ENTER_DEG
+    /**
+     * The hinge angle the open screen draws from on a real angle: a glide from where it stood to each new reading, over the time
+     * between readings. A Fold8's angle sensor reports every 40 ms while it moves, 25 times a second, and its screen draws 120: read
+     * straight (even smoothed, which only moved when a reading came), the fold advanced in 25 steps a second, each with a rush and a
+     * stall, and looked choppy beside the timed fold of a stepped hinge (seen on a Fold8, 3 Dec 2026). Gliding trails the hand by one
+     * reading, less than the smoothing did, lands exactly on the last reading when the hinge stops, and never jumps.
+     */
+    private var glideFrom = HingeTracker.FLAT_ENTER_DEG
+    private var glideTo = HingeTracker.FLAT_ENTER_DEG
+    private var glideFromAt = 0L
+    private var glideToAt = 0L
+    private var glideReadAt = 0L
+    /** The frame being worked out, for the angle the glide has reached. */
+    private var frameAt = 0L
+
+    private fun glideAngle(now: Long): Float =
+        if (glideToAt <= glideFromAt) glideTo else glideFrom + (glideTo - glideFrom) * ((now - glideFromAt).toFloat() / (glideToAt - glideFromAt)).coerceIn(0f, 1f)
+
+    private fun glideTo(value: Float, now: Long) {
+        // Readings come 40 ms apart while the hinge moves and not at all while it rests: the first after a rest is given one usual gap.
+        val gap = if (glideReadAt == 0L) GLIDE_USUAL_MS else (now - glideReadAt).coerceIn(GLIDE_MIN_MS, GLIDE_MAX_MS)
+        glideFrom = if (glideReadAt == 0L) value else glideAngle(now)
+        glideFromAt = now; glideTo = value; glideToAt = now + gap; glideReadAt = now
+    }
     /** Opening by hinge: how much of the fold still shows (its progress) and when that was worked out, so it never clears faster than [OPEN_CLEAR_MS] allows. */
     private var openShown = 0f
     private var openShownAt = -1L
@@ -641,6 +665,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         val wasClosed = tracker.closed
         if (tracker.feed(value, timestampNs)) prefs.edit().putString(hingeCapabilityKey(source), tracker.capability.name).apply()
         angleAt = now
+        if (previous != value) glideTo(value, now)
         if (!expanded) {
             val before = coverAngle
             coverAngle = if (before == null || timestampNs <= coverAngleNs) value
@@ -665,7 +690,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
                 wasFlat && !tracker.flat && !falseFolds.muted(now) -> {
                     startClosing(now, value)
                     // The curve begins here, at nothing, and not a tenth of the way in.
-                    if (continuous) zeroDeg = (tracker.visual ?: value).coerceIn(HingeTracker.FLAT_EXIT_DEG - 5f, HingeTracker.FLAT_ENTER_DEG)
+                    if (continuous) zeroDeg = glideAngle(now).coerceIn(HingeTracker.FLAT_EXIT_DEG - 5f, HingeTracker.FLAT_ENTER_DEG)
                 }
                 // Nearly closed: learn how long the fold takes, and make sure the bridge is up.
                 tracker.closed && closeStartAt >= 0 && closedAt < 0 -> {
@@ -719,7 +744,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private fun foldStrengthAtAngle(): Float = easeInOutSine(foldProgressAtAngle()) * HOLD_M_BEFORE_CLOSED
 
     /** How far the fold has gone for the hinge as it is now: 0 at [zeroDeg], 1 where shut is read. */
-    private fun foldProgressAtAngle(): Float = foldProgressAt(tracker.visual ?: zeroDeg)
+    private fun foldProgressAtAngle(): Float = foldProgressAt(if (continuous) glideAngle(frameAt) else tracker.visual ?: zeroDeg)
     private fun foldProgressAt(degrees: Float): Float = ((zeroDeg - degrees) / (zeroDeg - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(0f, 1f)
 
     /**
@@ -729,7 +754,9 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
      */
     private val opensByHinge get() = continuous && !reduceMotion
 
-    fun targetM(now: Long): Float = when {
+    fun targetM(now: Long): Float { frameAt = now; return targetAt(now) }
+
+    private fun targetAt(now: Long): Float = when {
         waitingForPanel -> if (expanded) (if (opensByHinge) foldStrengthAtAngle() else unfoldStart) else coverStartM
 
         // Unfold with a real hinge angle: the fold played backward, from the angle where the panel lights to flat.
@@ -738,9 +765,8 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
             // drawn a few frames, and the fold would be gone without being seen. A hand that stops part way (flex mode), or never reaches
             // flat, lets it clear at that same pace, so Home is never left blurred.
             val stalled = now - maxOf(movedAt, litAt) > STALL_MS || now - litAt > REOPEN_FOLLOW_MS
-            // The smoothed angle trails a quick hand, and a hinge at rest sends nothing more to catch it up: so flat is read from the hinge
-            // itself, and short of flat the more open of the smoothed angle and the last reading counts. The floor below does the smoothing.
-            val hinge = if (tracker.flat) 0f else minOf(foldProgressAtAngle(), foldProgressAt(tracker.raw ?: zeroDeg))
+            // Flat is read from the hinge itself, so the last few degrees of the glide do not hold the picture back.
+            val hinge = if (tracker.flat) 0f else foldProgressAtAngle()
             val floor = if (openShownAt < 0) hinge else openShown - (now - openShownAt).coerceAtLeast(0L) / OPEN_CLEAR_MS
             openShown = (if (stalled) floor else maxOf(hinge, floor)).coerceAtLeast(0f); openShownAt = now
             if (openShown <= 0f) { litAt = -1L; flatAt = -1L; openShownAt = -1L; 0f } else easeInOutSine(openShown) * HOLD_M_BEFORE_CLOSED
@@ -1137,6 +1163,10 @@ private const val TRACE_TAG = "FolioFoldTrace"
 private const val RELEASE_FOLLOW_MS = 150f
 /** After reopening, how long the effect may keep following the hinge before it lets go on its own. */
 private const val REOPEN_FOLLOW_MS = 4_000L
+/** The glide between hinge readings: the usual gap on a Fold8, and the least and most one gap is taken to be. */
+private const val GLIDE_USUAL_MS = 40L
+private const val GLIDE_MIN_MS = 8L
+private const val GLIDE_MAX_MS = 80L
 /** Opening by hinge: the least time the whole fold may take to clear. The Duo's own opening clears its half of that in about 0.8 s. */
 private const val OPEN_CLEAR_MS = 1_600f
 private const val MIN_FOLD_DROP_DEG = 20f
