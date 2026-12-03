@@ -443,9 +443,9 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private var predictedCloseMs = savedMs("fold_close_ms", 650f, 250f, 1800f)
     /**
      * How far into the fold Duo Clip's open screen reaches its end picture on this hinge (see [com.mccal.folio.duet.DuetClip.doneAt]).
-     * With a real angle that is half way shut, measured from wherever this fold's curve starts ([zeroDeg]).
+     * With a real angle that is [CLIP_DONE_DEG] from shut, measured from wherever this fold's curve starts ([zeroDeg]).
      */
-    val clipDoneAt: Float get() = if (continuous) ((zeroDeg - HingeTracker.HALFWAY_DEG) / (zeroDeg - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(.2f, 1f)
+    val clipDoneAt: Float get() = if (continuous) ((zeroDeg - CLIP_DONE_DEG) / (zeroDeg - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(.2f, 1f)
         else com.mccal.folio.duet.DuetClip.doneAt(false, predictedCloseMs)
     /**
      * The hinge angle at which the fold's curve is at nothing. Opening, that is where flat is read. A fold from flat only begins once the
@@ -1173,6 +1173,8 @@ private const val TRACE_TAG = "FolioFoldTrace"
 private const val RELEASE_FOLLOW_MS = 150f
 /** After reopening, how long the effect may keep following the hinge before it lets go on its own. */
 private const val REOPEN_FOLLOW_MS = 4_000L
+/** The hinge angle at which Duo Clip's open screen has reached its end picture on a real angle (see DuetClip.DONE_AT_ANGLE). */
+internal const val CLIP_DONE_DEG = 20f
 /** The glide between hinge readings: the usual gap on a Fold8, and the least and most one gap is taken to be. */
 private const val GLIDE_USUAL_MS = 40L
 private const val GLIDE_MIN_MS = 8L

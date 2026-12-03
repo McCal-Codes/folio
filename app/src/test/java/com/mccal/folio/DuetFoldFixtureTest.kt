@@ -255,12 +255,15 @@ class DuetFoldFixtureTest {
         assertTrue("it does start", first > 0)
         assertTrue("its first frame is almost nothing: ${m[first]}", m[first] < .004f)
         assertTrue("and the next few follow the hand, no step up: ${m.subList(first, first + 8)}", m.subList(first, first + 8).zipWithNext().all { (a, b) -> b - a < .01f })
-        // Half way shut is still where Duo Clip's open screen reaches its end picture, measured from where this fold began.
+        // 20 degrees from shut is where Duo Clip's open screen reaches its end picture, measured from where this fold began.
+        val near = timeline(expanded = true)
+        val held = near.play(sweep(0, 180f, 20f, 1_600), until = 2_000).last()
+        // The glide comes to rest on the last reading, so this is close.
+        assertEquals("20 degrees from shut is the end picture", 1f, com.mccal.folio.duet.DuetClip.progress(held) / near.clipDoneAt, .05f)
+        assertTrue("the share is a little under the whole fold: ${near.clipDoneAt}", near.clipDoneAt in .85f..(.95f))
         val half = timeline(expanded = true)
-        val held = half.play(sweep(0, 180f, 90f, 900), until = 1_300).last()
-        // The smoothed angle trails the hand by a few degrees and a still hinge sends no more readings, so "about".
-        assertEquals("half way shut is about the end picture", 1f, com.mccal.folio.duet.DuetClip.progress(held) / half.clipDoneAt, .1f)
-        assertTrue("the share is a little under a half, the fold having begun past flat: ${half.clipDoneAt}", half.clipDoneAt in .4f..(.5f))
+        val mid = half.play(sweep(0, 180f, 90f, 900), until = 1_300).last()
+        assertTrue("half way shut it is about half way there", com.mccal.folio.duet.DuetClip.progress(mid) / half.clipDoneAt in .4f..(.6f))
     }
 
     @Test fun `with Reduce Motion on, opening with a real hinge angle keeps its short timed fade`() {

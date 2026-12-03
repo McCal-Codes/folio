@@ -125,8 +125,13 @@ object DuetClip {
 
     /** The picture a tune that levels off ends on: the shade at each distance from the hinge (0) to the outer edge (1), straight lines between. */
     val END = listOf(0f to .24f, .1f to .31f, .3f to .519f, .5f to .619f, .7f to .701f, .9f to .877f, 1f to .93f)
-    /** Where a hinge that reports its angle reaches [END]: half way shut, as a share of the fold (flat is read at 175 degrees, shut at 5). */
-    const val DONE_AT_ANGLE = .5f
+    /**
+     * Where a hinge that reports its angle reaches [END]: 20 degrees from shut, as a share of the fold (flat is read at 175, shut at 5).
+     * It was half way shut at first, on an outside model of the Duo. On a Fold8 that read wrong (3 Dec 2026): a hand goes quickly to
+     * half way and slowly from there, so the half was at its darkest in under half a second and then sat dark for a second or more,
+     * where the Duo's recording dims for the whole second its fold takes and is still dimming as its screen goes off.
+     */
+    const val DONE_AT_ANGLE = .912f
     /** The Duo's own fold, from flat to its held picture. A hinge that only reports steps plays this from its halfway reading. */
     const val DUO_FOLD_MS = 900f
     /**
