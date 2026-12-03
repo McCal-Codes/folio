@@ -505,11 +505,15 @@ private fun ClearAppPill(clearable: List<NotificationItem>) {
     }
 }
 
-/** The label change on a Clear pill: a scale and fade in, or a plain fade with Reduce Motion. Shared by Clear all and an app's Clear. */
+/**
+ * The label change on a Clear pill: a scale and fade in, or a plain fade with Reduce Motion. Shared by Clear all and an app's Clear.
+ * With Reduce Motion the pill also takes its new width at once: the default is a spring on the width, which moved the title beside it.
+ */
 private fun clearPillTransition(reduce: Boolean) = androidx.compose.animation.ContentTransform(
     androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(if (reduce) FolioMotion.FADE_MS else 220, delayMillis = if (reduce) 0 else 90)) +
         (if (reduce) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.scaleIn(FolioMotion.spring(FolioMotion.Quick), initialScale = .92f)),
-    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)))
+    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)),
+    sizeTransform = if (reduce) androidx.compose.animation.SizeTransform { _, _ -> androidx.compose.animation.core.snap() } else androidx.compose.animation.SizeTransform())
 
 /** A section's name above its cards; with [trailing] a control at the end (Quiet's Show Less). A heading for TalkBack. */
 @Composable
