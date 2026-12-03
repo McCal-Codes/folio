@@ -186,6 +186,21 @@ class DuetFoldFixtureTest {
         assertEquals("the same angle gives nearly the same strength", down, up, .12f)
     }
 
+    @Test fun `the cover's preview is let down to dark before the phone shuts, so Android's dark gap is not a blink`() {
+        assertEquals(1f, previewLetDown(180f), 0f); assertEquals(1f, previewLetDown(PREVIEW_FALL_FROM_DEG), 0f)
+        assertEquals(0f, previewLetDown(PREVIEW_DARK_DEG), 0f); assertEquals(0f, previewLetDown(0f), 0f)
+        var last = 1f
+        for (a in 60 downTo 10) { val v = previewLetDown(a.toFloat()); assertTrue(v <= last + 1e-6f); last = v }
+        // A whole fold on a real hinge angle, 100 degrees a second: the cover lights, is brightest past half way, and is dark at the shut.
+        val fold = timeline(expanded = true)
+        val light = mutableListOf<Float>()
+        fold.play(sweep(0, 180f, 0f, 1_800), until = 1_800) { t -> light += fold.coverPreviewLight(t) ?: 0f }
+        assertTrue("it lights with the fold: ${light[60]}", light[60] > .3f)
+        assertTrue("brightest past half way: ${light.max()}", light.max() > .6f && light.indexOf(light.max()) in 90..135)
+        assertTrue("dark by the time the phone is nearly shut: ${light[168]}", light[168] <= .06f)
+        assertTrue("it goes down as a fade, never faster than the light's own cap", light.zipWithNext().all { (a, b) -> a - b <= .03f })
+    }
+
     @Test fun `closing again after reopening carries straight on`() {
         val fold = timeline(expanded = true)
         val readings = sweep(0, 180f, 90f, 800) + sweep(820, 90f, 150f, 600) + sweep(1_440, 150f, 40f, 900)

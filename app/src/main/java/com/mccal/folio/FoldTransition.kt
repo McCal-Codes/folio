@@ -799,11 +799,11 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     fun coverPreviewLight(now: Long): Float? {
         // Home is on the cover now: the preview has handed over, and its light starts from nothing at the next fold.
         if (!expanded) { preview.reset(); return null }
-        val target = if (!closing) null else previewLightAt(foldFraction(when {
+        val target = if (!closing) null else when {
             continuous -> tracker.visual ?: HingeTracker.FLAT_ENTER_DEG
             closedAt >= 0 -> 0f
             else -> estimatedClosingAngle((now - closeStartAt) / predictedCloseMs)
-        }))
+        }.let { angle -> previewLightAt(foldFraction(angle)) * previewLetDown(angle) }
         return preview.step(now, target)
     }
     private val preview = PreviewLight()
@@ -943,6 +943,20 @@ internal fun foldFraction(angle: Float): Float =
     ((HingeTracker.FLAT_ENTER_DEG - angle) / (HingeTracker.FLAT_ENTER_DEG - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(0f, 1f)
 
 /** The light the cover's preview aims for at [fraction] of the fold: a dim, frosted Home as the fold begins, clean at closed, a straight line between. */
+/**
+ * How much of its light the cover's preview keeps near the shut. As the phone shuts Android ends the preview, and the cover is dark
+ * for 0.3 to 0.5 s before Home's own picture is lit there. With the preview at full light that read as the cover blinking black
+ * (seen on a Fold8, 3 Dec 2026), and it cannot be asked away: Android turns the cover off and on whenever Home moves onto it. So
+ * the light is let down again over the last of the fold, from [PREVIEW_FALL_FROM_DEG] to nothing by [PREVIEW_DARK_DEG], and the dark
+ * gap falls on a cover that is already dark. Home then comes into focus from the dark, as it does after any fold.
+ */
+internal fun previewLetDown(angle: Float): Float {
+    val t = ((angle - PREVIEW_DARK_DEG) / (PREVIEW_FALL_FROM_DEG - PREVIEW_DARK_DEG)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+internal const val PREVIEW_FALL_FROM_DEG = 55f
+internal const val PREVIEW_DARK_DEG = 15f
+
 internal fun previewLightAt(fraction: Float): Float = PREVIEW_LIGHT_START + (1f - PREVIEW_LIGHT_START) * fraction.coerceIn(0f, 1f)
 
 /** Where the preview's light begins: dim enough to read as a screen waking, far from black so the cover never sits lit and empty. */
