@@ -1,2 +1,3 @@
 ### Fixed
 - **Swipe a notification away:** a quick flick now clears it, the card no longer overshoots, and one the phone does not remove slides back instead of staying off screen. <!-- beta 8 -->
+- **Notification Center with Reduce Motion:** it no longer slides down from the top, and the Clear all button changes with a plain fade. The panel also settles back after a short swipe up without bouncing below its place. <!-- beta 8 -->

@@ -232,7 +232,8 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
                     // iOS: Notification Center slides down from the top edge and doesn't zoom; it's fully opaque
                     // early so the list reads as one sheet moving, not a fade.
                     alpha = (OverlayBack.unpreviewed(p) * 1.6f).coerceAtMost(1f) * PanelPull.fade(pulled, size.height)
-                    translationY = -lift * 3f * (1f - p) + pulled
+                    // Reduce Motion keeps the fade and drops the slide.
+                    translationY = (if (slideReduce) 0f else -lift * 3f * (1f - p)) + pulled
                 } else {
                     // Control Center grows out of the corner it was pulled from; it fades only as it closes, not in a back preview.
                     alpha = OverlayBack.unpreviewed(p) * PanelPull.fade(pulled, size.height)
@@ -345,7 +346,8 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                 // Like iPhone: the × turns into "Clear" and a second tap clears everything.
                 var confirmClear by remember { mutableStateOf(false) }
                 LaunchedEffect(confirmClear) { if (confirmClear) { kotlinx.coroutines.delay(3_000); confirmClear = false } }
-                androidx.compose.animation.AnimatedContent(confirmClear, label = "clear-all") { confirm ->
+                val reduceMotion = LocalReduceMotion.current
+                androidx.compose.animation.AnimatedContent(confirmClear, label = "clear-all", transitionSpec = { clearPillTransition(reduceMotion) }) { confirm ->
                     if (confirm) PanelPill(stringResource(R.string.clear)) { confirmClear = false; IslandListenerService.dismissAll() }
                     else GlassIconButton(Icons.Rounded.Close, stringResource(R.string.clear_all)) { confirmClear = true }
                 }
@@ -505,16 +507,17 @@ private fun ClearAppPill(clearable: List<NotificationItem>) {
     LaunchedEffect(confirm) { if (confirm) { kotlinx.coroutines.delay(3_000); confirm = false } }
     // The pill changes label in place, the way Clear all's does, instead of swapping with a jump; with Reduce Motion it only fades.
     val reduce = LocalReduceMotion.current
-    androidx.compose.animation.AnimatedContent(confirm, label = "clear-app", transitionSpec = {
-        androidx.compose.animation.ContentTransform(
-            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(if (reduce) FolioMotion.FADE_MS else 220, delayMillis = if (reduce) 0 else 90)) +
-                (if (reduce) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.scaleIn(FolioMotion.spring(FolioMotion.Quick), initialScale = .92f)),
-            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)))
-    }) { asking ->
+    androidx.compose.animation.AnimatedContent(confirm, label = "clear-app", transitionSpec = { clearPillTransition(reduce) }) { asking ->
         if (asking) PanelPill(stringResource(R.string.clear_n_notifications, clearable.size)) { confirm = false; clearable.forEach { IslandListenerService.dismiss(it.key) } }
         else PanelPill(stringResource(R.string.clear)) { confirm = true }
     }
 }
+
+/** The label change on a Clear pill: a scale and fade in, or a plain fade with Reduce Motion. Shared by Clear all and an app's Clear. */
+private fun clearPillTransition(reduce: Boolean) = androidx.compose.animation.ContentTransform(
+    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(if (reduce) FolioMotion.FADE_MS else 220, delayMillis = if (reduce) 0 else 90)) +
+        (if (reduce) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.scaleIn(FolioMotion.spring(FolioMotion.Quick), initialScale = .92f)),
+    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)))
 
 /** A section's name above its cards; with [trailing] a control at the end (Quiet's Show Less). A heading for TalkBack. */
 @Composable
