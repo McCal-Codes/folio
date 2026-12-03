@@ -141,12 +141,12 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     var coverStill by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(coverKey, dualPresenter == null) { if (fold.expanded || dualPresenter == null) coverStill = null }
     fold.onOpeningStarted = {
-        if (morphEnabled && direction.allows(true) && !fold.expanded) scope.launch { coverShot = runCatching { contentLayer.toImageBitmap() }.getOrNull() }
-        if (dual != null && !fold.expanded && rotation == android.view.Surface.ROTATION_0) scope.launch { coverStill = runCatching { contentLayer.toImageBitmap() }.getOrNull() }
+        if (morphEnabled && direction.allows(true) && !fold.expanded) scope.launch { coverShot = runCatching { FoldLog.timed("picture of the screen") { contentLayer.toImageBitmap() } }.getOrNull() }
+        if (dual != null && !fold.expanded && rotation == android.view.Surface.ROTATION_0) scope.launch { coverStill = runCatching { FoldLog.timed("picture of the screen") { contentLayer.toImageBitmap() } }.getOrNull() }
     }
     fold.coverFirstStyle = style; fold.coverFirstIntensity = intensity
     fold.onCoverFirstAbandoned = { why -> DualFoldLog.event("cover first abandoned", why); dual?.endTransfer(why) }
-    fold.onClosingStarted = { if (dual != null) DualFoldLog.event("closing started", "hinge=${fold.hingeAngle} angleEstimated=${fold.closingAngleEstimated} coverPicture=${coverStill != null}"); if (morphEnabled && direction.allows(false) && fold.expanded) scope.launch { innerShot = runCatching { contentLayer.toImageBitmap() }.getOrNull() } }
+    fold.onClosingStarted = { if (dual != null) DualFoldLog.event("closing started", "hinge=${fold.hingeAngle} angleEstimated=${fold.closingAngleEstimated} coverPicture=${coverStill != null}"); if (morphEnabled && direction.allows(false) && fold.expanded) scope.launch { innerShot = runCatching { FoldLog.timed("picture of the screen") { contentLayer.toImageBitmap() } }.getOrNull() } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
@@ -210,7 +210,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                 val dt = frameMs.coerceIn(1f, FRAME_STEP_MAX_MS)
                 // A frame the phone held up (it does for 50 to 120 ms just after the new screen lights) pushes the fades back by the time lost,
                 // so they carry on from where they froze instead of jumping ahead to catch up.
-                if (lastFrame != 0L) { fold.absorbStall(stallToAbsorb(frameMs)); FoldLog.frame(frameMs) }
+                if (lastFrame != 0L) { fold.absorbStall(stallToAbsorb(frameMs)); FoldLog.frame(frameMs, now) }
                 if (fold.opening) { if (fold.flat) FoldLog.mark("flat", now) } else if (fold.shut) FoldLog.mark("shut", now)
                 lastFrame = frame
                 if (fold.waitingForPanel) {
@@ -284,12 +284,14 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     // Fold motion (ripple, depth, light) on the open screen: follows m, both ways, off under Reduce Motion.
     val motionOptions by rememberFoldMotionOptions(context)
     var hostSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val motion = remember(motionOptions, rotation, hinge, hostSize, enabled, reduceMotion) {
+    val motion = remember(motionOptions, rotation, hinge, hostSize, enabled, reduceMotion, style.clip) {
         if (!enabled || reduceMotion || !motionOptions.any || hostSize.width == 0) null
         else {
             val g = foldGeometry(rotation, hinge, hostSize.width.toFloat(), hostSize.height.toFloat())
             val extent = (if (g.horizontal) hostSize.height else hostSize.width).toFloat()
-            FoldMotionScope({ if (fold.expanded && useMotion()) m else 0f }, motionOptions, g.horizontal, g.hingePx, maxOf(g.hingePx, extent - g.hingePx))
+            // Duo Clip changes only the half that folds: the half that stays open keeps its icons as they are.
+            FoldMotionScope({ if (fold.expanded && useMotion()) m else 0f }, motionOptions, g.horizontal, g.hingePx, maxOf(g.hingePx, extent - g.hingePx),
+                stillSide = if (!style.clip) 0 else if (g.movingAfterHinge) -1 else 1)
         }
     }
 
@@ -669,7 +671,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
                 tracker.closed && closeStartAt >= 0 && closedAt < 0 -> {
                     closedAt = now
                     learnClose((now - closeStartAt).toFloat())
-                    if (stayAwake) FoldBridgeActivity.start(appContext)
+                    if (stayAwake) FoldLog.timed("stay-awake bridge") { FoldBridgeActivity.start(appContext) }
                 }
                 // Folding that didn't start from flat (e.g. from half-open): only a real drop counts,
                 // so sensor jitter or adjusting a propped phone never starts the bridge.
@@ -705,7 +707,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         followMs = FOLLOW_MS
         closeStartAt = now; closedAt = -1L; reopenedAt = -1L; trough = value; opening = false
         onClosingStarted?.invoke()
-        if (stayAwake) FoldBridgeActivity.start(appContext)
+        if (stayAwake) FoldLog.timed("stay-awake bridge") { FoldBridgeActivity.start(appContext) }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

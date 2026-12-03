@@ -31,6 +31,23 @@ class FoldLogTest {
         assertTrue(line, line.contains("close, 500 ms, 5 frames (slowest 31 ms, 2 over 20 ms)"))
     }
 
+    @Test fun `long frames are placed in the fold, and named work is added up`() {
+        FoldLog.begin(1_000, closing = false, setup = "")
+        FoldLog.frame(8.3f, 1_010)
+        FoldLog.frame(312f, 1_400)
+        FoldLog.frame(8.3f, 1_410)
+        FoldLog.frame(64f, 1_480)
+        FoldLog.work("widget views", 120); FoldLog.work("widget views", 95); FoldLog.work("picture of the screen", 7)
+        val line = FoldLog.end(2_000)!!
+        assertTrue(line, line.contains("(slowest 312 ms, 2 over 20 ms), long frames 312 ms ending +400, 64 ms ending +480, work widget views x2 215 ms, picture of the screen x1 7 ms"))
+        // A frame with no time, as older callers give, is still counted but cannot be placed.
+        FoldLog.begin(5_000, closing = true, setup = "")
+        FoldLog.frame(200f)
+        assertTrue(!FoldLog.end(5_300)!!.contains("long frames"))
+        FoldLog.work("nothing", 5)
+        assertNull("work outside a fold is not kept", FoldLog.end(6_000))
+    }
+
     @Test fun `a step is counted once, at its first time`() {
         FoldLog.begin(1_000, closing = true, setup = "")
         FoldLog.mark("shut", 1_640)
