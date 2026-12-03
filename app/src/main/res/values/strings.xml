@@ -1995,7 +1995,9 @@
     <string name="duet_handover">Handover</string>
     <string name="duet_dual_title">Dual-screen fold</string>
     <string name="duet_dual_switch">Light the cover while folding</string>
-    <string name="duet_dual_note">Experimental. When you close the phone from Home, the open screen dims as it folds, then Folio moves Home onto the cover screen, so the cover is showing Home as the phone shuts. It needs a phone that lets an app use both screens at once. Where it cannot, the fold plays as before. If it looks wrong, send a bug report right after: it carries the timings of your last folds.</string>
+    <string name="duet_dual_note">Experimental. When you close the phone from Home, the cover screen lights early and comes into focus while the open screen is still folding, then Home carries on from there. It needs a phone that lets an app use both screens at once. Where it cannot, the fold plays as before. If it looks wrong, send a bug report right after: it carries the timings of your last folds.</string>
+    <string name="duet_dual_cover_first">Move Home to the cover first</string>
+    <string name="duet_dual_cover_first_note">The other order. The open screen dims to black as it folds, then Folio moves Home itself onto the cover screen. The cover shows Home only at the end of the fold, and does not go black as the phone shuts.</string>
     <string name="duet_dual_status">This phone says: %1$s</string>
     <string name="duet_dual_status_unknown">not checked yet. Open Home on the inner screen, then come back.</string>
     <string name="duet_dual_status_no_area">it has no second screen an app can use.</string>

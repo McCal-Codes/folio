@@ -71,12 +71,21 @@ import com.mccal.folio.duet.DuetStyle
  * [FoldTimeline.coverPreviewLight], which rises evenly over the fold and can only change so fast, and is turned into the strength that
  * shows that much light ([coverPreviewStrength]) once a frame by the fold's own frame loop; nothing in this file has a clock.
  */
-internal data class DualFoldOptions(val on: Boolean = false, val probe: Boolean = false) {
+/**
+ * [coverFirst] picks the other order, for a phone that can move Home across itself: the open screen dims to black, then Home moves
+ * to the cover. Off (the start), the cover lights and comes into focus while the open screen is still folding. On a Fold8 the first
+ * shows the cover only in the fold's last degrees, because Android switches the open screen off for about 0.3 s at the move; the second
+ * has the cover black for 0.3 to 0.5 s as the phone shuts. McCal asked for the second back as the usual one on 2 Dec 2026.
+ */
+internal data class DualFoldOptions(val on: Boolean = false, val probe: Boolean = false, val coverFirst: Boolean = false) {
     companion object {
         const val KEY_ON = "fold_dual_screen"
         const val KEY_PROBE = "fold_dual_probe"
-        fun read(prefs: SharedPreferences) = DualFoldOptions(prefs.getBoolean(KEY_ON, false), prefs.getBoolean(KEY_PROBE, false))
-        fun write(prefs: SharedPreferences, o: DualFoldOptions) { prefs.edit().putBoolean(KEY_ON, o.on).putBoolean(KEY_PROBE, o.probe).apply() }
+        const val KEY_COVER_FIRST = "fold_dual_cover_first"
+        fun read(prefs: SharedPreferences) = DualFoldOptions(prefs.getBoolean(KEY_ON, false), prefs.getBoolean(KEY_PROBE, false), prefs.getBoolean(KEY_COVER_FIRST, false))
+        fun write(prefs: SharedPreferences, o: DualFoldOptions) {
+            prefs.edit().putBoolean(KEY_ON, o.on).putBoolean(KEY_PROBE, o.probe).putBoolean(KEY_COVER_FIRST, o.coverFirst).apply()
+        }
     }
 }
 
@@ -86,7 +95,7 @@ internal fun rememberDualFoldOptions(context: Context): State<DualFoldOptions> {
     val state = remember { mutableStateOf(DualFoldOptions.read(prefs)) }
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
-            if (key == DualFoldOptions.KEY_ON || key == DualFoldOptions.KEY_PROBE) state.value = DualFoldOptions.read(p)
+            if (key == DualFoldOptions.KEY_ON || key == DualFoldOptions.KEY_PROBE || key == DualFoldOptions.KEY_COVER_FIRST) state.value = DualFoldOptions.read(p)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -527,6 +536,10 @@ internal fun DualFoldCard() {
     SettingsCard(stringResource(R.string.duet_dual_title)) {
         SettingsSwitch(stringResource(R.string.duet_dual_switch), options.on, { DualFoldOptions.write(prefs, options.copy(on = it)) }, "duet-dual-switch")
         CardNote(stringResource(R.string.duet_dual_note))
+        if (options.on) {
+            SettingsSwitch(stringResource(R.string.duet_dual_cover_first), options.coverFirst, { DualFoldOptions.write(prefs, options.copy(coverFirst = it)) }, "duet-dual-cover-first")
+            CardNote(stringResource(R.string.duet_dual_cover_first_note))
+        }
         if (options.on || options.probe) CardNote(stringResource(R.string.duet_dual_status, stringResource(status.label)))
         SettingsSwitch(stringResource(R.string.duet_dual_probe), options.probe, { DualFoldOptions.write(prefs, options.copy(probe = it)) }, "duet-dual-probe")
         CardNote(stringResource(R.string.duet_dual_probe_note))
