@@ -131,6 +131,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     val foldable = remember(context) { hasHinge(context) }
     val dualOn by androidx.compose.runtime.rememberUpdatedState(dualGate && foldable && enabled && dualOptions.on)
     val dualProbe by androidx.compose.runtime.rememberUpdatedState(dualGate && foldable && dualOptions.probe)
+    val dualCoverFirst by androidx.compose.runtime.rememberUpdatedState(dualOptions.coverFirst)
     val dualActivity = context.asActivity()
     val dualPresenter = remember(dualActivity, dualOn || dualProbe) { if ((dualOn || dualProbe) && dualActivity != null) DualFoldPresenter(dualActivity) else null }
     val dual by androidx.compose.runtime.rememberUpdatedState(dualPresenter)
@@ -200,7 +201,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
             if (!measuring) {
                 PerfLog.noteFold(); PerfLog.begin(PerfScenario.FOLD); measuring = true
                 FoldLog.begin(SystemClock.uptimeMillis(), closing = !fold.opening, setup = foldSetup(enabled, clipStyle, fold.closingAngleEstimated, fold.stayAwake,
-                    dualOn = dualOn, testPattern = dualProbe, canTransfer = dual?.canTransfer == true, reduceMotion = fold.reduceMotion))
+                    dualOn = dualOn, testPattern = dualProbe, canTransfer = dualCoverFirst && dual?.canTransfer == true, reduceMotion = fold.reduceMotion))
             }
             animating(enabled)
             if (cornerPx == 0f) cornerPx = screenCornerPx(view)
@@ -222,8 +223,9 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                         if (!fold.coverSeeded && morphEnabled && (if (fold.expanded) coverShot != null else innerShot != null)) { fold.morphFrom = now; morph = 0f }
                     }
                 }
-                // Cover first where the phone can move Home itself across; the test pattern keeps the older preview, which needs the cover for itself.
-                val coverFirst = dual?.let { dualOn && !dualProbe && it.canTransfer } == true
+                // Cover first only where it is asked for (its own switch) and the phone can move Home itself across; otherwise the cover's
+                // preview, which lights the cover while the open screen is still folding. The test pattern needs the cover for itself.
+                val coverFirst = dual?.let { dualOn && !dualProbe && dualCoverFirst && it.canTransfer } == true
                 // A request that was refused is not waited for: the open screen keeps its light and the fold plays as it always has.
                 fold.coverFirstArmed = coverFirst && dualPlays.allows(false) && dual?.transferRefused != true
                 // The black rises with the fold, and lets go gently if the fold is given up. On the cover there is none.
@@ -898,12 +900,12 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     fun coverPreviewLight(now: Long): Float? {
         // Home is on the cover now: the preview has handed over, and its light starts from nothing at the next fold.
         if (!expanded) { preview.reset(); return null }
-        val target = if (!closing) null else previewLightAt(foldFraction(when {
+        val target = if (!closing) null else when {
             // The glide, not the last reading: readings come 25 a second, and the light stepped with each of them.
             continuous -> glideAngle(now)
             closedAt >= 0 -> 0f
             else -> estimatedClosingAngle((now - closeStartAt) / predictedCloseMs)
-        }))
+        }.let { angle -> previewLightAt(foldFraction(angle)) * previewLetDown(angle) }
         return preview.step(now, target)
     }
     private val preview = PreviewLight()
@@ -1043,6 +1045,20 @@ internal fun foldFraction(angle: Float): Float =
     ((HingeTracker.FLAT_ENTER_DEG - angle) / (HingeTracker.FLAT_ENTER_DEG - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(0f, 1f)
 
 /** The light the cover's preview aims for at [fraction] of the fold: a dim, frosted Home as the fold begins, clean at closed, a straight line between. */
+/**
+ * How much of its light the cover's preview keeps near the shut. As the phone shuts Android ends the preview, and the cover is dark
+ * for 0.3 to 0.5 s before Home's own picture is lit there. With the preview at full light that read as the cover blinking black
+ * (seen on a Fold8, 3 Dec 2026), and it cannot be asked away: Android turns the cover off and on whenever Home moves onto it. So
+ * the light is let down again over the last of the fold, from [PREVIEW_FALL_FROM_DEG] to nothing by [PREVIEW_DARK_DEG], and the dark
+ * gap falls on a cover that is already dark. Home then comes into focus from the dark, as it does after any fold.
+ */
+internal fun previewLetDown(angle: Float): Float {
+    val t = ((angle - PREVIEW_DARK_DEG) / (PREVIEW_FALL_FROM_DEG - PREVIEW_DARK_DEG)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+internal const val PREVIEW_FALL_FROM_DEG = 55f
+internal const val PREVIEW_DARK_DEG = 15f
+
 internal fun previewLightAt(fraction: Float): Float = PREVIEW_LIGHT_START + (1f - PREVIEW_LIGHT_START) * fraction.coerceIn(0f, 1f)
 
 /** Where the preview's light begins: dim enough to read as a screen waking, far from black so the cover never sits lit and empty. */
