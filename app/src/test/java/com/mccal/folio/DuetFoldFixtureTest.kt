@@ -228,6 +228,22 @@ class DuetFoldFixtureTest {
         assertEquals("clear well within a second of the panel lighting, hand still or not", 0f, seen[65], 1e-4f)
     }
 
+    /** Seen on a Fold8 with a real hinge angle (3 Dec 2026): two of eight quick reopens were read as a new fold, and the cover was asked to light while the phone was opening. */
+    @Test fun `opening again straight after shutting is not taken for a new fold`() {
+        val fold = timeline(expanded = true)
+        var folds = 0
+        fold.onClosingStarted = { folds++ }
+        // Shut in 0.9 s, shut for 0.3 s, then opened again at once: the hinge never rests long enough for the old reference to be dropped.
+        val readings = sweep(0, 180f, 0f, 900) + sweep(1_200, 0f, 180f, 1_800)
+        fold.play(readings, until = 3_100) { t ->
+            if (t == 1_000L) { fold.expanded = false; fold.onDisplaySwitched(t) }
+            if (t == 2_100L) { fold.expanded = true; fold.onDisplaySwitched(t) }   // Home reaches the open screen at 90 degrees
+            if (t == 2_400L) fold.onPanelLit(t)
+        }
+        assertEquals("one fold, the real one", 1, folds)
+        assertTrue(fold.opening)
+    }
+
     @Test fun `closing again after reopening carries straight on`() {
         val fold = timeline(expanded = true)
         val readings = sweep(0, 180f, 90f, 800) + sweep(820, 90f, 150f, 600) + sweep(1_440, 150f, 40f, 900)

@@ -575,6 +575,9 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         falseFolds.realFold()
         wake.trySend(Unit)
         litAt = -1L; flatAt = -1L; closeStartAt = -1L; closedAt = -1L; reopenedAt = -1L; coverLitAt = -1L; coverOpeningAt = -1L
+        // Home has just reached the open screen: a fold is a drop from here, not from where the hinge stood before the last fold. Opened
+        // again within a second of shutting, the old high mark was still in place, and the half-open hinge read as a fold under way.
+        if (expanded) peak = tracker.raw ?: 0f
         coverFirstLight.reset()
         if (coverFirst && !expanded) {
             coverFirstAt = now; coverFirstCloseStart = if (closeStarted >= 0) closeStarted else now
