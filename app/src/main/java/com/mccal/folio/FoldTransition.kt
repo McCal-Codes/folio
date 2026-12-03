@@ -884,7 +884,8 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         // Home is on the cover now: the preview has handed over, and its light starts from nothing at the next fold.
         if (!expanded) { preview.reset(); return null }
         val target = if (!closing) null else previewLightAt(foldFraction(when {
-            continuous -> tracker.visual ?: HingeTracker.FLAT_ENTER_DEG
+            // The glide, not the last reading: readings come 25 a second, and the light stepped with each of them.
+            continuous -> glideAngle(now)
             closedAt >= 0 -> 0f
             else -> estimatedClosingAngle((now - closeStartAt) / predictedCloseMs)
         }))
@@ -932,7 +933,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private fun coverFirstM(now: Long): Float {
         val shut = tracker.closed
         if (!shut && now - coverFirstAt > COVER_FIRST_STALL_MS) { abandonCoverFirst("the phone stayed part open"); return 0f }
-        val angle = coverFirstAngle(shut, continuous, tracker.visual, (now - coverFirstCloseStart).toFloat(), predictedCloseMs)
+        val angle = coverFirstAngle(shut, continuous, if (continuous) glideAngle(now) else tracker.visual, (now - coverFirstCloseStart).toFloat(), predictedCloseMs)
         val light = coverFirstLight.step(now, previewLightAt(foldFraction(angle))) ?: 0f
         if (coverFirstDone(shut, light)) { coverFirstAt = -1L; coverFirstLight.reset(); FoldBridgeActivity.handOff(); return 0f }
         val style = coverFirstStyle ?: return 1f - light

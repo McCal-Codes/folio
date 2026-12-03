@@ -461,6 +461,18 @@ class DuetFoldFixtureTest {
         assertTrue("and the fold is well under way later on: ${after.last()}", after.last() > .5f)
     }
 
+    @Test fun `the cover's preview light glides between hinge readings, it does not step with them`() {
+        val fold = timeline(expanded = true)
+        val light = mutableListOf<Float>()
+        fold.play(sweep(0, 180f, 60f, 1_200, stepMs = 40), until = 1_200) { t -> fold.coverPreviewLight(t)?.let { light += it } }
+        // The steady middle of the fold, clear of its start and of the rise limit's early catch-up.
+        val steps = light.subList(40, 100).zipWithNext { a, b -> b - a }
+        val usual = steps.sorted()[steps.size / 2]
+        assertTrue("it is moving: $usual", usual > 0f)
+        assertTrue("every frame moves it, none repeats: ${steps.min()}", steps.min() > 0f)
+        assertTrue("and none steps by more than twice the usual: ${steps.max()} against $usual", steps.max() <= usual * 2f)
+    }
+
     @Test fun `the light sits on the cover's hinge edge in every rotation`() {
         fun edge(rotation: Int) = coverHingeEdge(foldGeometry(rotation, null, 100f, 200f))
         assertEquals(CoverEdge.LEFT, edge(android.view.Surface.ROTATION_0))
