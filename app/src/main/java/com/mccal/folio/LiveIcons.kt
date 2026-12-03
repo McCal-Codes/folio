@@ -289,6 +289,8 @@ internal fun AppIcon(app: AppEntry, contentDescription: String?, modifier: Modif
 private fun ClearIcon(app: AppEntry, packIcon: android.graphics.Bitmap?, modifier: Modifier) {
     val context = LocalContext.current
     val glyph by produceState(if (packIcon == null) ClearGlyphs.cached(app.id) else null, app.id, packIcon) {
+        // A recycled row keeps the last app's glyph through a key change; start from this app's own (cached or none).
+        value = if (packIcon == null) ClearGlyphs.cached(app.id) else null
         if (packIcon == null && value == null)
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ClearGlyphs.load(context, app) }
     }
