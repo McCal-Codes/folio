@@ -153,7 +153,10 @@ internal class DuetShader {
                 float coord = axis < 0.5 ? p.x : p.y;
                 float extent = axis < 0.5 ? size.x : size.y;
                 float into = side < 0.0 ? hingePos - coord : coord - hingePos;   // how far inside the moving half
-                float keep = smoothstep(-soft, soft, into);
+                // The layer is whole on the half that folds, right up to the hinge, and fades out only across the half that stays lit.
+                // Fading it on both sides let the sharp screen show through the blur beside the hinge, as a double picture (seen on a Fold8,
+                // 3 Dec 2026, once the band was widened).
+                float keep = smoothstep(-soft, 0.0, into);
                 if (keep <= 0.0) return half4(0.0);
                 float hs = side < 0.0 ? max(hingePos, 1.0) : max(extent - hingePos, 1.0);
                 float edge = clamp(into / hs, 0.0, 1.0);

@@ -115,16 +115,16 @@ object DuetClip {
      * edge, 12% in the middle of the half and 44% beside the hinge, and opening again is the same backward. So this tune levels
      * off: it reaches [END] a share of the way into the fold ([doneAt]) and holds it to the shut. Nothing waits beside the
      * hinge (the whole half dims from the start, the outer edge fastest), there is no lift and no reflection (the recording
-     * shows neither), and the layer fades out over 10% of the screen past the hinge, which takes the line off the hinge and
-     * dims the lit half's first tenth to about the recording's 87%. Band by band it is within about six points of the recording
+     * shows neither), and the layer fades out over 5% of the screen past the hinge, on the lit half only, which takes the line
+     * off the hinge and dims the lit half's first tenth to about the recording's 87%. Band by band it is within about six points of the recording
      * from 170 degrees on (Mockup Lab, duo-clip-hold.html). Not known: whether the Duo dims further past half way. No clip
      * shows it, and the recording's last fold was a few points darker and still dimming when it ended.
      */
-    val OPEN = Tune(pace = 1f, blurPace = 1f, spared = HINGE_SPARED, soft = .10f, allFrom = SHADE_ALL_FROM, allTo = SHADE_ALL_TO, reflect = 1f,
+    val OPEN = Tune(pace = 1f, blurPace = 1f, spared = HINGE_SPARED, soft = .05f, allFrom = SHADE_ALL_FROM, allTo = SHADE_ALL_TO, reflect = 1f,
         levelsOff = true)
 
     /** The picture a tune that levels off ends on: the shade at each distance from the hinge (0) to the outer edge (1), straight lines between. */
-    val END = listOf(0f to .33f, .1f to .39f, .3f to .519f, .5f to .619f, .7f to .701f, .9f to .877f, 1f to .93f)
+    val END = listOf(0f to .24f, .1f to .31f, .3f to .519f, .5f to .619f, .7f to .701f, .9f to .877f, 1f to .93f)
     /** Where a hinge that reports its angle reaches [END]: half way shut, as a share of the fold (flat is read at 175 degrees, shut at 5). */
     const val DONE_AT_ANGLE = .5f
     /** The Duo's own fold, from flat to its held picture. A hinge that only reports steps plays this from its halfway reading. */
