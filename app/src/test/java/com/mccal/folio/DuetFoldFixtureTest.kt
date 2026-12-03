@@ -447,6 +447,20 @@ class DuetFoldFixtureTest {
         assertTrue("with a soft release: ${fold.followMs}", fold.followMs > 100f)
     }
 
+    @Test fun `a stepped fold begun during the opening fade takes over at once and does not pop in later`() {
+        val fold = timeline(expanded = false)
+        val readings = listOf(0L to 0f, 200L to 90f, 650L to 180f, 700L to 90f)
+        val m = fold.play(readings, until = 1_800) { t ->
+            if (t == 300L) { fold.expanded = true; fold.onDisplaySwitched(t) }
+            if (t == 350L) fold.onPanelLit(t)
+        }
+        // Samples are every 10 ms from t = 0; the second 90 reads at 700 ms.
+        val after = m.drop(70 + 1)
+        assertTrue("the fold starts from near nothing, not the fade's value: ${after.first()}", after.first() < .05f)
+        assertTrue("it rises with the fold's own curve, never by more than .05 in 10 ms: $after", after.zipWithNext().all { (a, b) -> b - a <= .05f })
+        assertTrue("and the fold is well under way later on: ${after.last()}", after.last() > .5f)
+    }
+
     @Test fun `the light sits on the cover's hinge edge in every rotation`() {
         fun edge(rotation: Int) = coverHingeEdge(foldGeometry(rotation, null, 100f, 200f))
         assertEquals(CoverEdge.LEFT, edge(android.view.Surface.ROTATION_0))

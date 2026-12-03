@@ -734,6 +734,9 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
 
     private fun startClosing(now: Long, value: Float) {
         followMs = FOLLOW_MS
+        // A timed opening fade is checked before the fold below, so a fold begun while it plays was ignored until it ended and then appeared
+        // part way in. The fold takes over at once instead; its curve starts from nothing. (By hinge, opening already follows the angle.)
+        if (!opensByHinge) { litAt = -1L; flatAt = -1L }
         closeStartAt = now; closedAt = -1L; reopenedAt = -1L; trough = value; opening = false
         onClosingStarted?.invoke()
         if (stayAwake) FoldLog.timed("stay-awake bridge") { FoldBridgeActivity.start(appContext) }
