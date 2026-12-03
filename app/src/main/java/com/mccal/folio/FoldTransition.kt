@@ -265,6 +265,8 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     // while Home is on that screen, and the cover's preview draws the cover's.
     val phoneWallpapers = rememberPhoneWallpapers(enabled && (style.clip || dualOn) && context.asActivity()?.showsWallpaper == true, onOpenScreen = expanded)
     val phoneWallpaper = phoneWallpapers.open
+    // What the system takes off the real wallpaper in Dark mode, so the copy is as dark as the picture it stands in for.
+    val wallpaperDim = remember(context, LocalConfiguration.current.uiMode) { wallpaperSystemDim(context) }
     // What the cover draws during a dual-screen fold: handed to the presenter with this composition as its parent, so it has Home's settings.
     val dualParent = androidx.compose.runtime.rememberCompositionContext()
     val dualStyle by androidx.compose.runtime.rememberUpdatedState(style)
@@ -315,7 +317,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
         })) {
         // Under everything, and outside the recording below: the wallpaper's copy exists only while the half folds.
         if (phoneWallpaper != null && style.clip) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            if (fold.expanded && useBlurEffect() && m > 0f) drawPhoneWallpaper(phoneWallpaper, foldGeometry(rotation, hinge, size.width, size.height))
+            if (fold.expanded && useBlurEffect() && m > 0f) drawPhoneWallpaper(phoneWallpaper, foldGeometry(rotation, hinge, size.width, size.height), wallpaperDim)
         }
         Box(Modifier.fillMaxSize()
             // Keep a live recording of Folio's screen so a snapshot can be taken instantly when folding starts.

@@ -488,7 +488,10 @@ internal fun DualFoldCover(presenter: DualFoldPresenter, still: () -> ImageBitma
             if (shader == null && m > 0f) drawRect(Color.Black.copy(alpha = (.5f * m * style().darkening).coerceIn(0f, 1f)))
             presenter.drew(m)
         }) {
-        wallpaper()?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        // The cover's real wallpaper is dimmed by the system in Dark mode; the copy is dimmed the same, so Home does not come up darker than its preview.
+        val dim = wallpaperSystemDim(view.context)
+        wallpaper()?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+            colorFilter = if (dim > 0f) androidx.compose.ui.graphics.ColorFilter.tint(Color.Black.copy(alpha = dim), androidx.compose.ui.graphics.BlendMode.SrcAtop) else null) }
         still()?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
     }
     if (probe()) DualFoldProbe(presenter)
