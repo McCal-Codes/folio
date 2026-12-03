@@ -66,7 +66,10 @@ internal fun AppLibrary(
     val appOptionsLabel = stringResource(R.string.app_options)
     val glass = !editing
     val palette = LocalDuoPalette.current
-    val ink = if (glass) Ink else MaterialTheme.colorScheme.onSurface
+    // Liquid Glass makes the panel clear glass, so its text sits on the wallpaper and takes Home's text colour, as Home's labels do.
+    val liquid = if (glass) liquidGlassFill() else null
+    val homeInk = LocalHomeInk.current
+    val ink = if (glass) (if (liquid != null) homeInk.primary else Ink) else MaterialTheme.colorScheme.onSurface
     val pinned = remember(state.homeSlots, state.leadingSlots) {
         (state.homeSlots.asSequence() + state.leadingSlots.asSequence()).filterNotNull().toSet()
     }
@@ -215,7 +218,8 @@ internal fun AppLibrary(
         Row(Modifier.fillMaxWidth().padding(top = FolioSpace.SMALL.dp, bottom = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
             // An opaque small chip prevents text from showing through the sticky letter.
             Box(Modifier.defaultMinSize(minWidth = 32.dp, minHeight = 28.dp).background(
-                if (glass) (if (palette.dark) Color(0xFF314852) else Color(0xFFB7CBD3))
+                // On clear Liquid Glass the chip follows the text colour: dark under white letters, light under dark ones.
+                if (glass) (if (liquid != null) (if (homeInk.dark) Color(0xFFB7CBD3) else Color(0xFF314852)) else if (palette.dark) Color(0xFF314852) else Color(0xFFB7CBD3))
                 else MaterialTheme.colorScheme.surfaceContainer,
                 RoundedCornerShape(FolioRadius.CONTROL.dp)).padding(horizontal = FolioSpace.HAIR.dp), contentAlignment = Alignment.Center) {
                 Text(letter, color = ink, fontWeight = FontWeight.SemiBold, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1)
@@ -232,11 +236,12 @@ internal fun AppLibrary(
     }
     /** Where each section's heading lands in a list with [lead] other items first, for the index. */
     fun sectionStarts(lead: Int): List<Int> = groups.values.runningFold(lead) { at, entries -> at + 1 + entries.size }.dropLast(1)
-    Surface(modifier, shape = RoundedCornerShape(FolioRadius.PANEL.dp),
-        color = if (glass) Glass.copy(alpha = .48f) else MaterialTheme.colorScheme.surface,
+    Surface(if (liquid != null) modifier.liquidGlassRim(FolioRadius.PANEL * androidx.compose.ui.platform.LocalDensity.current.density) else modifier,
+        shape = RoundedCornerShape(FolioRadius.PANEL.dp),
+        color = liquid ?: if (glass) Glass.copy(alpha = .48f) else MaterialTheme.colorScheme.surface,
         contentColor = ink,
-        border = if (glass) BorderStroke(1.dp, Color.White.copy(alpha = .38f)) else null) {
-        Column(Modifier.background(Brush.verticalGradient(if (glass)
+        border = if (glass && liquid == null) BorderStroke(1.dp, Color.White.copy(alpha = .38f)) else null) {
+        Column(Modifier.background(Brush.verticalGradient(if (glass && liquid == null)
             listOf(Color.White.copy(alpha = .09f), Color.Transparent) else listOf(Color.Transparent, Color.Transparent)))
             .padding(horizontal = FolioSpace.LARGE.dp).padding(top = 18.dp)) {
             // iOS App Library has no title bar, just its search field; choosing Home apps keeps a title and count.
@@ -269,7 +274,7 @@ internal fun AppLibrary(
                 }
                 if (!editing && query.isBlank()) item("downloading") { DownloadingApps(ink) }
                 if (!editing && query.isNotBlank()) item("web-search") {
-                    WebSearchRow(query, state.searchEngine, revamp) { openWebSearch(context, it, query) }
+                    WebSearchRow(query, state.searchEngine, revamp, ink) { openWebSearch(context, it, query) }
                 }
             }
             // Items above the A to Z rows: the paused-work note, and Downloading or the web search row.
@@ -524,9 +529,9 @@ private fun organizedTiles(context: android.content.Context, apps: List<AppEntry
 }
 
 @Composable
-private fun WebSearchRow(query: String, engine: String, folioChips: Boolean, onSearch: (WebSearchTarget) -> Unit) {
+private fun WebSearchRow(query: String, engine: String, folioChips: Boolean, ink: Color, onSearch: (WebSearchTarget) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = FolioSpace.SMALL.dp)) {
-        Text(stringResource(R.string.search_1_with, query.trim()), fontSize = FolioType.GROUP_LABEL.sp, color = Ink.copy(alpha = .75f),
+        Text(stringResource(R.string.search_1_with, query.trim()), fontSize = FolioType.GROUP_LABEL.sp, color = ink.copy(alpha = .75f),
             modifier = Modifier.padding(bottom = FolioSpace.SNUG.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
@@ -536,8 +541,8 @@ private fun WebSearchRow(query: String, engine: String, folioChips: Boolean, onS
                     .clickable(role = androidx.compose.ui.semantics.Role.Button) { onSearch(target) }.padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.SMALL.dp)
                     .testTag("web-search-${target.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp)) {
-                    Icon(if (target.ai) Icons.Rounded.AutoAwesome else Icons.Rounded.Public, null, Modifier.size(16.dp), tint = Ink)
-                    Text(target.label, color = Ink, fontSize = FolioType.COMPACT.sp, maxLines = 1)
+                    Icon(if (target.ai) Icons.Rounded.AutoAwesome else Icons.Rounded.Public, null, Modifier.size(16.dp), tint = ink)
+                    Text(target.label, color = ink, fontSize = FolioType.COMPACT.sp, maxLines = 1)
                 } else AssistChip(onClick = { onSearch(target) }, label = { Text(target.label) },
                     leadingIcon = { Icon(if (target.ai) Icons.Rounded.AutoAwesome else Icons.Rounded.Public,
                         null, Modifier.size(16.dp)) },

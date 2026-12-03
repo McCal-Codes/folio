@@ -437,6 +437,9 @@
     <string name="calls_answer_decline_end">Calls (answer, decline, end)</string>
     <string name="message_pop_ups_come_from_the_island_whi">Message pop-ups come from the island, which is off. Turn it on above, or give an app Android’s own pop-up back:</string>
     <string name="intensity">Intensity</string>
+    <string name="liquid_glass">Liquid Glass</string>
+    <string name="liquid_glass_intensity">Liquid Glass intensity</string>
+    <string name="duo_fold_live_handles_folds">Duo Fold Live is on and handles folding, so Folio\'s fold animation and Stay Awake are paused. They come back when you turn Duo Fold Live off.</string>
     <string name="save_backup">Save Backup…</string>
     <string name="save_backup_to_files">Save Backup to Files…</string>
     <string name="restore_from_backup">Restore from Backup…</string>

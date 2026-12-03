@@ -392,7 +392,8 @@ internal fun HomePagePane(
 @Composable
 internal fun CircleControl(icon: ImageVector, label: String, tag: String, visualSize: Dp, action: () -> Unit) {
     IconButton(onClick = action, modifier = Modifier.size(visualSize.coerceAtLeast(48.dp)).testTag(tag)) {
-        Box(Modifier.size(visualSize).testTag("$tag-visual").background(Glass.copy(alpha = .22f), CircleShape)
+        Box(Modifier.size(visualSize).testTag("$tag-visual").background(liquidGlassFill() ?: Glass.copy(alpha = .22f), CircleShape)
+            .liquidGlassRim(1000f)
             .border(1.dp, Color.White.copy(alpha = .25f), CircleShape), contentAlignment = Alignment.Center) {
             // Home's ink, not fixed white: on a light surface a white icon on light glass vanished (27 Oct sweep, F03 follow-up).
             Icon(icon, label, tint = LocalHomeInk.current.primary, modifier = Modifier.size(22.dp))

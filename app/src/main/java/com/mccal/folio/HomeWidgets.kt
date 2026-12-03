@@ -117,12 +117,14 @@ internal fun Modifier.widgetTap(onClick: () -> Unit): Modifier {
 @Composable
 internal fun GlassCard(modifier: Modifier = Modifier, onClick: () -> Unit, contentPadding: PaddingValues = PaddingValues(FolioSpace.LARGE.dp), content: @Composable ColumnScope.() -> Unit) {
     val look = LocalGlassLook.current
+    // With Liquid Glass on, the card is clear glass with a refracting rim instead of the frosted fill and outline.
+    val liquid = liquidGlassFill()
     Surface(modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.PANEL.dp)).widgetTap(onClick),
-        color = Glass.copy(alpha = look.widget), shape = RoundedCornerShape(FolioRadius.PANEL.dp),
-        border = if (look.outline > 0f) androidx.compose.foundation.BorderStroke(1.dp, look.outlineColor) else null) {
+        color = liquid ?: Glass.copy(alpha = look.widget), shape = RoundedCornerShape(FolioRadius.PANEL.dp),
+        border = if (liquid == null && look.outline > 0f) androidx.compose.foundation.BorderStroke(1.dp, look.outlineColor) else null) {
         // Like iOS widgets, the whole card scales with its size, so a narrower column (the Today View beside
         // Home in portrait) shrinks the text instead of clipping it.
-        BoxWithConstraints {
+        BoxWithConstraints(Modifier.liquidGlassRim(FolioRadius.PANEL * LocalDensity.current.density)) {
             val scale = (minOf(maxWidth, maxHeight) / 150.dp).coerceIn(.6f, 1f)
             val density = LocalDensity.current
             // A11Y-13: a card never grows, so its text follows the system font scale only to 130% (at 200% "LOCAL TIME" wrapped and the day line was squeezed away).

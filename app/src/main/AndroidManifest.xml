@@ -50,6 +50,10 @@
              icon, so the MAIN/LAUNCHER query below never finds one, and Android would keep answering "not
              installed" even for a copy Folio installed itself. Naming it is the only way to be told. -->
         <package android:name="com.mccal.keyd" />
+        <!-- Duo Fold Live (release and local test build): Folio reads its read-only "animation enabled" flag
+             (content://<package>.state/state) and, while it is on, pauses its own fold effect and stay-awake helper. -->
+        <package android:name="org.duofold.live" />
+        <package android:name="org.duofold.live.test" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
