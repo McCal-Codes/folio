@@ -16,7 +16,6 @@ import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -548,9 +547,19 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
     val overApps = LocalShadeOverApps.current
     val reveal = with(density) { (if (item.clearable && !overApps) 176.dp else 92.dp).toPx() }
     var options by remember(item.key) { mutableStateOf(false) }
-    fun settle(to: Float) = scope.launch { swipe.animateTo(to, MotionSpeed.spring(.85f, Spring.StiffnessMediumLow)) }
+    val widthPxState = remember { mutableStateOf(0f) }
+    // No overshoot: a settle that passes 0 would shift the card right of its clip.
+    fun settle(to: Float) = scope.launch { swipe.animateTo(to, FolioMotion.spring(FolioMotion.Firm)) }
+    // The service removes the card; if it never does, the card slides back so it is not left off screen where it cannot be grabbed.
+    fun clearCard() = scope.launch {
+        IslandListenerService.dismiss(item.key)
+        swipe.animateTo(-widthPxState.value, FolioMotion.spring(FolioMotion.Firm))
+        delay(SWIPE_DISMISS_WAIT_MS)
+        swipe.animateTo(0f, FolioMotion.spring(FolioMotion.Firm))
+    }
     BoxWithConstraints(modifier.clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp))) {
         val widthPx = constraints.maxWidth.toFloat()
+        widthPxState.value = widthPx
         if (swipe.value < -1f) Row(Modifier.matchParentSize().padding(start = FolioSpace.MEDIUM.dp).graphicsLayer {
                 // Buttons grow in as the card slides, like iOS, instead of popping in at full size.
                 val t = (-swipe.value / reveal).coerceIn(0f, 1f)
@@ -558,21 +567,28 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
             }, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically) {
             if (!overApps) SwipeAction(stringResource(R.string.options)) { settle(0f); options = true }
-            if (item.clearable) SwipeAction(stringResource(R.string.clear)) { scope.launch { swipe.animateTo(-widthPx); IslandListenerService.dismiss(item.key) } }
+            if (item.clearable) SwipeAction(stringResource(R.string.clear)) { clearCard() }
         }
         Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(swipe.value.roundToInt(), 0) }
-            .pointerInput(item.key, widthPx) {
+            .then(if (swipeEnabled(overApps, item.clearable)) Modifier.pointerInput(item.key, widthPx) {
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectHorizontalDragGestures(
+                    onDragStart = { tracker.resetTracking() },
                     onDragEnd = {
-                        when {
-                            item.clearable && swipe.value < -widthPx * .55f -> scope.launch { swipe.animateTo(-widthPx); IslandListenerService.dismiss(item.key) }
-                            swipe.value < -reveal / 2 -> settle(-reveal)
-                            else -> settle(0f)
+                        // A fast flick counts even when the finger stopped short of the line.
+                        val velocity = tracker.calculateVelocity().x
+                        when (swipeTarget(swipe.value, velocity, widthPx, reveal, item.clearable)) {
+                            SwipeTarget.CLEAR -> clearCard()
+                            SwipeTarget.REVEAL -> settle(-reveal)
+                            SwipeTarget.CLOSED -> settle(0f)
                         }
                     },
                     onDragCancel = { settle(0f) },
-                ) { change, amount -> change.consume(); scope.launch { swipe.snapTo((swipe.value + amount).coerceIn(-widthPx, 0f)) } }
-            }) {
+                ) { change, amount ->
+                    change.consume(); tracker.addPosition(change.uptimeMillis, change.position)
+                    scope.launch { swipe.snapTo((swipe.value + amount).coerceIn(-widthPx, 0f)) }
+                }
+            } else Modifier)) {
         val context = LocalContext.current
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         var cardBounds by remember { mutableStateOf(android.graphics.Rect()) }
@@ -630,6 +646,25 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
     }
 }
 }
+
+/** How long a swiped-off card waits for the service to remove it before it slides back (it never stays off screen where it cannot be grabbed). */
+internal const val SWIPE_DISMISS_WAIT_MS = 600L
+
+/** A card's swipe is drawn only when it has something to reveal: over another app there is no Options menu, so a card that cannot be cleared has nothing behind it. */
+internal fun swipeEnabled(overApps: Boolean, clearable: Boolean): Boolean = !overApps || clearable
+
+/** Where a released swipe goes: cleared, held open on its buttons, or closed. */
+internal enum class SwipeTarget { CLEAR, REVEAL, CLOSED }
+
+/** A swipe left clears past 55 percent of the width or when flicked left faster than [SWIPE_FLICK_PX_S]; it stays open past half of [reveal]. [velocity] is negative going left. */
+internal fun swipeTarget(offset: Float, velocity: Float, widthPx: Float, reveal: Float, clearable: Boolean): SwipeTarget = when {
+    clearable && (offset < -widthPx * .55f || (velocity < -SWIPE_FLICK_PX_S && offset < -reveal / 2)) -> SwipeTarget.CLEAR
+    offset < -reveal / 2 || velocity < -SWIPE_FLICK_PX_S && offset < -1f -> SwipeTarget.REVEAL
+    else -> SwipeTarget.CLOSED
+}
+
+/** A flick this fast (px per second) leftward is a decision, whatever the distance. */
+internal const val SWIPE_FLICK_PX_S = 1500f
 
 @Composable
 private fun SwipeAction(label: String, onClick: () -> Unit) {
