@@ -297,7 +297,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
             renderEffect = if (useBlurEffect() && m > 0f && Build.VERSION.SDK_INT >= 33) shader.effect(size.width, size.height, (m * intensity).coerceIn(0f, 1.5f),
                 cover = !fold.expanded, geometry = foldGeometry(rotation, hinge, size.width, size.height), style = style,
                 cornerPx = cornerPx, tiltX = DuetMotionMath.rotate(tilt.x, tilt.y, rotation).first,
-                tiltY = DuetMotionMath.rotate(tilt.x, tilt.y, rotation).second) else null
+                tiltY = DuetMotionMath.rotate(tilt.x, tilt.y, rotation).second, clipDoneAt = fold.clipDoneAt) else null
             // The screen stays full size. It used to shrink a few percent, which showed the window's own background
             // around it as a flat rim that the blur and shade never touch (#567587, 1.5% a side on the Fold8).
         } else Modifier.drawWithContent {
@@ -433,6 +433,8 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private var closedAt = -1L
     private var reopenedAt = -1L
     private var predictedCloseMs = prefs.getFloat("fold_close_ms", 650f)
+    /** How far into the fold Duo Clip's open screen reaches its end picture on this hinge (see [com.mccal.folio.duet.DuetClip.doneAt]). */
+    val clipDoneAt: Float get() = com.mccal.folio.duet.DuetClip.doneAt(continuous, predictedCloseMs)
     /** Mutes folds after a closed reading that never switched the display, so a misreading sensor can't keep dimming Home. */
     private val falseFolds = FalseFoldGuard()
 
