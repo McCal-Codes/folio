@@ -473,6 +473,17 @@ class DuetFoldFixtureTest {
         assertTrue("and none steps by more than twice the usual: ${steps.max()} against $usual", steps.max() <= usual * 2f)
     }
 
+    @Test fun `a held frame freezes the fold that follows the hand instead of jumping it ahead`() {
+        val fold = timeline(expanded = true)
+        // A fast hand (300 degrees a second). The last reading is at 280 ms, so the glide is a quarter of the way to the next; an 80 ms frame must not carry it all the way.
+        val readings = sweep(0, 180f, 0f, 600, stepMs = 40).filter { it.first <= 280L }
+        fold.play(readings, until = 290)
+        val before = fold.targetM(290)
+        fold.absorbStall(80)
+        val after = fold.targetM(370)
+        assertTrue("it moved on at most a little, not by the 80 ms: $before to $after", kotlin.math.abs(after - before) <= .02f)
+    }
+
     @Test fun `the light sits on the cover's hinge edge in every rotation`() {
         fun edge(rotation: Int) = coverHingeEdge(foldGeometry(rotation, null, 100f, 200f))
         assertEquals(CoverEdge.LEFT, edge(android.view.Surface.ROTATION_0))

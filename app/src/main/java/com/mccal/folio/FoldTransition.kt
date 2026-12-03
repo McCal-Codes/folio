@@ -654,6 +654,8 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         if (coverOpeningAt >= 0) coverOpeningAt += lostMs
         if (coverTargetAt > 0L) coverTargetAt += lostMs
         if (morphFrom >= 0) morphFrom += lostMs
+        // The glide between hinge readings too, so a hitch holds a fold that follows the hand where it was instead of jumping it ahead.
+        glideFromAt += lostMs; glideToAt += lostMs
     }
 
     override fun onSensorChanged(event: SensorEvent) {
