@@ -1,0 +1,3 @@
+### Added
+- **Liquid Glass:** a switch and an Intensity slider in Settings › Appearance. When it's on, widgets, the dock, the status capsule, the Today View search bar and cards, the App Library panel and category tiles, and Home's capsule and round buttons get a clear glass edge. The edge bends and reflects the Home background. It needs Android 13 or later. With the switch off, every element looks exactly as before. <!-- beta 7 -->
+- **Duo Fold Live handles folds:** when the Duo Fold Live app is running its fold animation, Folio pauses Duet, Dual-screen fold and Stay Awake so the two animations don't fight. A note in the fold settings explains why. Your settings aren't changed, and they work again as soon as Duo Fold Live is turned off. <!-- beta 7 -->
