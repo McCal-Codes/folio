@@ -431,13 +431,16 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private var litAt = -1L
     private var flatAt = -1L
     private var litAngle = HingeTracker.FLAT_ENTER_DEG
-    private var predictedOpenMs = prefs.getFloat("fold_open_ms", 520f)
+    // A saved time that is 0, NaN or wild (a restored backup, say) would make the fold's progress NaN, so it is checked on the way in.
+    private fun savedMs(key: String, default: Float, min: Float, max: Float): Float =
+        prefs.getFloat(key, default).let { if (it.isFinite()) it.coerceIn(min, max) else default }
+    private var predictedOpenMs = savedMs("fold_open_ms", 520f, 200f, 1400f)
 
     // Fold (inner display): 180→90 step → 0 step.
     private var closeStartAt = -1L
     private var closedAt = -1L
     private var reopenedAt = -1L
-    private var predictedCloseMs = prefs.getFloat("fold_close_ms", 650f)
+    private var predictedCloseMs = savedMs("fold_close_ms", 650f, 250f, 1800f)
     /**
      * How far into the fold Duo Clip's open screen reaches its end picture on this hinge (see [com.mccal.folio.duet.DuetClip.doneAt]).
      * With a real angle that is half way shut, measured from wherever this fold's curve starts ([zeroDeg]).

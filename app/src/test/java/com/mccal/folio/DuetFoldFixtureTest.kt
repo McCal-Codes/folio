@@ -417,6 +417,15 @@ class DuetFoldFixtureTest {
         assertEquals("none under Reduce Motion", 0f, coverLightAlpha(.5f, reduceMotion = true), 1e-6f)
     }
 
+    @Test fun `fold times saved as zero or nonsense do not reach the shader as NaN`() {
+        ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("folio", 0).edit()
+            .putFloat("fold_close_ms", 0f).putFloat("fold_open_ms", Float.NaN).commit()
+        val fold = timeline(expanded = true)
+        val m = fold.play(listOf(0L to 180f, 200L to 90f, 400L to 90f, 600L to 0f), until = 800)
+        assertTrue("every strength is a number: $m", m.all { it.isFinite() })
+        assertTrue("and the fold still builds", m.max() > .5f)
+    }
+
     @Test fun `the light sits on the cover's hinge edge in every rotation`() {
         fun edge(rotation: Int) = coverHingeEdge(foldGeometry(rotation, null, 100f, 200f))
         assertEquals(CoverEdge.LEFT, edge(android.view.Surface.ROTATION_0))
