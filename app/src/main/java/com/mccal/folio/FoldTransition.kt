@@ -711,7 +711,8 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
                 closeStartAt >= 0 && value - trough >= REOPEN_DEG -> {
                     // It read closed yet the display never switched to the cover: the sensor was wrong, not the hand.
                     if (closedAt >= 0 || wasClosed) falseFolds.falseAlarm(now)
-                    followMs = FOLLOW_MS
+                    // A continuous hinge goes on following the angle back up; a stepped one settles to nothing, so it lets go gently.
+                    followMs = if (continuous) FOLLOW_MS else RELEASE_FOLLOW_MS
                     closeStartAt = -1L; closedAt = -1L; reopenedAt = now; peak = value; opening = true
                     FoldBridgeActivity.cancel()
                 }
@@ -799,10 +800,10 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
                 stalled -> {
                     // Still reading closed with the inner screen up: the sensor was wrong. Half-open (flex mode) is not a strike.
                     if (tracker.closed) { falseFolds.falseAlarm(now); FoldBridgeActivity.cancel() }
-                    closeStartAt = -1L; peak = tracker.raw ?: 0f; if (continuous) followMs = RELEASE_FOLLOW_MS; 0f // deliberately half-open (flex mode): clear, gently on a continuous angle
+                    closeStartAt = -1L; peak = tracker.raw ?: 0f; followMs = RELEASE_FOLLOW_MS; 0f // deliberately half-open (flex mode): clear, gently, on a stepped hinge as on a continuous one
                 }
                 // Never stuck dimmed. Closed for this long and still on the inner screen means the closed reading was false.
-                closedAt >= 0 && now - closedAt > CLOSED_STALL_MS -> { falseFolds.falseAlarm(now); FoldBridgeActivity.cancel(); closeStartAt = -1L; closedAt = -1L; 0f }
+                closedAt >= 0 && now - closedAt > CLOSED_STALL_MS -> { falseFolds.falseAlarm(now); FoldBridgeActivity.cancel(); closeStartAt = -1L; closedAt = -1L; followMs = RELEASE_FOLLOW_MS; 0f }
                 closedAt >= 0 -> 1f
                 continuous -> foldStrengthAtAngle()
                 else -> easeInOutSine((since / predictedCloseMs).coerceIn(0f, 1f)) * HOLD_M_BEFORE_CLOSED

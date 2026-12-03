@@ -426,6 +426,27 @@ class DuetFoldFixtureTest {
         assertTrue("and the fold still builds", m.max() > .5f)
     }
 
+    @Test fun `a stepped fold that stalls lets go gently, not with the quick follow`() {
+        val fold = timeline(expanded = true)
+        fold.play(listOf(0L to 180f, 200L to 90f), until = 3_000)
+        assertEquals("the effect has let go", 0f, fold.targetM(3_000), 1e-4f)
+        assertTrue("with a soft release: ${fold.followMs}", fold.followMs > 100f)
+    }
+
+    @Test fun `a stepped fold closed for too long lets go gently`() {
+        val fold = timeline(expanded = true)
+        fold.play(listOf(0L to 180f, 200L to 90f, 400L to 0f), until = 400 + 1_900)
+        assertEquals("the effect has let go", 0f, fold.targetM(2_400), 1e-4f)
+        assertTrue("with a soft release: ${fold.followMs}", fold.followMs > 100f)
+    }
+
+    @Test fun `a stepped fold opened back up lets go gently`() {
+        val fold = timeline(expanded = true)
+        fold.play(listOf(0L to 180f, 200L to 90f, 400L to 180f), until = 600)
+        assertEquals("the effect has let go", 0f, fold.targetM(600), 1e-4f)
+        assertTrue("with a soft release: ${fold.followMs}", fold.followMs > 100f)
+    }
+
     @Test fun `the light sits on the cover's hinge edge in every rotation`() {
         fun edge(rotation: Int) = coverHingeEdge(foldGeometry(rotation, null, 100f, 200f))
         assertEquals(CoverEdge.LEFT, edge(android.view.Surface.ROTATION_0))
