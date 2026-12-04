@@ -44,6 +44,13 @@ internal fun indexSectionAt(y: Float, height: Float, count: Int): Int =
 internal fun keyboardCoverPx(bottomInWindow: Float, windowHeight: Int, keyboard: Int): Float =
     if (keyboard <= 0 || windowHeight <= 0) 0f else (bottomInWindow - (windowHeight - keyboard)).coerceIn(0f, bottomInWindow.coerceAtLeast(0f))
 
+/**
+ * How many rows the one-list library draws above its A to Z rows, for the letter index: the paused-work note, and one of the web search
+ * row (while [searching]) or the Downloading row (only while something is [downloading]: a row with nothing in it is not drawn).
+ */
+internal fun libraryLeadRows(workPaused: Boolean, editing: Boolean, searching: Boolean, downloading: Boolean): Int =
+    (if (workPaused) 1 else 0) + (if (!editing && (searching || downloading)) 1 else 0)
+
 /** The categories pane and the A to Z pane of a wide library, side by side: their widths and the gap between, in one unit. */
 internal data class LibrarySplit(val start: Float, val gap: Float, val end: Float)
 

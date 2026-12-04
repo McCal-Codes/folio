@@ -86,6 +86,9 @@ internal fun AppLibrary(
         }
     }
     val listState = rememberLazyListState()
+    // The Downloading row is in the list only while something downloads. Empty, it had no height but was still the list's first row, so
+    // the list counted as scrolled past it and the top edge blurred the first tiles (and the first letter) before anything had moved.
+    val downloading = Installs.active.collectAsStateWithLifecycle().value.values.any { it.newApp }
     val selectedProfile = if (showWork) state.profiles.firstOrNull { it.isWork } else state.profiles.firstOrNull { it.isPersonal }
     // The list keeps its place by item, so typing replaced the tiles and left the results scrolled past the web search row.
     // A page resize can compose this during measurement; defer the reset to the next layout pass. The same list and words
@@ -268,13 +271,13 @@ internal fun AppLibrary(
                             Modifier.padding(top = FolioSpace.COMPACT.dp), tag = "turn-on-work")
                     }
                 }
-                if (!editing && query.isBlank()) item("downloading") { DownloadingApps(ink) }
+                if (!editing && query.isBlank() && downloading) item("downloading") { DownloadingApps(ink) }
                 if (!editing && query.isNotBlank()) item("web-search") {
                     WebSearchRow(query, state.searchEngine, revamp) { openWebSearch(context, it, query) }
                 }
             }
             // Items above the A to Z rows: the paused-work note, and Downloading or the web search row.
-            val lead = (if (showWork && selectedProfile?.available == false) 1 else 0) + (if (!editing) 1 else 0)
+            val lead = libraryLeadRows(workPaused = showWork && selectedProfile?.available == false, editing = editing, searching = query.isNotBlank(), downloading = downloading)
             val tiles: androidx.compose.foundation.lazy.LazyListScope.(Float) -> Unit = { widthDp ->
                 // Tiles stay iPhone-sized: more columns on the wide inner screen instead of giant tiles.
                 val columns = libraryColumns(widthDp)

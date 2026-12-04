@@ -50,6 +50,15 @@ class LibraryLayoutTest {
         assertEquals("before the list is placed", 0f, keyboardCoverPx(0f, 1972, 700), 0f)
     }
 
+    @Test fun `the index counts only the rows that are drawn above A to Z`() {
+        assertEquals("nothing downloading: A to Z starts the list", 0, libraryLeadRows(workPaused = false, editing = false, searching = false, downloading = false))
+        assertEquals(1, libraryLeadRows(workPaused = false, editing = false, searching = false, downloading = true))
+        assertEquals("the web search row", 1, libraryLeadRows(workPaused = false, editing = false, searching = true, downloading = false))
+        assertEquals("searching shows the web row, not Downloading", 1, libraryLeadRows(workPaused = false, editing = false, searching = true, downloading = true))
+        assertEquals(2, libraryLeadRows(workPaused = true, editing = false, searching = true, downloading = false))
+        assertEquals("choosing Home apps has neither row", 0, libraryLeadRows(workPaused = false, editing = true, searching = true, downloading = true))
+    }
+
     @Test fun `a narrow library is one list`() {
         assertNull(librarySplit(380f, minPane = 300f, gap = 16f))
     }
