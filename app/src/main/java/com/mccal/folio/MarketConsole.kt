@@ -1,6 +1,15 @@
 package com.mccal.folio
 
 import androidx.compose.foundation.background
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,8 +110,10 @@ data class MarketConsole(
 /**
  * The console sheet. [onHide] closes it without stopping anything; the banner then shows the step and a Show button,
  * and keeps Show once the batch has finished. [onDone] is the Done button, which is finished with the log.
- * Nothing in it moves on its own except the log, which follows the newest line, and under Reduce Motion it jumps
- * there instead of scrolling. There is no cursor and nothing blinks or flashes.
+ * Nothing in it moves on its own except the log, which follows the newest line while the reader is at the bottom, and
+ * under Reduce Motion it jumps there instead of scrolling. A reader who scrolls back keeps their place: new lines no
+ * longer pull the log down, and a still Latest button (it appears, it never pulses) takes them back to the newest line
+ * and starts following again. There is no cursor and nothing blinks or flashes.
  */
 @Composable
 internal fun MarketConsoleSheet(
@@ -138,14 +149,33 @@ internal fun MarketConsoleSheet(
             Box(Modifier.fillMaxWidth(console.progress).fillMaxHeight().background(if (console.state == MarketConsole.State.STOPPED) FolioColors.RedOnDark else LocalAccent.current.fill))
         }
         val list = rememberLazyListState()
-        LaunchedEffect(console.lines.size) {
-            val last = console.lines.lastIndex
-            if (last < 0) return@LaunchedEffect
-            if (reduceMotion) list.scrollToItem(last) else list.animateScrollToItem(last)
+        // Following the newest line until the reader scrolls away from the bottom, and again once they come back to it.
+        // Only their own drag decides: the log's scroll to a new line is not the reader moving.
+        var following by remember { mutableStateOf(true) }
+        val dragged by list.interactionSource.collectIsDraggedAsState()
+        var readerMoved by remember { mutableStateOf(false) }
+        LaunchedEffect(dragged) { if (dragged) readerMoved = true }
+        LaunchedEffect(list) {
+            snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+                if (!scrolling && readerMoved) {
+                    following = consoleFollows(atBottom = !list.canScrollForward)
+                    readerMoved = false
+                }
+            }
         }
+        val scope = rememberCoroutineScope()
+        fun toLatest() {
+            val last = console.lines.lastIndex
+            if (last < 0) return
+            scope.launch { if (reduceMotion) list.scrollToItem(last) else list.animateScrollToItem(last) }
+        }
+        // Keyed on the lines themselves, not their count: the log keeps the newest [MarketConsole.MAX_LINES], so once full
+        // its count stops changing while lines still arrive.
+        LaunchedEffect(console.lines) { if (following) toLatest() }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = list,
-            modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp))
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.CARD.dp))
                 .background(FolioColors.SurfaceLowest).padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.MEDIUM.dp)
                 .testTag("market-console-log"),
         ) {
@@ -163,6 +193,22 @@ internal fun MarketConsoleSheet(
                     modifier = Modifier.padding(vertical = 1.dp),
                 )
             }
+        }
+        // Shown only while the reader is away from the newest line and there is more below. It appears and goes; it
+        // never slides, pulses or blinks.
+        if (!following && list.canScrollForward) {
+            val latest = stringResource(R.string.market_console_latest)
+            Text(
+                latest,
+                color = Color.White, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = FolioSpace.SMALL.dp)
+                    .clip(CircleShape).background(LocalAccent.current.fill)
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.market_console_latest_action)) { following = true; toLatest() }
+                    .heightIn(min = FolioTouch.MIN.dp).wrapContentHeight()
+                    .padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp)
+                    .testTag("market-console-latest"),
+            )
+        }
         }
         Row(
             Modifier.fillMaxWidth().padding(vertical = FolioSpace.MEDIUM.dp),
@@ -247,6 +293,12 @@ private fun ConsoleButton(label: String, filled: Boolean, tag: String, enabled: 
             .testTag(tag),
     )
 }
+
+/**
+ * Whether the log follows new lines once the reader's own scroll settles: only at the bottom. Anywhere else their
+ * place is kept until they come back down or press Latest.
+ */
+internal fun consoleFollows(atBottom: Boolean): Boolean = atBottom
 
 /** The title of a batch that stopped: "Nothing changed" only when everything it changed came back. */
 internal fun stoppedTitle(notBack: List<String>): Int =
