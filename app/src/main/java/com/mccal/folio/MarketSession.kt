@@ -745,7 +745,8 @@ internal const val SUPPORTER_SOURCE_KEY =
  * same id from any other source, is still an impostor. The key ships in the app for that reason, as
  * [SUPPORTER_SOURCE_KEY] does, so a new key for this source needs a Folio release.
  *
- * Nothing adds this source by itself yet; it counts as Folio's own once someone has added it.
+ * Added for everyone once, when the Market is open ([MarketAccess.offerFirstPartySource], owner decision D2, 4 Dec
+ * 2026), so the tweaks Folio ships built in get their updates between releases without anyone pasting an address.
  */
 internal const val FIRST_PARTY_SOURCE = "https://mccal-codes.github.io/folio-tweaks/"
 
@@ -818,6 +819,34 @@ internal object MarketAccess {
         if (added) sources.trust(SUPPORTER_SOURCE, key, Source.Kind.RECOMMENDED)
         prefs.keydSourceOffered = true
         return added
+    }
+
+    /**
+     * Adds Folio's own tweaks source ([FIRST_PARTY_SOURCE]) for everyone with the Market open, once (owner decision D2).
+     * It is pinned to [FIRST_PARTY_SOURCE_KEY], which ships in the app, so there is no fingerprint to confirm, and a host
+     * answering with another key fails the signature: nothing from it is listed, and it can never stand in for a
+     * built-in package ([isFirstParty]).
+     *
+     * The same one-time rule as [offerKeydSource]: [MarketPrefs.firstPartySourceOffered] is set whether or not it was
+     * added here, so a person who removes it from Sources does not see it come back, and a copy they added themselves is
+     * left exactly as it is. With no network it still goes into the list and the bundled tweaks keep working; the list
+     * is read the next time the Market refreshes.
+     *
+     * Returns true when it added the source.
+     */
+    suspend fun offerFirstPartySource(sources: MarketSources, prefs: MarketPrefs): Boolean {
+        if (prefs.firstPartySourceOffered) return false
+        val key = SourceKey.parse(FIRST_PARTY_SOURCE_KEY) ?: return false
+        val added = !sources.has(FIRST_PARTY_SOURCE)
+        if (added) sources.trust(FIRST_PARTY_SOURCE, key, Source.Kind.RECOMMENDED)
+        prefs.firstPartySourceOffered = true
+        return added
+    }
+
+    /** The sources Folio adds for everyone with the Market open, each once: Keyd's and Folio's own tweaks. */
+    suspend fun offerDefaultSources(sources: MarketSources, prefs: MarketPrefs) {
+        offerKeydSource(sources, prefs)
+        offerFirstPartySource(sources, prefs)
     }
 
     /**

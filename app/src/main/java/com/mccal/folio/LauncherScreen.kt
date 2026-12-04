@@ -252,7 +252,7 @@ fun LauncherScreen(
     }
     // Keyd's source, offered once to anyone with the Market open. Apart from recovery above so Home never waits on the network.
     LaunchedEffect(marketSession) {
-        if (MarketAccess.isOpen(recoveryContext)) withContext(Dispatchers.IO) { MarketAccess.offerKeydSource(marketSession.sources, marketSession.prefs) }
+        if (MarketAccess.isOpen(recoveryContext)) withContext(Dispatchers.IO) { MarketAccess.offerDefaultSources(marketSession.sources, marketSession.prefs) }
     }
     DisposableEffect(sheet == "widgets") {
         val active = sheet == "widgets"

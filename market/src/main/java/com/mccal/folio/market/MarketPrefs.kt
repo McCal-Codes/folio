@@ -120,8 +120,17 @@ class MarketPrefs(private val store: KeyValueStore) {
         get() = store.get(KEYD_OFFERED) == "1"
         set(value) { store.set(KEYD_OFFERED, if (value) "1" else null) }
 
+    /**
+     * Whether Folio has already added its own tweaks source (Folio Community Tweaks) for this person, the same way as
+     * [keydSourceOffered]: once, so a person who removes it from Sources never gets it back.
+     */
+    var firstPartySourceOffered: Boolean
+        get() = store.get(FIRST_PARTY_OFFERED) == "1"
+        set(value) { store.set(FIRST_PARTY_OFFERED, if (value) "1" else null) }
+
     private companion object {
         const val KEYD_OFFERED = "market:keyd-source-offered"
+        const val FIRST_PARTY_OFFERED = "market:first-party-source-offered"
         const val FEATURED_STYLE = "market:featured-style"
         const val INTRO_SEEN = "market:intro-seen"
         const val PACKAGE_GUIDE_SEEN = "market:package-guide-seen"
