@@ -170,6 +170,8 @@ internal fun MarketScreen(
     var undo by remember { mutableStateOf<InstallResult.Installed?>(null) }
     /** A batch that went on as one (a package with what it needs, or a confirmed queue): one Undo takes all of it back. */
     var batchUndo by remember { mutableStateOf<com.mccal.folio.market.PackageBatch.Outcome.Finished?>(null) }
+    /** A single Remove: its Undo puts the package back as it was, until another message replaces it. */
+    var removalUndo by remember { mutableStateOf<com.mccal.folio.market.PackageInstaller.Removed?>(null) }
     /** Whether the queue's Review sheet is open. The queue itself lives in [MarketQueueHolder], past this screen. */
     var reviewing by rememberSaveable { mutableStateOf(false) }
     SaveMarketQueue()
@@ -209,15 +211,15 @@ internal fun MarketScreen(
     /** A batch's Undo went away unused: the wallpaper pictures it kept for that can go. */
     fun releaseKeptArt() = MarketWork.background { session.releaseKeptArt() }
     // Leaving the Market loses a batch's Undo, as it does a single install's.
-    DisposableEffect(Unit) { onDispose { if (batchUndo != null) releaseKeptArt() } }
+    DisposableEffect(Unit) { onDispose { if (batchUndo != null || removalUndo != null) releaseKeptArt() } }
 
     /**
      * Says something in the banner. Undo belongs to the install it came from, so any other message takes it away:
      * an Undo left over from an earlier install would remove a package the user is happy with.
      */
     fun say(text: String?) {
-        if (batchUndo != null) releaseKeptArt()
-        message = text; undo = null; batchUndo = null; offer = null; said++
+        if (batchUndo != null || removalUndo != null) releaseKeptArt()
+        message = text; undo = null; batchUndo = null; removalUndo = null; offer = null; said++
     }
 
     /** The tweak [manifest]'s package is an add-on to, by the name Settings shows, and whether it's on the phone. */
@@ -243,7 +245,13 @@ internal fun MarketScreen(
     /** What the banner says about a finished install, and whether it can still be undone. */
     fun announce(name: String, result: InstallResult) {
         when (result) {
-            is InstallResult.Installed -> { message = context.getString(R.string.text_1_s_is_on, result.installed.name); undo = result; said++ }
+            is InstallResult.Installed -> {
+                // An update says it was updated, to which version; Undo puts the version before it back.
+                val updated = result.replaced?.takeIf { it.version != result.installed.version }
+                message = if (updated != null) context.getString(R.string.market_updated_to, result.installed.name, result.installed.version.text)
+                    else context.getString(R.string.text_1_s_is_on, result.installed.name)
+                undo = result; said++
+            }
             is InstallResult.NeedsNewerFolio -> say(context.getString(
                 if (com.mccal.folio.market.PackageKind.SCRIPT.id in result.missing) R.string.text_1_s_is_a_script else R.string.text_1_s_needs_a_newer_folio, name))
             is InstallResult.NeedsHost -> {
@@ -447,8 +455,27 @@ internal fun MarketScreen(
     fun remove(id: String, name: String) {
         if (MarketWork.busy) return
         scope.launch {
-            val removed = withContext(session.io) { session.remove(id) }
-            if (removed) say(context.getString(R.string.text_1_s_removed, name))
+            // One tap takes it off, so one tap puts it back: the banner offers Undo, as it does after Get. An earlier
+            // Undo ends here, and its kept pictures go first, in order, so they can't take this removal's with them.
+            val hadUndo = batchUndo != null || removalUndo != null
+            batchUndo = null; removalUndo = null
+            val removed = withContext(session.io) {
+                if (hadUndo) session.releaseKeptArt()
+                session.removeKeeping(id)
+            }
+            val gone = removed != null || withContext(session.io) { session.installed(id) == null }
+            if (gone) say(context.getString(R.string.text_1_s_removed, name))
+            removalUndo = removed
+            refresh()
+        }
+    }
+
+    fun undoRemove(removed: com.mccal.folio.market.PackageInstaller.Removed) {
+        removalUndo = null
+        message = null
+        scope.launch {
+            val back = withContext(session.io) { session.undoRemove(removed) }
+            say(context.getString(if (back) R.string.text_1_s_is_back_on else R.string.folio_couldn_t_put_1_s_back_on, removed.record.name))
             refresh()
         }
     }
@@ -746,8 +773,8 @@ internal fun MarketScreen(
             val a11y = remember { context.getSystemService(android.view.accessibility.AccessibilityManager::class.java) }
             // A batch log hidden before it finished keeps its banner, with Show, until it is dismissed.
             val hiddenLog = MarketWork.hiddenLog
-            LaunchedEffect(message, undo, said, hiddenLog) {
-                if (message != null && undo == null && batchUndo == null && offer == null && hiddenLog == null) {
+            LaunchedEffect(message, undo, removalUndo, said, hiddenLog) {
+                if (message != null && undo == null && batchUndo == null && removalUndo == null && offer == null && hiddenLog == null) {
                     val wait = a11y?.getRecommendedTimeoutMillis(
                         MESSAGE_MILLIS, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT,
                     ) ?: MESSAGE_MILLIS
@@ -782,15 +809,17 @@ internal fun MarketScreen(
                 // A log hidden before it finished opens again from here, and carries the batch's Undo itself.
                 val showLog: Pair<String, () -> Unit>? = hiddenLog?.let { stringResource(R.string.market_console_show) to { MarketWork.consoleShown = true } }
                 val batchUndoAction: (() -> Unit)? = batchUndo?.let { done -> { undoWholeBatch(done) } }
+                val removalUndoAction: (() -> Unit)? = removalUndo?.let { removed -> { undoRemove(removed) } }
                 MarketMessage(
                     text = text,
                     action = undoAction?.let { stringResource(R.string.undo) to it }
                         ?: showLog
                         ?: batchUndoAction?.let { stringResource(R.string.undo) to it }
+                        ?: removalUndoAction?.let { stringResource(R.string.undo) to it }
                         ?: offer,
                     onDismiss = {
                         // Dismissing a batch's message ends its Undo, and closes a log nobody closed.
-                        if (batchUndo != null) { batchUndo = null; releaseKeptArt() }
+                        if (batchUndo != null || removalUndo != null) { batchUndo = null; removalUndo = null; releaseKeptArt() }
                         message = null; offer = null
                         if (hiddenLog != null) MarketWork.closeConsole()
                     },
@@ -971,6 +1000,7 @@ internal fun MarketScreen(
                             alsoInstalls = (sheetPlan as? com.mccal.folio.market.DependencyPlan.Ready)?.alsoInstalls.orEmpty(),
                             blocked = planProblems(sheetPlan, nameOf),
                             onQueue = { enqueue(entry) },
+                            updatingFrom = installed[entry.id]?.version?.takeIf { entry.entry.version > it }?.text,
                         )
                     }
                 }
@@ -1295,9 +1325,11 @@ private fun MarketList(
     var autoUpdated by remember { mutableStateOf(session.autoUpdates.recent().filter { !it.undone }) }
     val appsChanged = LocalAppsChanged.current
     val appUpdates = remember(entries, appsChanged) { entries.filter { MarketAppUpdate.offered(context, it) != null } }
-    val updates = entries.filter { entry ->
-        installed[entry.id]?.let { entry.entry.version > it.version } == true
-    } + appUpdates
+    // Only what this Folio can put on is an update. A newer version that needs a later Folio stays with the installed
+    // rows, saying so, rather than offering Update and then refusing it.
+    val offers = remember(entries, installed) { entries.associateWith { session.updateOffer(it, installed[it.id]) } }
+    val updates = entries.filter { offers[it] == UpdateOffer.UPDATE } + appUpdates
+    val waiting = entries.filter { offers[it] == UpdateOffer.NEEDS_NEWER_FOLIO || offers[it] == UpdateOffer.CANNOT }.toSet()
     // Browse (Packages) can be searched; the other tabs show what they always did.
     val shown = when (tab) {
         MarketTab.FEATURED -> entries
@@ -1428,6 +1460,7 @@ private fun MarketList(
                                         installed = installed[entry.id],
                                         installedAll = installed,
                                         busy = entry.id == busyId,
+                                        update = entry in waiting,
                                         selected = entry.id == openId,
                                         onOpen = { onOpen(entry.id) },
                                         onGet = { onGet(entry) },
@@ -1520,7 +1553,7 @@ private fun MarketRow(
             PackageIcon(session, entry, 44.dp)
             // Sileo's trick: what you have of this shows on its icon, so the row reads at a glance.
             val badge = when {
-                update || appUpdate != null -> MarketBadge.UPDATE
+                (update && !verdict.stopsGet) || appUpdate != null -> MarketBadge.UPDATE
                 installed != null && !entry.unavailable && !external -> MarketBadge.INSTALLED
                 else -> null
             }
@@ -1536,6 +1569,8 @@ private fun MarketRow(
                     entry.revokedReason != null -> entry.revokedReason
                     entry.incompatibleReason != null -> stringResource(R.string.doesn_t_work_with_this_folio_1_s, entry.incompatibleReason)
                     appUpdate != null -> "${appUpdate.versionName} → ${entry.entry.version}"
+                    // A newer version this Folio can't put on: what is on the phone, and the line below says what the newer one needs.
+                    update && verdict.stopsGet -> stringResource(R.string.version_1, installed?.version?.text.orEmpty())
                     update -> "${installed?.version} → ${entry.entry.version}"
                     // A package from somewhere other than Folio says where it came from.
                     entry.source.kind != Source.Kind.BUILT_IN -> "$author · ${entry.source.label}"
@@ -1791,15 +1826,22 @@ private fun MarketPackagePage(
     val external = MarketExternalApp.isExternal(entry.manifest)
     val onPhone = if (external) externalAppId(entry.manifest) else null
     // A newer listing of what is installed offers Update, and has to be checked like anything else being got.
-    val updateAvailable = installed != null && entry.version > installed.version
-    val checks = remember(entry, installed, installedAll, updateAvailable, MarketWork.busyId) {
-        if (installed == null || updateAvailable) entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else emptyList()
+    val newer = installed != null && entry.version > installed.version
+    val checks = remember(entry, installed, installedAll, newer, MarketWork.busyId) {
+        if (installed == null || newer) entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else emptyList()
     }
     val compat = remember(checks) { compatLines(checks) }
     // The same verdict the installer refuses on, and the install sheet and package row read.
     val verdict = remember(checks) { com.mccal.folio.market.PackageCompatibility.verdict(checks) }
+    // "Update" only when this Folio can put the newer version on; otherwise the page says what it needs instead.
+    val offer = if (newer && entry.manifest == null) UpdateOffer.NEEDS_NEWER_FOLIO else updateOffer(installed?.version, entry.version, checks)
+    val updateAvailable = offer == UpdateOffer.UPDATE
     // The color the author gave the page (its `tint`) colors the band, as a Sileo page opens on its package's color; a page without one keeps its section's.
-    val pageTint = (pkg?.depiction ?: sourcePage)?.tint?.let { Color(it) }
+    // Whose page to draw: Folio's own for a built-in listing; for a listing from a source, that source's page for that
+    // version. A newer copy of a built-in package (Cabinet 1.0.1 from Folio's tweaks source) was drawing the bundled
+    // 1.0.0 page, so its What's New said 1.0.0. The bundled page is only the fallback while the source's can't be read.
+    val page = if (source.kind == Source.Kind.BUILT_IN) pkg?.depiction ?: sourcePage else sourcePage ?: pkg?.depiction
+    val pageTint = page?.tint?.let { Color(it) }
     // Get, Update, Remove or the ring: one answer, shown in the page's row and again in the top bar once that row scrolls away.
     val getAction: @Composable () -> Unit = {
         val justInstalled = rememberJustInstalled(MarketWork.busyId == entry.id, installed != null)
@@ -1890,6 +1932,8 @@ private fun MarketPackagePage(
                 when {
                     appUpdate != null -> "${appUpdate.versionName} → ${entry.version}"
                     updateAvailable -> "${installed?.version} → ${entry.version}"
+                    // Not an arrow: nothing is offered. What is on stays, and the newer one says what it needs.
+                    offer == UpdateOffer.NEEDS_NEWER_FOLIO -> stringResource(R.string.market_newer_needs_folio, installed?.version?.text.orEmpty(), entry.version.text)
                     installed != null -> stringResource(R.string.version_1, installed.version)
                     // An app of its own is not built into Folio; the strip below says where it comes from.
                     external -> ""
@@ -1944,7 +1988,7 @@ private fun MarketPackagePage(
         }
 
         // The page the author wrote: Folio draws each block itself, and skips any it doesn't know.
-        val blocks = (pkg?.depiction ?: sourcePage)?.blocks.orEmpty()
+        val blocks = page?.blocks.orEmpty()
         // The newest line of the changelog, said up top the way a Sileo page opens on what changed; the full list stays below.
         val newest = blocks.filterIsInstance<DepictionBlock.Changelog>().flatMap { it.entries }.maxByOrNull { it.version }
         if (blocks.none { it is DepictionBlock.Hero || it is DepictionBlock.Screenshots }) NoScreenshots()

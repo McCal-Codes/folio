@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -309,7 +310,7 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("Undo").assertHeightIsAtLeast(48.dp)
     }
 
-    @Test fun `a message with Undo stays, and a plain one goes away by itself`() {
+    @Test fun `a message with Undo stays, after Get and after Remove, and a plain one goes away by itself`() {
         val session = session()
         session.prefs.introductionSeen = true
         session.prefs.packageGuideSeen = true
@@ -322,11 +323,17 @@ class MarketScreenRenderTest {
         // Dismissing Undo is what ends the chance to undo, so it waits for that rather than a clock.
         compose.mainClock.advanceTimeBy(10_000)
         compose.onNodeWithText("Undo").assertExists()
-        // Removing says so with a plain message, which leaves on its own.
+        // Removing offers Undo too, so it stays until it is used or replaced.
         compose.onNodeWithContentDescription("Remove Cabinet").performClick()
         awaitText("Cabinet removed")
         compose.mainClock.advanceTimeBy(10_000)
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Cabinet removed").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Cabinet removed").assertExists()
+        // Its Undo puts Cabinet back, and that plain message leaves on its own.
+        compose.onNodeWithText("Undo").performClick()
+        awaitText("Cabinet is back on")
+        assertTrue("Cabinet is installed again", session.installed().any { it.id == "com.mccal.folio.cabinet" && it.enabled })
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Cabinet is back on").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun `a package Safe Mode turned off says so, and Try Again puts it back`() {

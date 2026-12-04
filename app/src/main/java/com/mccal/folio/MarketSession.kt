@@ -62,7 +62,7 @@ internal class MarketSession(
     private val store = InstalledStore(files)
     private val safeMode = PackageSafeMode(files)
     /** What the installer asks about the launcher; the screen asks the same thing before Get. */
-    private val host = MarketHost(launcher)
+    private val host = MarketHost(launcher) { gate -> gate.isOpen(appContext) }
     private val folioVersion = FolioVersion.fromAppVersion(WhatsNew.currentVersion(context))
     private val installer = PackageInstaller(store, host, safeMode, folioVersion = folioVersion, androidSdk = android.os.Build.VERSION.SDK_INT)
 
@@ -265,6 +265,31 @@ internal class MarketSession(
         Diagnostics.marketRemoved(id, it)
         if (it) pruneArt()
     }
+
+    /**
+     * Remove that Undo can take back: the record and what it changed are kept, and a removed wallpaper keeps its
+     * picture until the Undo is used or gone ([releaseKeptArt]). Null when nothing was removed. A record whose changes
+     * Folio no longer has can't be put back, so it is removed the plain way and offers no Undo.
+     */
+    fun removeKeeping(id: String): com.mccal.folio.market.PackageInstaller.Removed? {
+        val removed = installer.removeKeeping(id)
+        if (removed == null) {
+            remove(id)
+            return null
+        }
+        Diagnostics.marketRemoved(id, true)
+        artKept = artKept + id
+        pruneArt()
+        return removed
+    }
+
+    /** Undo of [removeKeeping]: the package back as it was, on again if it was on. */
+    fun undoRemove(removed: com.mccal.folio.market.PackageInstaller.Removed): Boolean =
+        installer.restoreRemoved(removed).also {
+            Diagnostics.marketUndone(removed.record.id, it)
+            artKept = artKept - removed.record.id
+            pruneArt()
+        }
 
     /**
      * Clears wallpaper art whose package has gone.
@@ -491,6 +516,17 @@ internal class MarketSession(
             ?: return checks
         if (plan(listOf(target)) !is com.mccal.folio.market.DependencyPlan.Ready) return checks
         return checks.map { if (it === needs) needs.copy(missing = emptyList()) else it }
+    }
+
+    /**
+     * Whether [entry] can be offered as an update to [installed]: the one answer the Installed tab, the package page,
+     * the update notice and automatic updates all read ([UpdateOffer]). A listing this Folio can't read at all is a
+     * newer Folio's to install.
+     */
+    fun updateOffer(entry: MarketEntry, installed: InstalledPackage?): UpdateOffer {
+        if (installed == null || entry.entry.version <= installed.version) return UpdateOffer.NONE
+        val manifest = entry.entry.manifest ?: return UpdateOffer.NEEDS_NEWER_FOLIO
+        return updateOffer(installed.version, entry.entry.version, listingCompatibility(manifest))
     }
 
     /** How a batch ended, in words ready for the banner. */
