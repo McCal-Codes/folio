@@ -67,11 +67,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -151,6 +153,9 @@ internal fun MarketScreen(
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     /** The source whose page is open, by address. Folio's own uses [BUILT_IN_SOURCE_URL]. */
     var openSourceUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    // The Packages search. Kept here, not in the list: the list is not drawn while a package covers it, so text kept there was
+    // gone on the way back, and a search had to be typed again after every result opened.
+    var packageQuery by rememberSaveable { mutableStateOf("") }
     // The guide: the whole welcome on a first open, the four cards once for someone who saw the older welcome, or nothing.
     var guide by rememberSaveable { mutableStateOf(MarketGuide.onOpen(session.prefs)) }
     var style by rememberSaveable { mutableStateOf(session.prefs.featuredStyle) }
@@ -625,6 +630,8 @@ internal fun MarketScreen(
                             onRemove = { id, name -> remove(id, name) },
                             onTryAgain = { id, name -> tryAgain(id, name) },
                             onChanged = { refresh() },
+                            query = packageQuery,
+                            onQuery = { packageQuery = it },
                         )
             }
         }
@@ -676,7 +683,7 @@ internal fun MarketScreen(
                             onForget = { forgetSource(sourceOpen) },
                         ) {
                             SheetGroup {
-                                for (entry in fromSource) {
+                                fromSource.forEachIndexed { at, entry ->
                                     MarketRow(
                                         session = session,
                                         entry = entry,
@@ -687,6 +694,8 @@ internal fun MarketScreen(
                                         onOpen = { openId = entry.id },
                                         onGet = { onExternalOrConfirm(entry) },
                                         onRemove = { remove(entry.id, entry.name) },
+                                        inset = FolioSpace.COMFY.dp,
+                                        divider = at < fromSource.lastIndex,
                                     )
                                 }
                             }
@@ -788,7 +797,16 @@ internal fun MarketScreen(
                 )
             }
             MarketQueueBar(if (MarketWork.busy || reviewing) 0 else MarketQueueHolder.queue.size, onReview = { reviewing = true })
-            if (tabs == TabPlacement.BOTTOM) MarketTabs(tab, selectTab)
+            if (tabs == TabPlacement.BOTTOM) {
+                // The sheet lifts this column by the keyboard, which used to carry the bar up with it and leave a search two and
+                // a half rows of results. The bar keeps its place at the bottom of the window instead and the keyboard covers
+                // it, as on iOS: its slot gives back the height the keyboard has taken.
+                val keyboardPx = with(LocalDensity.current) { keyboardDp.dp.roundToPx() }
+                Box(Modifier.clipToBounds().layout { measurable, constraints ->
+                    val bar = measurable.measure(constraints)
+                    layout(bar.width, tabBarSlotPx(bar.height, keyboardPx)) { bar.place(0, 0) }
+                }) { MarketTabs(tab, selectTab) }
+            }
         }
         if (tabs == TabPlacement.RAIL) MarketRail(tab, selectTab)
         }
@@ -1264,6 +1282,9 @@ private fun MarketList(
     onRemove: (String, String) -> Unit,
     onTryAgain: (String, String) -> Unit,
     onChanged: () -> Unit = {},
+    /** What is typed in the Packages search. Held by the screen: this list leaves the composition while a package is open. */
+    query: String = "",
+    onQuery: (String) -> Unit = {},
 ) {
     // A package is an update when a source offers a higher version than the one installed. An app of its own is
     // never in [installed] - Android has it, not Folio - so its version is asked of Android, and only for the
@@ -1278,7 +1299,6 @@ private fun MarketList(
         installed[entry.id]?.let { entry.entry.version > it.version } == true
     } + appUpdates
     // Browse (Packages) can be searched; the other tabs show what they always did.
-    var query by rememberSaveable { mutableStateOf("") }
     val shown = when (tab) {
         MarketTab.FEATURED -> entries
         MarketTab.PACKAGES -> entries.filter { marketMatches(it.name, it.id, it.entry.manifest?.author?.name?.english, it.entry.manifest?.section?.id, query) }
@@ -1297,7 +1317,7 @@ private fun MarketList(
             }
         }
         if (tab == MarketTab.PACKAGES) item(key = "search") {
-            MarketSearchField(query, { query = it }, Modifier.padding(bottom = FolioSpace.COMPACT.dp))
+            MarketSearchField(query, onQuery, Modifier.padding(bottom = FolioSpace.COMPACT.dp))
         }
         if (tab == MarketTab.PACKAGES && shown.isEmpty() && entries.isNotEmpty()) item(key = "no-match") {
             Text(stringResource(R.string.market_no_packages_match), color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp,
@@ -1469,6 +1489,10 @@ private fun MarketRow(
     onGet: () -> Unit,
     onRemove: () -> Unit,
     update: Boolean = false,
+    /** The space to keep at both ends when the row sits in a card; none on the flat lists, where the page pads it. */
+    inset: androidx.compose.ui.unit.Dp = 0.dp,
+    /** Off for a card's last row, whose hairline would run into the rounded corner. */
+    divider: Boolean = true,
 ) {
     val name = entry.name
     val author = entry.entry.manifest?.author?.name?.english.orEmpty()
@@ -1488,8 +1512,8 @@ private fun MarketRow(
             .background(if (selected) Color.White.copy(alpha = .06f) else Color.Transparent)
             .clickable(onClickLabel = openLabel, onClick = onOpen)
             // The icon lines up with the page title, and the hairline starts under the text (icon 44 dp plus its 12 dp gap).
-            .marketRowDivider(44.dp + 12.dp)
-            .padding(vertical = FolioSpace.COMPACT.dp),
+            .then(if (divider) Modifier.marketRowDivider(inset + 44.dp + 12.dp) else Modifier)
+            .padding(horizontal = inset, vertical = FolioSpace.COMPACT.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
@@ -2144,6 +2168,13 @@ private object NoLauncher : MarketLauncher {
  */
 internal fun linkForSettingsRequest(action: String?, marketEnabled: Boolean): MarketLink? =
     MarketLink.Settings.takeIf { action == android.content.Intent.ACTION_APPLICATION_PREFERENCES && marketEnabled }
+
+/**
+ * Where Back goes from the Market's top level: to the Settings page it was opened from ([fromSettings], the Market page under
+ * Tweaks), or nowhere of its own (null) when the app icon or a link opened it, and the launcher closes the store. One Back used
+ * to drop someone who came through Settings out on Home, three pages from where they were.
+ */
+internal fun marketBackTarget(fromSettings: Boolean): CustomizationPage? = CustomizationPage.MARKET.takeIf { fromSettings }
 
 /**
  * Which sheet the Folio app icon opens. The Market holds Settings as a tab, so the icon opens the Market once it

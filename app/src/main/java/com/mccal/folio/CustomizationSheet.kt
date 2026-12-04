@@ -1160,7 +1160,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             MenuDivider()
                         }
                         TweakRow(Icons.Rounded.Extension, FolioColors.Value.Purple, stringResource(R.string.tweak_library), "tweak-library",
-                            (offered.size - installed.size).let { pluralStringResource(R.plurals.count_available, it, it) }) { onPage(CustomizationPage.TWEAK_LIBRARY) }
+                            tweaksLeftToGet(offered.size, installed.size)?.let { pluralStringResource(R.plurals.count_available, it, it) }) { onPage(CustomizationPage.TWEAK_LIBRARY) }
                     }
                 }
                 CustomizationPage.TWEAK_LIBRARY -> TweakLibraryPage(state, model) { tweakId = it.id; onPage(CustomizationPage.LIBRARY_TWEAK) }
@@ -1294,7 +1294,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
 /** A row with a title, a line under it and a switch: the shape most Folio settings take. */
 @Composable private fun SwitchRow(title: String, value: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        // The gap keeps a line that fills the row from running up to the switch.
+        Column(Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp)) {
             Text(title, color = androidx.compose.ui.graphics.Color.White, fontSize = FolioType.BODY.sp)
             value?.let {
                 Text(it, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
@@ -3633,12 +3634,18 @@ internal fun layoutSnapshotsShown(layoutHistory: Boolean, layoutDamaged: Boolean
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.not_now)) } })
 }
 
+/** How many tweaks the Tweak Library still offers to get, out of [offered], or null once all of them are [added]: "0 available" beside a full list read as an empty one. */
+internal fun tweaksLeftToGet(offered: Int, added: Int): Int? = (offered - added).takeIf { it > 0 }
+
 /** Tweak Library: every built-in tweak as a package, Sileo-style. Get adds it to Settings › Tweaks and turns it on. */
 @Composable private fun TweakLibraryPage(state: LauncherState, model: LauncherModel, onOpen: (TweakFeature) -> Unit) {
-    CardNote(stringResource(R.string.built_into_folio_and_off_until_you_get_t), Modifier.padding(horizontal = FolioSpace.TINY.dp))
+    val libraryContext = androidx.compose.ui.platform.LocalContext.current
+    val offered = remember { visibleTweaks(libraryContext) }
+    // "Off until you get them" is only true while there is one left to get.
+    if (tweaksLeftToGet(offered.size, offered.count { it.id in state.installedTweaks }) != null)
+        CardNote(stringResource(R.string.built_into_folio_and_off_until_you_get_t), Modifier.padding(horizontal = FolioSpace.TINY.dp))
     SheetGroup {
-        val libraryContext = androidx.compose.ui.platform.LocalContext.current
-        remember { visibleTweaks(libraryContext) }.forEachIndexed { index, tweak ->
+        offered.forEachIndexed { index, tweak ->
             if (index > 0) MenuDivider()
             val installed = tweak.id in state.installedTweaks
             Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.show_details)) { onOpen(tweak) }
