@@ -85,8 +85,8 @@ class WidgetResizePreviewTest {
                 if (row + h > rows) continue
                 val widget = WidgetPlacement(0, BIG_CLOCK_WIDGET, 0, 0, row, 2, 1, offsetX = offset.first, offsetY = offset.second)
                 val layout = HomeLayout(emptyList(), listOf(null, null, null, null), listOf(widget))
-                // At its own size Apply commits nothing (LauncherScreen skips it), so the widget keeps its nudge.
-                val candidate = if (w == 2 && h == 1) layout else resizeWidgetMakingRoom(layout, 0, w, h, appRows)
+                // At its own size too: Apply puts a nudged widget back on its cells.
+                val candidate = resizeWidgetMakingRoom(layout, 0, w, h, appRows)
                 val committed = committedWidgetFrame(g, candidate, 0, appRows, free)!!
                 val preview = resizePreviewFrame(g, layout, 0, w, h, appRows, free)!!
                 if (!same(committed, preview)) failures += "${window.name} row $row ${w}x$h offset $offset: preview $preview, commit $committed"
@@ -137,6 +137,12 @@ class WidgetResizePreviewTest {
         assertEquals(null, low.providerMaxHeight)
         assertEquals(ResizeLimit.PAGE_EDGE, low.clampReason(5, low.maxHeight, low.minHeight, low.providerMaxHeight))
         assertEquals(ResizeLimit.NONE, bounds.clampReason(3, 3, bounds.minWidth, bounds.providerMaxWidth))
+    }
+
+    @Test fun `a fixed-size widget says why it keeps its size`() {
+        assertEquals(ResizeLimit.LARGEST, fixedSizeReason(3, 1))
+        assertEquals(ResizeLimit.SMALLEST, fixedSizeReason(1, 2))
+        assertEquals(ResizeLimit.NONE, fixedSizeReason(2, 2))
     }
 
     @Test fun `columns follow the finger to the nearest line`() {

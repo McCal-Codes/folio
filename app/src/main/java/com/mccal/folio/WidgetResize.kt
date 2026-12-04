@@ -153,6 +153,13 @@ internal data class ResizeBounds(val minWidth: Int, val minHeight: Int, val maxW
     }
 }
 
+/** Why a direction the widget doesn't resize in stays at [current] when [wanted] asks for another size. */
+internal fun fixedSizeReason(wanted: Int, current: Int): ResizeLimit = when {
+    wanted > current -> ResizeLimit.LARGEST
+    wanted < current -> ResizeLimit.SMALLEST
+    else -> ResizeLimit.NONE
+}
+
 /** Folio's defaults for a widget that hasn't said (2 x 2 at least), within the page and the provider's limits. */
 internal fun resizeBounds(placement: WidgetPlacement, constraints: WidgetSpanConstraints?, pageRows: Int): ResizeBounds = ResizeBounds(
     minWidth = constraints?.minimum?.width ?: 2, minHeight = constraints?.minimum?.height ?: 2,
@@ -179,9 +186,8 @@ internal fun resizeRefusal(layout: HomeLayout, slot: Int, spanX: Int, spanY: Int
 internal fun resizePreviewFrame(geometry: HomeGeometry, layout: HomeLayout, slot: Int, width: Int, height: Int, appRows: Int,
     free: Boolean): WidgetFrame? {
     val placement = layout.placement(slot) ?: return null
-    // At its own size Apply changes nothing, so the widget stays exactly where it is drawn, nudge and all.
-    if (width == placement.spanX && height == placement.spanY) return committedWidgetFrame(geometry, layout, slot, appRows, free)
-    val candidate = resizeWidgetMakingRoom(layout, slot, width, height, appRows).takeIf { it != layout }
+    // At its own size too: Apply puts a nudged widget back on its cells (resizing always does), and Home's live preview shows that.
+    val candidate = resizeWidgetMakingRoom(layout, slot, width, height, appRows).takeIf { it != layout || (width == placement.spanX && height == placement.spanY) }
         ?: layout.copy(widgetPlacements = layout.widgetPlacements.map {
             if (it.slot == slot) it.copy(spanX = width, spanY = height, offsetX = 0f, offsetY = 0f) else it })
     return committedWidgetFrame(geometry, candidate, slot, appRows, free)
