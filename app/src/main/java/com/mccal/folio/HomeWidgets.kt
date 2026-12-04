@@ -226,7 +226,7 @@ internal fun WidgetSlot(id: Int, slot: Int, controller: WidgetController, modifi
         }
         else {
             key(id) {
-                AndroidView(factory = { context -> controller.host.createView(context, id, info) },
+                AndroidView(factory = { context -> FoldLog.timed("widget views") { controller.host.createView(context, id, info) } },
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.PANEL.dp)))
             }
         }

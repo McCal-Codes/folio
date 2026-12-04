@@ -1165,7 +1165,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             MenuDivider()
                         }
                         TweakRow(Icons.Rounded.Extension, FolioColors.Value.Purple, stringResource(R.string.tweak_library), "tweak-library",
-                            (offered.size - installed.size).let { pluralStringResource(R.plurals.count_available, it, it) }) { onPage(CustomizationPage.TWEAK_LIBRARY) }
+                            tweaksLeftToGet(offered.size, installed.size)?.let { pluralStringResource(R.plurals.count_available, it, it) }) { onPage(CustomizationPage.TWEAK_LIBRARY) }
                     }
                 }
                 CustomizationPage.TWEAK_LIBRARY -> TweakLibraryPage(state, model) { tweakId = it.id; onPage(CustomizationPage.LIBRARY_TWEAK) }
@@ -1299,7 +1299,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
 /** A row with a title, a line under it and a switch: the shape most Folio settings take. */
 @Composable private fun SwitchRow(title: String, value: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        // The gap keeps a line that fills the row from running up to the switch.
+        Column(Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp)) {
             Text(title, color = androidx.compose.ui.graphics.Color.White, fontSize = FolioType.BODY.sp)
             value?.let {
                 Text(it, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
@@ -1965,14 +1966,16 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
                     Text(stringResource(R.string.used_by_1, perm.usedBy), color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
                 }
                 Text(stringResource(if (perm.allowed) R.string.allowed else R.string.state_off), color = if (perm.allowed) FolioColors.Green
-                    else androidx.compose.ui.graphics.Color.White.copy(alpha = .5f), fontSize = FolioType.SUBHEAD.sp)
+                    else androidx.compose.ui.graphics.Color.White.copy(alpha = .5f), fontSize = FolioType.SUBHEAD.sp,
+                    modifier = Modifier.padding(start = FolioSpace.SMALL.dp))
                 Icon(Icons.Rounded.ChevronRight, null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = .3f), modifier = Modifier.mirroredForRtl())
             }
         }
-        // Some banking apps refuse to run while any accessibility service is on, Folio's included (reported on
-        // r/GalaxyFold, 18 Sep 2026). Nothing Folio can do from its side, so say so before someone is caught out.
-        CardNote(stringResource(R.string.banking_apps_note))
     }
+    // Some banking apps refuse to run while any accessibility service is on, Folio's included (reported on
+    // r/GalaxyFold, 18 Sep 2026). Nothing Folio can do from its side, so say so before someone is caught out.
+    // Under the card like the note above it: inside, it ran edge to edge against the card's side and corner.
+    CardNote(stringResource(R.string.banking_apps_note), Modifier.padding(horizontal = FolioSpace.TINY.dp))
 }
 
 /** A tweak's colored icon square, the same on its Tweak Library row and at the top of its own page. */
@@ -2558,6 +2561,7 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
     var fold by rememberSaveable { mutableFloatStateOf(.5f) }
     val corner = 16.dp
     val bezel = 5.dp
+    val (leftPage, rightPage) = previewHomePages(LocalPreviewPage.current, state.homePages, twoPanes = true)
     Box(Modifier.fillMaxWidth().padding(top = FolioSpace.SMALL.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.clip(RoundedCornerShape(corner + bezel)).background(FolioColors.PreviewBezel)
             .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = .2f), RoundedCornerShape(corner + bezel)).padding(bezel)
@@ -2570,8 +2574,8 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
                     if (record.size != record.layer.size) record.size = record.layer.size
                 } else Modifier)) {
                 // Two Home pages with one Side Bar, on the right (on the left in left-handed layouts), like the open Fold.
-                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = state.leftHanded, page = 0)
-                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = !state.leftHanded, page = 0)
+                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = state.leftHanded, page = leftPage ?: LEADING_PAGE)
+                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = !state.leftHanded, page = rightPage)
             }
         }
     }
@@ -3392,12 +3396,13 @@ internal fun unlockHiddenApps(context: android.content.Context, onUnlocked: () -
 @Composable private fun UnfoldedHomePreview(bitmap: android.graphics.Bitmap?, state: LauncherState, height: androidx.compose.ui.unit.Dp, preset: LayoutPreset = state.expanded) {
     val corner = 18.dp
     val bezel = 5.dp
+    val (leftPage, rightPage) = previewHomePages(LocalPreviewPage.current, state.homePages, twoPanes = true)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(Modifier.clip(RoundedCornerShape(corner + bezel)).background(FolioColors.PreviewBezel)
             .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = .2f), RoundedCornerShape(corner + bezel)).padding(bezel)
             .clip(RoundedCornerShape(corner)).clearedDescription(R.string.preview_of_home_on_the_inner_screen)) {
-            MiniHomePreview(bitmap, state, height, framed = false, sideBar = state.leftHanded, preset = preset)
-            MiniHomePreview(bitmap, state, height, framed = false, sideBar = !state.leftHanded, preset = preset)
+            MiniHomePreview(bitmap, state, height, framed = false, sideBar = state.leftHanded, preset = preset, page = leftPage ?: LEADING_PAGE)
+            MiniHomePreview(bitmap, state, height, framed = false, sideBar = !state.leftHanded, preset = preset, page = rightPage)
         }
     }
 }
@@ -3634,12 +3639,18 @@ internal fun layoutSnapshotsShown(layoutHistory: Boolean, layoutDamaged: Boolean
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.not_now)) } })
 }
 
+/** How many tweaks the Tweak Library still offers to get, out of [offered], or null once all of them are [added]: "0 available" beside a full list read as an empty one. */
+internal fun tweaksLeftToGet(offered: Int, added: Int): Int? = (offered - added).takeIf { it > 0 }
+
 /** Tweak Library: every built-in tweak as a package, Sileo-style. Get adds it to Settings › Tweaks and turns it on. */
 @Composable private fun TweakLibraryPage(state: LauncherState, model: LauncherModel, onOpen: (TweakFeature) -> Unit) {
-    CardNote(stringResource(R.string.built_into_folio_and_off_until_you_get_t), Modifier.padding(horizontal = FolioSpace.TINY.dp))
+    val libraryContext = androidx.compose.ui.platform.LocalContext.current
+    val offered = remember { visibleTweaks(libraryContext) }
+    // "Off until you get them" is only true while there is one left to get.
+    if (tweaksLeftToGet(offered.size, offered.count { it.id in state.installedTweaks }) != null)
+        CardNote(stringResource(R.string.built_into_folio_and_off_until_you_get_t), Modifier.padding(horizontal = FolioSpace.TINY.dp))
     SheetGroup {
-        val libraryContext = androidx.compose.ui.platform.LocalContext.current
-        remember { visibleTweaks(libraryContext) }.forEachIndexed { index, tweak ->
+        offered.forEachIndexed { index, tweak ->
             if (index > 0) MenuDivider()
             val installed = tweak.id in state.installedTweaks
             Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.show_details)) { onOpen(tweak) }

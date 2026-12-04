@@ -1007,6 +1007,9 @@
     <string name="text_1_s_unavailable">%1$s 不可用</string>
     <string name="headphones">耳机</string>
     <string name="fixes_and_improvements">修复与改进</string>
+    <string name="full_changelog">完整更新日志</string>
+    <string name="for_testers">面向测试人员</string>
+    <string name="open_in_your_browser">在浏览器中打开</string>
     <string name="version_history">版本历史</string>
     <string name="clear_search">清除搜索</string>
     <string name="choose_1_s">选择%1$s</string>
@@ -1966,7 +1969,9 @@
     <string name="duet_handover">交接</string>
     <string name="duet_dual_title">双屏折叠</string>
     <string name="duet_dual_switch">折叠时点亮外屏</string>
-    <string name="duet_dual_note">实验功能。在主屏幕合上手机时，内屏会随着折叠变暗，然后 Folio 把主屏幕移到外屏，这样手机合上时外屏已显示主屏幕。需要手机允许应用同时使用两块屏幕。不支持时，折叠效果与之前相同。如果看起来不对，请立即发送错误报告：其中包含最近几次折叠的时间记录。</string>
+    <string name="duet_dual_note">实验功能。在主屏幕合上手机时，外屏会提前点亮，并在内屏仍在折叠时逐渐清晰，随后主屏幕从该状态继续。需要手机允许应用同时使用两块屏幕。不支持时，折叠效果与之前相同。如果看起来不对，请立即发送错误报告：其中带有最近几次折叠的时间记录。</string>
+    <string name="duet_dual_cover_first">先把主屏幕移到外屏</string>
+    <string name="duet_dual_cover_first_note">另一种顺序。内屏在折叠时变暗至全黑，然后 Folio 把主屏幕本身移到外屏。外屏只在折叠快结束时显示主屏幕，合上手机时不会变黑。</string>
     <string name="duet_dual_status">这台手机的回应：%1$s</string>
     <string name="duet_dual_status_unknown">尚未检查。请在内屏打开主屏幕，然后再回来。</string>
     <string name="duet_dual_status_no_area">没有应用可用的第二块屏幕。</string>

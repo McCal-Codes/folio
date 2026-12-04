@@ -288,10 +288,14 @@ internal fun AppIcon(app: AppEntry, contentDescription: String?, modifier: Modif
 @Composable
 private fun ClearIcon(app: AppEntry, packIcon: android.graphics.Bitmap?, modifier: Modifier) {
     val context = LocalContext.current
-    val glyph by produceState(if (packIcon == null) ClearGlyphs.cached(app.id) else null, app.id, packIcon) {
-        if (packIcon == null && value == null)
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ClearGlyphs.load(context, app) }
+    // Kept by the app, not by the row: a recycled row starts from this app's own glyph (cached or none) on its first frame. A state
+    // that outlived the key change drew the last app's glyph for a frame, or for good when nothing reloaded it.
+    val shown = remember(app.id, packIcon) { androidx.compose.runtime.mutableStateOf(if (packIcon == null) ClearGlyphs.cached(app.id) else null) }
+    androidx.compose.runtime.LaunchedEffect(app.id, packIcon) {
+        if (packIcon == null && shown.value == null)
+            shown.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ClearGlyphs.load(context, app) }
     }
+    val glyph = shown.value
     val onLight = LocalWallpaperTone.current.prefersDarkText
     Box(modifier.background(if (onLight) ClearTileOnLight else ClearTile)
         .border(1.dp, (if (onLight) Color.Black else Color.White).copy(alpha = .3f), RoundedCornerShape(22)), contentAlignment = Alignment.Center) {

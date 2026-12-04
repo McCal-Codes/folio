@@ -44,6 +44,18 @@ class PanelPullTest {
         assertEquals(0f, pull.offset, 0f)
     }
 
+    @Test fun `the spring back settles on rest without swinging below it`() {
+        val pull = PanelPull()
+        val clock = BroadcastFrameClock()
+        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
+        pull.drag(-200f)
+        pull.release(scope, velocityY = 0f, thresholdPx = 1000f, flickPx = Float.MAX_VALUE, goBack = { false }, close = { error("a short pull must not close") })
+        var highest = pull.offset
+        for (frame in 1..200) { clock.sendFrame(frame * 16_000_000L); highest = maxOf(highest, pull.offset) }
+        assertEquals(0f, pull.offset, 1f)
+        assertTrue("overshot to $highest", highest <= 0.01f)
+    }
+
     @Test fun `the panel thins as it is pulled but never vanishes under the finger`() {
         assertEquals(1f, PanelPull.fade(0f, 1000f), 0f)
         assertTrue(PanelPull.fade(-450f, 1000f) in .45f..0.55f)

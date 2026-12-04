@@ -21,6 +21,12 @@ class DualScreenFoldTest {
         assertEquals(DualFoldOptions(on = false, probe = false), DualFoldOptions())
     }
 
+    @Test fun `the cover lights with the open screen unless Home moving first is asked for`() {
+        assertFalse(DualFoldOptions().coverFirst)
+        assertFalse(DualFoldOptions(on = true).coverFirst)
+        assertTrue("its own stored setting", DualFoldOptions.KEY_COVER_FIRST != DualFoldOptions.KEY_ON && DualFoldOptions.KEY_COVER_FIRST != DualFoldOptions.KEY_PROBE)
+    }
+
     @Test fun `Home carries on from the preview only when the preview was really on the cover`() {
         assertEquals(.3f, dualFoldSeed(becameVisible = true, drewThisFold = true, lastDrawnM = .3f, msSinceEnded = null)!!, 0f)
         assertNull("the window never became visible", dualFoldSeed(false, true, .3f, null))

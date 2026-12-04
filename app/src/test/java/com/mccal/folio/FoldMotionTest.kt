@@ -20,6 +20,20 @@ class FoldMotionTest {
         assertTrue(near.translateYDp < far.translateYDp)
     }
 
+    @Test fun aStillHalfTakesNoPartAndWithoutOneEverythingMoves() {
+        // Hinge down the middle of a 2000 px wide screen; the left half folds, so the half after the hinge stays still.
+        val clip = FoldMotionScope({ 1f }, FoldMotionOptions(), hingeIsHorizontal = false, hingePx = 1000f, farthestPx = 1000f, stillSide = 1)
+        assertTrue(clip.moves(200f, 500f)); assertTrue(clip.moves(999f, 500f))
+        assertTrue(!clip.moves(1001f, 500f)); assertTrue(!clip.moves(1900f, 500f))
+        // The other way round, and a hinge across the screen.
+        val right = FoldMotionScope({ 1f }, FoldMotionOptions(), hingeIsHorizontal = false, hingePx = 1000f, farthestPx = 1000f, stillSide = -1)
+        assertTrue(!right.moves(200f, 500f)); assertTrue(right.moves(1500f, 500f))
+        val across = FoldMotionScope({ 1f }, FoldMotionOptions(), hingeIsHorizontal = true, hingePx = 900f, farthestPx = 900f, stillSide = 1)
+        assertTrue(across.moves(500f, 100f)); assertTrue(!across.moves(500f, 1700f))
+        val all = FoldMotionScope({ 1f }, FoldMotionOptions(), hingeIsHorizontal = false, hingePx = 1000f, farthestPx = 1000f)
+        assertTrue(all.moves(200f, 500f)); assertTrue(all.moves(1900f, 500f))
+    }
+
     @Test fun rippleRunsTheSameWayBackwards() {
         // The same amount gives the same values opening or closing, so a half-closed phone opened again is one motion.
         assertEquals(FoldMotionMath.ripple(.4f, .5f), FoldMotionMath.ripple(.4f, .5f))

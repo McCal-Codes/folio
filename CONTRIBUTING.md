@@ -51,7 +51,11 @@ own file so it never conflicts with another branch's ([ADR 0014](docs/adr/0014-c
 
 1. Make `changelog.d/<your-branch-with-slashes-as-dashes>.md`, for example `changelog.d/feat-big-clock.md`.
 2. Write the line under its heading, exactly as it would read in CHANGELOG.md: `### Added`, then
-   `- **A title of 40 characters or fewer:** what a person sees. <!-- beta 7 -->` (the beta that will first ship it).
+   `- **A title of 40 characters or fewer:** One sentence of 90 characters or fewer. <!-- beta 8 -->` (the beta that
+   will first ship it). What's New in the app shows only the title and that first sentence, so write it about what a
+   person will see; more sentences may follow for the full changelog
+   ([REL-41](docs/standards/releases.md), with a good and an overexplained example in
+   [changelog.d/README.md](changelog.d/README.md)).
 3. Check it with `python3 tools/changelog.py check`; `python3 tools/changelog.py preview` shows the whole section.
 
 A line added straight to the Unreleased section of CHANGELOG.md still counts. A change nobody can see gets no note and
