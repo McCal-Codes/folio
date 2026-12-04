@@ -1792,6 +1792,13 @@
     <string name="previous_home_page">이전 홈 페이지</string>
     <string name="next_home_page">다음 홈 페이지</string>
     <string name="drag_to_resize_widget">드래그하여 위젯 크기 조절</string>
+    <string name="widget_resize_smallest">이 위젯은 더 작게 할 수 없습니다</string>
+    <string name="widget_resize_largest">이 위젯은 더 크게 할 수 없습니다</string>
+    <string name="widget_resize_page_edge">페이지 가장자리에 닿습니다</string>
+    <string name="widget_resize_widget_in_way">다른 위젯이 가로막고 있습니다</string>
+    <string name="widget_resize_no_room_for_apps">옮겨야 할 앱을 놓을 공간이 없습니다</string>
+    <string name="widget_resized">위젯 크기 변경됨</string>
+    <string name="folder_created">폴더 생성됨</string>
     <string name="continue_widget_setup">위젯 설정 계속</string>
     <string name="cancel_widget_setup">위젯 설정 취소</string>
     <string name="exit_preview">미리보기 종료</string>

@@ -455,7 +455,7 @@ internal fun SharedHomeGrid(
     // More rows: the rows Home shows, or more where apps or widgets already sit lower; cells past them aren't drawn.
     val shownRows = shownHomeRows(geometry.appRows, pageRange.map { previewAt(it) ?: savedAt(it) }, pageWidgets)
     // The retained overflow widget (stored under the grid) draws right after the shown rows.
-    fun displayRow(row: Int) = if (row >= GRID_ROWS) shownRows + row - GRID_ROWS else row
+    fun displayRow(row: Int) = displayHomeRow(row, shownRows)
     val widgetRows = pageWidgets.map { displayRow(it.row) to it.spanY }
     val renderedRows = maxOf(shownRows, widgetRows.maxOfOrNull { it.first + it.second } ?: 0)
     // Stacked, or two columns side by side in a short, wide window (see HomeCellLayout).
@@ -589,17 +589,15 @@ internal fun SharedHomeGrid(
         }
         pageWidgets.forEach { placement ->
             key("widget-${placement.slot}") {
-                val width = (cellWidth * placement.spanX - 10.dp).coerceAtLeast(1.dp)
                 val row = displayRow(placement.row)
                 // A freely placed widget drifts part of a cell from the cells it keeps; the two-column and half-folded
-                // layouts move rows around, so there it stays on its cells.
+                // layouts move rows around, so there it stays on its cells. The resize preview draws from the same frame.
                 val free = !geometry.splitColumns && hinge == null
-                // The distance a whole row is on the side the offset goes: a clock nudged up from row 2 sits in the half-height rows above it.
-                val rowPitch = if (placement.offsetY < 0f && row > 0) rowTop(row) - rowTop(row - 1)
-                    else if (row + 1 < GRID_ROWS) rowTop(row + 1) - rowTop(row) else rowTop(row) - rowTop(row - 1)
-                val x = cellX(placement.column, row) + 5.dp + if (free) cellWidth * placement.offsetX else 0.dp
-                val y = rowTop(row) + if (free) rowPitch * placement.offsetY else 0f
-                val height = (cells.spanHeight(row, placement.spanY) - 18f).coerceAtLeast(48f)
+                val frame = widgetFrame(cells, placement, row, free, ::rowTop)
+                val width = frame.width.dp
+                val x = frame.x.dp
+                val y = frame.y
+                val height = frame.height
                 if (placement == pending) {
                     // TalkBack names the widget by what its app calls it, not by the class behind it.
                     val name = remember(widgets.pendingProvider) { widgets.pendingLabel() } ?: stringResource(R.string.widget)

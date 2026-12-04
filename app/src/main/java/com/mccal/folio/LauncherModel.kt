@@ -1039,12 +1039,18 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         var target = from + offset
         val step = if (offset < 0) -1 else 1
         val range = if (page == -1) homeCellIndex(-1, 0)..homeCellIndex(-1, HOME_CELLS - 1) else 0..maxOf(old.homeSlots.lastIndex, from)
-        while (target in range && target != from && !homeCellShown(target, old.homeAppRows)) target += step
+        while (target in range && target != from && !homeCellShown(target, old.editRowsOn(screen))) target += step
         applyDrop(id, DropTarget.Home(target.coerceIn(range)))
     }
 
     /** How many dock places the window now shown has (see [com.mccal.folio.dockCapacity]); set by the Home screen, not saved. */
     @Volatile var dockCapacity: Int = STANDARD_DOCK_SLOTS
+
+    /**
+     * Which screen Home is on now (set by the Home screen, not saved). Home's edits commit with that screen's app rows
+     * ([editRowsOn]), the rows its live previews already use, so a drop or a resize lands where it was shown.
+     */
+    @Volatile var screen: LayoutScreen? = null
 
     fun applyDrop(id: String, target: DropTarget): Boolean {
         val old = mutable.value
@@ -1052,7 +1058,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         if (old.apps.none { it.id == id } && folder == null) return false
         if (target is DropTarget.Folder) return folder == null && addAppToFolder(target.id, id)
         if (folder != null && target !is DropTarget.Home) return false
-        return commitLayout(dropApp(old.layout, id, target, old.homeAppRows, dockCapacity))
+        return commitLayout(dropApp(old.layout, id, target, old.editRowsOn(screen), dockCapacity))
     }
 
     fun createFolder(firstAppId: String, secondAppId: String, targetIndex: Int, title: String = "Folder"): String? {
@@ -1073,7 +1079,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         return commitLayout(com.mccal.folio.addAppsToFolder(mutable.value.layout, folderId, appIds.filter { it in installed }))
     }
     fun removeAppFromFolder(folderId: String, appId: String, target: DropTarget) =
-        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.homeAppRows))
+        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.editRowsOn(screen)))
     fun moveFolderApp(folderId: String, appId: String, index: Int) =
         commitLayout(com.mccal.folio.moveFolderApp(mutable.value.layout, folderId, appId, index))
     fun sortFolderAlphabetically(folderId: String): Boolean {
@@ -1188,9 +1194,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val target = mutable.value.layout.placement(to) ?: return false
         return moveWidgetTo(from, target.page * HOME_CELLS + target.row * GRID_COLUMNS + target.column)
     }
-    fun moveWidgetTo(slot: Int, index: Int) = mutable.value.let { commitLayout(moveWidgetMakingRoom(it.layout, slot, index, it.homeAppRows)) }
+    fun moveWidgetTo(slot: Int, index: Int) = mutable.value.let { commitLayout(moveWidgetMakingRoom(it.layout, slot, index, it.editRowsOn(screen))) }
     fun placeWidgetFreely(slot: Int, column: Float, row: Float) = commitLayout(placeWidgetFreely(mutable.value.layout, slot, column, row))
-    fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = mutable.value.let { commitLayout(resizeWidgetMakingRoom(it.layout, slot, spanX, spanY, it.homeAppRows)) }
+    fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = mutable.value.let { commitLayout(resizeWidgetMakingRoom(it.layout, slot, spanX, spanY, it.editRowsOn(screen))) }
     fun placeWidget(placement: WidgetPlacement) = commitLayout(placeWidget(mutable.value.layout, placement))
     fun placement(slot: Int) = mutable.value.layout.placement(slot)
     // Never reuse a slot number that a (possibly undoable) stack still refers to.
