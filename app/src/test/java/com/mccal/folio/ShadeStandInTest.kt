@@ -15,10 +15,14 @@ class ShadeStandInTest {
         assertEquals("no step when the picture shows up", SHADE_STAND_IN_ALPHA, atArrival, 1e-6f)
         var last = atArrival
         for (i in 1..20) {
-            val a = shadeStandInAlpha(pending = false, hasPicture = true, fade = .94f * i / 20f)
+            val a = shadeStandInAlpha(pending = false, hasPicture = true, fade = SHADE_PICTURE_ALPHA * i / 20f)
             assertTrue(a <= last + 1e-6f); last = a
         }
         assertEquals(0f, last, 1e-6f)
+    }
+
+    @Test fun `the picture covers what is behind it completely`() {
+        assertEquals("anything less lets sharp Home through the blur", 1f, SHADE_PICTURE_ALPHA, 0f)
     }
 
     @Test fun `with no picture expected and none shown there is no stand-in`() {

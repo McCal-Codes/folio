@@ -1960,14 +1960,16 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
                     Text(stringResource(R.string.used_by_1, perm.usedBy), color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
                 }
                 Text(stringResource(if (perm.allowed) R.string.allowed else R.string.state_off), color = if (perm.allowed) FolioColors.Green
-                    else androidx.compose.ui.graphics.Color.White.copy(alpha = .5f), fontSize = FolioType.SUBHEAD.sp)
+                    else androidx.compose.ui.graphics.Color.White.copy(alpha = .5f), fontSize = FolioType.SUBHEAD.sp,
+                    modifier = Modifier.padding(start = FolioSpace.SMALL.dp))
                 Icon(Icons.Rounded.ChevronRight, null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = .3f), modifier = Modifier.mirroredForRtl())
             }
         }
-        // Some banking apps refuse to run while any accessibility service is on, Folio's included (reported on
-        // r/GalaxyFold, 18 Sep 2026). Nothing Folio can do from its side, so say so before someone is caught out.
-        CardNote(stringResource(R.string.banking_apps_note))
     }
+    // Some banking apps refuse to run while any accessibility service is on, Folio's included (reported on
+    // r/GalaxyFold, 18 Sep 2026). Nothing Folio can do from its side, so say so before someone is caught out.
+    // Under the card like the note above it: inside, it ran edge to edge against the card's side and corner.
+    CardNote(stringResource(R.string.banking_apps_note), Modifier.padding(horizontal = FolioSpace.TINY.dp))
 }
 
 /** A tweak's colored icon square, the same on its Tweak Library row and at the top of its own page. */

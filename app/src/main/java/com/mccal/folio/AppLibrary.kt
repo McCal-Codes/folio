@@ -86,6 +86,9 @@ internal fun AppLibrary(
         }
     }
     val listState = rememberLazyListState()
+    // The Downloading row is in the list only while something downloads. Empty, it had no height but was still the list's first row, so
+    // the list counted as scrolled past it and the top edge blurred the first tiles (and the first letter) before anything had moved.
+    val downloading = Installs.active.collectAsStateWithLifecycle().value.values.any { it.newApp }
     val selectedProfile = if (showWork) state.profiles.firstOrNull { it.isWork } else state.profiles.firstOrNull { it.isPersonal }
     // The list keeps its place by item, so typing replaced the tiles and left the results scrolled past the web search row.
     // A page resize can compose this during measurement; defer the reset to the next layout pass. The same list and words
@@ -143,7 +146,8 @@ internal fun AppLibrary(
     }
     val folded = hinge?.vertical == true && split != null && with(density) { hinge.startPx - libraryLeft in 0f..libraryWidth.toPx() }
     // On one list (the cover), a tap in the empty search field shows A to Z in place of the tiles; Cancel or Back brings them back.
-    val browsing = state.libraryCategories && !editing && query.isBlank() && !(revamp && searchFocused && split == null)
+    val tappedAz = revamp && searchFocused && split == null && state.libraryCategories && !editing && query.isBlank()
+    val browsing = state.libraryCategories && !editing && query.isBlank() && !tappedAz
     val showCancel = revamp && !editing && (searchFocused || query.isNotEmpty())
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val cancel: () -> Unit = { onQuery(""); focusManager.clearFocus(); keyboard?.hide() }
@@ -267,13 +271,13 @@ internal fun AppLibrary(
                             Modifier.padding(top = FolioSpace.COMPACT.dp), tag = "turn-on-work")
                     }
                 }
-                if (!editing && query.isBlank()) item("downloading") { DownloadingApps(ink) }
+                if (!editing && query.isBlank() && downloading) item("downloading") { DownloadingApps(ink) }
                 if (!editing && query.isNotBlank()) item("web-search") {
                     WebSearchRow(query, state.searchEngine, revamp) { openWebSearch(context, it, query) }
                 }
             }
             // Items above the A to Z rows: the paused-work note, and Downloading or the web search row.
-            val lead = (if (showWork && selectedProfile?.available == false) 1 else 0) + (if (!editing) 1 else 0)
+            val lead = libraryLeadRows(workPaused = showWork && selectedProfile?.available == false, editing = editing, searching = query.isNotBlank(), downloading = downloading)
             val tiles: androidx.compose.foundation.lazy.LazyListScope.(Float) -> Unit = { widthDp ->
                 // Tiles stay iPhone-sized: more columns on the wide inner screen instead of giant tiles.
                 val columns = libraryColumns(widthDp)
@@ -343,7 +347,9 @@ internal fun AppLibrary(
                             // While the tiles are still being worked out, show nothing rather than the whole A to Z list for a moment.
                             else if (!browsing) azItems()
                         }
-                        if (indexed) IndexedList(listState, sections, sectionStarts(lead), ink, Modifier.fillMaxSize().testTag("all-apps-list"), content)
+                        // A to Z on a tap in the empty field is a list of its own, new each time it shows: it opens at its top however far
+                        // the tiles were scrolled (sharing their place, it opened that far down), and the tiles keep theirs for Cancel.
+                        if (indexed) IndexedList(if (tappedAz) rememberLazyListState() else listState, sections, sectionStarts(lead), ink, Modifier.fillMaxSize().testTag("all-apps-list"), content)
                         else LazyColumn(Modifier.fillMaxSize().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
                             contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) { content() }
                     }
@@ -429,11 +435,19 @@ private fun WordFitLine(text: String, color: Color, size: Float, modifier: Modif
  * An A to Z list with its letter index down its end edge (the right, or the left in right-to-left). The list keeps the
  * index's width clear, so no row runs under it. [content] adds the rows and says where each section's heading is.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun IndexedList(state: androidx.compose.foundation.lazy.LazyListState, sections: List<String>, starts: List<Int>, ink: Color, modifier: Modifier,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    // Home does not resize for the keyboard, so the list makes its own room: it ends where the keyboard will, and the index fits its
+    // letters into what is left instead of running under the keys. One change when the keyboard starts to move, not one a frame.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val keyboard = WindowInsets.imeAnimationTarget.getBottom(density)
+    val windowHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
+    var bottom by remember { mutableFloatStateOf(0f) }
+    val covered = with(density) { keyboardCoverPx(bottom, windowHeight, keyboard).toDp() }
     // The end edge: the right, and the left in right-to-left, where the Row puts it by itself.
-    Row(modifier) {
+    Row(modifier.onGloballyPositioned { bottom = it.boundsInWindow().bottom }.padding(bottom = covered)) {
         LazyColumn(Modifier.weight(1f).fillMaxHeight().edgeFade(state, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(state, LIBRARY_FADE_DP.dp), state = state, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp), content = content)
         LetterIndex(sections, starts, state, ink)
     }

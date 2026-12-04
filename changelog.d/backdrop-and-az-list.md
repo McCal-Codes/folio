@@ -1,0 +1,7 @@
+### Fixed
+- **Blur behind the panels:** Home no longer shows faintly through the blur behind Notification Center and Control Center, so text on a widget behind a panel cannot be read through it. The same goes for an app behind them. <!-- beta 7 -->
+- **App Library, A to Z:** tapping the search field on the cover screen now opens the A to Z list at its top, however far the categories were scrolled, and Cancel brings the categories back where they were. With the keyboard up, the list and its letter index end at the keyboard instead of running under it. <!-- beta 7 -->
+- **Segmented controls show what is chosen:** in Settings, the highlight in a row of options (Default, Dark, Tinted, Clear and the like) now sits behind the chosen option alone, as on iOS. It ran from the chosen option to the end of the row, so with the first option chosen nothing looked selected. <!-- beta 7 -->
+- **App Library opens sharp:** the first row of categories, and the first letter of the A to Z list, are no longer blurred before anything has been scrolled. The top edge blurs rows only as they scroll away. <!-- beta 7 -->
+- **Tips and Market text:** a file name or setting written between backticks in a note or a package description is now shown as plain words, not with the backticks. <!-- beta 7 -->
+- **Privacy & Permissions:** the note about banking apps sits under the list with room at its sides, and a long "Used by" line no longer runs into the Allowed label. <!-- beta 7 -->
