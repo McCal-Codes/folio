@@ -28,10 +28,11 @@ python3 tools/sync-bundled-tweaks.py update --commit <full folio-tweaks commit i
 python3 tools/sync-bundled-tweaks.py check --upstream
 ```
 
-`update` copies the eight package folders and the pictures they name, rewrites their entries in `index.json` and writes
-the pin. `check` needs no network and runs with the other tool tests; CI also compares the pin with GitHub. While a
-folio-tweaks change is still being written, `update --from ../folio-tweaks` copies its working tree and leaves the
-commit empty, which CI refuses, so the Folio change can't merge first.
+`update` copies every package that `index.json` lists and folio-tweaks has a folder for, with the pictures it names,
+rewrites those entries in `index.json` and writes the pin. To bundle another one, add its entry to `index.json` first.
+The repository it reads is the pin's `repository`. `check` needs no network and runs with the other tool tests; CI also
+compares the pin with GitHub. While a folio-tweaks change is still being written, `update --from ../folio-tweaks` copies
+its working tree and leaves the commit empty, which CI refuses, so the Folio change can't merge first.
 
 Bundled copies update with a Folio release. A phone gets a newer version between releases from the folio-tweaks source
 itself, when it has that source.

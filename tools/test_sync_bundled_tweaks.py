@@ -22,9 +22,12 @@ class BundledCopies(unittest.TestCase):
     def test_the_copies_in_the_repository_match_the_pin(self):
         self.assertEqual([], sync.check())
 
-    def test_all_eight_tweaks_are_pinned(self):
+    def test_every_pinned_tweak_has_its_copy(self):
         pin = sync.load_pin(sync.PIN)
-        self.assertEqual(sorted(sync.BUNDLED.values()), sorted(pin["packages"]))
+        copied = [json.loads((sync.SOURCE / p).read_text(encoding="utf-8"))["id"]
+                  for p in pin["files"] if sync.MANIFEST.match(p)]
+        self.assertTrue(copied)
+        self.assertEqual(sorted(pin["packages"]), sorted(copied))
 
 
 class Copying(unittest.TestCase):
@@ -81,10 +84,29 @@ class Copying(unittest.TestCase):
         self.update()
         self.assertFalse(extra.exists())
 
-    def test_a_folder_that_changes_its_id_is_refused(self):
+    def test_a_package_the_index_does_not_list_is_not_copied(self):
+        self.files["packages/extra/manifest.json"] = json.dumps({"id": "com.example.extra", "version": "1.0.0"}).encode()
+        pin = self.update()
+        self.assertNotIn("com.example.extra", pin["packages"])
+        self.assertFalse((self.source / "packages/extra").exists())
+
+    def test_a_package_the_index_starts_to_list_is_copied(self):
+        manifest = {"id": "com.example.extra", "version": "1.0.0"}
+        self.files["packages/extra/manifest.json"] = json.dumps(manifest).encode()
+        self.files["packages/extra/depiction.json"] = b'{"blocks": []}'
+        index_path = self.source / "index.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        index["packages"].append({"id": "com.example.extra"})
+        sync.write_json(index_path, index)
+        pin = self.update()
+        self.assertEqual("1.0.0", pin["packages"]["com.example.extra"])
+        self.assertTrue((self.source / "packages/extra/manifest.json").is_file())
+        self.assertEqual([], self.check())
+
+    def test_a_pinned_package_that_disappears_upstream_is_refused(self):
         path = "packages/flipbook/manifest.json"
         self.files[path] = self.files[path].replace(b"com.mccal.folio.flipbook", b"com.mccal.folio.other")
-        with self.assertRaisesRegex(sync.Problem, "flipbook is com.mccal.folio.flipbook"):
+        with self.assertRaisesRegex(sync.Problem, "com.mccal.folio.flipbook: pinned and listed"):
             self.update()
 
     def test_a_picture_that_is_named_but_missing_is_refused_before_anything_is_written(self):

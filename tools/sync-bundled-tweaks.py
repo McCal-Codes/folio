@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copies the eight tweak packages from McCal-Codes/folio-tweaks into docs/sdk/source, at a pinned commit.
+"""Copies Folio's bundled tweak packages from their own repository into docs/sdk/source, at a pinned commit.
 
 folio-tweaks is where a tweak package is written: its manifest, page, changelog, pictures and what it switches on.
 Folio bundles a copy so the Market works with no network. This script makes that copy and checks nobody edited it here.
@@ -11,8 +11,10 @@ Folio bundles a copy so the Market works with no network. This script makes that
     python3 tools/sync-bundled-tweaks.py check                              the copies match the pin; no network
     python3 tools/sync-bundled-tweaks.py check --upstream [--from DIR]      and the pin matches folio-tweaks
 
-`docs/sdk/tweaks.pin.json` records the commit, each package's version and the SHA-256 of every copied file. The themes,
-the app listings and revoked.json in docs/sdk/source are Folio's own and are left alone.
+A package is bundled when docs/sdk/source/index.json lists its id and the tweak repository has a folder for it, so
+there is no list of packages here. `docs/sdk/tweaks.pin.json` names the repository (the one setting) and records the
+commit, each package's version and the SHA-256 of every copied file. Everything else in docs/sdk/source is Folio's own
+and is left alone.
 """
 
 from __future__ import annotations
@@ -34,20 +36,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "docs/sdk/source"
 PIN = ROOT / "docs/sdk/tweaks.pin.json"
 
-REPOSITORY = "McCal-Codes/folio-tweaks"
-# The packages Folio ships a copy of, by folder name, in the order the index lists them. The ids are permanent.
-BUNDLED = {
-    "cabinet": "com.mccal.folio.cabinet",
-    "harborline": "com.mccal.folio.harborline",
-    "roll-call": "com.mccal.folio.roll-call",
-    "palette": "com.mccal.folio.palette",
-    "colored-albums": "com.mccal.folio.colored-albums",
-    "flipbook": "com.mccal.folio.flipbook",
-    "duet": "com.mccal.folio.duet",
-    "standby-2": "com.mccal.folio.standby-2",
-}
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 SAFE_PATH = re.compile(r"(?!/)(?!.*\.\.)[A-Za-z0-9._/-]+\Z")
+REPOSITORY_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*\Z")
+MANIFEST = re.compile(r"packages/([A-Za-z0-9._-]+)/manifest\.json\Z")
 MAX_DOWNLOAD = 40 * 1024 * 1024
 
 
@@ -78,9 +70,9 @@ def read_commit(folder: pathlib.Path, commit: str) -> dict[str, bytes]:
     return read_tar(done.stdout, strip=0)
 
 
-def download(commit: str) -> dict[str, bytes]:
+def download(repository: str, commit: str) -> dict[str, bytes]:
     """packages/ and assets/ of [commit] on GitHub. Read in memory: nothing downloaded is written or run."""
-    url = f"https://codeload.github.com/{REPOSITORY}/tar.gz/{commit}"
+    url = f"https://codeload.github.com/{repository}/tar.gz/{commit}"
     for attempt in range(3):
         try:
             with urllib.request.urlopen(url, timeout=30) as response:
@@ -88,7 +80,7 @@ def download(commit: str) -> dict[str, bytes]:
             break
         except urllib.error.HTTPError as problem:
             if problem.code == 404:
-                raise Problem(f"{REPOSITORY} has no commit {commit} on GitHub: push it, then pin it") from problem
+                raise Problem(f"{repository} has no commit {commit} on GitHub: push it, then pin it") from problem
             if attempt == 2:
                 raise Problem(f"couldn't download {url}: {problem}") from problem
         except OSError as problem:
@@ -111,14 +103,14 @@ def read_tar(data: bytes, strip: int) -> dict[str, bytes]:
     return files
 
 
-def upstream(folder: pathlib.Path | None, commit: str) -> dict[str, bytes]:
+def upstream(folder: pathlib.Path | None, commit: str, repository: str) -> dict[str, bytes]:
     if commit and not COMMIT.match(commit):
         raise Problem(f"{commit!r} is not a full commit id (40 hex digits)")
     if folder:
         return read_commit(folder, commit) if commit else read_tree(folder)
     if not commit:
         raise Problem("name a --commit, or a local clone with --from")
-    return download(commit)
+    return download(repository, commit)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -145,24 +137,48 @@ def pictures(manifest: dict, depiction: dict) -> list[str]:
     return [path for path in named if path]
 
 
-def select(files: dict[str, bytes]) -> tuple[dict[str, bytes], dict[str, dict]]:
-    """The files to copy, and each bundled package's manifest, from a read of folio-tweaks."""
+def select(files: dict[str, bytes], index: dict, pinned=()) -> tuple[dict[str, bytes], dict[str, dict]]:
+    """The files to copy, and each bundled package's manifest by folder, from a read of the tweak repository.
+
+    A package is bundled when [index] lists its id. One that is [pinned] and still listed must still be there.
+    """
+    order = [entry["id"] for entry in index["packages"]]
+    found: dict[str, tuple[str, dict]] = {}
+    for path in sorted(files):
+        match = MANIFEST.match(path)
+        if not match:
+            continue
+        manifest = as_json(files, path)
+        package_id = manifest.get("id")
+        if package_id in order:
+            if package_id in found:
+                raise Problem(f"{package_id} is in both packages/{found[package_id][0]} and packages/{match[1]}")
+            found[package_id] = (match[1], manifest)
+    missing = sorted((set(pinned) & set(order)) - set(found))
+    if missing:
+        raise Problem(f"{', '.join(missing)}: pinned and listed in the index, but the tweak repository no longer has it")
+    if not found:
+        raise Problem("the tweak repository has none of the packages the index lists")
+
     chosen: dict[str, bytes] = {}
     manifests: dict[str, dict] = {}
-    for folder, package_id in BUNDLED.items():
+    for package_id in sorted(found, key=order.index):
+        folder, manifest = found[package_id]
         prefix = f"packages/{folder}/"
-        manifest = as_json(files, prefix + "manifest.json")
-        if manifest.get("id") != package_id:
-            raise Problem(f"{prefix}manifest.json says {manifest.get('id')}, but {folder} is {package_id}")
         depiction = as_json(files, prefix + str(manifest.get("depiction", "depiction.json")))
         manifests[folder] = manifest
         for path in [p for p in files if p.startswith(prefix)] + pictures(manifest, depiction):
             if not SAFE_PATH.match(path) or not path.startswith(("packages/", "assets/")):
                 raise Problem(f"{folder}: {path!r} is not a path inside the source")
             if path not in files:
-                raise Problem(f"{folder}: {path} is named but not in {REPOSITORY}")
+                raise Problem(f"{folder}: {path} is named but not in the tweak repository")
             chosen[path] = files[path]
     return chosen, manifests
+
+
+def folders_of(paths) -> set[str]:
+    """The package folders that [paths] reach into."""
+    return {path.split("/")[1] for path in paths if SAFE_PATH.match(path) and re.match(r"packages/[^/]+/.", path)}
 
 
 def digest(data: bytes) -> str:
@@ -180,8 +196,6 @@ def index_with(index: dict, manifests: dict[str, dict]) -> dict:
             continue
         embedded = {k: v for k, v in manifest.items() if k != "$schema"}
         entries.append({**entry, "version": manifest["version"], "manifest": embedded})
-    if wanted:
-        raise Problem(f"docs/sdk/source/index.json doesn't list {', '.join(wanted)}: add the entry's place first")
     return {**index, "packages": entries}
 
 
@@ -200,15 +214,29 @@ def load_pin(pin_path: pathlib.Path) -> dict:
         raise Problem(f"can't read {pin_path.name}: {problem}") from problem
 
 
+def repository_of(pin: dict) -> str:
+    name = str(pin.get("repository", ""))
+    if not REPOSITORY_NAME.match(name):
+        raise Problem(f"the pin's \"repository\" should be owner/name, not {name!r}")
+    return name
+
+
+def load_index(source: pathlib.Path) -> dict:
+    return json.loads((source / "index.json").read_text(encoding="utf-8"))
+
+
 def update(files: dict[str, bytes], commit: str, source: pathlib.Path = SOURCE, pin_path: pathlib.Path = PIN) -> dict:
-    chosen, manifests = select(files)
-    old = load_pin(pin_path).get("files", {}) if pin_path.is_file() else {}
+    previous = load_pin(pin_path)
+    repository = repository_of(previous)
+    before = load_index(source)
+    chosen, manifests = select(files, before, previous.get("packages", {}))
+    old = previous.get("files", {})
     index_path = source / "index.json"
-    index = index_with(json.loads(index_path.read_text(encoding="utf-8")), manifests)
+    index = index_with(before, manifests)
 
     # A file the last copy had and this one doesn't leaves with it, as does anything extra in a copied folder.
     stale = {path for path in old if path not in chosen}
-    for folder in BUNDLED:
+    for folder in folders_of(old) | set(manifests):
         for path in (source / "packages" / folder).rglob("*"):
             if path.is_file() and path.relative_to(source).as_posix() not in chosen:
                 stale.add(path.relative_to(source).as_posix())
@@ -222,7 +250,7 @@ def update(files: dict[str, bytes], commit: str, source: pathlib.Path = SOURCE, 
     write_json(index_path, index)
 
     pin = {
-        "repository": REPOSITORY,
+        "repository": repository,
         "commit": commit,
         "packages": {m["id"]: m["version"] for m in manifests.values()},
         "files": {path: digest(data) for path, data in sorted(chosen.items())},
@@ -234,9 +262,8 @@ def update(files: dict[str, bytes], commit: str, source: pathlib.Path = SOURCE, 
 def check(source: pathlib.Path = SOURCE, pin_path: pathlib.Path = PIN) -> list[str]:
     """What is wrong with the copies, by the pin alone. Empty when nothing is."""
     pin = load_pin(pin_path)
+    repository = repository_of(pin)
     problems = []
-    if pin.get("repository") != REPOSITORY:
-        problems.append(f"the pin names {pin.get('repository')}, not {REPOSITORY}")
     listed = pin.get("files", {})
     for path, expected in listed.items():
         target = source / path
@@ -245,51 +272,64 @@ def check(source: pathlib.Path = SOURCE, pin_path: pathlib.Path = PIN) -> list[s
         elif not target.is_file():
             problems.append(f"{path} is pinned but missing")
         elif digest(target.read_bytes()) != expected:
-            problems.append(f"{path} differs from the pinned copy: change it in {REPOSITORY}, then run `update`")
-    index = {e["id"]: e for e in json.loads((source / "index.json").read_text(encoding="utf-8"))["packages"]}
-    for folder, package_id in BUNDLED.items():
+            problems.append(f"{path} differs from the pinned copy: change it in {repository}, then run `update`")
+    index = {e["id"]: e for e in load_index(source)["packages"]}
+    versions = pin.get("packages", {})
+    if not versions:
+        problems.append("the pin names no packages")
+    copied = set()
+    for folder in sorted(folders_of(listed)):
         for path in sorted((source / "packages" / folder).rglob("*")):
             name = path.relative_to(source).as_posix()
             if path.is_file() and name not in listed:
-                problems.append(f"{name} is not in the pin: add it in {REPOSITORY}, then run `update`")
-        version = pin.get("packages", {}).get(package_id)
-        entry = index.get(package_id)
+                problems.append(f"{name} is not in the pin: add it in {repository}, then run `update`")
         manifest_path = source / "packages" / folder / "manifest.json"
+        if not manifest_path.is_file():
+            problems.append(f"packages/{folder} has no manifest.json")
+            continue
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        package_id = manifest.get("id")
+        copied.add(package_id)
+        version = versions.get(package_id)
+        entry = index.get(package_id)
+        embedded = {k: v for k, v in manifest.items() if k != "$schema"}
         if version is None:
             problems.append(f"the pin doesn't name {package_id}")
-        elif entry is None or not manifest_path.is_file():
-            problems.append(f"{package_id} isn't in docs/sdk/source")
+        elif entry is None:
+            problems.append(f"{package_id} isn't in docs/sdk/source/index.json")
         else:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            embedded = {k: v for k, v in manifest.items() if k != "$schema"}
             if manifest.get("version") != version:
                 problems.append(f"{package_id} is {manifest.get('version')} here but pinned at {version}")
             if entry.get("version") != version or entry.get("manifest") != embedded:
                 problems.append(f"index.json's entry for {package_id} doesn't match its manifest: run `update`")
+    for package_id in sorted(set(versions) - copied):
+        problems.append(f"{package_id} is pinned but has no copy in docs/sdk/source")
     return problems
 
 
-def check_upstream(folder: pathlib.Path | None, pin_path: pathlib.Path = PIN) -> list[str]:
-    """Whether the pin says what folio-tweaks holds at the pinned commit."""
+def check_upstream(folder: pathlib.Path | None, pin_path: pathlib.Path = PIN,
+                   source: pathlib.Path = SOURCE) -> list[str]:
+    """Whether the pin says what the tweak repository holds at the pinned commit."""
     pin = load_pin(pin_path)
+    repository = repository_of(pin)
     commit = pin.get("commit", "")
     if not commit and not folder:
-        return [f"the pin names no commit: merge the change in {REPOSITORY}, then `update --commit <sha>`"]
-    chosen, manifests = select(upstream(folder, commit))
+        return [f"the pin names no commit: merge the change in {repository}, then `update --commit <sha>`"]
+    chosen, manifests = select(upstream(folder, commit, repository), load_index(source), pin.get("packages", {}))
     problems = []
     actual = {path: digest(data) for path, data in chosen.items()}
     listed = pin.get("files", {})
     for path in sorted(set(actual) | set(listed)):
         if actual.get(path) != listed.get(path):
-            problems.append(f"{path}: the pin and {REPOSITORY} at {commit[:12] or 'the working tree'} disagree")
+            problems.append(f"{path}: the pin and {repository} at {commit[:12] or 'the working tree'} disagree")
     versions = {m["id"]: m["version"] for m in manifests.values()}
     if versions != pin.get("packages"):
-        problems.append(f"package versions in the pin don't match {REPOSITORY}")
+        problems.append(f"package versions in the pin don't match {repository}")
     return problems
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Copy Folio's tweak packages from folio-tweaks at a pinned commit.")
+    parser = argparse.ArgumentParser(description="Copy Folio's bundled tweak packages at a pinned commit.")
     commands = parser.add_subparsers(dest="command", required=True)
     up = commands.add_parser("update", help="copy the packages and write the pin")
     up.add_argument("--commit", default="", help="the folio-tweaks commit, 40 hex digits")
@@ -300,7 +340,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "update":
-            pin = update(upstream(args.folder, args.commit), args.commit)
+            pin = update(upstream(args.folder, args.commit, repository_of(load_pin(PIN))), args.commit)
             for package_id, version in pin["packages"].items():
                 print(f"{package_id} {version}")
             print(f"{len(pin['files'])} files copied" + ("" if args.commit else "; no commit pinned yet"))
