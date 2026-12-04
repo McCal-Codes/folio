@@ -51,7 +51,8 @@ import kotlinx.coroutines.withContext
 
 /** Dock glass settings, kept in SharedPreferences and observable from Compose. */
 internal object LiquidGlassTuning {
-    var enabled by mutableStateOf(true)
+    // Off until someone turns it on: an update must not change how Home looks by itself.
+    var enabled by mutableStateOf(false)
     // One slider drives both: at 100% glass strength is 200% and bevel 30% of the shorter side; both shrink in proportion.
     var intensity by mutableStateOf(.5f)
     val bevel: Float get() = .30f * intensity
@@ -80,7 +81,7 @@ internal object LiquidGlassTuning {
         if (loaded) return
         loaded = true
         val p = prefs(c)
-        enabled = p.getBoolean("enabled", true); intensity = p.getFloat("intensity", .5f)
+        enabled = p.getBoolean("enabled", false); intensity = p.getFloat("intensity", .5f)
     }
     fun save(c: Context) { prefs(c).edit().putBoolean("enabled", enabled).putFloat("intensity", intensity).apply() }
 }
@@ -261,28 +262,44 @@ half4 main(float2 p){
 """
 
 /**
- * The faint white an element draws under its Liquid Glass rim instead of its usual frosted fill, or null when Liquid Glass is off
- * (or the phone is older than Android 13), so the element keeps exactly its own look. The rim is matched to this fill.
+ * Whether Liquid Glass draws at all. The clear fill and the rim go together or not at all: a clear fill with no rim leaves an
+ * element with nothing to see but its text on the wallpaper.
+ *
+ * It takes all four: Android 13 for the shader, the switch (off until someone turns it on), glass that is not set to solid
+ * (Reduce Transparency), and Folio's own background behind Home, since that is the only picture the rim can bend. With the
+ * system wallpaper behind Home there is no picture to read, so every element keeps its usual glass.
  */
+internal fun liquidGlassShows(sdk: Int, switchOn: Boolean, solidGlass: Boolean, hasPicture: Boolean): Boolean =
+    sdk >= 33 && switchOn && !solidGlass && hasPicture
+
+/** [liquidGlassShows] for this phone and these settings, read again whenever the background behind Home changes. */
 @Composable
-internal fun liquidGlassFill(alpha: Float = .04f): androidx.compose.ui.graphics.Color? {
-    if (Build.VERSION.SDK_INT < 33) return null
-    LiquidGlassTuning.load(LocalContext.current)
-    return if (LiquidGlassTuning.enabled) androidx.compose.ui.graphics.Color.White.copy(alpha = alpha) else null
+private fun liquidGlassOn(): Boolean {
+    val context = LocalContext.current
+    LiquidGlassTuning.load(context)
+    val revision = LauncherBackgroundCache.revision.intValue
+    val hasPicture = remember(revision, context) { launcherBackgroundEnabled(context) }
+    return liquidGlassShows(Build.VERSION.SDK_INT, LiquidGlassTuning.enabled, LocalSolidGlass.current, hasPicture)
 }
 
 /**
+ * The faint white an element draws under its Liquid Glass rim instead of its usual frosted fill, or null when Liquid Glass does
+ * not draw ([liquidGlassShows]), so the element keeps exactly its own look. The rim is matched to this fill.
+ */
+@Composable
+internal fun liquidGlassFill(alpha: Float = .04f): androidx.compose.ui.graphics.Color? =
+    if (liquidGlassOn()) androidx.compose.ui.graphics.Color.White.copy(alpha = alpha) else null
+
+/**
  * Draws the glass border over the element's own background and under its content, so icons stay on top of the glass.
- * Does nothing when the wallpaper cannot be read or the phone is older than Android 13.
+ * Does nothing when Liquid Glass does not draw ([liquidGlassShows]), the same test [liquidGlassFill] uses.
  */
 @Composable
 internal fun Modifier.liquidGlassRim(cornerPx: Float, onGlass: Boolean = false, fill: Float = .04f): Modifier {
     if (Build.VERSION.SDK_INT < 33) return this
     val context = LocalContext.current
     val view = LocalView.current
-    LaunchedEffect(Unit) { LiquidGlassTuning.load(context) }
-    LaunchedEffect(Unit) { LiquidGlassWallpaper.watchWallpaper(context.applicationContext) }
-    if (!LiquidGlassTuning.enabled) return this
+    if (!liquidGlassOn()) return this
     val wallpaperVersion = LiquidGlassTuning.wallpaperVersion
     val backgroundRevision = LauncherBackgroundCache.revision.intValue
     val isDark = LocalDuoPalette.current.dark
@@ -291,7 +308,8 @@ internal fun Modifier.liquidGlassRim(cornerPx: Float, onGlass: Boolean = false, 
     val bounds = remember(view.width, view.height) { context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds }
     val wallpaper by produceState<Bitmap?>(null, context, wallpaperVersion, backgroundRevision, bounds.width(), bounds.height(), isDark, scrim, dim) {
         value = withContext(Dispatchers.Default) {
-            runCatching { LiquidGlassWallpaper.folioBackground(context, bounds.width(), bounds.height(), isDark, scrim, dim) ?: LiquidGlassWallpaper.load(context) }.getOrNull()
+            // Folio's own background only. The system wallpaper is not asked for: reading it takes a storage permission Folio does not have.
+            runCatching { LiquidGlassWallpaper.folioBackground(context, bounds.width(), bounds.height(), isDark, scrim, dim) }.getOrNull()
         }
     }
     val bitmap = wallpaper ?: return this
