@@ -443,6 +443,9 @@
     <string name="calls_answer_decline_end">通话（接听、拒接、挂断）</string>
     <string name="message_pop_ups_come_from_the_island_whi">信息弹出来自灵动岛，而它目前已关闭。请在上方开启，或为某个 App 恢复 Android 自带的弹出通知：</string>
     <string name="intensity">强度</string>
+    <string name="liquid_glass">液态玻璃</string>
+    <string name="liquid_glass_intensity">液态玻璃强度</string>
+    <string name="duo_fold_live_handles_folds">Duo Fold Live 已开启并负责折叠动画，因此 Folio 的折叠动画和保持亮屏已暂停。关闭 Duo Fold Live 后会恢复。</string>
     <string name="save_backup">保存备份…</string>
     <string name="save_backup_to_files">将备份保存到文件…</string>
     <string name="restore_from_backup">从备份恢复…</string>

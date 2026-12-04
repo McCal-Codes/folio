@@ -436,6 +436,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             SettingsSwitch(stringResource(R.string.dark_appearance_dims_wallpaper), state.dimWallpaperDark, model::setDimWallpaperDark, "dim-wallpaper-switch")
                         }
                     }
+                    LiquidGlassSettingsCard()
                     SettingsCard(stringResource(R.string.text_on_home)) {
                         IosMenuRow(stringResource(R.string.text_color), listOf("AUTO" to stringResource(R.string.automatic), "LIGHT" to stringResource(R.string.light), "DARK" to stringResource(R.string.dark)), state.homeInk, model::setHomeInk, tag = "home-ink")
                         HomeInkSmartHint(state.homeInk)
@@ -779,12 +780,15 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         })
                         CardNote(stringResource(R.string.learned_from_your_last_folds_and_used_to))
                     }
+                    // Duo Fold Live on: Folio's fold effect and stay-awake helper are paused (DuoFoldLiveLink); say so here.
+                    val duoFoldLive = DuoFoldLiveLink.rememberActive().value
                     // The fold animation is the Duet tweak now; its styles and sliders live on its own page.
                     SettingsCard(stringResource(R.string.fold_animation)) {
                         val duetOn = DUET_ID in state.installedTweaks && state.foldEffect
                         IosNavRow("Duet", if (duetOn) stringResource(state.duet.look.name) else stringResource(R.string.off), // english-only
                             { tweakId = DUET_ID; onPage(CustomizationPage.FOLD_TWEAK) }, "fold-duet")
                         CardNote(stringResource(R.string.duet_moved_note))
+                        if (duoFoldLive) CardNote(stringResource(R.string.duo_fold_live_handles_folds))
                     }
                     val standByMoreOpen = rememberGateOpen(FeatureGate.STANDBY_CHARGING)
                     // Only the ways this phone can use: half-open and tent need a hinge.
@@ -834,6 +838,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     SettingsCard(stringResource(R.string.closing_from_home)) {
                         SettingsSwitch(stringResource(R.string.stay_awake_on_the_cover_screen), state.stayAwakeOnFold, model::setStayAwakeOnFold, "fold-awake-switch")
                         CardNote(stringResource(R.string.samsung_locks_the_phone_when_you_fold_on))
+                        if (duoFoldLive) CardNote(stringResource(R.string.duo_fold_live_handles_folds))
                     }
                 }
                 CustomizationPage.BACKUP -> {

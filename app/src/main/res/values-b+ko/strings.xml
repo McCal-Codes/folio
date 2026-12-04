@@ -442,6 +442,9 @@
     <string name="calls_answer_decline_end">통화(받기, 거절, 종료)</string>
     <string name="message_pop_ups_come_from_the_island_whi">메시지 팝업을 표시하는 Dynamic Island가 꺼져 있습니다. 위에서 Dynamic Island를 켜거나 앱의 Android 기본 팝업을 다시 켜세요:</string>
     <string name="intensity">강도</string>
+    <string name="liquid_glass">리퀴드 글래스</string>
+    <string name="liquid_glass_intensity">리퀴드 글래스 강도</string>
+    <string name="duo_fold_live_handles_folds">Duo Fold Live가 켜져 있어 접기 동작을 맡고 있으므로 Folio의 접기 애니메이션과 화면 켜짐 유지가 일시 중지됩니다. Duo Fold Live를 끄면 다시 켜집니다.</string>
     <string name="save_backup">백업 저장…</string>
     <string name="save_backup_to_files">파일에 백업 저장…</string>
     <string name="restore_from_backup">백업에서 복원…</string>

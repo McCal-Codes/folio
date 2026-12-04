@@ -72,7 +72,8 @@ internal fun TodayView(state: LauncherState, widgets: WidgetController, modifier
                 Column(Modifier.width(columnsWidth), verticalArrangement = Arrangement.spacedBy(gap)) {
                     // Search capsule
                     val ink = LocalHomeInk.current
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.White.copy(alpha = if (ink.dark) .5f else .16f))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(liquidGlassFill() ?: Color.White.copy(alpha = if (ink.dark) .5f else .16f))
+                        .liquidGlassRim(FolioRadius.CARD * androidx.compose.ui.platform.LocalDensity.current.density)
                         .clickable(onClickLabel = stringResource(R.string.search), onClick = onSearch).padding(horizontal = FolioSpace.COMFY.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Search, null, tint = ink.secondary, modifier = Modifier.size(20.dp))
@@ -131,7 +132,8 @@ internal fun todayRows(list: List<TodayWidget>): List<List<TodayWidget>> {
 @Composable
 private fun TodaySuggestions(apps: List<AppEntry>, columns: Int, onLaunch: (AppEntry) -> Unit) {
     val ink = LocalHomeInk.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = if (ink.dark) .45f else .14f))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(liquidGlassFill() ?: Color.White.copy(alpha = if (ink.dark) .45f else .14f))
+        .liquidGlassRim(22f * androidx.compose.ui.platform.LocalDensity.current.density)
         .border(FolioGlass.edge, RoundedCornerShape(22.dp)).padding(horizontal = FolioSpace.COMPACT.dp, vertical = FolioSpace.MEDIUM.dp)) {
         Text(stringResource(R.string.suggestions), color = ink.secondary, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = FolioSpace.SNUG.dp, bottom = FolioSpace.SMALL.dp))
