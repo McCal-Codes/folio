@@ -1,6 +1,6 @@
 ### Added
 
-- **A search with no apps offers a way on:** the App Library offers Clear search, and Search Work apps with the same words when your Work profile is on. The keyboard stays up. <!-- beta 8 -->
+- **A search with no apps offers a way on:** The App Library offers Clear search, and Search Work apps when your Work profile is on. Search Work apps uses the same words, and the keyboard stays up. <!-- beta 8 -->
 
 ### Fixed
 
