@@ -46,11 +46,17 @@ class InstallStateMachineTest {
         }
     }
 
+    /** The bundled package moves on with folio-tweaks; these tests start from 1.0.0 whatever it says. */
+    private fun cabinetFile(name: String): String {
+        val text = File(cabinetDir, name).readText()
+        return if (name == "manifest.json") text.replace(Regex("\"version\": \"[0-9.]+\""), "\"version\": \"1.0.0\"") else text
+    }
+
     private fun pack(version: String = "1.0.0"): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             for (name in listOf("manifest.json", "depiction.json", "tweaks.json")) {
-                val text = File(cabinetDir, name).readText().replace("\"version\": \"1.0.0\"", "\"version\": \"$version\"")
+                val text = cabinetFile(name).replace("\"version\": \"1.0.0\"", "\"version\": \"$version\"")
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(text.toByteArray())
                 zip.closeEntry()
@@ -119,7 +125,7 @@ class InstallStateMachineTest {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             for (name in listOf("manifest.json", "depiction.json", "tweaks.json")) {
-                var text = File(cabinetDir, name).readText().replace("\"version\": \"1.0.0\"", "\"version\": \"1.1.0\"")
+                var text = cabinetFile(name).replace("\"version\": \"1.0.0\"", "\"version\": \"1.1.0\"")
                 if (name == "tweaks.json") text = text.replace("\"inner\": true", "\"inner\": false")
                 zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry()
             }

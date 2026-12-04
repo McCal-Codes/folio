@@ -32,6 +32,11 @@
       "type": "changelog",
       "entries": [
         {
+          "version": "1.0.1",
+          "date": "2026-12-04",
+          "notes": "The page, its pictures and its wording are now kept in one place. The tweak itself is unchanged."
+        },
+        {
           "version": "1.0.0",
           "date": "2026-09-17",
           "notes": "Roll Call becomes a package in the Folio Market. The tweak itself has shipped with Folio since 0.6.0."

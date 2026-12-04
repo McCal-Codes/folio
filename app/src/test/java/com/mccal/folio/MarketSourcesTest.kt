@@ -63,12 +63,18 @@ class MarketSourcesTest {
         io = kotlinx.coroutines.Dispatchers.Unconfined,
     )
 
+    /** The bundled package moves on with folio-tweaks; these tests start from 1.0.0 whatever it says. */
+    private fun cabinetFile(name: String): String {
+        val text = File(cabinetDir, name).readText()
+        return if (name == "manifest.json") text.replace(Regex("\"version\": \"[0-9.]+\""), "\"version\": \"1.0.0\"") else text
+    }
+
     /** A package packed the way the publishing tool will, plus an index and a signed entry that pin it. */
     private fun publish(version: String = "1.0.0", hero: String = "first hero") {
         val pkg = ByteArrayOutputStream().also { out ->
             ZipOutputStream(out).use { zip ->
                 for (name in listOf("manifest.json", "depiction.json", "tweaks.json")) {
-                    val text = File(cabinetDir, name).readText().replace("\"version\": \"1.0.0\"", "\"version\": \"$version\"")
+                    val text = cabinetFile(name).replace("\"version\": \"1.0.0\"", "\"version\": \"$version\"")
                     zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry()
                 }
                 // An image that changes with the release, so an update can be seen to bring its own.
@@ -76,7 +82,7 @@ class MarketSourcesTest {
             }
         }.toByteArray()
         host.files[base + "packages/cabinet.foliopkg"] = pkg
-        val manifest = File(cabinetDir, "manifest.json").readText()
+        val manifest = cabinetFile("manifest.json")
             .replace("\"\$schema\": \"https://folio.mccal.dev/schema/v1/manifest.schema.json\",", "")
             .replace("\"version\": \"1.0.0\"", "\"version\": \"$version\"")
         val index = """

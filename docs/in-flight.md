@@ -22,6 +22,7 @@ lock: the real state is `gh pr list` and `git worktree list`. Keep it honest rat
 
 | Branch | What it changes | Files it holds |
 |---|---|---|
+| `feat/b8-packages-pinned` | The eight tweaks bundled in the Market are copies of McCal-Codes/folio-tweaks at a pinned commit (0.7.0 workstream A; local only, waits for the folio-tweaks commit) | `docs/sdk/source/**`, new `docs/sdk/tweaks.pin.json`, new `tools/sync-bundled-tweaks.py` and `tools/test_sync_bundled_tweaks.py`, new `changelog.d/feat-b8-packages-pinned.md`, this file |
 | `test/screenshot-matrix` | UI matrix tests (Roborazzi PNGs, 200% text, en-XA and ar-XB) and pseudolocales in the debug build; test-only, no app code | app/build.gradle.kts (debug build type, test dependencies), .github/workflows/ci.yml, docs/standards/testing.md, docs/standards/accessibility.md |
 | `fix/home-page-level-after-hinge-nudge` | Home pages that fit their pane no longer scroll by the 8 dp room under the last row, so a short upward drag cannot leave the right page 8 dp above the left. | `HomeWorkspace.kt`, `HomePageBottomRoomTest.kt`, `CHANGELOG.md`, `docs/dev-notes.md`, this file |
 | `fix/home-edit-idle-under-sheets` | Home's edit wiggle pauses while a full-screen page (Settings, Market) covers Home (PR not opened yet) | CHANGELOG.md, Jiggle.kt, LauncherScreen.kt (the ProvideJiggle call only), docs/dev-notes.md |
