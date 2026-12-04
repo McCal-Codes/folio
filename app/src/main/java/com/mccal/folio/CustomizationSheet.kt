@@ -2553,6 +2553,7 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
     var fold by rememberSaveable { mutableFloatStateOf(.5f) }
     val corner = 16.dp
     val bezel = 5.dp
+    val (leftPage, rightPage) = previewHomePages(LocalPreviewPage.current, state.homePages, twoPanes = true)
     Box(Modifier.fillMaxWidth().padding(top = FolioSpace.SMALL.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.clip(RoundedCornerShape(corner + bezel)).background(FolioColors.PreviewBezel)
             .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = .2f), RoundedCornerShape(corner + bezel)).padding(bezel)
@@ -2565,8 +2566,8 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
                     if (record.size != record.layer.size) record.size = record.layer.size
                 } else Modifier)) {
                 // Two Home pages with one Side Bar, on the right (on the left in left-handed layouts), like the open Fold.
-                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = state.leftHanded, page = 0)
-                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = !state.leftHanded, page = 0)
+                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = state.leftHanded, page = leftPage ?: LEADING_PAGE)
+                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = !state.leftHanded, page = rightPage)
             }
         }
     }
@@ -3387,12 +3388,13 @@ internal fun unlockHiddenApps(context: android.content.Context, onUnlocked: () -
 @Composable private fun UnfoldedHomePreview(bitmap: android.graphics.Bitmap?, state: LauncherState, height: androidx.compose.ui.unit.Dp, preset: LayoutPreset = state.expanded) {
     val corner = 18.dp
     val bezel = 5.dp
+    val (leftPage, rightPage) = previewHomePages(LocalPreviewPage.current, state.homePages, twoPanes = true)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(Modifier.clip(RoundedCornerShape(corner + bezel)).background(FolioColors.PreviewBezel)
             .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = .2f), RoundedCornerShape(corner + bezel)).padding(bezel)
             .clip(RoundedCornerShape(corner)).clearedDescription(R.string.preview_of_home_on_the_inner_screen)) {
-            MiniHomePreview(bitmap, state, height, framed = false, sideBar = state.leftHanded, preset = preset)
-            MiniHomePreview(bitmap, state, height, framed = false, sideBar = !state.leftHanded, preset = preset)
+            MiniHomePreview(bitmap, state, height, framed = false, sideBar = state.leftHanded, preset = preset, page = leftPage ?: LEADING_PAGE)
+            MiniHomePreview(bitmap, state, height, framed = false, sideBar = !state.leftHanded, preset = preset, page = rightPage)
         }
     }
 }
