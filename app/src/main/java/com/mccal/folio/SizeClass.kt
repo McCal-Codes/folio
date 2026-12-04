@@ -118,6 +118,12 @@ internal fun marketTabs(widthDp: Float, heightDp: Float, classScale: Float = 1f,
     }
 }
 
+/**
+ * The height left for the Market's bottom tab bar, [barPx] tall, while the keyboard covers [keyboardPx] of the window's bottom: the
+ * bar stays where it is and the keyboard slides over it, so its slot shrinks by what is covered and is gone under a full keyboard.
+ */
+internal fun tabBarSlotPx(barPx: Int, keyboardPx: Int): Int = (barPx - keyboardPx.coerceAtLeast(0)).coerceIn(0, barPx.coerceAtLeast(0))
+
 /** The Market sidebar's width at the default text size, in dp. */
 internal const val MARKET_SIDEBAR_DP = 180f
 

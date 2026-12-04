@@ -184,6 +184,8 @@ fun LauncherScreen(
     val clockCustomize = rememberGateOpen(FeatureGate.CLOCK_CUSTOMIZE)
     val overlays = rememberHomeOverlays()
     var customizationPage by rememberSaveable { mutableStateOf(CustomizationPage.OVERVIEW) }
+    // The Market was opened from its page in Settings, so Back at the Market's top goes back to that page (see marketBackTarget).
+    var marketFromSettings by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(sheet) {
         if (sheet != "widgets") { picker.stackSlot = null; picker.toToday = false }
     }
@@ -561,6 +563,7 @@ fun LauncherScreen(
     var sheetBefore by remember { mutableStateOf(sheet) }
     LaunchedEffect(sheet) {
         if (sheetBefore == "market" && sheet != "market") MarketImport.pending = null
+        if (sheet != "market") marketFromSettings = false
         sheetBefore = sheet
     }
     // Saved layout damaged, or apps failed to load: say so instead of quietly showing an empty Home.
@@ -1767,11 +1770,15 @@ fun LauncherScreen(
                             onShowWelcome = { sheet = ""; onShowWelcome() },
                             onShowWhatsNew = { sheet = ""; onShowWhatsNew() },
                             backgrounds = launcherActivity.backgrounds,
-                            onOpenMarket = { customizationPage = CustomizationPage.OVERVIEW; sheet = "market" },
+                            onOpenMarket = { if (sheet != "market") marketFromSettings = true; customizationPage = CustomizationPage.OVERVIEW; sheet = "market" },
                             onWallpaperPreview = { sheet = ""; onWallpaperPreview() }, homePage = pager.currentPage.coerceIn(0, homePages - 1))
                             }
                           }
                           if (sheet == "market") {
+                              // Added before the Market, so the Market's own pages and its Settings tab answer Back first.
+                              ModalDialogBackHandler(enabled = marketBackTarget(marketFromSettings) != null) {
+                                  marketBackTarget(marketFromSettings)?.let { customizationPage = it; sheet = "settings" }
+                              }
                               // The Market lives here, so its Settings tab is Folio's own Settings rather than a jump.
                               MarketScreen(marketSession, state.installedTweaks, onClose = { sheetExit.closeWithExit { sheet = "" } },
                                   settingsContent = { settingsSheet("market") })

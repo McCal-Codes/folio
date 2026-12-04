@@ -41,4 +41,12 @@ class SettingsSearchTweaksTest {
     @Test fun `Flipbook is found by Page Effects, the name of the row it replaced`() {
         assertTrue(found("page effects").contains("Flipbook"))
     }
+
+    @Test fun `the Tweak Library row counts what is left to get, and says nothing when all are added`() {
+        assertEquals(8, tweaksLeftToGet(offered = 8, added = 0))
+        assertEquals(1, tweaksLeftToGet(offered = 8, added = 7))
+        // "0 available" beside a library that lists eight read as an empty library.
+        assertEquals(null, tweaksLeftToGet(offered = 8, added = 8))
+        assertEquals("a tweak added before it was gated still counts as added", null, tweaksLeftToGet(offered = 7, added = 8))
+    }
 }
