@@ -124,11 +124,11 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
     // Liquid Glass (on the glass tiles only): clear glass with a refracting rim, a touch lighter than the panel in light
     // appearance and darkened in dark appearance by the rim's own tint, instead of the smoky fill.
     val tileFill = if (LocalDuoPalette.current.dark) .04f else .20f
-    val liquid = if (revamp && !LocalSolidGlass.current) liquidGlassFill(tileFill) else null
+    val liquid = if (revamp && !LocalSolidGlass.current) liquidGlassFill(LiquidSurface.LIBRARY, tileFill) else null
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).then(if (onPlaced != null) Modifier.onGloballyPositioned(onPlaced) else Modifier)
             .clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(liquid ?: surface)
-            .then(if (liquid != null) Modifier.liquidGlassRim(FolioRadius.PANEL * androidx.compose.ui.platform.LocalDensity.current.density, onGlass = true, fill = tileFill) else Modifier)
+            .then(if (liquid != null) Modifier.liquidGlassRim(LiquidSurface.LIBRARY, FolioRadius.PANEL * androidx.compose.ui.platform.LocalDensity.current.density, onGlass = true, clearAlpha = tileFill) else Modifier)
             .border(FolioGlass.edge, RoundedCornerShape(FolioRadius.PANEL.dp)).padding(FolioSpace.MEDIUM.dp)) {
             val gap = 10.dp
             val cell = ((maxWidth - gap) / 2).coerceAtLeast(0.dp)  // a card measured very narrow mid-resize must not give a negative corner (crash on a window-size change)

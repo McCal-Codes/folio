@@ -211,6 +211,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
     onShowWelcome: () -> Unit = {},
     onShowWhatsNew: () -> Unit = {},
     onEditControlCenter: () -> Unit = {},
+    onCustomizeLiquidGlass: () -> Unit = {},
 ) {
     var wide by rememberSaveable { mutableStateOf(initiallyWide) }
     // Which inner layout the layout sliders edit, when the upright one is separate.
@@ -436,7 +437,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             SettingsSwitch(stringResource(R.string.dark_appearance_dims_wallpaper), state.dimWallpaperDark, model::setDimWallpaperDark, "dim-wallpaper-switch")
                         }
                     }
-                    LiquidGlassSettingsCard()
+                    LiquidGlassCard(state, model, onCustomizeLiquidGlass)
                     SettingsCard(stringResource(R.string.text_on_home)) {
                         IosMenuRow(stringResource(R.string.text_color), listOf("AUTO" to stringResource(R.string.automatic), "LIGHT" to stringResource(R.string.light), "DARK" to stringResource(R.string.dark)), state.homeInk, model::setHomeInk, tag = "home-ink")
                         HomeInkSmartHint(state.homeInk)
@@ -1536,6 +1537,7 @@ internal val SettingsIndex: List<Triple<Int, Int, CustomizationPage>> = listOf(
     Triple(R.string.settings_dock_and_status_position, R.string.settings_keywords_dock_and_status_position, CustomizationPage.HOME),
     Triple(R.string.settings_rounded_screen_corners, R.string.settings_keywords_rounded_screen_corners, CustomizationPage.WALLPAPER),
     Triple(R.string.glass, R.string.settings_keywords_glass, CustomizationPage.WALLPAPER),
+    Triple(R.string.liquid_glass, R.string.settings_keywords_liquid_glass, CustomizationPage.WALLPAPER),
     Triple(R.string.folders, R.string.settings_keywords_folders, CustomizationPage.HOME),
     Triple(R.string.software_update, R.string.settings_keywords_software_update, CustomizationPage.SOFTWARE_UPDATE),
     Triple(R.string.tweak_library, R.string.settings_keywords_tweak_library, CustomizationPage.TWEAK_LIBRARY),
@@ -3512,6 +3514,28 @@ internal fun layoutSnapshotsShown(layoutHistory: Boolean, layoutDamaged: Boolean
             }, Modifier.testTag("dock-recent-dots-switch"))
         }
         CardNote(stringResource(R.string.a_small_dot_beside_dock_apps_you_ve_used))
+    }
+}
+
+/**
+ * Settings › Wallpaper & Appearance › Liquid Glass: the switch, and Customize, which closes Settings and edits it on Home in a short
+ * sheet ([LiquidGlassSheet]), where each change can be seen as it is made. Not shown before Android 13, which has no shader for it.
+ * When Liquid Glass cannot draw (the system wallpaper behind Home, or solid glass), Customize is dimmed and the note says why.
+ */
+@Composable private fun LiquidGlassCard(state: LauncherState, model: LauncherModel, onCustomize: () -> Unit) {
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val revision = LauncherBackgroundCache.revision.intValue
+    val hasPicture = remember(revision, context, state.systemWallpaper) { launcherBackgroundEnabled(context) }
+    val solid = LocalSolidGlass.current
+    val glass = state.liquidGlass
+    val can = glass.on && hasPicture && !solid
+    SettingsCard(stringResource(R.string.liquid_glass)) {
+        SettingsSwitch(stringResource(R.string.liquid_glass), glass.on, { model.setLiquidGlass(glass.copy(on = it)) }, "liquid-glass-switch")
+        Box(Modifier.alpha(if (can) 1f else .4f)) {
+            IosNavRow(stringResource(R.string.customize), if (glass.on) stringResource(glass.look.label) else null, { if (can) onCustomize() }, tag = "liquid-glass-customize")
+        }
+        CardNote(stringResource(when { !hasPicture -> R.string.liquid_glass_needs_background; solid -> R.string.liquid_glass_solid_note; else -> R.string.liquid_glass_note }))
     }
 }
 

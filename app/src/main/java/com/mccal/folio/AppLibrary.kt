@@ -66,8 +66,8 @@ internal fun AppLibrary(
     val appOptionsLabel = stringResource(R.string.app_options)
     val glass = !editing
     val palette = LocalDuoPalette.current
-    // Liquid Glass makes the panel clear glass, so its text sits on the wallpaper and takes Home's text colour, as Home's labels do.
-    val liquid = if (glass) liquidGlassFill() else null
+    // Liquid Glass makes the panel clear glass, so its text sits on the wallpaper and takes Home's text color, as Home's labels do.
+    val liquid = if (glass) liquidGlassFill(LiquidSurface.LIBRARY) else null
     val homeInk = LocalHomeInk.current
     val ink = if (glass) (if (liquid != null) homeInk.primary else Ink) else MaterialTheme.colorScheme.onSurface
     val pinned = remember(state.homeSlots, state.leadingSlots) {
@@ -222,7 +222,7 @@ internal fun AppLibrary(
         Row(Modifier.fillMaxWidth().padding(top = FolioSpace.SMALL.dp, bottom = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
             // An opaque small chip prevents text from showing through the sticky letter.
             Box(Modifier.defaultMinSize(minWidth = 32.dp, minHeight = 28.dp).background(
-                // On clear Liquid Glass the chip follows the text colour: dark under white letters, light under dark ones.
+                // On clear Liquid Glass the chip follows the text color: dark under white letters, light under dark ones.
                 if (glass) (if (liquid != null) (if (homeInk.dark) Color(0xFFB7CBD3) else Color(0xFF314852)) else if (palette.dark) Color(0xFF314852) else Color(0xFFB7CBD3))
                 else MaterialTheme.colorScheme.surfaceContainer,
                 RoundedCornerShape(FolioRadius.CONTROL.dp)).padding(horizontal = FolioSpace.HAIR.dp), contentAlignment = Alignment.Center) {
@@ -240,7 +240,7 @@ internal fun AppLibrary(
     }
     /** Where each section's heading lands in a list with [lead] other items first, for the index. */
     fun sectionStarts(lead: Int): List<Int> = groups.values.runningFold(lead) { at, entries -> at + 1 + entries.size }.dropLast(1)
-    Surface(if (liquid != null) modifier.liquidGlassRim(FolioRadius.PANEL * androidx.compose.ui.platform.LocalDensity.current.density) else modifier,
+    Surface(if (liquid != null) modifier.liquidGlassRim(LiquidSurface.LIBRARY, FolioRadius.PANEL * androidx.compose.ui.platform.LocalDensity.current.density) else modifier,
         shape = RoundedCornerShape(FolioRadius.PANEL.dp),
         color = liquid ?: if (glass) Glass.copy(alpha = .48f) else MaterialTheme.colorScheme.surface,
         contentColor = ink,

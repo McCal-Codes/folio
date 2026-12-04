@@ -162,6 +162,7 @@ fun LauncherScreen(
     var sheet by rememberSaveable { mutableStateOf("") }
     // Customize (icon looks over Home), opened from the Edit menu.
     var customizeHome by rememberSaveable { mutableStateOf(false) }
+    var liquidGlassSheet by rememberSaveable { mutableStateOf(false) }
     var dockSlot by rememberSaveable { mutableIntStateOf(0) }
     var widgetSession by remember { mutableStateOf<WidgetPickerSession?>(null) }
     var widgetPlacementMessage by remember { mutableStateOf<String?>(null) }
@@ -1399,8 +1400,8 @@ fun LauncherScreen(
                     // Composite the stationary dock independently of the shared pager layer (not while magnifying: it would clip).
                     compositingStrategy = if (state.dockMagnify) androidx.compose.ui.graphics.CompositingStrategy.Auto
                         else androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                }.background(liquidGlassFill() ?: Glass.copy(alpha = state.statusStyle.railGlass), RoundedCornerShape(FolioRadius.RAIL.dp))
-                .liquidGlassRim(FolioRadius.RAIL * androidx.compose.ui.platform.LocalDensity.current.density)
+                }.background(liquidGlassFill(LiquidSurface.DOCK) ?: Glass.copy(alpha = state.statusStyle.railGlass), RoundedCornerShape(FolioRadius.RAIL.dp))
+                .liquidGlassRim(LiquidSurface.DOCK, FolioRadius.RAIL * androidx.compose.ui.platform.LocalDensity.current.density)
                 .border(1.dp, LocalGlassLook.current.outlineColor, RoundedCornerShape(FolioRadius.RAIL.dp)).testTag("dock")) {
                 Column(if (geometry.horizontalDock) (if (dockBarScrolls) Modifier.fillMaxHeight().horizontalEdgeFade(dockBarScroll).horizontalScroll(dockBarScroll) else Modifier.fillMaxSize()).padding(horizontal = FolioSpace.SMALL.dp) else Modifier.padding(vertical = FolioSpace.SMALL.dp).edgeFade(dockScroll).verticalScroll(dockScroll)) {
                     DockAppColumn(if (geometry.horizontalDock) shownDock else shownDock.take(geometry.dockShownSlots), if (geometry.horizontalDock) previewLayout.dock else previewLayout.dock.take(geometry.dockShownSlots), appsById, dockPitchShown,
@@ -1759,6 +1760,7 @@ fun LauncherScreen(
                             onClose = { sheetExit.closeWithExit { sheet = "" } }, onEditPins = { sheet = "pins" },
                             // Settings > Control Center > Edit controls: Settings closes and Control Center opens in edit mode.
                             onEditControlCenter = { sheet = ""; CcEditRequest.request(); launcherActivity.openSystemShade(ShadePanel.QUICK_SETTINGS) },
+                            onCustomizeLiquidGlass = { sheet = ""; liquidGlassSheet = true },
                             onWidget = { picker.slot = it; picker.anyApp(); sheet = "widgets" },
                             onAddWidget = { page -> picker.slot = model.nextWidgetSlot(); picker.targetIndex = page * HOME_CELLS; picker.anyApp(); sheet = "widgets" },
                             onRemoveWidget = widgets::remove,
@@ -2451,6 +2453,9 @@ fun LauncherScreen(
             onTintFromWallpaper = { model.setIconTintFromWallpaper(true) },
             onTint = { model.setIconTintFromWallpaper(false); model.setIconStyle(IconStyle.TINTED, it) },
             onDone = { customizeHome = false })
+        // Liquid Glass is edited on Home, like the icon looks above: Settings closes and this short sheet opens over Home.
+        if (liquidGlassSheet) LiquidGlassSheet(state.liquidGlass, model::setLiquidGlass, dark = palette.dark, inkDark = homeInk.dark, dim = dim,
+            onDone = { liquidGlassSheet = false })
         overlays.emptyCell?.let { index ->
             HomeEditMenu(anchor = editPillBounds.takeIf { homeEdit.active }, onDismiss = { overlays.emptyCell = null }, openRequests = editMenuOpens,
                 onWidgets = {

@@ -67,7 +67,7 @@ internal val SETUP_STATE_KEYS = setOf(
     "badgeStyle", "badgeColor", "badgeLook", "badgeSize", "badgesWhenOpened",
     // Look
     "statusStyle", "panelBlur", "widgetGlass", "glassOutline", "tintedGlass", "glassTint", "reduceTransparency",
-    "roundedCorners", "cornerRadius", "dimWallpaperDark", "homeScrim", "homeInk", "systemWallpaper", "wallpaperMotion",
+    "roundedCorners", "cornerRadius", "dimWallpaperDark", "homeScrim", "liquidGlass", "homeInk", "systemWallpaper", "wallpaperMotion",
     "motionSpeed", "reduceMotion", "haptics",
     // Dock, island and button bar
     "dockRecentDots", "dockMagnify", SettingKeys.DOCK_EVERYWHERE, "island", SettingKeys.ISLAND_EVERYWHERE,
