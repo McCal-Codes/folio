@@ -85,7 +85,9 @@ $versionCode = $Matches[1]
 $notesPath = if ($NotesFile) { $NotesFile } else { "docs/releases/$version.md" }
 if (-not (Test-Path $notesPath)) { Stop-Publish "Missing $notesPath." }
 $notes = Get-Content $notesPath -Raw
-if ($notes -match 'DRAFT') { Stop-Publish "$notesPath still says DRAFT." }
+# -cmatch: the marker is the word in capitals, as tools/check-release-notes.py reads it. -match ignores case, and beta 7's
+# finished notes were stopped here by "throws your draft away" in a fix line.
+if ($notes -cmatch 'DRAFT') { Stop-Publish "$notesPath still says DRAFT." }
 $intro = ($notes -split "`r?`n" | Select-Object -Skip 1 | Where-Object { $_.Trim() -and -not $_.StartsWith('*') } | Select-Object -First 1)
 $start = $notes.IndexOf("## What's new")
 $end = $notes.IndexOf('## Verify it')
