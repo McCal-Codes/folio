@@ -168,7 +168,7 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
         // Where the backdrop is a picture (over an app that cannot blur its window, or Home behind a panel): the picture, blurred once, fades in
         // under a dim. Over an app with no picture yet or none possible, Folio's frosted glass stands in.
         val picture = LocalShadeBackdropImage.current
-        val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) .94f else 0f, androidx.compose.animation.core.tween(160), label = "backdrop picture")
+        val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) SHADE_PICTURE_ALPHA else 0f, androidx.compose.animation.core.tween(160), label = "backdrop picture")
         // The picture is taken after the panel has begun to open: until it exists the frosted glass holds the place, so the tiles never sit on sharp Home.
         val standIn = shadeStandInAlpha(LocalShadeBackdropPending.current, picture != null, fadeIn)
         if (standIn > 0f) FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = standIn })
@@ -655,6 +655,13 @@ internal val LocalShadeBackdropImage = androidx.compose.runtime.staticCompositio
  */
 internal val LocalShadeBackdropPending = androidx.compose.runtime.staticCompositionLocalOf { false }
 
+/**
+ * How strong the blurred picture is once it has faded in. It is the whole backdrop, so it covers what is behind it completely: at anything
+ * less, sharp Home (or the app) shows through the blur by the difference, and bright text behind the panel stays readable. It was .94, which
+ * measured as 3.5% of sharp Home through the dim on a Fold 8.
+ */
+internal const val SHADE_PICTURE_ALPHA = 1f
+
 /** How strong the frosted stand-in is while it holds the place of the picture; the same as over an app, where it is all there is. */
 internal const val SHADE_STAND_IN_ALPHA = .86f
 
@@ -662,7 +669,7 @@ internal const val SHADE_STAND_IN_ALPHA = .86f
  * The stand-in's strength: full while the picture is pending, then eased out as the picture fades in ([fade] runs 0 to
  * [fadeEnd]), so the hand-over is one continuous change with no step at the moment the picture arrives. Nothing when there is neither.
  */
-internal fun shadeStandInAlpha(pending: Boolean, hasPicture: Boolean, fade: Float, fadeEnd: Float = .94f): Float = when {
+internal fun shadeStandInAlpha(pending: Boolean, hasPicture: Boolean, fade: Float, fadeEnd: Float = SHADE_PICTURE_ALPHA): Float = when {
     pending -> SHADE_STAND_IN_ALPHA
     hasPicture -> SHADE_STAND_IN_ALPHA * (1f - (fade / fadeEnd).coerceIn(0f, 1f))
     else -> 0f
