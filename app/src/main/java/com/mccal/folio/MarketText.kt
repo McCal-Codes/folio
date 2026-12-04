@@ -45,7 +45,8 @@ internal object MarketText {
      * Bold, italic and links inside one paragraph.
      *
      * `**bold**`, `*italic*` (and `_italic_`), `[words](https://…)`. A marker with nothing to close it, or a link to
-     * anything but https, is left as the author typed it rather than guessed at.
+     * anything but https, is left as the author typed it rather than guessed at. Words between two backticks (a file
+     * name, a setting) are shown as typed, without the backticks and without reading markers inside them.
      */
     fun inline(source: String, link: Color = FolioColors.BlueOnDark): AnnotatedString = buildAnnotatedString {
         var i = 0
@@ -54,7 +55,12 @@ internal object MarketText {
             val emphasis = MARKERS.firstOrNull { rest.startsWith(it.mark) }
             val closed = emphasis?.let { rest.indexOf(it.mark, it.mark.length).takeIf { end -> end > it.mark.length } }
             val linked = LINK.matchAt(rest, 0)?.takeIf { it.groupValues[2].startsWith("https://") }
+            val code = if (rest.startsWith("`")) rest.indexOf('`', 1).takeIf { it > 1 } else null
             when {
+                code != null -> {
+                    append(rest.substring(1, code))
+                    i += code + 1
+                }
                 emphasis != null && closed != null -> {
                     withStyle(emphasis.style) { append(inline(rest.substring(emphasis.mark.length, closed), link)) }
                     i += closed + emphasis.mark.length
