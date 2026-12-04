@@ -145,11 +145,27 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   means a hotfix or the final release of that family cannot install over a rollback: Folio offers only a release with a
   higher `versionCode`, which is the next family (`SoftwareUpdate.offerable`). The steps are in [the rollback runbook](../releases/rollback.md).
 - **REL-35 MUST** open each line under Added in the Unreleased changelog with a bold title of 40 characters or fewer: What's New
-  shows the title as the line. `WhatsNewTest` fails the build otherwise.
+  shows the title as the line. `WhatsNewTest` fails the build otherwise. REL-41 extends this to every heading for lines
+  written from 0.7.0 beta 8 on.
 - **REL-36 MUST** end every line in the Unreleased changelog with a hidden `<!-- beta N -->`, where N is the beta that first
   ships it (the one being written, until its bump). A beta's What's New shows only the lines tagged with its own number and
   keeps the earlier betas under Version History; the stable shows the whole release. Never retag a line when a later beta
   edits it, and never edit the tag of a shipped one. `WhatsNewTest` fails the build when a line is untagged.
+- **REL-41 MUST** keep what Folio shows of the notes short: every line, under every heading, opens with a bold title of 40
+  characters or fewer and a first sentence of 90 characters or fewer as read (a link counts as its words). What's New
+  shows a line as that title and that sentence wherever it appears (features, Fixes and Improvements, Version History)
+  and never cuts one with an ellipsis; the sentences after the first are for the full changelog, which the sheet's Full
+  Changelog row opens. Write the first sentence about what the person will see, with no measurements and no cause.
+  `python3 tools/changelog.py check` fails a note that breaks this, and `WhatsNewTest` fails the build for a line added
+  straight to `CHANGELOG.md`. The 240 lines of 0.7.0 betas 1 to 7 were written before the rule and are not rewritten:
+  What's New shows their title, and their first sentence only where it already fits.
+- **REL-42 SHOULD** choose the four features What's New leads with, at release time, after `collect`:
+  `python3 tools/changelog.py lead "Title" "Title" ...` moves the named Added lines to the top in the order given. The
+  sheet leads with the first four Added lines of a beta in file order, so without this step it is whichever notes sort
+  first by file name.
+- **REL-43 SHOULD** put a line only a tester needs (a Folio Dev page, what a bug report holds) under `### For testers`.
+  `CHANGELOG.md` keeps it; What's New leaves the heading out, except on Folio Dev. REL-9 still holds: work nobody can
+  see gets no line at all.
 
 ### Building a signed beta on Windows
 
@@ -162,6 +178,7 @@ tag edits a file in the repository:
    line in `CHANGELOG.md`. `main` squashes every pull request.
 2. **Collect, then write and check the notes before the bump.** Run `python3 tools/changelog.py collect` on a branch
    from `main` and commit `CHANGELOG.md` with the deleted notes (REL-40); it can ride in the docs pull request below.
+   Then name the four features What's New leads with: `python3 tools/changelog.py lead "Title" ...` (REL-42).
    Open a docs pull request with `docs/releases/<version>.md` and its row
    in `docs/releases/README.md` (REL-13 keeps the catalog out of the bump). Check every claim against
    `git diff v<previous> origin/main -- CHANGELOG.md app/src/main/AndroidManifest.xml` and `FeatureGate.kt` for what is

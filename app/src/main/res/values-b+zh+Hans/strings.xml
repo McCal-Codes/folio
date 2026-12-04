@@ -1004,6 +1004,9 @@
     <string name="text_1_s_unavailable">%1$s 不可用</string>
     <string name="headphones">耳机</string>
     <string name="fixes_and_improvements">修复与改进</string>
+    <string name="full_changelog">完整更新日志</string>
+    <string name="for_testers">面向测试人员</string>
+    <string name="open_in_your_browser">在浏览器中打开</string>
     <string name="version_history">版本历史</string>
     <string name="clear_search">清除搜索</string>
     <string name="choose_1_s">选择%1$s</string>

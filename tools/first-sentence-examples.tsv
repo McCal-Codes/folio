@@ -1,0 +1,12 @@
+# One example per line, tab-separated: a line's detail, its first sentence, and that sentence as a person reads it.
+# tools/test_changelog.py and WhatsNewTest both read this file, so `python tools/changelog.py check` and What's New
+# agree on what the first sentence is and how long it counts (REL-41). A sentence ends at . ! or ? followed by a space
+# and a capital letter or a quote; "Shows 3 apps. 8 at most." shows where that rule stops short of English.
+One sentence only	One sentence only	One sentence only
+Type "dark" and it lists settings. It follows the same switch.	Type "dark" and it lists settings.	Type "dark" and it lists settings.
+It reads a .novabackup file and brings pages across. Widgets come as spaces.	It reads a .novabackup file and brings pages across.	It reads a .novabackup file and brings pages across.
+See [the guide](https://github.com/McCal-Codes/folio/blob/main/docs/user-guide.md) for **every** step. Then try it.	See [the guide](https://github.com/McCal-Codes/folio/blob/main/docs/user-guide.md) for **every** step.	See the guide for every step.
+It reads a `.novabackup` file and *nothing* else. Then it asks.	It reads a `.novabackup` file and *nothing* else.	It reads a .novabackup file and nothing else.
+Stories dim for a day. "Show less" hides an outlet.	Stories dim for a day.	Stories dim for a day.
+Shows 3 apps. 8 at most.	Shows 3 apps. 8 at most.	Shows 3 apps. 8 at most.
+Is it on? Yes. Always.	Is it on?	Is it on?

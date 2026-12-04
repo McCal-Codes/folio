@@ -45,7 +45,33 @@ class UiMatrixScreensTest(private val config: UiConfig) {
         internal val KNOWN_GAPS: List<KnownUiGap> =
             UiMatrix.configs.map { KnownUiGap("search-settings", it.name, UiDefectKind.SMALL_TARGET, 8, SWITCH_TARGET, "none yet, needs its own change") }
 
-        internal val SCREENS = setOf("home-edit-menu", "app-menu", "search-settings")
+        internal val SCREENS = setOf("home-edit-menu", "app-menu", "search-settings", "whats-new", "whats-new-fixes")
+
+        /**
+         * A beta's notes written by the 90-character rule (REL-41), with an earlier beta and an older release for Version
+         * History. The lines are 0.7.0 beta 7's titles with a short first sentence each, as the Mockup Lab scene has them.
+         */
+        private val SHORT_NOTES = WhatsNew.parse("""
+            ## [0.7.0] - Unreleased
+            ### Added
+            - **A backup brings back your whole setup:** Save Backup now also keeps your settings, wallpaper and Market sources. Restoring puts all of it back in one step. <!-- beta 8 -->
+            - **Import from Nova Launcher:** Bring your Home pages, folders and dock across from a Nova backup file. <!-- beta 8 -->
+            - **Stories on Home:** The Discover widget shows real news stories from Google News. <!-- beta 8 -->
+            - **Change an app's category:** Hold an app in the App Library, then More › Change Category. <!-- beta 8 -->
+            - **Recently Added in the App Library:** A tile shows up to eight apps installed in the last 30 days. <!-- beta 8 -->
+            - **Dual-screen fold:** An experiment on the Duet page, off until you turn it on. <!-- beta 7 -->
+            ### Changed
+            - **Toggles carry the way pages turn:** In Control Center edit mode, holding a toggle at the bottom carries it to the next page. <!-- beta 8 -->
+            ### Fixed
+            - **Black strip during a fold:** The strip along the bottom of the screen no longer turns black while the phone is folding. <!-- beta 8 -->
+            - **Privacy & Permissions:** The banking note and long "Used by" lines no longer run into other text. <!-- beta 8 -->
+            - **Back from the Market:** Opened from Settings, the Market now goes back to its page in Settings. <!-- beta 7 -->
+            ### For testers
+            - **Folio Dev lists the beta so far:** The This build page lists each change in the beta being built. <!-- beta 8 -->
+            ## [0.6.9] - 2026-10-31
+            ### Added
+            - **Crackgate:** A pretend hinge glitch, off until you turn it on.
+        """.trimIndent())
     }
 
     private val compose = uiMatrixComposeRule()
@@ -94,6 +120,19 @@ class UiMatrixScreensTest(private val config: UiConfig) {
             }
         } }
     }
+
+    private fun whatsNew(fixesOpen: Boolean): @androidx.compose.runtime.Composable () -> Unit = {
+        val shown = WhatsNew.sheetNotes(SHORT_NOTES.map { WhatsNew.forReaders(it, dev = false) }, "0.7.0-beta.8")
+        androidx.compose.material3.MaterialTheme(colorScheme = FolioSheetColors) { Box(Modifier.fillMaxSize().background(Color(FolioColors.Value.MenuSurface))) {
+            WhatsNewContent(shown, dev = false, onWhatToTest = {}, onFullChangelog = {}, onDismiss = {}, fixesOpenAtFirst = fixesOpen)
+        } }
+    }
+
+    /** What's New after an update to a beta (WhatsNew.kt): four features as a title and one short sentence, the rest folded. */
+    @Test fun whatsNew() = check("whats-new", whatsNew(fixesOpen = false))
+
+    /** The same sheet with Fixes and Improvements open: every line a title and one short sentence, then Full Changelog. */
+    @Test fun whatsNewFixes() = check("whats-new-fixes", whatsNew(fixesOpen = true))
 
     /** Every known gap names a screen and a configuration that exist, so a typo can't hide a defect. */
     @Test fun knownGapsNameRealScreensAndConfigs() {

@@ -998,6 +998,9 @@
     <string name="text_1_s_unavailable">%1$s unavailable</string>
     <string name="headphones">Headphones</string>
     <string name="fixes_and_improvements">Fixes and Improvements</string>
+    <string name="full_changelog">Full Changelog</string>
+    <string name="for_testers">For Testers</string>
+    <string name="open_in_your_browser">open in your browser</string>
     <string name="version_history">Version History</string>
     <string name="clear_search">Clear search</string>
     <string name="choose_1_s">Choose %1$s</string>
