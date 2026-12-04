@@ -99,7 +99,8 @@ sealed interface InstallResult {
 
     data class Failed(val reason: Reason, val message: String) : InstallResult
 
-    enum class Reason { HASH, SIZE, ARCHIVE, MANIFEST, MISMATCH, CONFLICT, DEPENDS, APPLY, REVOKED, NEEDS_NEWER, AUTHOR, ANDROID, BREAKS, INCOMPATIBLE }
+    /** [DOWNGRADE]: a newer version of the same package is already on the phone, and nothing goes backwards by itself. */
+    enum class Reason { HASH, SIZE, ARCHIVE, MANIFEST, MISMATCH, CONFLICT, DEPENDS, APPLY, REVOKED, NEEDS_NEWER, AUTHOR, ANDROID, BREAKS, INCOMPATIBLE, DOWNGRADE }
 }
 
 /**
@@ -398,6 +399,7 @@ class PackageInstaller(
         val pkg = verified.pkg
         val old = store.find(pkg.id)?.takeIf { it.enabled }
             ?: return InstallResult.Failed(InstallResult.Reason.CONFLICT, "that package isn't installed and on, so it can't be updated in place")
+        olderThanInstalled(pkg, old)?.let { return it }
         if (store.changesFor(old.id, old.version) != pkg.changes) {
             return InstallResult.Failed(InstallResult.Reason.MISMATCH, "that update changes settings, so it needs the person to apply it")
         }
@@ -435,6 +437,10 @@ class PackageInstaller(
         // Applying starts here. Safe Mode watches from now until the marker is cleared, so a crash while a package is
         // being applied turns that package off instead of leaving Home unusable.
         val replaced = store.find(pkg.id)
+        // Never backwards. The copy built into Folio can be older than one a source delivered since (Cabinet 1.0.0
+        // inside the APK, 1.0.1 from Folio's tweaks source), and no Get, dependency or batch may quietly put the older
+        // one over it. Undo and putting a version back go through their own paths, not this one.
+        olderThanInstalled(pkg, replaced)?.let { return it }
         // One change to Home at a time in this process, and a flag saying so, so recovering after a killed process
         // can never roll back an install that is still running.
         return synchronized(LOCK) {
@@ -442,6 +448,15 @@ class PackageInstaller(
             try { applyNow(pkg, origin, sourceUrl, pinning, replaced) } finally { inFlight = false }
         }
     }
+
+    /** The refusal for [pkg] when [installed] is a newer version of it, or null when [pkg] is the same or newer. */
+    private fun olderThanInstalled(pkg: FolioPackage, installed: InstalledPackage?): InstallResult? =
+        if (installed != null && pkg.version < installed.version) {
+            InstallResult.Failed(
+                InstallResult.Reason.DOWNGRADE,
+                "${installed.name} ${installed.version} is already on, which is newer than ${pkg.version}, so nothing changed",
+            )
+        } else null
 
     private fun applyNow(
         pkg: FolioPackage,

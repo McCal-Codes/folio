@@ -69,6 +69,12 @@ sealed interface PlanProblem {
 
     /** Removing [removing] would leave [neededBy], still on the phone, without something it needs. */
     data class StillNeeded(val removing: String, val neededBy: String) : PlanProblem
+
+    /**
+     * The only listing that fits is older than the [installed] version on the phone, such as the copy built into Folio
+     * after a source delivered a newer one. A plan never goes backwards by itself, so it stops and names both versions.
+     */
+    data class Older(val name: String, val installed: DebVersion, val listing: DebVersion) : PlanProblem
 }
 
 /**
@@ -213,7 +219,13 @@ private class Resolver(
             }
         }
         visiting.removeAt(visiting.lastIndex)
-        planned[id] = PlanStep(listing, neededBy, replaces = context.installed.firstOrNull { it.id == id })
+        val replaces = context.installed.firstOrNull { it.id == id }
+        // Never backwards: putting an older listing over a newer installed version is not something a plan does.
+        if (replaces != null && listing.version < replaces.version) {
+            problems += PlanProblem.Older(name, replaces.version, listing.version)
+            return
+        }
+        planned[id] = PlanStep(listing, neededBy, replaces = replaces)
     }
 
     private sealed interface Pick {

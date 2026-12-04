@@ -3068,6 +3068,12 @@
     <string name="market_problem_ambiguous">%1$s에 %2$s이(가) 필요한데 여러 소스(%3$s)에서 제공합니다. 믿는 소스에서 먼저 받으세요</string>
     <string name="market_problem_too_many">한 번에 %1$d개가 넘는 패키지입니다. 더 적게 확인하세요</string>
     <string name="market_problem_still_needed">%2$s에 필요하므로 %1$s을(를) 제거할 수 없습니다</string>
+    <string name="market_problem_older">%1$s %2$s이(가) 이미 켜져 있고 %3$s보다 최신이므로 그대로 둡니다</string>
+    <string name="market_newer_needs_folio">버전 %1$s · %2$s에는 최신 Folio가 필요합니다</string>
+    <string name="update_1_s">%1$s 업데이트</string>
+    <string name="market_updated_to">%1$s이(가) %2$s(으)로 업데이트되었습니다</string>
+    <string name="market_console_latest">최신</string>
+    <string name="market_console_latest_action">가장 최근 줄로 이동</string>
     <string name="add_to_queue">대기열에 추가</string>
     <string name="add_1_s_to_the_queue">%1$s을(를) 대기열에 추가</string>
     <string name="market_get_n">%1$d개 받기</string>

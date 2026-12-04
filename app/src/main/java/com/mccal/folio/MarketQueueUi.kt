@@ -268,6 +268,7 @@ internal fun planProblemText(context: android.content.Context, problem: PlanProb
     is PlanProblem.Ambiguous -> context.getString(R.string.market_problem_ambiguous, problem.neededBy, nameOf(problem.relation.id), problem.sourceLabels.joinToString())
     PlanProblem.TooMany -> context.getString(R.string.market_problem_too_many, DependencyPlan.MAX_STEPS)
     is PlanProblem.StillNeeded -> context.getString(R.string.market_problem_still_needed, problem.removing, problem.neededBy)
+    is PlanProblem.Older -> context.getString(R.string.market_problem_older, problem.name, problem.installed.text, problem.listing.text)
 }
 
 /** [planProblemText] for every problem in [plan], or nothing when it can go ahead. */

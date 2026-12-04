@@ -3124,6 +3124,12 @@
     <string name="market_problem_ambiguous">%1$s needs %2$s, and more than one of your sources offers it (%3$s). Get it first from the one you trust</string>
     <string name="market_problem_too_many">That\'s more than %1$d packages at once. Confirm fewer</string>
     <string name="market_problem_still_needed">%1$s can\'t be removed while %2$s needs it</string>
+    <string name="market_problem_older">%1$s %2$s is already on, which is newer than %3$s, so it stays as it is</string>
+    <string name="market_newer_needs_folio">Version %1$s · %2$s needs a newer Folio</string>
+    <string name="update_1_s">Update %1$s</string>
+    <string name="market_updated_to">%1$s is updated to %2$s</string>
+    <string name="market_console_latest">Latest</string>
+    <string name="market_console_latest_action">Jump to the newest line</string>
     <string name="add_to_queue">Add to Queue</string>
     <string name="add_1_s_to_the_queue">Add %1$s to the queue</string>
     <string name="market_get_n">Get %1$d</string>
