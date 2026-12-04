@@ -53,7 +53,7 @@ internal class PanelPull {
         if (ccSwipeAwayCloses(offset, velocityY, thresholdPx, flickPx) && !goBack()) { close(); return }
         springBack?.cancel()
         springBack = scope.launch {
-            androidx.compose.animation.core.animate(offset, 0f, animationSpec = FolioMotion.spring(FolioMotion.Quick)) { v, _ -> offset = v }
+            androidx.compose.animation.core.animate(offset, 0f, animationSpec = FolioMotion.spring(FolioMotion.Firm)) { v, _ -> offset = v }
         }
     }
 

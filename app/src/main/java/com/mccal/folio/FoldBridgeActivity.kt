@@ -29,8 +29,13 @@ class FoldBridgeActivity : Activity() {
         // Invisible and edge to edge with the status bar hidden, like Home underneath, so the cover
         // screen doesn't flash a status bar (or hide the island) while this helper is on top.
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        // This window's theme is the old translucent one, which leaves the bars to the system: without this flag the two colors below
+        // are ignored and the gesture bar's strip is drawn black for as long as the helper is on top, the whole of a fold (seen along
+        // the bottom of the open screen in recordings of a Fold8, 3 Dec 2026).
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (android.os.Build.VERSION.SDK_INT >= 29) { window.isNavigationBarContrastEnforced = false; window.isStatusBarContrastEnforced = false }
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }

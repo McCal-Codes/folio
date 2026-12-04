@@ -52,4 +52,10 @@ class MarketLinkTest {
         // Nothing a link can say reaches it: it is set in code only.
         assertNull(MarketLink.parse("folio://market/settings"))
     }
+
+    @Test fun `Back from a Market opened in Settings goes back to its Settings page`() {
+        assertEquals(CustomizationPage.MARKET, marketBackTarget(fromSettings = true))
+        // Opened from the app icon or a link there is no page behind it: Back closes the store, as it did.
+        assertNull(marketBackTarget(fromSettings = false))
+    }
 }

@@ -410,9 +410,12 @@ internal fun <T> IosSegmented(options: List<Pair<T, String>>, selected: T, onSel
         .background(Color.White.copy(alpha = .12f)).padding(FolioSpace.HAIR.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier)) {
         val segment = maxWidth / options.size
         val x by animateDpAsState(segment * index, FolioMotion.spring(FolioMotion.calm(FolioMotion.Control, LocalReduceMotion.current)), label = "segment")
-        // matchParentSize: the thumb is as tall as the track, whatever height the labels gave it.
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToPx(), 0) }.width(segment).matchParentSize()
-            .shadow(2.dp, RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)).clip(RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)).background(FolioColors.SegmentThumb))
+        // matchParentSize: the thumb is as tall as the track, whatever height the labels gave it. It sizes the box around the thumb, not
+        // the thumb: on the thumb itself it also took the track's width, so the highlight ran from the chosen option to the end.
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToPx(), 0) }.width(segment).fillMaxHeight().testTag(SEGMENT_THUMB_TAG)
+                .shadow(2.dp, RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)).clip(RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)).background(FolioColors.SegmentThumb))
+        }
         Row(Modifier.fillMaxWidth().heightIn(min = SEGMENT_HEIGHT.dp - FolioSpace.HAIR.dp * 2).height(IntrinsicSize.Min)) {
             options.forEach { (value, label) ->
                 Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp))
@@ -426,6 +429,9 @@ internal fun <T> IosSegmented(options: List<Pair<T, String>>, selected: T, onSel
         }
     }
 }
+
+/** The highlight behind the chosen option, for tests. */
+internal const val SEGMENT_THUMB_TAG = "segmented-thumb"
 
 /** The segmented control's height at the default text size, in dp. */
 private const val SEGMENT_HEIGHT = 36

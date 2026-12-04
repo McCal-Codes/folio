@@ -171,7 +171,8 @@ internal enum class FeatureGate(
     SEARCH_WIDGET("searchWidget", closedSince = "2026-11-15", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
 
     /**
-     * The Discover widget (a card on Home that opens Google's Discover feed, which Google draws in its own window) in the widget
+     * The Discover widget (a card on Home that lists news headlines from a feed chosen on the card, Google News by default, and opens Discover, the page
+     * beside Home or full screen, when tapped) in the widget
      * gallery. It adds a new widget to every Home, so supporters and Folio Dev try it first; everyone gets it in 0.7.0: flip
      * [OPEN_IN_0_7_0] to open it. One already on Home (from a layout backup) keeps drawing either way.
      */

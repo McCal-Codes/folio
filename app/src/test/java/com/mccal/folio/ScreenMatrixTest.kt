@@ -177,4 +177,13 @@ class ScreenMatrixTest {
             if (g.expanded) assertTrue(tag, w >= 650f && w > h)
         }
     }
+
+    @Test fun `the keyboard covers the Market's tab bar instead of carrying it up`() {
+        assertEquals("no keyboard: the whole bar", 168, tabBarSlotPx(168, 0))
+        assertEquals("a keyboard on its way up has covered part of it", 68, tabBarSlotPx(168, 100))
+        assertEquals("a full keyboard covers all of it", 0, tabBarSlotPx(168, 900))
+        assertEquals("exactly covered", 0, tabBarSlotPx(168, 168))
+        assertEquals("a negative inset is no keyboard", 168, tabBarSlotPx(168, -5))
+        assertEquals("before the bar is measured", 0, tabBarSlotPx(0, 300))
+    }
 }

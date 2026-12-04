@@ -35,6 +35,14 @@ class MarketTextTest {
         assertEquals("mostly", text.text.substring(italic.start, italic.end))
     }
 
+    @Test fun `words between backticks are shown without the backticks`() {
+        assertEquals("reads a .novabackup file", MarketText.inline("reads a `.novabackup` file").text)
+        assertEquals("markers inside are not read", "use *args here", MarketText.inline("use `*args` here").text)
+        assertTrue(MarketText.inline("use `*args` here").spanStyles.isEmpty())
+        assertEquals("one backtick alone stays", "a ` on its own", MarketText.inline("a ` on its own").text)
+        assertEquals("an empty pair stays", "an `` empty pair", MarketText.inline("an `` empty pair").text)
+    }
+
     @Test fun `a marker with nothing to close it stays as it was typed`() {
         assertEquals("2 * 3 is 6", MarketText.inline("2 * 3 is 6").text)
         assertEquals("**almost bold", MarketText.inline("**almost bold").text)

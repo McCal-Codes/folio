@@ -111,7 +111,15 @@ internal object FoldMotionMath {
 internal class FoldMotionScope(
     val amount: () -> Float, val options: FoldMotionOptions,
     val hingeIsHorizontal: Boolean, val hingePx: Float, val farthestPx: Float,
+    /**
+     * Which half stays as it is: -1 the half before the hinge, 1 the half after it, 0 neither (everything moves). Duo Clip changes only
+     * the half that folds, as the Duo does, so the icons on the half that stays open keep their size, place and light.
+     */
+    val stillSide: Int = 0,
 ) {
+    /** Whether a point at window position ([x], [y]) is on a half that takes part in the motion. */
+    fun moves(x: Float, y: Float): Boolean = stillSide == 0 || ((if (hingeIsHorizontal) y else x) - hingePx) * stillSide < 0f
+
     /** 0 on the hinge, 1 at the farthest edge, for a point at window position ([x], [y]) in pixels. */
     fun distance(x: Float, y: Float): Float = (abs((if (hingeIsHorizontal) y else x) - hingePx) / farthestPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
 }
@@ -128,7 +136,7 @@ internal fun Modifier.foldMotionIcon(): Modifier {
         .onGloballyPositioned { c -> val p = c.positionInWindow(); center[0] = p.x + c.size.width / 2f; center[1] = p.y + c.size.height / 2f }
         .graphicsLayer {
             val a = scope.amount()
-            if (a <= .001f) return@graphicsLayer
+            if (a <= .001f || !scope.moves(center[0], center[1])) return@graphicsLayer
             if (scope.options.ripple) {
                 val v = FoldMotionMath.ripple(a, scope.distance(center[0], center[1]))
                 scaleX = v.scale; scaleY = v.scale; translationY = v.translateYDp * density; alpha = v.alpha
@@ -144,7 +152,8 @@ internal fun Modifier.foldMotionWallpaper(): Modifier {
     if (!scope.options.depth) return this
     return graphicsLayer {
         val a = scope.amount()
-        if (a <= .001f) return@graphicsLayer
+        // One picture lies under both halves, so where a half stays still the wallpaper does too.
+        if (a <= .001f || scope.stillSide != 0) return@graphicsLayer
         val s = FoldMotionMath.wallpaperScale(a); scaleX = s; scaleY = s
         translationX = FoldMotionMath.wallpaperShiftDp(a) * density
     }
