@@ -142,12 +142,12 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     var coverStill by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(coverKey, dualPresenter == null) { if (fold.expanded || dualPresenter == null) coverStill = null }
     fold.onOpeningStarted = {
-        if (morphEnabled && direction.allows(true) && !fold.expanded) scope.launch { coverShot = runCatching { contentLayer.toImageBitmap() }.getOrNull() }
-        if (dual != null && !fold.expanded && rotation == android.view.Surface.ROTATION_0) scope.launch { coverStill = runCatching { contentLayer.toImageBitmap() }.getOrNull() }
+        if (morphEnabled && direction.allows(true) && !fold.expanded) scope.launch { coverShot = runCatching { FoldLog.timed("picture of the screen") { contentLayer.toImageBitmap() } }.getOrNull() }
+        if (dual != null && !fold.expanded && rotation == android.view.Surface.ROTATION_0) scope.launch { coverStill = runCatching { FoldLog.timed("picture of the screen") { contentLayer.toImageBitmap() } }.getOrNull() }
     }
     fold.coverFirstStyle = style; fold.coverFirstIntensity = intensity
     fold.onCoverFirstAbandoned = { why -> DualFoldLog.event("cover first abandoned", why); dual?.endTransfer(why) }
-    fold.onClosingStarted = { if (dual != null) DualFoldLog.event("closing started", "hinge=${fold.hingeAngle} angleEstimated=${fold.closingAngleEstimated} coverPicture=${coverStill != null}"); if (morphEnabled && direction.allows(false) && fold.expanded) scope.launch { innerShot = runCatching { contentLayer.toImageBitmap() }.getOrNull() } }
+    fold.onClosingStarted = { if (dual != null) DualFoldLog.event("closing started", "hinge=${fold.hingeAngle} angleEstimated=${fold.closingAngleEstimated} coverPicture=${coverStill != null}"); if (morphEnabled && direction.allows(false) && fold.expanded) scope.launch { innerShot = runCatching { FoldLog.timed("picture of the screen") { contentLayer.toImageBitmap() } }.getOrNull() } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
@@ -211,7 +211,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
                 val dt = frameMs.coerceIn(1f, FRAME_STEP_MAX_MS)
                 // A frame the phone held up (it does for 50 to 120 ms just after the new screen lights) pushes the fades back by the time lost,
                 // so they carry on from where they froze instead of jumping ahead to catch up.
-                if (lastFrame != 0L) { fold.absorbStall(stallToAbsorb(frameMs)); FoldLog.frame(frameMs) }
+                if (lastFrame != 0L) { fold.absorbStall(stallToAbsorb(frameMs)); FoldLog.frame(frameMs, now) }
                 if (fold.opening) { if (fold.flat) FoldLog.mark("flat", now) } else if (fold.shut) FoldLog.mark("shut", now)
                 lastFrame = frame
                 if (fold.waitingForPanel) {
@@ -263,12 +263,17 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     fun useBlurEffect() = enabled && plays.allows(fold.opening)
     fun useMotion() = useBlurEffect()
     // Duo Clip blurs and shades the phone's wallpaper too, when All files access lets Folio read it (see PhoneWallpaperCopy.kt).
-    val phoneWallpaper = rememberPhoneWallpaper(enabled && (style.clip || dualOn) && context.asActivity()?.showsWallpaper == true)
+    // A folding phone can have a different wallpaper, or a different cut of the same one, on each screen: each screen's copy is read
+    // while Home is on that screen, and the cover's preview draws the cover's.
+    val phoneWallpapers = rememberPhoneWallpapers(enabled && (style.clip || dualOn) && context.asActivity()?.showsWallpaper == true, onOpenScreen = expanded)
+    val phoneWallpaper = phoneWallpapers.open
+    // What the system takes off the real wallpaper in Dark mode, so the copy is as dark as the picture it stands in for.
+    val wallpaperDim = remember(context, LocalConfiguration.current.uiMode) { wallpaperSystemDim(context) }
     // What the cover draws during a dual-screen fold: handed to the presenter with this composition as its parent, so it has Home's settings.
     val dualParent = androidx.compose.runtime.rememberCompositionContext()
     val dualStyle by androidx.compose.runtime.rememberUpdatedState(style)
     val dualIntensity by androidx.compose.runtime.rememberUpdatedState(intensity)
-    val dualWallpaper by androidx.compose.runtime.rememberUpdatedState(phoneWallpaper)
+    val dualWallpaper by androidx.compose.runtime.rememberUpdatedState(phoneWallpapers.cover ?: phoneWallpapers.open)
     DisposableEffect(dualPresenter) {
         dualPresenter?.let { p ->
             p.parentComposition = dualParent
@@ -283,12 +288,14 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
     // Fold motion (ripple, depth, light) on the open screen: follows m, both ways, off under Reduce Motion.
     val motionOptions by rememberFoldMotionOptions(context)
     var hostSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val motion = remember(motionOptions, rotation, hinge, hostSize, enabled, reduceMotion) {
+    val motion = remember(motionOptions, rotation, hinge, hostSize, enabled, reduceMotion, style.clip) {
         if (!enabled || reduceMotion || !motionOptions.any || hostSize.width == 0) null
         else {
             val g = foldGeometry(rotation, hinge, hostSize.width.toFloat(), hostSize.height.toFloat())
             val extent = (if (g.horizontal) hostSize.height else hostSize.width).toFloat()
-            FoldMotionScope({ if (fold.expanded && useMotion()) m else 0f }, motionOptions, g.horizontal, g.hingePx, maxOf(g.hingePx, extent - g.hingePx))
+            // Duo Clip changes only the half that folds: the half that stays open keeps its icons as they are.
+            FoldMotionScope({ if (fold.expanded && useMotion()) m else 0f }, motionOptions, g.horizontal, g.hingePx, maxOf(g.hingePx, extent - g.hingePx),
+                stillSide = if (!style.clip) 0 else if (g.movingAfterHinge) -1 else 1)
         }
     }
 
@@ -299,7 +306,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
             renderEffect = if (useBlurEffect() && m > 0f && Build.VERSION.SDK_INT >= 33) shader.effect(size.width, size.height, (m * intensity).coerceIn(0f, 1.5f),
                 cover = !fold.expanded, geometry = foldGeometry(rotation, hinge, size.width, size.height), style = style,
                 cornerPx = cornerPx, tiltX = DuetMotionMath.rotate(tilt.x, tilt.y, rotation).first,
-                tiltY = DuetMotionMath.rotate(tilt.x, tilt.y, rotation).second) else null
+                tiltY = DuetMotionMath.rotate(tilt.x, tilt.y, rotation).second, clipDoneAt = fold.clipDoneAt) else null
             // The screen stays full size. It used to shrink a few percent, which showed the window's own background
             // around it as a flat rim that the blur and shade never touch (#567587, 1.5% a side on the Fold8).
         } else Modifier.drawWithContent {
@@ -312,7 +319,7 @@ fun FoldTransitionHost(enabled: Boolean = true, intensity: Float = 1f, stayAwake
         })) {
         // Under everything, and outside the recording below: the wallpaper's copy exists only while the half folds.
         if (phoneWallpaper != null && style.clip) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            if (fold.expanded && useBlurEffect() && m > 0f) drawPhoneWallpaper(phoneWallpaper, foldGeometry(rotation, hinge, size.width, size.height))
+            if (fold.expanded && useBlurEffect() && m > 0f) drawPhoneWallpaper(phoneWallpaper, foldGeometry(rotation, hinge, size.width, size.height), wallpaperDim)
         }
         Box(Modifier.fillMaxSize()
             // Keep a live recording of Folio's screen so a snapshot can be taken instantly when folding starts.
@@ -428,13 +435,57 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private var litAt = -1L
     private var flatAt = -1L
     private var litAngle = HingeTracker.FLAT_ENTER_DEG
-    private var predictedOpenMs = prefs.getFloat("fold_open_ms", 520f)
+    // A saved time that is 0, NaN or wild (a restored backup, say) would make the fold's progress NaN, so it is checked on the way in.
+    private fun savedMs(key: String, default: Float, min: Float, max: Float): Float =
+        prefs.getFloat(key, default).let { if (it.isFinite()) it.coerceIn(min, max) else default }
+    private var predictedOpenMs = savedMs("fold_open_ms", 520f, 200f, 1400f)
 
     // Fold (inner display): 180→90 step → 0 step.
     private var closeStartAt = -1L
     private var closedAt = -1L
     private var reopenedAt = -1L
-    private var predictedCloseMs = prefs.getFloat("fold_close_ms", 650f)
+    private var predictedCloseMs = savedMs("fold_close_ms", 650f, 250f, 1800f)
+    /**
+     * How far into the fold Duo Clip's open screen reaches its end picture on this hinge (see [com.mccal.folio.duet.DuetClip.doneAt]).
+     * With a real angle that is [CLIP_DONE_DEG] from shut, measured from wherever this fold's curve starts ([zeroDeg]).
+     */
+    val clipDoneAt: Float get() = if (continuous) ((zeroDeg - CLIP_DONE_DEG) / (zeroDeg - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(.2f, 1f)
+        else com.mccal.folio.duet.DuetClip.doneAt(false, predictedCloseMs)
+    /**
+     * The hinge angle at which the fold's curve is at nothing. Opening, that is where flat is read. A fold from flat only begins once the
+     * hinge has left flat, ten degrees further on, so its curve starts from the angle it began at: read from flat's own mark it was
+     * already a tenth of the way in on its first frame, and half the blur arrived in that one frame (recorded on a Fold8, 3 Dec 2026).
+     */
+    private var zeroDeg = HingeTracker.FLAT_ENTER_DEG
+    /** This fold's stay-awake helper has been started (see [startClosing]). */
+    private var bridgeAsked = false
+    /**
+     * The hinge angle the open screen draws from on a real angle: a glide from where it stood to each new reading, over the time
+     * between readings. A Fold8's angle sensor reports every 40 ms while it moves, 25 times a second, and its screen draws 120: read
+     * straight (even smoothed, which only moved when a reading came), the fold advanced in 25 steps a second, each with a rush and a
+     * stall, and looked choppy beside the timed fold of a stepped hinge (seen on a Fold8, 3 Dec 2026). Gliding trails the hand by one
+     * reading, less than the smoothing did, lands exactly on the last reading when the hinge stops, and never jumps.
+     */
+    private var glideFrom = HingeTracker.FLAT_ENTER_DEG
+    private var glideTo = HingeTracker.FLAT_ENTER_DEG
+    private var glideFromAt = 0L
+    private var glideToAt = 0L
+    private var glideReadAt = 0L
+    /** The frame being worked out, for the angle the glide has reached. */
+    private var frameAt = 0L
+
+    private fun glideAngle(now: Long): Float =
+        if (glideToAt <= glideFromAt) glideTo else glideFrom + (glideTo - glideFrom) * ((now - glideFromAt).toFloat() / (glideToAt - glideFromAt)).coerceIn(0f, 1f)
+
+    private fun glideTo(value: Float, now: Long) {
+        // Readings come 40 ms apart while the hinge moves and not at all while it rests: the first after a rest is given one usual gap.
+        val gap = if (glideReadAt == 0L) GLIDE_USUAL_MS else (now - glideReadAt).coerceIn(GLIDE_MIN_MS, GLIDE_MAX_MS)
+        glideFrom = if (glideReadAt == 0L) value else glideAngle(now)
+        glideFromAt = now; glideTo = value; glideToAt = now + gap; glideReadAt = now
+    }
+    /** Opening by hinge: how much of the fold still shows (its progress) and when that was worked out, so it never clears faster than [OPEN_CLEAR_MS] allows. */
+    private var openShown = 0f
+    private var openShownAt = -1L
     /** Mutes folds after a closed reading that never switched the display, so a misreading sensor can't keep dimming Home. */
     private val falseFolds = FalseFoldGuard()
 
@@ -575,6 +626,10 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         falseFolds.realFold()
         wake.trySend(Unit)
         litAt = -1L; flatAt = -1L; closeStartAt = -1L; closedAt = -1L; reopenedAt = -1L; coverLitAt = -1L; coverOpeningAt = -1L
+        // Home has just reached the open screen: a fold is a drop from here, not from where the hinge stood before the last fold. Opened
+        // again within a second of shutting, the old high mark was still in place, and the half-open hinge read as a fold under way.
+        if (expanded) peak = tracker.raw ?: 0f
+        zeroDeg = HingeTracker.FLAT_ENTER_DEG; openShownAt = -1L
         coverFirstLight.reset()
         if (coverFirst && !expanded) {
             coverFirstAt = now; coverFirstCloseStart = if (closeStarted >= 0) closeStarted else now
@@ -585,7 +640,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     fun onPanelLit(now: Long) {
         traceEvent("panel lit")
         waitingForPanel = false
-        if (expanded) { litAt = now; litAngle = tracker.visual ?: HingeTracker.FLAT_ENTER_DEG; if (tracker.flat) flatAt = now }
+        if (expanded) { litAt = now; litAngle = tracker.visual ?: HingeTracker.FLAT_ENTER_DEG; if (tracker.flat) flatAt = now; openShownAt = -1L; if (opensByHinge) followMs = FOLLOW_MS }
         // Seeded from the cover's preview: join the usual focus fade at the point that already looks like the preview did, and play out the rest.
         // Cover first: the cover's light follows the fold itself, so the timed focus fade is not started.
         else if (coverFirstAt >= 0) coverLitAt = -1L
@@ -600,10 +655,13 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     fun absorbStall(lostMs: Long) {
         if (lostMs <= 0L) return
         if (litAt >= 0) litAt += lostMs
+        if (openShownAt >= 0) openShownAt += lostMs
         if (coverLitAt >= 0) coverLitAt += lostMs
         if (coverOpeningAt >= 0) coverOpeningAt += lostMs
         if (coverTargetAt > 0L) coverTargetAt += lostMs
         if (morphFrom >= 0) morphFrom += lostMs
+        // The glide between hinge readings too, so a hitch holds a fold that follows the hand where it was instead of jumping it ahead.
+        glideFromAt += lostMs; glideToAt += lostMs
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -618,6 +676,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         val wasClosed = tracker.closed
         if (tracker.feed(value, timestampNs)) prefs.edit().putString(hingeCapabilityKey(source), tracker.capability.name).apply()
         angleAt = now
+        if (previous != value) glideTo(value, now)
         if (!expanded) {
             val before = coverAngle
             coverAngle = if (before == null || timestampNs <= coverAngleNs) value
@@ -639,12 +698,16 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
                     learnOpen((now - litAt).toFloat())
                 }
                 // Started folding from flat: keep One UI from sleeping, and start the fold-away.
-                wasFlat && !tracker.flat && !falseFolds.muted(now) -> startClosing(now, value)
+                wasFlat && !tracker.flat && !falseFolds.muted(now) -> {
+                    startClosing(now, value)
+                    // The curve begins here, at nothing, and not a tenth of the way in.
+                    if (continuous) zeroDeg = glideAngle(now).coerceIn(HingeTracker.FLAT_EXIT_DEG - 5f, HingeTracker.FLAT_ENTER_DEG)
+                }
                 // Nearly closed: learn how long the fold takes, and make sure the bridge is up.
                 tracker.closed && closeStartAt >= 0 && closedAt < 0 -> {
                     closedAt = now
                     learnClose((now - closeStartAt).toFloat())
-                    if (stayAwake) FoldBridgeActivity.start(appContext)
+                    if (stayAwake) FoldLog.timed("stay-awake bridge") { FoldBridgeActivity.start(appContext) }
                 }
                 // Folding that didn't start from flat (e.g. from half-open): only a real drop counts,
                 // so sensor jitter or adjusting a propped phone never starts the bridge.
@@ -656,12 +719,17 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
                 closeStartAt >= 0 && value - trough >= REOPEN_DEG -> {
                     // It read closed yet the display never switched to the cover: the sensor was wrong, not the hand.
                     if (closedAt >= 0 || wasClosed) falseFolds.falseAlarm(now)
-                    followMs = FOLLOW_MS
+                    // A continuous hinge goes on following the angle back up; a stepped one settles to nothing, so it lets go gently.
+                    followMs = if (continuous) FOLLOW_MS else RELEASE_FOLLOW_MS
                     closeStartAt = -1L; closedAt = -1L; reopenedAt = now; peak = value; opening = true
                     FoldBridgeActivity.cancel()
                 }
             }
             if (closeStartAt >= 0) trough = minOf(trough, value) else peak = maxOf(peak, value)
+            if (stayAwake && closeStartAt >= 0 && !bridgeAsked && value <= BRIDGE_START_DEG) {
+                bridgeAsked = true
+                FoldLog.timed("stay-awake bridge") { FoldBridgeActivity.start(appContext) }
+            }
         } else {
             when {
                 // Cover first, and the hand went back before the phone closed: Home returns to the open screen.
@@ -678,9 +746,17 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
 
     private fun startClosing(now: Long, value: Float) {
         followMs = FOLLOW_MS
+        // A timed opening fade is checked before the fold below, so a fold begun while it plays was ignored until it ended and then appeared
+        // part way in. The fold takes over at once instead; its curve starts from nothing. (By hinge, opening already follows the angle.)
+        if (!opensByHinge) { litAt = -1L; flatAt = -1L }
         closeStartAt = now; closedAt = -1L; reopenedAt = -1L; trough = value; opening = false
         onClosingStarted?.invoke()
-        if (stayAwake) FoldBridgeActivity.start(appContext)
+        // The stay-awake helper is an activity in this app: starting it costs the main thread 40 to 60 ms over the next few frames, and at
+        // the very start of a fold that left about ten frames drawn in the first quarter second where thirty were due (frame statistics
+        // from a Fold8, 3 Dec 2026). With a real hinge angle it is started further into the fold, where the open screen can hardly be
+        // seen ([BRIDGE_START_DEG]); it is only needed by the time the phone shuts, and the shut reading starts it anyway if this did not.
+        bridgeAsked = !continuous
+        if (stayAwake && !continuous) FoldLog.timed("stay-awake bridge") { FoldBridgeActivity.start(appContext) }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -689,11 +765,36 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     var followMs = FOLLOW_MS; private set
 
     /** The effect strength for the hinge as it is now: nothing at flat, growing as the phone closes, a little short of full at closed. */
-    private fun foldStrengthAtAngle(): Float = easeInOutSine(((HingeTracker.FLAT_ENTER_DEG - (tracker.visual ?: HingeTracker.FLAT_ENTER_DEG)) /
-        (HingeTracker.FLAT_ENTER_DEG - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(0f, 1f)) * HOLD_M_BEFORE_CLOSED
+    private fun foldStrengthAtAngle(): Float = easeInOutSine(foldProgressAtAngle()) * HOLD_M_BEFORE_CLOSED
 
-    fun targetM(now: Long): Float = when {
-        waitingForPanel -> if (expanded) unfoldStart else coverStartM
+    /** How far the fold has gone for the hinge as it is now: 0 at [zeroDeg], 1 where shut is read. */
+    private fun foldProgressAtAngle(): Float = foldProgressAt(if (continuous) glideAngle(frameAt) else tracker.visual ?: zeroDeg)
+    private fun foldProgressAt(degrees: Float): Float = ((zeroDeg - degrees) / (zeroDeg - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(0f, 1f)
+
+    /**
+     * With a real hinge angle, opening is the fold played backward, as the Duo's is: at each angle the open screen shows what the
+     * fold showed there, so it follows the hand and not a clock. Steps cannot say where the hinge is, and Reduce Motion keeps its
+     * short fade, so both stay timed.
+     */
+    private val opensByHinge get() = continuous && !reduceMotion
+
+    fun targetM(now: Long): Float { frameAt = now; return targetAt(now) }
+
+    private fun targetAt(now: Long): Float = when {
+        waitingForPanel -> if (expanded) (if (opensByHinge) foldStrengthAtAngle() else unfoldStart) else coverStartM
+
+        // Unfold with a real hinge angle: the fold played backward, from the angle where the panel lights to flat.
+        expanded && litAt >= 0 && opensByHinge -> {
+            // It follows the hand, but never clears faster than the whole fold in OPEN_CLEAR_MS: a quick hand is flat before the screen has
+            // drawn a few frames, and the fold would be gone without being seen. A hand that stops part way (flex mode), or never reaches
+            // flat, lets it clear at that same pace, so Home is never left blurred.
+            val stalled = now - maxOf(movedAt, litAt) > STALL_MS || now - litAt > REOPEN_FOLLOW_MS
+            // Flat is read from the hinge itself, so the last few degrees of the glide do not hold the picture back.
+            val hinge = if (tracker.flat) 0f else foldProgressAtAngle()
+            val floor = if (openShownAt < 0) hinge else openShown - (now - openShownAt).coerceAtLeast(0L) / OPEN_CLEAR_MS
+            openShown = (if (stalled) floor else maxOf(hinge, floor)).coerceAtLeast(0f); openShownAt = now
+            if (openShown <= 0f) { litAt = -1L; flatAt = -1L; openShownAt = -1L; 0f } else easeInOutSine(openShown) * HOLD_M_BEFORE_CLOSED
+        }
 
         // Unfold, like iPhone Duo: the rotating (left) half fades from dark and blurred to clear. Recording the
         // Fold8 showed the panel lights only as the hinge is nearly flat, so a hinge-bound fade was over before it
@@ -719,10 +820,10 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
                 stalled -> {
                     // Still reading closed with the inner screen up: the sensor was wrong. Half-open (flex mode) is not a strike.
                     if (tracker.closed) { falseFolds.falseAlarm(now); FoldBridgeActivity.cancel() }
-                    closeStartAt = -1L; peak = tracker.raw ?: 0f; if (continuous) followMs = RELEASE_FOLLOW_MS; 0f // deliberately half-open (flex mode): clear, gently on a continuous angle
+                    closeStartAt = -1L; peak = tracker.raw ?: 0f; followMs = RELEASE_FOLLOW_MS; 0f // deliberately half-open (flex mode): clear, gently, on a stepped hinge as on a continuous one
                 }
                 // Never stuck dimmed. Closed for this long and still on the inner screen means the closed reading was false.
-                closedAt >= 0 && now - closedAt > CLOSED_STALL_MS -> { falseFolds.falseAlarm(now); FoldBridgeActivity.cancel(); closeStartAt = -1L; closedAt = -1L; 0f }
+                closedAt >= 0 && now - closedAt > CLOSED_STALL_MS -> { falseFolds.falseAlarm(now); FoldBridgeActivity.cancel(); closeStartAt = -1L; closedAt = -1L; followMs = RELEASE_FOLLOW_MS; 0f }
                 closedAt >= 0 -> 1f
                 continuous -> foldStrengthAtAngle()
                 else -> easeInOutSine((since / predictedCloseMs).coerceIn(0f, 1f)) * HOLD_M_BEFORE_CLOSED
@@ -800,7 +901,8 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
         // Home is on the cover now: the preview has handed over, and its light starts from nothing at the next fold.
         if (!expanded) { preview.reset(); return null }
         val target = if (!closing) null else when {
-            continuous -> tracker.visual ?: HingeTracker.FLAT_ENTER_DEG
+            // The glide, not the last reading: readings come 25 a second, and the light stepped with each of them.
+            continuous -> glideAngle(now)
             closedAt >= 0 -> 0f
             else -> estimatedClosingAngle((now - closeStartAt) / predictedCloseMs)
         }.let { angle -> previewLightAt(foldFraction(angle)) * previewLetDown(angle) }
@@ -848,7 +950,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     private fun coverFirstM(now: Long): Float {
         val shut = tracker.closed
         if (!shut && now - coverFirstAt > COVER_FIRST_STALL_MS) { abandonCoverFirst("the phone stayed part open"); return 0f }
-        val angle = coverFirstAngle(shut, continuous, tracker.visual, (now - coverFirstCloseStart).toFloat(), predictedCloseMs)
+        val angle = coverFirstAngle(shut, continuous, if (continuous) glideAngle(now) else tracker.visual, (now - coverFirstCloseStart).toFloat(), predictedCloseMs)
         val light = coverFirstLight.step(now, previewLightAt(foldFraction(angle))) ?: 0f
         if (coverFirstDone(shut, light)) { coverFirstAt = -1L; coverFirstLight.reset(); FoldBridgeActivity.handOff(); return 0f }
         val style = coverFirstStyle ?: return 1f - light
@@ -1100,6 +1202,16 @@ private const val TRACE_TAG = "FolioFoldTrace"
 private const val RELEASE_FOLLOW_MS = 150f
 /** After reopening, how long the effect may keep following the hinge before it lets go on its own. */
 private const val REOPEN_FOLLOW_MS = 4_000L
+/** With a real hinge angle, the angle at which a fold starts the stay-awake helper. */
+private const val BRIDGE_START_DEG = 70f
+/** The hinge angle at which Duo Clip's open screen has reached its end picture on a real angle (see DuetClip.DONE_AT_ANGLE). */
+internal const val CLIP_DONE_DEG = 20f
+/** The glide between hinge readings: the usual gap on a Fold8, and the least and most one gap is taken to be. */
+private const val GLIDE_USUAL_MS = 40L
+private const val GLIDE_MIN_MS = 8L
+private const val GLIDE_MAX_MS = 80L
+/** Opening by hinge: the least time the whole fold may take to clear. The Duo's own opening clears its half of that in about 0.8 s. */
+private const val OPEN_CLEAR_MS = 1_600f
 private const val MIN_FOLD_DROP_DEG = 20f
 private const val CLOSED_STALL_MS = 1_800L
 private const val LIT_TIMEOUT_MS = 1_200L
