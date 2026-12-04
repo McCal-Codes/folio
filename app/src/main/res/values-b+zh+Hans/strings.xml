@@ -1006,6 +1006,7 @@
     <string name="fixes_and_improvements">修复与改进</string>
     <string name="version_history">版本历史</string>
     <string name="clear_search">清除搜索</string>
+    <string name="search_work_apps">搜索工作 App</string>
     <string name="choose_1_s">选择%1$s</string>
     <string name="choose_a_focus">选择专注模式</string>
     <string name="latitude">纬度</string>

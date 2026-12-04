@@ -34,11 +34,71 @@ class LibraryLayoutTest {
     }
 
     @Test fun `a touch maps to a section along the whole strip`() {
-        assertEquals(0, indexSectionAt(0f, 270f, 27))
-        assertEquals(26, indexSectionAt(270f, 270f, 27))
-        assertEquals(26, indexSectionAt(999f, 270f, 27))
-        assertEquals(0, indexSectionAt(-5f, 270f, 27))
-        assertEquals(13, indexSectionAt(135f, 270f, 27))
+        val all = indexMarks(az, 27)
+        assertEquals(0, indexSectionAt(0f, 270f, 27, all))
+        assertEquals(26, indexSectionAt(270f, 270f, 27, all))
+        assertEquals(26, indexSectionAt(999f, 270f, 27, all))
+        assertEquals(0, indexSectionAt(-5f, 270f, 27, all))
+        assertEquals(13, indexSectionAt(135f, 270f, 27, all))
+        assertEquals(0, indexSectionAt(10f, 0f, 27, all))
+    }
+
+    /** What a touch in the middle of each drawn mark answers, on a strip with 10 per mark. */
+    private fun middles(marks: List<IndexMark>, count: Int = az.size) =
+        marks.indices.map { indexSectionAt(it * 10f + 5f, marks.size * 10f, count, marks) }
+
+    @Test fun `on a compressed rail the dot between L and N is M`() {
+        val marks = indexMarks(az, 25)
+        assertEquals("A.C.E.H.J.L.N.P.R.U.W.Y.#", shown(marks))
+        val l = shown(marks).indexOf('L')
+        val height = marks.size * 10f
+        fun letter(y: Float) = az[indexSectionAt(y, height, az.size, marks)]
+        assertEquals("L", letter(l * 10f + 9.9f))
+        assertEquals("M", letter((l + 1) * 10f + .1f))
+        assertEquals("M", letter((l + 1) * 10f + 9.9f))
+        assertEquals("N", letter((l + 2) * 10f + .1f))
+    }
+
+    @Test fun `every shown letter answers where it is drawn, however compressed`() {
+        for (slots in 3 until az.size) {
+            val marks = indexMarks(az, slots)
+            middles(marks).forEachIndexed { i, section ->
+                val mark = marks[i]
+                if (mark is IndexMark.Letter) assertEquals("$slots slots, ${shown(marks)}", mark.section, section)
+            }
+        }
+    }
+
+    @Test fun `scrubbing down any rail reaches every section in order`() {
+        for (slots in 1..az.size) {
+            val marks = indexMarks(az, slots)
+            val height = marks.size * 40f
+            val path = (0..(height * 4).toInt()).map { indexSectionAt(it / 4f, height, az.size, marks) }
+            assertEquals("$slots slots, ${shown(marks)}", az.indices.toList(), path.distinct())
+            assertEquals("$slots slots goes down only", path.sorted(), path)
+        }
+    }
+
+    @Test fun `a section is marked at its letter, or at the dot that stands for it`() {
+        val marks = indexMarks(az, 25)
+        val l = shown(marks).indexOf('L')
+        assertEquals(l, indexMarkFor(marks, az.indexOf("L")))
+        assertEquals(l + 1, indexMarkFor(marks, az.indexOf("M")))
+        assertEquals(l + 2, indexMarkFor(marks, az.indexOf("N")))
+        assertEquals(0, indexMarkFor(marks, 0))
+        assertEquals(marks.lastIndex, indexMarkFor(marks, az.lastIndex))
+        assertEquals("one letter marks whatever is current", 0, indexMarkFor(indexMarks(az, 1), 20))
+        assertEquals(-1, indexMarkFor(emptyList(), 3))
+    }
+
+    @Test fun `the current section is the one at the top, or the one picked once the list is at its end`() {
+        val starts = listOf(1, 5, 9, 12, 14)
+        assertEquals(0, currentIndexSection(starts, 0, -1, canScrollForward = true))
+        assertEquals(2, currentIndexSection(starts, 10, -1, canScrollForward = true))
+        assertEquals("the last section cannot reach the top", 4, currentIndexSection(starts, 10, 4, canScrollForward = false))
+        assertEquals("scrolled back up, the top speaks again", 2, currentIndexSection(starts, 10, 4, canScrollForward = true))
+        assertEquals("never behind the top", 3, currentIndexSection(starts, 12, 1, canScrollForward = false))
+        assertEquals("a pick from a longer index", 2, currentIndexSection(starts, 10, 9, canScrollForward = false))
     }
 
     @Test fun `the list ends where the keyboard starts`() {

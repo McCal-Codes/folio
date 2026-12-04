@@ -1,0 +1,7 @@
+### Added
+
+- **A search with no apps offers a way on:** the App Library offers Clear search, and Search Work apps with the same words when your Work profile is on. The keyboard stays up. <!-- beta 8 -->
+
+### Fixed
+
+- **The A to Z index shows where you are:** the current letter is marked, and a large letter appears beside your thumb while you drag. With large text, a dot reaches the letters it stands for. <!-- beta 8 -->

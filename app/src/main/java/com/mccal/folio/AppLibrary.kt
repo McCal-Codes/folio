@@ -46,6 +46,13 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.shape.CircleShape
+import kotlin.math.roundToInt
 
 /** Incremented to focus the All apps search field (e.g. after a middle swipe-down on Home). */
 internal val librarySearchFocusRequests = mutableIntStateOf(0)
@@ -78,6 +85,8 @@ internal fun AppLibrary(
     val context = androidx.compose.ui.platform.LocalContext.current
     val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // After a button under the search field, typing carries on where it was.
+    val keepTyping: () -> Unit = { runCatching { searchFocus.requestFocus() }; keyboard?.show() }
     val focusRequest = librarySearchFocusRequests.intValue
     LaunchedEffect(focusRequest) {
         if (focusRequest > 0 && !editing) {
@@ -254,7 +263,7 @@ internal fun AppLibrary(
             }
             Row(Modifier.fillMaxWidth().padding(vertical = FolioSpace.MEDIUM.dp), verticalAlignment = Alignment.CenterVertically) {
                 IosSearchField(query, onQuery, if (editing) stringResource(R.string.search_apps) else stringResource(R.string.app_library), Modifier.weight(1f),
-                    fieldModifier = (if (editing) Modifier else Modifier.focusRequester(searchFocus).onFocusChanged { searchFocused = it.isFocused })
+                    fieldModifier = Modifier.focusRequester(searchFocus).then(if (editing) Modifier else Modifier.onFocusChanged { searchFocused = it.isFocused })
                         .testTag(if (editing) "pin-search" else "library-search"),
                     ink = ink, onSearch = {
                         if (!editing && query.isNotBlank()) openEnterSearch(context, state, query)
@@ -298,8 +307,19 @@ internal fun AppLibrary(
                     }
                 }
             }
+            // A search that found nothing here can be tried among the Work apps, when that profile is on.
+            val offerWork = workSwitch && !showWork && state.profiles.firstOrNull { it.isWork }?.available == true
             val empty: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-                item { Text(if (state.loading) stringResource(R.string.loading_apps) else stringResource(R.string.no_apps_found), Modifier.padding(vertical = FolioSpace.XL.dp)) }
+                item {
+                    if (state.loading || query.isBlank())
+                        Text(if (state.loading) stringResource(R.string.loading_apps) else stringResource(R.string.no_apps_found), Modifier.padding(vertical = FolioSpace.XL.dp))
+                    else Column(Modifier.fillMaxWidth().padding(vertical = FolioSpace.XL.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
+                        Text(stringResource(R.string.no_apps_found))
+                        if (offerWork) FolioButton(stringResource(R.string.search_work_apps), { showWork = true; keepTyping() }, tag = "library-search-work")
+                        FolioButton(stringResource(R.string.clear_search), { onQuery(""); keepTyping() }, tag = "library-search-clear")
+                    }
+                }
             }
             Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
                 libraryWidth = with(density) { it.size.width.toDp() }; libraryLeft = it.boundsInWindow().left
@@ -455,8 +475,9 @@ private fun IndexedList(state: androidx.compose.foundation.lazy.LazyListState, s
 
 /**
  * The letter index: tap or drag to jump to a section, a step haptic per letter. Every letter when they fit, otherwise a reduced
- * set from first to last with dots between ([indexMarks]); larger text fits fewer. A screen reader hears one control that says
- * the current letter and moves by letter.
+ * set from first to last with dots between ([indexMarks]); larger text fits fewer. The current section is always marked, on a dot
+ * by its own letter, and while a finger scrubs the strip its letter also shows large beside it, clear of the thumb. A screen reader
+ * hears one control that says the current letter and moves by letter.
  */
 @Composable
 private fun LetterIndex(sections: List<String>, starts: List<Int>, state: androidx.compose.foundation.lazy.LazyListState, ink: Color) {
@@ -464,15 +485,20 @@ private fun LetterIndex(sections: List<String>, starts: List<Int>, state: androi
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val current by remember(starts) { derivedStateOf { starts.indexOfLast { it <= state.firstVisibleItemIndex }.coerceAtLeast(0) } }
+    var picked by remember(sections) { mutableIntStateOf(-1) }
+    val current by remember(state, starts, sections) { derivedStateOf { currentIndexSection(starts, state.firstVisibleItemIndex, picked, state.canScrollForward) } }
     var touched by remember { mutableIntStateOf(-1) }
+    // Where the scrubbing finger is down the strip, in pixels; below zero while nothing drags.
+    var scrubY by remember { mutableFloatStateOf(-1f) }
     val jump = { section: Int ->
         val target = section.coerceIn(0, sections.lastIndex)
-        if (target != touched) { touched = target; haptic.perform(FolioHaptic.Step); scope.launch { state.scrollToItem(starts[target]) } }
+        if (target != touched) { touched = target; picked = target; haptic.perform(FolioHaptic.Step); scope.launch { state.scrollToItem(starts[target]) } }
     }
     val label = stringResource(R.string.letter_index)
     val previous = stringResource(R.string.previous_letter)
     val next = stringResource(R.string.next_letter)
+    // The marker and the large letter are the panel's ink with the panel's color on it, so they stand out in light and dark.
+    val onInk = LocalDuoPalette.current.glass
     BoxWithConstraints(Modifier.width(FolioTouch.MIN.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
         // One mark per line of the index's own text at the phone's text size, so 200% text gets fewer, still readable, letters.
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
@@ -486,29 +512,60 @@ private fun LetterIndex(sections: List<String>, starts: List<Int>, state: androi
             lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None))
         val slot = with(density) { (indexSize * 1.35f).sp.toDp() }
         val marks = indexMarks(sections, (maxHeight / slot).toInt())
+        val marked = indexMarkFor(marks, current)
+        // The gestures outlive a change of height (the keyboard coming up), so they read the marks as drawn now.
+        val drawn by rememberUpdatedState(marks)
+        var stripTop by remember { mutableFloatStateOf(0f) }
         Column(Modifier.fillMaxWidth()
-            .pointerInput(sections, starts) { detectTapGestures { jump(indexSectionAt(it.y, size.height.toFloat(), sections.size)); touched = -1 } }
-            .pointerInput(sections, starts) {
-                detectVerticalDragGestures(onDragEnd = { touched = -1 }, onDragCancel = { touched = -1 }) { change, _ ->
-                    change.consume(); jump(indexSectionAt(change.position.y, size.height.toFloat(), sections.size))
-                }
+            .onGloballyPositioned { stripTop = it.positionInParent().y }
+            .pointerInput(state, sections, starts) { detectTapGestures { jump(indexSectionAt(it.y, size.height.toFloat(), sections.size, drawn)); touched = -1 } }
+            .pointerInput(state, sections, starts) {
+                val release = { touched = -1; scrubY = -1f }
+                // A gesture cut short by the list changing under it says neither end nor cancel.
+                try {
+                    detectVerticalDragGestures(onDragEnd = release, onDragCancel = release) { change, _ ->
+                        change.consume(); scrubY = change.position.y.coerceIn(0f, size.height.toFloat())
+                        jump(indexSectionAt(change.position.y, size.height.toFloat(), sections.size, drawn))
+                    }
+                } finally { release() }
             }
             .clearAndSetSemantics {
+                // Set here: a testTag modifier after this block is cleared with the rest.
+                testTag = "library-letter-index"
                 contentDescription = label
                 stateDescription = sections[current]
                 customActions = listOf(
                     androidx.compose.ui.semantics.CustomAccessibilityAction(previous) { touched = -1; jump(current - 1); true },
                     androidx.compose.ui.semantics.CustomAccessibilityAction(next) { touched = -1; jump(current + 1); true })
-            }.testTag("library-letter-index"), horizontalAlignment = Alignment.CenterHorizontally) {
-            marks.forEach { mark ->
+            }, horizontalAlignment = Alignment.CenterHorizontally) {
+            marks.forEachIndexed { i, mark ->
                 Box(Modifier.height(slot), contentAlignment = Alignment.Center) {
-                    Text(if (mark is IndexMark.Letter) mark.text else "•", color = ink.copy(alpha = if (mark is IndexMark.Letter) .9f else .5f),
+                    if (i == marked) Box(Modifier.height(slot).widthIn(min = slot).background(ink, CircleShape), contentAlignment = Alignment.Center) {
+                        Text(sections[current], color = onInk, style = indexStyle, maxLines = 1)
+                    } else Text(if (mark is IndexMark.Letter) mark.text else "•", color = ink.copy(alpha = if (mark is IndexMark.Letter) .9f else .5f),
                         style = indexStyle, maxLines = 1)
                 }
             }
         }
+        // It comes and goes with the drag, with no animation: nothing to flash, and nothing for Reduce Motion to change.
+        if (scrubY >= 0f) {
+            val bubble = with(density) { maxOf(LIBRARY_BUBBLE_DP.dp, (FolioType.TITLE * 1.5f).sp.toDp()) }
+            val room = with(density) { (maxHeight - bubble).toPx().coerceAtLeast(0f) }
+            val top = with(density) { (stripTop + scrubY - bubble.toPx()).coerceIn(0f, room) }
+            // Toward the list, past the strip and a gap, and above the finger where there is room.
+            Box(Modifier.align(Alignment.TopStart).wrapContentSize(Alignment.TopStart, unbounded = true)
+                .offset { IntOffset(-(bubble + LIBRARY_BUBBLE_GAP_DP.dp).roundToPx(), top.roundToInt()) }
+                .size(bubble).background(ink, CircleShape).clearAndSetSemantics { testTag = "library-letter-bubble"; text = AnnotatedString(sections[touched.coerceIn(0, sections.lastIndex)]) },
+                contentAlignment = Alignment.Center) {
+                Text(sections[touched.coerceIn(0, sections.lastIndex)], color = onInk, fontSize = FolioType.TITLE.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
     }
 }
+
+/** The large letter beside the index while a finger scrubs it, and how far it keeps from the strip. */
+private const val LIBRARY_BUBBLE_DP = 56
+private const val LIBRARY_BUBBLE_GAP_DP = 24
 
 /**
  * The revamped tiles ([FeatureGate.LIBRARY_REVAMP]), in order: Suggestions, Recently Added, then the categories as [LibraryOrganizer.tiles]
