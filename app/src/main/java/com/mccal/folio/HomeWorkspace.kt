@@ -400,6 +400,13 @@ internal fun CircleControl(icon: ImageVector, label: String, tag: String, visual
     }
 }
 
+/**
+ * Whether an app or folder is drawn on the page whose cells are [pageRange], given where the live preview puts it ([previewIndex]:
+ * the layout Apply or the drop will commit, null when it leaves Home). An item the edit pushes onto another page is not drawn here,
+ * so the preview shows it gone, as Apply will; its saved cell only anchors its slide back if the edit is cancelled.
+ */
+internal fun drawnOnPage(previewIndex: Int?, pageRange: IntRange): Boolean = previewIndex != null && previewIndex in pageRange
+
 @Composable
 internal fun SharedHomeGrid(
     page: Int,
@@ -548,7 +555,7 @@ internal fun SharedHomeGrid(
                         else androidx.compose.animation.core.snap(),
                     label = "home insertion $id", // english-only
                 )
-                val visible = previewIndex != null && previewIndex in pageRange && renderIndex != hiddenIndex
+                val visible = drawnOnPage(previewIndex, pageRange) && renderIndex != hiddenIndex
                 val opacity by animateFloatAsState(
                     if (dimDragged && id == draggedId) .28f else 1f,
                     label = "home insertion visibility $id", // english-only
@@ -579,7 +586,8 @@ internal fun SharedHomeGrid(
                 val placed by animateIntOffsetAsState(place,
                     animationSpec = if (slides) FolioMotion.spring<IntOffset>(FolioMotion.Snap) else androidx.compose.animation.core.snap(),
                     label = "folderSlide ${folder.id}")
-                FolderTile(folder, appsById, iconSize, labels, drag, page,
+                // As for apps: a folder the edit sends to another page (a resize or a drop pushing it along) is not drawn on this one.
+                if (drawnOnPage(previewIndex, pageRange)) FolderTile(folder, appsById, iconSize, labels, drag, page,
                     Modifier.offset { placed }.width(cellWidth).height(rowHeight.dp)
                         .moveActions(folder.id, page, onMove).testTag("home-folder-${folder.id}"),
                     onLaunchApp = { onLaunch(it, null) },

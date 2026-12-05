@@ -1,6 +1,7 @@
 package com.mccal.folio
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -109,6 +110,33 @@ class WidgetResizePreviewTest {
             val committed = committedWidgetFrame(g, resizeWidgetMakingRoom(layout, 0, 2, rows - 1, g.appRows), 0, g.appRows, !g.splitColumns)!!
             assertEquals(window.name, cells.spanHeight(1, rows - 1) - 18f, committed.height, .01f)
         }
+    }
+
+    // ---- Items pushed off the page: the preview shows them gone, as Apply does ----
+
+    @Test fun `a folder a resize pushes onto the next page is not drawn on this one in the preview`() {
+        // The Fold cover (4 app rows, so rows 0 to 5; 4 Dec, candidate 1d02b041): the date widget 2 x 2 in columns 2 and 3, apps down the
+        // left, a folder under the widget on the last row. At 2 x 6 the widget covers the folder's cell and the page has no free cell after
+        // it, so Apply moves the folder to the next page. The preview drew it inside the widget's new area until Apply.
+        val folder = "folder:" + java.util.UUID(0, 1)
+        val slots = MutableList<String?>(6 * GRID_COLUMNS) { null }
+        for (row in 2..5) for (column in 0..1) slots[row * GRID_COLUMNS + column] = "app$row$column"
+        slots[5 * GRID_COLUMNS + 2] = folder
+        val state = foldState(HomeLayout(slots, listOf(null, null, null, null), listOf(WidgetPlacement(1, DATE_WIDGET, 0, 2, 0, 2, 2))))
+        assertEquals(homeCellIndex(0, 5 * GRID_COLUMNS + 2), state.layout.slots.indexOf(folder))
+        val preview = resizeWidgetMakingRoom(state.layout, 1, 2, 6, state.resizePreviewRows(LayoutScreen.COVER))
+        assertEquals("Apply commits the layout the preview draws", preview,
+            resizeWidgetMakingRoom(state.layout, 1, 2, 6, state.resizeCommitRows(LayoutScreen.COVER)))
+        assertEquals(6, preview.placement(1)!!.spanY)
+        val page0 = homeCellIndex(0, 0) until homeCellIndex(1, 0)
+        val page1 = homeCellIndex(1, 0) until homeCellIndex(2, 0)
+        val at = preview.slots.indexOf(folder)
+        assertTrue("the folder goes to the next page, at $at", at in page1)
+        // Home draws an app or folder only on the page the preview puts it on, not at its saved cell under the widget.
+        assertFalse("not drawn on the page it leaves", drawnOnPage(at, page0))
+        assertTrue("drawn on the page it goes to", drawnOnPage(at, page1))
+        // The apps on the left keep their cells, as Apply leaves them.
+        for (row in 2..5) for (column in 0..1) assertEquals("app$row$column", preview.slotAt(row * GRID_COLUMNS + column))
     }
 
     // ---- Reasons ----
