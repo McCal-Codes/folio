@@ -241,11 +241,11 @@ internal enum class FeatureGate(
 
     /**
      * The App Library revamp (McCal, 29 Nov 2026): categories you can change (Change Category in the app menu), a Recently Added
-     * tile, small categories folded into Other, and holding a tile's icon for the app menu. Supporters and Folio Dev try it in the
-     * 0.7.0 betas and everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut the App Library is drawn exactly as
-     * before and any saved arrangement ([LibraryOrganization]) is ignored, though kept.
+     * tile, small categories folded into Other, and holding a tile's icon for the app menu. Supporters and Folio Dev tried it in the
+     * 0.7.0 betas; it opened to everyone on the beta early, in 0.7.0-beta.8 ([OPEN_IN_0_7_0_BETA_8]). While shut the App Library
+     * is drawn exactly as before and any saved arrangement ([LibraryOrganization]) is ignored, though kept.
      */
-    LIBRARY_REVAMP("libraryRevamp", closedSince = "2026-11-29", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+    LIBRARY_REVAMP("libraryRevamp", closedSince = "2026-11-29", opensIn = "0.7.0", { OPEN_IN_0_7_0_BETA_8 }),
 
     /**
      * The Widgets page as a sheet over a dimmed Home (the Lab's widget-picker-resize option A, McCal, 30 Nov 2026): a grab handle, a half and a
@@ -307,11 +307,11 @@ internal enum class FeatureGate(
 
     /**
      * StandBy 2: posture-aware layouts (book, tabletop, tent, landscape, portrait) and the StandBy 2 tweak options
-     * (clock look, player card, Up Next, timers, notification colors, night mode). Supporters and Folio Dev try it in
-     * the betas and everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut the tweak is hidden from
-     * the Tweak Library and [resolveStandByConfig] returns 0.6.9's exact defaults.
+     * (clock look, player card, Up Next, timers, notification colors, night mode). Supporters and Folio Dev tried it in
+     * the betas; it opened to everyone on the beta early, in 0.7.0-beta.8 ([OPEN_IN_0_7_0_BETA_8]). While shut the tweak is
+     * hidden from the Tweak Library and [resolveStandByConfig] returns 0.6.9's exact defaults.
      */
-    STANDBY_2("standby2", closedSince = "2026-11-02", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+    STANDBY_2("standby2", closedSince = "2026-11-02", opensIn = "0.7.0", { OPEN_IN_0_7_0_BETA_8 }),
 
     /**
      * Dual-screen fold (DualScreenFold.kt): an experiment on the Duet page, off until switched on. Its first form lit the cover with a
@@ -351,6 +351,12 @@ internal enum class FeatureGate(
 
         /** The features built during 0.7.0 for supporters to try first, which open together in the 0.7.0 release. */
         private const val OPEN_IN_0_7_0 = false
+
+        /**
+         * The 0.7.0 features opened to everyone one beta early, in 0.7.0-beta.8 (McCal, 4 Dec 2026): StandBy 2, so its Market
+         * package can be installed without a supporter code, and the App Library revamp. The rest still wait on [OPEN_IN_0_7_0].
+         */
+        private const val OPEN_IN_0_7_0_BETA_8 = true
 
         /** The features previewed for supporters ahead of 0.7.2, which open together in the 0.7.2 release. */
         private const val OPEN_IN_0_7_2 = false
