@@ -258,8 +258,10 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
     val brush = remember(shader) { ShaderBrush(shader) }
     return this
         .onGloballyPositioned {
+            // Within the window, not on the screen: the picture the edge bends covers the window from its own corner, so in
+            // split screen or a floating window a screen position would look up the wrong part of it.
             val location = IntArray(2)
-            view.getLocationOnScreen(location)
+            view.getLocationInWindow(location)
             origin = it.positionInRoot() + Offset(location[0].toFloat(), location[1].toFloat())
         }
         .drawWithCache {

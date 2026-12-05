@@ -384,7 +384,8 @@ class MainActivity : ComponentActivity() {
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalWallpaperTone provides wallpaperTone,
                 LocalGlassLook provides GlassLook(state.widgetGlass, state.glassOutline),
-                LocalLiquidGlass provides (LiquidGlassPeek.value ?: state.liquidGlass),
+                // Android's wallpaper behind Home leaves Liquid Glass nothing of Folio's to bend, so Home's elements see it as off (LiquidGlass.behind).
+                LocalLiquidGlass provides (LiquidGlassPeek.value ?: state.liquidGlass).behind(state.systemWallpaper && this@MainActivity.showsWallpaper),
                 LocalSolidGlass provides solidGlass,
                 LocalFolderLook provides FolderLook(state.folderColumns, state.folderBackground),
                 LocalLabelSize provides state.labelSize,

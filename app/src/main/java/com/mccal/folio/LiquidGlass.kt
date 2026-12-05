@@ -119,6 +119,14 @@ data class LiquidGlass(
 internal fun liquidGlassShows(sdk: Int, switchOn: Boolean, solidGlass: Boolean, hasPicture: Boolean): Boolean =
     sdk >= 33 && switchOn && !solidGlass && hasPicture
 
+/**
+ * Liquid Glass as Home's elements see it. With Android's wallpaper behind Home there is nothing of Folio's on screen for the
+ * edge to bend: a picture of Folio's may still be saved from before, but it is not the one being shown, and bending it would
+ * put a different picture in every edge. So there it reads as off and every element keeps its usual glass. The saved settings
+ * are not changed, and it is back the moment a Folio background is.
+ */
+internal fun LiquidGlass.behind(systemWallpaper: Boolean): LiquidGlass = if (systemWallpaper && on) copy(on = false) else this
+
 /** Neutral gray, for a background Folio has no color for yet. */
 private val NO_COLOR = FolioColors.Value.Gray.toInt()
 

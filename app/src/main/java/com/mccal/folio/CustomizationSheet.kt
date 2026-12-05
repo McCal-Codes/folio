@@ -3527,7 +3527,9 @@ internal fun layoutSnapshotsShown(layoutHistory: Boolean, layoutDamaged: Boolean
     if (android.os.Build.VERSION.SDK_INT < 33) return
     val context = androidx.compose.ui.platform.LocalContext.current
     val revision = LauncherBackgroundCache.revision.intValue
-    val hasPicture = remember(revision, context, state.systemWallpaper) { launcherBackgroundEnabled(context) }
+    // The picture Home is showing, not merely one that is saved: with Android's wallpaper behind Home a saved Folio picture is not on screen.
+    val systemWallpaper = state.systemWallpaper && context.asActivity()?.showsWallpaper == true
+    val hasPicture = !systemWallpaper && remember(revision, context) { launcherBackgroundEnabled(context) }
     val solid = LocalSolidGlass.current
     val glass = state.liquidGlass
     val can = glass.on && hasPicture && !solid

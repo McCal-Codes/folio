@@ -71,6 +71,24 @@ class LiquidGlassTest {
         assertTrue("Reduce Transparency and the background are asked", "LocalSolidGlass.current" in on && "launcherBackgroundEnabled(context)" in on)
     }
 
+    @Test fun `with Android's wallpaper behind Home it reads as off, and the settings are kept`() {
+        val glass = LiquidGlass(on = true, look = LiquidLook.COLOR, strength = .7f)
+        assertFalse(glass.behind(systemWallpaper = true).on)
+        assertEquals("nothing else changes", glass.copy(on = false), glass.behind(systemWallpaper = true))
+        assertEquals(glass, glass.behind(systemWallpaper = false))
+        assertEquals(LiquidGlass(), LiquidGlass().behind(systemWallpaper = true))
+        // Home's elements and the Settings card both go by the wallpaper on screen, not by a picture that is merely saved.
+        assertTrue(".behind(state.systemWallpaper && this@MainActivity.showsWallpaper)" in source("MainActivity.kt"))
+        val card = source("CustomizationSheet.kt").substringAfter("private fun LiquidGlassCard(").substringBefore("\n}")
+        assertTrue("val hasPicture = !systemWallpaper &&" in card)
+    }
+
+    @Test fun `the edge is placed within the window, so split screen bends the right part of the picture`() {
+        val rim = source("LiquidGlassRim.kt").substringAfter("internal fun Modifier.liquidGlassRim(")
+        assertTrue("view.getLocationInWindow(location)" in rim)
+        assertFalse("getLocationOnScreen" in rim)
+    }
+
     @Test fun `a surface switched off under Use On keeps its usual glass`() {
         val glass = LiquidGlass(on = true, unused = setOf(LiquidSurface.WIDGETS))
         assertFalse(glass.uses(LiquidSurface.WIDGETS))
