@@ -18,6 +18,15 @@ internal fun libraryPanelPalette(palette: DuoPalette): DuoPalette {
     return if (ink == palette.ink) palette else palette.copy(ink = ink, dark = ink == DarkDuoPalette.ink)
 }
 
+/**
+ * The App Library's glass panel: thin enough for the wallpaper to show, or, with Reduce Transparency ([solid]), the glass as the
+ * palette hands it down, which Home has already made nearly solid. Its text is chosen against that glass ([libraryPanelPalette]).
+ */
+internal fun libraryPanelColor(glass: Color, solid: Boolean): Color = if (solid) glass else glass.copy(alpha = .48f)
+
+/** The faint light across the top of that panel, fading out downward. */
+internal val LibraryPanelSheen = Color.White.copy(alpha = .09f)
+
 /** The index's marker pill and large letter: [fill] and the [letter] on it, made together so neither can drift from the other. */
 internal data class IndexMarkerColors(val fill: Color, val letter: Color)
 

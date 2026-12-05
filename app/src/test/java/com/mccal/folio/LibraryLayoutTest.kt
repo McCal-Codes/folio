@@ -1,5 +1,7 @@
 package com.mccal.folio
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -144,7 +146,7 @@ class LibraryLayoutTest {
         assertEquals(LibrarySplit(402f, 16f, 402f), librarySplit(820f, 300f, 16f, foldStart = 100f, foldEnd = 120f))
     }
 
-    private fun reads(text: androidx.compose.ui.graphics.Color, on: androidx.compose.ui.graphics.Color) =
+    private fun reads(text: Color, on: Color) =
         contrastRatio(text.luminance(), on.luminance()) >= FolioIsland.TEXT_MIN_CONTRAST
 
     /** [appearance] as Home hands it down with Reduce Transparency on: nearly solid glass, light under dark Home ink and dark under white. */
@@ -166,6 +168,29 @@ class LibraryLayoutTest {
         for (appearance in listOf(LightDuoPalette, DarkDuoPalette)) {
             assertEquals(appearance, libraryPanelPalette(appearance))
             assertEquals(IndexMarkerColors(appearance.ink, appearance.glass), indexMarkerColors(appearance.ink, appearance.glass))
+        }
+    }
+
+    /** The panel as it reaches the screen over a light and a dark backdrop, plain and under the faint light across its top. */
+    private fun drawn(glass: Color, solid: Boolean) = listOf(Color.White, Color.Black).flatMap { behind ->
+        val panel = libraryPanelColor(glass, solid).compositeOver(behind)
+        listOf(panel, LibraryPanelSheen.compositeOver(panel))
+    }
+
+    @Test fun `with Reduce Transparency on the panel's text reads on the panel as drawn`() {
+        for (appearance in listOf(LightDuoPalette, DarkDuoPalette)) for (home in solid(appearance)) {
+            val panel = libraryPanelPalette(home)
+            for (surface in drawn(panel.glass, solid = true)) {
+                // Full ink, then the quieter category line under a result and the web search heading.
+                for (alpha in listOf(1f, .78f, .75f)) assertTrue("ink at $alpha on $surface", reads(panel.ink.copy(alpha = alpha).compositeOver(surface), surface))
+            }
+        }
+    }
+
+    @Test fun `the panel is as solid as its glass with Reduce Transparency on, and as thin as before with it off`() {
+        for (appearance in listOf(LightDuoPalette, DarkDuoPalette)) {
+            for (home in solid(appearance)) assertEquals(home.glass, libraryPanelColor(home.glass, solid = true))
+            assertEquals(appearance.glass.copy(alpha = .48f), libraryPanelColor(appearance.glass, solid = false))
         }
     }
 

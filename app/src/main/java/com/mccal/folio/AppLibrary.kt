@@ -247,11 +247,11 @@ internal fun AppLibrary(
     /** Where each section's heading lands in a list with [lead] other items first, for the index. */
     fun sectionStarts(lead: Int): List<Int> = groups.values.runningFold(lead) { at, entries -> at + 1 + entries.size }.dropLast(1)
     Surface(modifier, shape = RoundedCornerShape(FolioRadius.PANEL.dp),
-        color = if (glass) Glass.copy(alpha = .48f) else MaterialTheme.colorScheme.surface,
+        color = if (glass) libraryPanelColor(Glass, solid) else MaterialTheme.colorScheme.surface,
         contentColor = ink,
         border = if (glass) BorderStroke(1.dp, Color.White.copy(alpha = .38f)) else null) {
         Column(Modifier.background(Brush.verticalGradient(if (glass)
-            listOf(Color.White.copy(alpha = .09f), Color.Transparent) else listOf(Color.Transparent, Color.Transparent)))
+            listOf(LibraryPanelSheen, Color.Transparent) else listOf(Color.Transparent, Color.Transparent)))
             .padding(horizontal = FolioSpace.LARGE.dp).padding(top = 18.dp)) {
             // iOS App Library has no title bar, just its search field; choosing Home apps keeps a title and count.
             if (editing) Row(verticalAlignment = Alignment.CenterVertically) {
