@@ -9,3 +9,4 @@
 - **Home edits land where they were shown:** Apps pushed by a widget or a drop stay in the rows you saw, not on a new page. This happened on a foldable with more rows open than on the cover. <!-- beta 8 -->
 - **Apps' widgets start at the right size:** A widget added from inside an app gets the size Folio's own Widgets page would give it. That goes for large screens too. <!-- beta 8 -->
 - **Folder gestures with any motion setting:** Holding an app over another's middle makes a folder, and over its edge makes room. It works with the motion pass off or Reduce Motion on as well. <!-- beta 8 -->
+- **New Home keeps Dock apps off it:** First setup no longer adds Phone, Messages and Chrome to Home when the Dock has them. Other apps take their places, so Home starts full. <!-- beta 8 -->
