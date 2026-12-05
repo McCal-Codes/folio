@@ -168,6 +168,17 @@ internal fun resizeBounds(placement: WidgetPlacement, constraints: WidgetSpanCon
     providerMaxWidth = constraints?.maximum?.width?.takeIf { it < GRID_COLUMNS - placement.column },
     providerMaxHeight = constraints?.maximum?.height?.takeIf { it < pageRows - placement.row })
 
+/**
+ * How far right (or left, if negative) to move the resize label so it stays inside Home's safe-area layer, [margin] in from its edges.
+ * The label hangs left from [anchorRight] (beside the handle), so next to a narrow widget in the left columns it started off the
+ * screen. [layerWidth] 0 (not yet measured) keeps only the left edge. All in the layer's px.
+ */
+internal fun resizeLabelShift(anchorRight: Float, labelWidth: Float, layerWidth: Float, margin: Float): Float {
+    val left = anchorRight - labelWidth
+    val maxLeft = if (layerWidth > 0f) (layerWidth - margin - labelWidth).coerceAtLeast(margin) else Float.MAX_VALUE
+    return left.coerceIn(margin, maxLeft) - left
+}
+
 /** Why the widget at [slot] can't be [spanX] x [spanY] in [layout], when the layout refuses it, or [ResizeLimit.NONE]. */
 internal fun resizeRefusal(layout: HomeLayout, slot: Int, spanX: Int, spanY: Int, appRows: Int): ResizeLimit {
     val old = layout.placement(slot) ?: return ResizeLimit.NONE

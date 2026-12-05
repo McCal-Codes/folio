@@ -70,6 +70,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
@@ -2354,10 +2355,19 @@ fun LauncherScreen(
                         .semantics { stateDescription = listOfNotNull(sizeLabel, reason).joinToString(", ") }
                         .testTag("widget-resize-preview-$slot")) {
                         // The proposed footprint, beside the handle, and why a size can't be had when the reason is known. It hangs just
-                        // under the outline, so it covers none of the widget and a one-column widget doesn't squeeze it.
-                        Box(Modifier.align(Alignment.BottomEnd).height(0.dp).padding(end = 40.dp)
+                        // under the outline, so it covers none of the widget and a one-column widget doesn't squeeze it. Beside a narrow
+                        // widget in the left columns it would start off the screen, so it moves over to stay inside Home's safe-area layer.
+                        val labelEnd = 40.dp
+                        Box(Modifier.align(Alignment.BottomEnd).height(0.dp).padding(end = labelEnd)
                             .wrapContentHeight(Alignment.Top, unbounded = true).wrapContentWidth(Alignment.End, unbounded = true)) {
-                        Column(Modifier.padding(top = FolioSpace.SMALL.dp).widthIn(max = 280.dp)
+                        Column(Modifier.layout { measurable, constraints ->
+                                val label = measurable.measure(constraints)
+                                layout(label.width, label.height) {
+                                    label.place(resizeLabelShift(left + (frame.width - labelEnd.value) * dpPx, label.width.toFloat(), drag.layerWidth,
+                                        FolioSpace.SMALL * dpPx).roundToInt(), 0)
+                                }
+                            }
+                            .padding(top = FolioSpace.SMALL.dp).widthIn(max = 280.dp)
                             .clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.Black.copy(alpha = .65f))
                             .padding(horizontal = FolioSpace.SMALL.dp, vertical = FolioSpace.TINY.dp)
                             .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }

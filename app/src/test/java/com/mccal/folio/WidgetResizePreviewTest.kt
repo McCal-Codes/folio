@@ -173,6 +173,20 @@ class WidgetResizePreviewTest {
         assertEquals(ResizeLimit.NONE, fixedSizeReason(2, 2))
     }
 
+    @Test fun `the reason label beside a narrow widget in the left column stays inside Home's layer`() {
+        val px = 2.75f
+        val margin = FolioSpace.SMALL * px
+        val layer = 411f * px
+        val label = 200f * px
+        // A one-column widget at the left edge: its outline ends 90 dp in, and the label hangs left from 40 dp inside that.
+        val anchor = (90f - 40f) * px
+        val shift = resizeLabelShift(anchor, label, layer, margin)
+        assertEquals("starts at the margin", margin, anchor - label + shift, .01f)
+        assertTrue("and keeps off the right edge", anchor + shift <= layer - margin)
+        assertEquals("a label with room to its left stays put", 0f, resizeLabelShift(380f * px, label, layer, margin), 0f)
+        assertEquals("before the layer is measured, only the left edge counts", margin - (anchor - label), resizeLabelShift(anchor, label, 0f, margin), .01f)
+    }
+
     @Test fun `columns follow the finger to the nearest line`() {
         assertEquals(3, resizeColumnsWanted(80f, 0, 2, 50f))
         assertEquals(2, resizeColumnsWanted(80f, 0, 2, 30f))

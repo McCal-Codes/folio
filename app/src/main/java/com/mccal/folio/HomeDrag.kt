@@ -35,6 +35,8 @@ internal class HomeDragState {
      * about 100 px lower; set by [homeOverlayLayer].
      */
     var layerOrigin by mutableStateOf(Offset.Zero)
+    /** That layer's width in px (0 until it is laid out), so a label drawn in it can be kept inside its edges. */
+    var layerWidth by mutableFloatStateOf(0f)
 
     /** [bounds] (root coordinates, as [regions] hold them) in the coordinates of the layer [homeOverlayLayer] marks. */
     fun inLayer(bounds: Rect): Rect = bounds.translate(-layerOrigin)
@@ -205,7 +207,9 @@ internal object HomeHoldClaim {
 }
 
 /** Marks the layer Home's overlays are drawn in (after its safe-area padding), for [HomeDragState.inLayer]. */
-internal fun Modifier.homeOverlayLayer(drag: HomeDragState): Modifier = onGloballyPositioned { drag.layerOrigin = it.positionInRoot() }
+internal fun Modifier.homeOverlayLayer(drag: HomeDragState): Modifier = onGloballyPositioned {
+    drag.layerOrigin = it.positionInRoot(); drag.layerWidth = it.size.width.toFloat()
+}
 
 /** The root owns the pointer so paging cannot dispose the active gesture. */
 @Composable
