@@ -348,7 +348,7 @@ internal fun HomePagePane(
         // Jiggle mode: room under the + / Edit / Done bar so the top row's remove buttons never crowd it.
         // Frozen while something is held: sliding the grid under a finger would change where it drops.
         var roomWanted by remember { mutableStateOf(edit.active) }
-        if (!drag.active) roomWanted = edit.active
+        roomWanted = editBarShown(roomWanted, edit.active, drag.active)
         // Only as much room as the Edit bar actually needs above this page's first row; pushing the whole grid down by a
         // fixed amount cut off the bottom row's labels on screens that already had space at the top.
         // Unfolded, the bar is at the top too and the grid gives way by the little the pills need beyond the free strip.

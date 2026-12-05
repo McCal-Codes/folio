@@ -1621,7 +1621,10 @@ fun LauncherScreen(
             // way for what the lift falls short by (HomePagePane reads it from here).
             val barStripDp = if (barBoxTopPx < 0f) JIGGLE_BAR_LIFT else with(density) { barBoxTopPx.toDp() } + 6.dp
             SideEffect { homeEdit.barLift = barStripDp.coerceIn(0.dp, JIGGLE_BAR_LIFT) }
-            androidx.compose.animation.AnimatedVisibility(homeEdit.active && sheet.isEmpty(),
+            // On the same terms as the room Home makes for it: a carry that starts edit mode brings the bar at the drop, not over the top row.
+            var editBar by remember { mutableStateOf(homeEdit.active) }
+            editBar = editBarShown(editBar, homeEdit.active, drag.active)
+            androidx.compose.animation.AnimatedVisibility(editBar && sheet.isEmpty(),
                 // At the top in every posture, as on iOS, clear of the Dynamic Island. Unfolded it used to sit at the bottom beside
                 // the page dots and the Library button, where Edit, Undo and Redo crowded them. Unfolded, the pills gather at the
                 // pager's far end, away from the island at the middle of the top edge.

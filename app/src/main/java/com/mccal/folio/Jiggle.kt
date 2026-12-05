@@ -75,6 +75,13 @@ internal class HomeEditMode {
     }
 }
 
+/**
+ * Whether the edit bar shows, and Home makes room under it, given whether it did ([shown]): edit mode's state, except that it waits
+ * while something is carried. Sliding the grid under a finger would change where it drops, so a carry that starts edit mode from
+ * normal Home gets neither until the drop; the bar alone would draw over the page's top row (a widget, on the Fold's cover).
+ */
+internal fun editBarShown(shown: Boolean, editing: Boolean, carrying: Boolean): Boolean = if (carrying) shown else editing
+
 internal val LocalHomeEdit = staticCompositionLocalOf { HomeEditMode() }
 
 /** Shared wiggle phase (0..1) while jiggling, null otherwise. Read only in the draw phase. */
