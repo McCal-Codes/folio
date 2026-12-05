@@ -131,6 +131,15 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   and name any change to what is checked or sent in the pull request.
 - **REL-21 SHOULD** say in the beta's notes what is worth trying, most-likely-broken first, and ask for the device,
   the screen and the version from Settings › What's New.
+- **REL-44 MUST** keep a retrospective for every beta and every stable in `docs/releases/retrospectives/<version>.md`,
+  from the template in [that folder](../releases/retrospectives/README.md). It is started when the first candidate is
+  built, its lessons and actions are written before the tag, and what testers reported is added within a week of the
+  release. It is blameless: for each bug it says how the bug got in, why the checks missed it and how it was found,
+  never who. Every lesson ends in a numbered rule in a standard, a test, a tool or CI check, a tracked issue with an
+  owner and a target release, or "accepted, no action" with the reason.
+- **REL-44a MUST** read the last retrospective before the first branch of the next release, and open the new one with
+  what happened to each action the last one left open. An action carried over twice is either done in that release
+  or closed as accepted, with the reason.
 
 ### Updating
 
@@ -271,6 +280,8 @@ considered on 14 Nov 2026 and not done.
   the top of `scripts/release-signed.sh`. Both name the rule they are enforcing in the failure, so the message is
   useful without opening this file.
 - One feature is gated today: the Market, shut since 19 Sep 2026, due to open in 0.7.0.
+- Retrospectives start with 0.7.0 beta 8 (REL-44). Before that, what a release taught lived in the tracker's handoff
+  log and in session notes, and nothing made the next release start by reading it.
 - `docs/in-flight.md` lists what each open branch is holding. It is a courtesy rather than a lock, and it only works
   if a row is deleted in the pull request that finishes the work.
 
