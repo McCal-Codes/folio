@@ -963,7 +963,7 @@ fun LauncherScreen(
             .union(rememberSideIslandInsets(state.island && androidx.compose.ui.platform.LocalConfiguration.current.let {
                 !it.fitsRegularHomeLayout() }))
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { homeBoxTop = it.positionInWindow().y }
-            .windowInsetsPadding(homeInsets)) {
+            .windowInsetsPadding(homeInsets).homeOverlayLayer(drag)) {
             // Tier C: a tiny cover screen gets the focused Home instead of a full page shrunk past tappable sizes.
             // Settings and first-run setup still open over the regular screen below.
             if (isMicroWindow(maxWidth.value, maxHeight.value) && sheet.isEmpty() && !showFirstRun) {
@@ -2304,7 +2304,7 @@ fun LauncherScreen(
             val placement = model.placement(slot)
             val bounds = drag.regions[DropTarget.Widget(slot)]?.bounds
             if (placement == null || bounds == null) LaunchedEffect(slot) { placeSlot = null }
-            else WidgetPlaceOverlay(placement, bounds.translate(-drag.rootOrigin), state.layout, resize.pitchX, resize.topPitch, resize.appPitch,
+            else WidgetPlaceOverlay(placement, drag.inLayer(bounds), state.layout, resize.pitchX, resize.topPitch, resize.appPitch,
                 onApply = { column, row -> model.placeWidgetFreely(slot, column, row); placeSlot = null }, onClose = { placeSlot = null })
         }
         resize.slot?.let { slot ->
@@ -2326,10 +2326,11 @@ fun LauncherScreen(
                 val frame = resizePreviewFrame(resizeGeometry, state.layout, slot, resize.width, resize.height, homeAppRows, resize.free)
                 if (drawn != null && frame != null) {
                     val dpPx = density.density
-                    // Drop regions are in window coordinates; this layer starts at Home's root (below the status bar where Home is hosted
-                    // lower, as on a Fold's cover), like every other overlay that reads them.
-                    val left = bounds.left - drag.rootOrigin.x + (frame.x - drawn.x) * dpPx
-                    val top = bounds.top - drag.rootOrigin.y + (frame.y - drawn.y) * dpPx
+                    // Drop regions are in root coordinates; this overlay is drawn in Home's safe-area layer, which starts below the status
+                    // bar and a camera cutout (about 100 px down on a Fold's cover), not at Home's root.
+                    val widget = drag.inLayer(bounds)
+                    val left = widget.left + (frame.x - drawn.x) * dpPx
+                    val top = widget.top + (frame.y - drawn.y) * dpPx
                     val cells = homePageCells(resizeGeometry, state.widgetPlacements.filter { it.page == placement.page }, pageRows(placement.page))
                     val dragCells by rememberUpdatedState(cells)
                     val dragLimits by rememberUpdatedState(limits)
