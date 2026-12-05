@@ -5,3 +5,4 @@
 ### Fixed
 
 - **The A to Z index shows where you are:** the current letter is marked, and a large letter appears beside your thumb while you drag. With large text, a dot reaches the letters it stands for. <!-- beta 8 -->
+- **Readable with Reduce Transparency:** The App Library's text now stays clear on dark and light glass. <!-- beta 8 -->

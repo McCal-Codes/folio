@@ -1,5 +1,28 @@
 package com.mccal.folio
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+
+/** [preferred] where it reads as text on [background] (WCAG 1.4.3), else whichever of it and the two appearances' colors reads best. */
+private fun readableOn(background: Color, preferred: Color, light: Color, dark: Color): Color {
+    fun ratio(color: Color) = contrastRatio(color.luminance(), background.luminance())
+    return if (ratio(preferred) >= FolioIsland.TEXT_MIN_CONTRAST) preferred else listOf(preferred, light, dark).maxBy(::ratio)
+}
+
+/**
+ * [palette] as the App Library's glass panel draws with it. Reduce Transparency picks that glass from Home's ink, not from light or
+ * dark, so the panel's ink, and whether it counts as dark, follow the glass.
+ */
+internal fun libraryPanelPalette(palette: DuoPalette): DuoPalette {
+    val ink = readableOn(palette.glass, palette.ink, LightDuoPalette.ink, DarkDuoPalette.ink)
+    return if (ink == palette.ink) palette else palette.copy(ink = ink, dark = ink == DarkDuoPalette.ink)
+}
+
+/** The index's marker pill and large letter: [fill] and the [letter] on it, made together so neither can drift from the other. */
+internal data class IndexMarkerColors(val fill: Color, val letter: Color)
+
+internal fun indexMarkerColors(ink: Color, glass: Color) = IndexMarkerColors(ink, readableOn(ink, glass, LightDuoPalette.glass, DarkDuoPalette.glass))
+
 /**
  * The apps the App Library lists anywhere (tiles, Suggestions, Recently Added, A to Z, its index and search): those [keep] accepts,
  * without the hidden ones unless Home apps are being chosen ([editing]). The Hidden tile is the only place hidden apps show.

@@ -72,8 +72,9 @@ internal fun AppLibrary(
     val kept = place ?: ownPlace
     val appOptionsLabel = stringResource(R.string.app_options)
     val glass = !editing
-    val palette = LocalDuoPalette.current
-    val ink = if (glass) Ink else MaterialTheme.colorScheme.onSurface
+    val solid = LocalSolidGlass.current
+    val palette = LocalDuoPalette.current.let { if (glass && solid) libraryPanelPalette(it) else it }
+    val ink = if (glass) palette.ink else MaterialTheme.colorScheme.onSurface
     val pinned = remember(state.homeSlots, state.leadingSlots) {
         (state.homeSlots.asSequence() + state.leadingSlots.asSequence()).filterNotNull().toSet()
     }
@@ -282,7 +283,7 @@ internal fun AppLibrary(
                 }
                 if (!editing && query.isBlank() && downloading) item("downloading") { DownloadingApps(ink) }
                 if (!editing && query.isNotBlank()) item("web-search") {
-                    WebSearchRow(query, state.searchEngine, revamp) { openWebSearch(context, it, query) }
+                    CompositionLocalProvider(LocalDuoPalette provides palette) { WebSearchRow(query, state.searchEngine, revamp) { openWebSearch(context, it, query) } }
                 }
             }
             // Items above the A to Z rows: the paused-work note, and Downloading or the web search row.
@@ -497,8 +498,8 @@ private fun LetterIndex(sections: List<String>, starts: List<Int>, state: androi
     val label = stringResource(R.string.letter_index)
     val previous = stringResource(R.string.previous_letter)
     val next = stringResource(R.string.next_letter)
-    // The marker and the large letter are the panel's ink with the panel's color on it, so they stand out in light and dark.
-    val onInk = LocalDuoPalette.current.glass
+    // The marker and the large letter are the panel's ink, with the panel's glass on it where that reads.
+    val marker = indexMarkerColors(ink, LocalDuoPalette.current.glass)
     BoxWithConstraints(Modifier.width(FolioTouch.MIN.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
         // One mark per line of the index's own text at the phone's text size, so 200% text gets fewer, still readable, letters.
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
@@ -540,8 +541,8 @@ private fun LetterIndex(sections: List<String>, starts: List<Int>, state: androi
             }, horizontalAlignment = Alignment.CenterHorizontally) {
             marks.forEachIndexed { i, mark ->
                 Box(Modifier.height(slot), contentAlignment = Alignment.Center) {
-                    if (i == marked) Box(Modifier.height(slot).widthIn(min = slot).background(ink, CircleShape), contentAlignment = Alignment.Center) {
-                        Text(sections[current], color = onInk, style = indexStyle, maxLines = 1)
+                    if (i == marked) Box(Modifier.height(slot).widthIn(min = slot).background(marker.fill, CircleShape), contentAlignment = Alignment.Center) {
+                        Text(sections[current], color = marker.letter, style = indexStyle, maxLines = 1)
                     } else Text(if (mark is IndexMark.Letter) mark.text else "•", color = ink.copy(alpha = if (mark is IndexMark.Letter) .9f else .5f),
                         style = indexStyle, maxLines = 1)
                 }
@@ -555,9 +556,9 @@ private fun LetterIndex(sections: List<String>, starts: List<Int>, state: androi
             // Toward the list, past the strip and a gap, and above the finger where there is room.
             Box(Modifier.align(Alignment.TopStart).wrapContentSize(Alignment.TopStart, unbounded = true)
                 .offset { IntOffset(-(bubble + LIBRARY_BUBBLE_GAP_DP.dp).roundToPx(), top.roundToInt()) }
-                .size(bubble).background(ink, CircleShape).clearAndSetSemantics { testTag = "library-letter-bubble"; text = AnnotatedString(sections[touched.coerceIn(0, sections.lastIndex)]) },
+                .size(bubble).background(marker.fill, CircleShape).clearAndSetSemantics { testTag = "library-letter-bubble"; text = AnnotatedString(sections[touched.coerceIn(0, sections.lastIndex)]) },
                 contentAlignment = Alignment.Center) {
-                Text(sections[touched.coerceIn(0, sections.lastIndex)], color = onInk, fontSize = FolioType.TITLE.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(sections[touched.coerceIn(0, sections.lastIndex)], color = marker.letter, fontSize = FolioType.TITLE.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }

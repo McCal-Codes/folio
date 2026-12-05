@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -141,6 +142,38 @@ class LibraryLayoutTest {
     @Test fun `with no fold, or one too close to an edge, it splits evenly`() {
         assertEquals(LibrarySplit(402f, 16f, 402f), librarySplit(820f, 300f, 16f))
         assertEquals(LibrarySplit(402f, 16f, 402f), librarySplit(820f, 300f, 16f, foldStart = 100f, foldEnd = 120f))
+    }
+
+    private fun reads(text: androidx.compose.ui.graphics.Color, on: androidx.compose.ui.graphics.Color) =
+        contrastRatio(text.luminance(), on.luminance()) >= FolioIsland.TEXT_MIN_CONTRAST
+
+    /** [appearance] as Home hands it down with Reduce Transparency on: nearly solid glass, light under dark Home ink and dark under white. */
+    private fun solid(appearance: DuoPalette) = listOf(FolioColors.LightBackground, FolioColors.SecondaryBackground)
+        .map { appearance.copy(glass = tintedGlass(it, 0xFF3366CC.toInt(), .14f)) }
+
+    @Test fun `the panel's ink and the marker's letter read with Reduce Transparency off and on`() {
+        for (appearance in listOf(LightDuoPalette, DarkDuoPalette)) for (home in listOf(appearance) + solid(appearance)) {
+            val panel = libraryPanelPalette(home)
+            val marker = indexMarkerColors(panel.ink, panel.glass)
+            assertTrue("panel ink on $home", reads(panel.ink, panel.glass))
+            assertTrue("marker letter on $home", reads(marker.letter, marker.fill))
+            assertEquals(panel.ink, marker.fill)
+            assertEquals("the letter chips follow the ink", panel.ink == DarkDuoPalette.ink, panel.dark)
+        }
+    }
+
+    @Test fun `with Reduce Transparency off the panel and the marker keep their colors`() {
+        for (appearance in listOf(LightDuoPalette, DarkDuoPalette)) {
+            assertEquals(appearance, libraryPanelPalette(appearance))
+            assertEquals(IndexMarkerColors(appearance.ink, appearance.glass), indexMarkerColors(appearance.ink, appearance.glass))
+        }
+    }
+
+    @Test fun `the marker's letter still reads where the glass matches the pill`() {
+        for (appearance in listOf(LightDuoPalette, DarkDuoPalette)) for (home in solid(appearance)) {
+            val marker = indexMarkerColors(appearance.ink, home.glass)
+            assertTrue("marker letter on $home", reads(marker.letter, marker.fill))
+        }
     }
 
     @Test fun `result columns follow the width and the fold`() {
