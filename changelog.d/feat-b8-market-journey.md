@@ -8,3 +8,4 @@
 ### Fixed
 - **No going backwards:** The copy of a tweak built into Folio can't replace a newer version you already have. That holds through Get, a dependency or a queue, and the queue says which version is on and why it stays. <!-- beta 8 -->
 - **Updates keep your choices:** Updating a page effect you picked keeps it picked. A Duet update that sets something you already changed keeps your setting. <!-- beta 8 -->
+- **Older backups restore their tweaks:** A backup holding an older built-in tweak puts Folio's current copy on. Your on or off choice comes with it, instead of the tweak coming back turned off. <!-- beta 8 -->

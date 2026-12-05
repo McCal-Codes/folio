@@ -602,6 +602,41 @@ class PackageInstaller(
         return true
     }
 
+    /**
+     * [enable] for a record whose shipped version stands in for the older [previous] one a backup held: each change the
+     * host can move in place goes from what the older version set to what this one sets, keeping what the person
+     * changed since ([PackageHost.updateInPlace], as an update does); the rest are applied as [enable] would. [previous]
+     * is only compared against. There is no snapshot from before the package on this phone, so none is passed.
+     */
+    private fun enableOver(id: String, previous: List<PackageChange>): Boolean {
+        val installed = store.find(id)?.takeIf { !it.enabled } ?: return false
+        val changes = store.changesFor(installed.id, installed.version) ?: return false
+        if (missingHosts(changes).isNotEmpty()) return false
+        safeMode.beginChange(id)
+        val taken = mutableSetOf<Int>()
+        val snapshots = mutableListOf<String>()
+        try {
+            for (change in changes) {
+                val from = previous.indices.firstOrNull { it !in taken && host.canUpdateInPlace(previous[it], change) }
+                snapshots += if (from != null) {
+                    taken += from
+                    host.updateInPlace(previous[from], "", change)
+                } else {
+                    host.apply(change)
+                }
+            }
+        } catch (e: Exception) {
+            changes.take(snapshots.size).zip(snapshots).reversed().forEach { (change, snapshot) ->
+                runCatching { host.restore(change, snapshot) }
+            }
+            safeMode.endChange()
+            return false
+        }
+        store.setEnabled(id, enabled = true, snapshots = snapshots)
+        safeMode.endChange()
+        return true
+    }
+
     /** The host tweaks installed package [id] is an add-on to that aren't on this phone ([PackageKind.hostTweak]). */
     fun missingHosts(id: String): List<String> =
         store.find(id)?.let { store.changesFor(it.id, it.version) }?.let(::missingHosts).orEmpty()
@@ -769,8 +804,8 @@ class PackageInstaller(
      *
      * A backup is a file, so nothing in it is taken on its word. A record keeps the source it names only when this
      * phone already had that exact package, the same version with the same changes; one that is a package Folio ships,
-     * with that package's own changes, is Folio's; anything else is recorded as opened from a file. A name that
-     * belongs to an author's key here, or to a package Folio ships, stays off unless it is that package, as an install
+     * with that package's own changes, is Folio's, and an older version of one is replaced by Folio's own copy,
+     * keeping its on or off; anything else is recorded as opened from a file. A name that belongs to an author's key here, or to a package Folio ships, stays off unless it is that package, as an install
      * from a file would be refused. Then every package that was on gets the checks an install makes, as far as
      * [checks] can answer them: pulled, not working with this Folio, its manifest's Android range, conflicts, breaks
      * and dependencies, and what this build can do. One that fails any of them stays off.
@@ -807,9 +842,14 @@ class PackageInstaller(
         val mine = store.readBackup(store.export())
         // Settled before anything comes off, while this phone's own records are still what they were.
         val vetted = read.records.map { vet(it, read, if (fromThisPhone) read else mine, checks) }
-        val backup = InstalledStore.Backup(vetted.map { it.record }, read.changes)
+        // A record Folio's own shipped copy stands in for carries that copy's changes under its version, never the backup's.
+        val replacedChanges = vetted.mapNotNull { v -> v.shippedChanges?.let { "${v.record.id}@${v.record.version}" to it } }
+        val backup = InstalledStore.Backup(vetted.map { it.record }, read.changes + replacedChanges)
         val refused = vetted.filter { !it.trusted }.mapTo(mutableSetOf()) { it.record.id }
         val shipped = vetted.mapNotNull { v -> v.shipped?.let { v.record.id to it } }.toMap()
+        // What the older version set, for moving to the shipped one the way an update does (keeping what the person
+        // changed since). Only compared against, never applied.
+        val movedFrom = vetted.mapNotNull { v -> v.olderChanges?.let { v.record.id to it } }.toMap()
         store.installed().reversed().forEach { remove(it.id) }
         putLayoutBack()
         try {
@@ -821,7 +861,7 @@ class PackageInstaller(
             }
             throw e
         }
-        val on = mutableListOf<InstalledPackage>()
+        val wentOn = mutableListOf<InstalledPackage>()
         val failed = mutableListOf<InstalledPackage>()
         for (id in backup.wasOn) {
             val record = store.find(id) ?: continue
@@ -835,19 +875,28 @@ class PackageInstaller(
             val changes = store.changesFor(record.id, record.version)
             val passes = id !in refused && changes != null && !checks.incompatible(record) &&
                 installable(record, changes, shipped[id], checks)
-            if (passes && enable(id)) {
-                store.find(id)?.let { on += it }
+            val on = if (!passes) false else movedFrom[id]?.let { enableOver(id, it) } ?: enable(id)
+            if (on) {
+                store.find(id)?.let { wentOn += it }
             } else {
                 store.setEnabled(id, enabled = false, reason = offReason)
                 store.find(id)?.let { failed += it }
             }
         }
         val couldNot = failed.mapTo(mutableSetOf()) { it.id }
-        return Restore(on, store.installed().filter { !it.enabled && it.id !in couldNot }, failed)
+        return Restore(wentOn, store.installed().filter { !it.enabled && it.id !in couldNot }, failed)
     }
 
     /** A backup's record with the origin Folio can stand behind, and whether its changes may go on at all. */
-    private class Vetted(val record: InstalledPackage, val trusted: Boolean, val shipped: FolioPackage? = null)
+    private class Vetted(
+        val record: InstalledPackage,
+        val trusted: Boolean,
+        val shipped: FolioPackage? = null,
+        /** The shipped copy's changes, written down, when it stands in for an older version in the backup. */
+        val shippedChanges: String? = null,
+        /** The older version's changes from the backup, when the shipped copy stands in for it: a reference only. */
+        val olderChanges: List<PackageChange>? = null,
+    )
 
     private fun vet(record: InstalledPackage, backup: InstalledStore.Backup, mine: InstalledStore.Backup?, checks: RestoreChecks): Vetted {
         val key = "${record.id}@${record.version}"
@@ -860,11 +909,19 @@ class PackageInstaller(
         // A name Folio ships is Folio's: the backup's copy is that package only if it changes exactly what it does.
         checks.builtIn(record.id)?.let { pkg ->
             val same = pkg.version == record.version && changes != null && sameChanges(pkg.changes, changes)
-            return if (same) {
-                Vetted(record.copy(origin = InstalledPackage.Origin.FOLIO_SOURCE, sourceUrl = null), trusted = true, shipped = pkg)
-            } else {
-                Vetted(asFile, trusted = false)
+            if (same) return Vetted(record.copy(origin = InstalledPackage.Origin.FOLIO_SOURCE, sourceUrl = null), trusted = true, shipped = pkg)
+            // An older version of a package Folio ships, such as a backup from before this release moved it on: Folio's
+            // own copy takes its place, with its own changes and version, and the person's on or off comes with it. The
+            // backup's changes are never applied. A newer version stays as it is (nothing goes backwards by itself), and
+            // the same version with other changes is not Folio's.
+            if (record.version < pkg.version) {
+                return Vetted(
+                    record.copy(version = pkg.version, name = pkg.manifest.name.english, origin = InstalledPackage.Origin.FOLIO_SOURCE, sourceUrl = null),
+                    trusted = true, shipped = pkg, shippedChanges = store.encodeChanges(pkg.changes),
+                    olderChanges = changes?.let(store::decodeChanges).orEmpty(),
+                )
             }
+            return Vetted(asFile, trusted = false)
         }
         // A backup carries no signature, so a name an author's key owns here can't be shown to be theirs.
         return Vetted(asFile, trusted = authors.keyFor(record.id) == null)

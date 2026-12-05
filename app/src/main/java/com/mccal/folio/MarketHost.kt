@@ -249,7 +249,9 @@ internal class MarketHost(
             val entry = before[setting.id.id]?.takeIf { was != null } ?: tweakEntry(launcher.state, setting, feature)
             // What Duet's look was before any version of the package touched it: recorded when one first set options. With no
             // record, Duet's own defaults are the only look known to be untouched (tracker bug A2).
-            val untouchedLook = entry.takeIf { it.has("duet") && !it.optBoolean(DUET_RECORDED_LATER) }
+            // Only a record from the snapshot counts: an entry made just now (a restore moving from a backup's older
+            // version passes no snapshot) holds the look as it is now, which proves nothing untouched.
+            val untouchedLook = before[setting.id.id]?.takeIf { was != null && it.has("duet") && !it.optBoolean(DUET_RECORDED_LATER) }
                 ?: JSONObject().put("duet", com.mccal.folio.duet.DuetOptions().toJson()).put("foldIntensity", 1.0)
             // The old version left Duet's look alone, so the look now is the one to put back if this one changes it.
             if (setting.id == TweakId.DUET && setting.options.isNotEmpty() && !entry.has("duet")) {
