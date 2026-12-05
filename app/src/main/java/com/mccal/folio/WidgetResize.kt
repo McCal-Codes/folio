@@ -179,6 +179,23 @@ internal fun resizeLabelShift(anchorRight: Float, labelWidth: Float, layerWidth:
     return left.coerceIn(margin, maxLeft) - left
 }
 
+/** Why Resize on Home can't change a widget at all, said before any drag (the menu's row and the resize overlay). */
+internal enum class ResizeBlock(@androidx.annotation.StringRes val reason: Int) {
+    /** Its app gave no size information (gone, or not answering), so there are no limits to resize within. */
+    NO_SIZE_INFO(R.string.widget_resize_no_size_info),
+    NOT_IN_GRID(R.string.move_this_widget_into_the_six_row_grid_b),
+    /** Its app says it resizes in neither direction. It can still be put back at its own size. */
+    FIXED_SIZE(R.string.widget_resize_fixed_size),
+}
+
+/** What keeps the widget at [placement], within [bounds] (see [resizeBounds]), from being resized on Home, or null when nothing does. */
+internal fun resizeBlock(placement: WidgetPlacement, constraints: WidgetSpanConstraints?, bounds: ResizeBounds): ResizeBlock? = when {
+    placement.id >= 0 && constraints == null -> ResizeBlock.NO_SIZE_INFO
+    placement.page < -1 || placement.row !in 0 until GRID_ROWS || !bounds.feasible -> ResizeBlock.NOT_IN_GRID
+    constraints != null && !constraints.canResizeHorizontally && !constraints.canResizeVertically -> ResizeBlock.FIXED_SIZE
+    else -> null
+}
+
 /** Why the widget at [slot] can't be [spanX] x [spanY] in [layout], when the layout refuses it, or [ResizeLimit.NONE]. */
 internal fun resizeRefusal(layout: HomeLayout, slot: Int, spanX: Int, spanY: Int, appRows: Int): ResizeLimit {
     val old = layout.placement(slot) ?: return ResizeLimit.NONE

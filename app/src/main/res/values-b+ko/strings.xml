@@ -1795,6 +1795,8 @@
     <string name="widget_resize_smallest">이 위젯은 더 작게 할 수 없습니다</string>
     <string name="widget_resize_largest">이 위젯은 더 크게 할 수 없습니다</string>
     <string name="widget_resize_page_edge">페이지 가장자리에 닿습니다</string>
+    <string name="widget_resize_fixed_size">이 위젯은 크기가 하나뿐입니다.</string>
+    <string name="widget_resize_no_size_info">Folio가 이 위젯의 앱에서 크기 정보를 가져올 수 없습니다.</string>
     <string name="widget_resize_widget_in_way">다른 위젯이 가로막고 있습니다</string>
     <string name="widget_resize_no_room_for_apps">옮겨야 할 앱을 놓을 공간이 없습니다</string>
     <string name="widget_resized">위젯 크기 변경됨</string>

@@ -173,6 +173,20 @@ class WidgetResizePreviewTest {
         assertEquals(ResizeLimit.NONE, fixedSizeReason(2, 2))
     }
 
+    @Test fun `Resize on Home says up front why a fixed-size widget or one with no size information can't be resized`() {
+        val appWidget = WidgetPlacement(0, 42, 0, 0, 2, 2, 2)
+        fun block(constraints: WidgetSpanConstraints?) = resizeBlock(appWidget, constraints, resizeBounds(appWidget, constraints, GRID_ROWS))
+        val fixed = WidgetSpanConstraints(WidgetSpan(2, 2), WidgetSpan(2, 2), WidgetSpan(2, 2), canResizeHorizontally = false, canResizeVertically = false)
+        assertEquals(ResizeBlock.FIXED_SIZE, block(fixed))
+        // The provider gave nothing: its own reason, not "move this widget into the six-row grid".
+        assertEquals(ResizeBlock.NO_SIZE_INFO, block(null))
+        assertEquals(R.string.widget_resize_no_size_info, ResizeBlock.NO_SIZE_INFO.reason)
+        assertEquals(null, block(fixed.copy(maximum = WidgetSpan(2, 4), canResizeVertically = true)))
+        // Folio's own widgets have no provider to ask and resize within the defaults.
+        val clock = WidgetPlacement(0, BIG_CLOCK_WIDGET, 0, 0, 2, 2, 2)
+        assertEquals(null, resizeBlock(clock, null, resizeBounds(clock, null, GRID_ROWS)))
+    }
+
     @Test fun `the reason label beside a narrow widget in the left column stays inside Home's layer`() {
         val px = 2.75f
         val margin = FolioSpace.SMALL * px

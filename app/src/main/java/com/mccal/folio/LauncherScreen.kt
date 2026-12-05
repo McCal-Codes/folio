@@ -2318,8 +2318,8 @@ fun LauncherScreen(
             val resizeGeometry = resize.geometry
             if (placement != null && bounds != null && resizeGeometry != null) {
                 val limits = resizeBounds(placement, resize.constraints, pageRows(placement.page))
-                val feasible = placement.page >= -1 && placement.row in 0 until GRID_ROWS &&
-                    !(placement.id >= 0 && resize.constraints == null) && limits.feasible
+                val block = resizeBlock(placement, resize.constraints, limits)
+                val feasible = block == null || block == ResizeBlock.FIXED_SIZE
                 val refusal = if (feasible) resizeRefusal(state.layout, slot, resize.width, resize.height, homeAppRows) else ResizeLimit.NONE
                 val valid = feasible && refusal == ResizeLimit.NONE
                 val density = LocalDensity.current
@@ -2420,7 +2420,7 @@ fun LauncherScreen(
                                 resize.stop()
                             }, modifier = Modifier.testTag("widget-resize-apply-$slot")) { Text(stringResource(R.string.apply), softWrap = false, maxLines = 1) }
                         }
-                        if (!feasible) Text(stringResource(R.string.move_this_widget_into_the_six_row_grid_b),
+                        if (!feasible && block != null) Text(stringResource(block.reason),
                             color = Color.White, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.Black.copy(alpha = .65f)).padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp))
                     }
                 }
