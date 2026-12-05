@@ -38,6 +38,8 @@ internal class HomeDragState {
 
     /** [bounds] (root coordinates, as [regions] hold them) in the coordinates of the layer [homeOverlayLayer] marks. */
     fun inLayer(bounds: Rect): Rect = bounds.translate(-layerOrigin)
+    /** [point] (root coordinates, as [pointer] is) in that layer's coordinates: where a drag copy drawn there sits under the finger. */
+    fun inLayer(point: Offset): Offset = point - layerOrigin
     var originPage = 0
     var moved by mutableStateOf(false)
     var activeSourceScope by mutableStateOf<String?>(null)

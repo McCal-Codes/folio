@@ -2216,7 +2216,8 @@ fun LauncherScreen(
             val shape = RoundedCornerShape(side * .24f)
             AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
                 .offset {
-                    val p = if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value
+                    // The landing works in the launcher root's pixels; this copy is drawn in Home's safe-area layer.
+                    val p = drag.inLayer((if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value) + drag.rootOrigin)
                     IntOffset(p.x.roundToInt(), p.y.roundToInt())
                 }
                 .size(side)
@@ -2237,12 +2238,12 @@ fun LauncherScreen(
                 val size = 66.dp
                 val px = with(LocalDensity.current) { size.toPx() }
                 AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
-                    .offset { IntOffset((drag.pointer.x - drag.rootOrigin.x - px / 2).roundToInt(), (drag.pointer.y - drag.rootOrigin.y - px * .65f).roundToInt()) }
+                    .offset { val at = drag.inLayer(drag.pointer); IntOffset((at.x - px / 2).roundToInt(), (at.y - px * .65f).roundToInt()) }
                     .size(size).shadow(16.dp, RoundedCornerShape(FolioRadius.GROUP.dp)).clip(RoundedCornerShape(FolioRadius.GROUP.dp)).testTag("drag-ghost"))
             }
             drag.source?.appId?.let { state.layout.folder(it) }?.let { folder ->
-                Surface(Modifier.offset { IntOffset((drag.pointer.x - drag.rootOrigin.x - 42.dp.toPx()).roundToInt(),
-                    (drag.pointer.y - drag.rootOrigin.y - 52.dp.toPx()).roundToInt()) }.size(84.dp)
+                Surface(Modifier.offset { val at = drag.inLayer(drag.pointer)
+                    IntOffset((at.x - 42.dp.toPx()).roundToInt(), (at.y - 52.dp.toPx()).roundToInt()) }.size(84.dp)
                     .shadow(16.dp, RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)).testTag("folder-drag-ghost"),
                     color = Glass.copy(alpha = .96f), shape = RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)) {
                     Box(contentAlignment = Alignment.Center) { Text(folder.title, color = Ink, textAlign = TextAlign.Center) }
@@ -2252,7 +2253,7 @@ fun LauncherScreen(
                 val width = 144.dp; val height = 108.dp
                 val x = with(LocalDensity.current) { width.toPx() }
                 val y = with(LocalDensity.current) { height.toPx() }
-                Surface(Modifier.offset { IntOffset((drag.pointer.x - x / 2).roundToInt(), (drag.pointer.y - y * .65f).roundToInt()) }
+                Surface(Modifier.offset { val at = drag.inLayer(drag.pointer); IntOffset((at.x - x / 2).roundToInt(), (at.y - y * .65f).roundToInt()) }
                     .size(width, height).shadow(16.dp, RoundedCornerShape(FolioRadius.PANEL.dp)).testTag("drag-ghost"),
                     color = Glass.copy(alpha = .95f), shape = RoundedCornerShape(FolioRadius.PANEL.dp)) {
                     Column(Modifier.padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
