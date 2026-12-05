@@ -80,7 +80,7 @@ data class LiquidGlass(
         .put("unused", JSONArray(unused.map { it.name })).put("side", side.name).put("saved", JSONArray(saved)).put("recent", JSONArray(recent))
 
     companion object {
-        const val DEFAULT_TINT = 0xFF64B5FFL
+        const val DEFAULT_TINT = FolioColors.Value.BlueOnDark
         const val MAX_DARKEN = .6f
         const val MAX_SAVED = 3
         const val MAX_RECENT = 2
@@ -104,7 +104,7 @@ data class LiquidGlass(
             )
         }
 
-        private fun opaque(color: Long) = (color and 0xFFFFFFL) or 0xFF000000L
+        private fun opaque(color: Long) = (color and 0xFFFFFFL) or FolioColors.Value.Black
     }
 }
 
@@ -120,14 +120,14 @@ internal fun liquidGlassShows(sdk: Int, switchOn: Boolean, solidGlass: Boolean, 
     sdk >= 33 && switchOn && !solidGlass && hasPicture
 
 /** Neutral gray, for a background Folio has no color for yet. */
-private const val NO_COLOR = 0xFF808080.toInt()
+private val NO_COLOR = FolioColors.Value.Gray.toInt()
 
 /**
  * The Tinted look's color: the background's own, pushed away from Home's text so the text reads on it (darker under white
  * text, lighter under dark text).
  */
 internal fun liquidTintedColor(background: Int?, inkDark: Boolean): Int =
-    mixRgb(background ?: NO_COLOR, if (inkDark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(), .45f)
+    mixRgb(background ?: NO_COLOR, if (inkDark) WHITE else BLACK, .45f)
 
 /**
  * What an element paints under its edge in place of its frost. [clearAlpha] is the faint white of the Clear look, which a few
@@ -149,23 +149,22 @@ internal fun liquidDarken(glass: LiquidGlass, dark: Boolean, onGlass: Boolean = 
  */
 internal fun liquidContrast(glass: LiquidGlass, behind: Int, dark: Boolean, dim: Float, inkDark: Boolean, background: Int?): Float {
     val fill = liquidFill(glass, .04f, background, inkDark)
-    val black = 0xFF000000.toInt()
-    var under = mixRgb(behind, black, dim.coerceIn(0f, 1f))
+    var under = mixRgb(behind, BLACK, dim.coerceIn(0f, 1f))
     under = mixRgb(under, argbOf(fill), fill.alpha)
-    under = mixRgb(under, black, liquidDarken(glass, dark))
-    return contrastRatio(under, if (inkDark) INK_DARK else 0xFFFFFFFF.toInt())
+    under = mixRgb(under, BLACK, liquidDarken(glass, dark))
+    return contrastRatio(under, if (inkDark) INK_DARK else WHITE)
 }
 
 /** Home's dark text, FolioColors.SecondaryBackground, as the readable check uses it. */
-private const val INK_DARK = 0xFF1C1C1E.toInt()
+private val INK_DARK = FolioColors.Value.SecondaryBackground.toInt()
 
 /** The least contrast text needs on glass to count as easy to read: WCAG's 3 to 1 for large and bold text, which Home's labels are. */
 internal const val LIQUID_READABLE = 3f
 
 /**
- * The smallest change that makes text on the glass easy to read, or the glass unchanged when none does. Clear becomes Tinted
- * first, then the tint gets stronger; a Color then moves lighter or darker, away from the text; Tinted in Dark Appearance
- * darkens. Hue and saturation are never touched.
+ * The smallest change that makes text on the glass easy to read, or the glass unchanged when none does. In order: Clear
+ * becomes Tinted; the tint gets stronger; in Dark Appearance the glass darkens; a Tinted that still does not read carries on
+ * from its own color as a Color; and a Color moves lighter or darker, away from the text. Hue and saturation are never touched.
  */
 internal fun liquidMadeReadable(glass: LiquidGlass, behind: Int, dark: Boolean, dim: Float, inkDark: Boolean, background: Int?): LiquidGlass {
     fun reads(g: LiquidGlass) = liquidContrast(g, behind, dark, dim, inkDark, background) >= LIQUID_READABLE
@@ -175,14 +174,15 @@ internal fun liquidMadeReadable(glass: LiquidGlass, behind: Int, dark: Boolean, 
         if (reads(g)) return g
         g = when {
             g.strength < 1f -> g.copy(strength = (g.strength + .05f).coerceAtMost(1f))
-            g.look == LiquidLook.COLOR -> {
+            dark && g.darken < LiquidGlass.MAX_DARKEN -> g.copy(darken = (g.darken + .05f).coerceAtMost(LiquidGlass.MAX_DARKEN))
+            // Tinted has given all it can: its color, as a Color, can go further from the text than the background's own allows.
+            g.look == LiquidLook.TINTED -> g.copy(look = LiquidLook.COLOR, tint = colorLong(liquidTintedColor(background, inkDark)))
+            else -> {
                 val hsl = rgbToHsl(g.tint.toInt())
                 val lightness = (hsl[2] + if (inkDark) .04f else -.04f).coerceIn(0f, 1f)
                 if (lightness == hsl[2]) return glass
-                g.copy(tint = hslToRgb(hsl[0], hsl[1], lightness).toLong() and 0xFFFFFFFFL)
+                g.copy(tint = colorLong(hslToRgb(hsl[0], hsl[1], lightness)))
             }
-            dark && g.darken < LiquidGlass.MAX_DARKEN -> g.copy(darken = (g.darken + .05f).coerceAtMost(LiquidGlass.MAX_DARKEN))
-            else -> return glass
         }
     }
     return if (reads(g)) g else glass
@@ -194,7 +194,18 @@ internal fun averageColor(pixels: IntArray): Int {
     var r = 0L; var g = 0L; var b = 0L
     for (p in pixels) { r += p shr 16 and 0xFF; g += p shr 8 and 0xFF; b += p and 0xFF }
     val n = pixels.size
-    return 0xFF000000.toInt() or ((r / n).toInt() shl 16) or ((g / n).toInt() shl 8) or (b / n).toInt()
+    return BLACK or ((r / n).toInt() shl 16) or ((g / n).toInt() shl 8) or (b / n).toInt()
+}
+
+/**
+ * The color a given share of the way up a picture's pixels when they are ranked from darkest to lightest: .15 is one of its
+ * dark parts, .85 one of its light parts. The readable check uses these rather than the average, because text has to read
+ * over the worst part of the picture it can land on: white text over the light parts, dark text over the dark ones.
+ */
+internal fun backgroundTone(pixels: IntArray, share: Float): Int {
+    if (pixels.isEmpty()) return NO_COLOR
+    val ranked = pixels.sortedBy { relativeLuminance(it) }
+    return ranked[(share.coerceIn(0f, 1f) * (ranked.size - 1)).toInt()] or BLACK
 }
 
 /**
@@ -211,7 +222,7 @@ internal fun backgroundSuggestions(pixels: IntArray, count: Int = 4): List<Int> 
         e.n++; e.r += r; e.g += g; e.b += b
     }
     val ranked = buckets.values.map { e ->
-        val color = 0xFF000000.toInt() or ((e.r / e.n).toInt() shl 16) or ((e.g / e.n).toInt() shl 8) or (e.b / e.n).toInt()
+        val color = BLACK or ((e.r / e.n).toInt() shl 16) or ((e.g / e.n).toInt() shl 8) or (e.b / e.n).toInt()
         val hsl = rgbToHsl(color)
         color to e.n * (1f + hsl[1]) * if (hsl[2] > .08f && hsl[2] < .94f) 1f else .2f
     }.sortedByDescending { it.second }

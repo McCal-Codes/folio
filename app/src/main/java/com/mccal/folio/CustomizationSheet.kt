@@ -1609,6 +1609,7 @@ internal val SettingsIndex: List<Triple<Int, Int, CustomizationPage>> = listOf(
 internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.align_dock_with_app_rows to CustomizationPage.HOME,
     R.string.app_icon_size to CustomizationPage.HOME,
+    R.string.customize to CustomizationPage.WALLPAPER,
     R.string.dock_height to CustomizationPage.HOME,
     R.string.dock_size to CustomizationPage.HOME,
     R.string.center_dock_on_the_side to CustomizationPage.HOME,

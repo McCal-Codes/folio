@@ -21,7 +21,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
@@ -51,7 +51,7 @@ internal object LiquidGlassTuning {
 private const val MAX_BEVEL_DP = 24f
 /** The longer side of the picture the edge bends, and of the small copy colors are read from (px). */
 private const val BEND_PICTURE_PX = 1600f
-private const val COLOR_PICTURE_PX = 96f
+private const val COLOR_PICTURE_PX = 240f
 
 /** Folio's own background, as the glass needs it: once to bend, once small to read colors from. */
 internal object LiquidGlassWallpaper {
@@ -262,20 +262,32 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
             view.getLocationOnScreen(location)
             origin = it.positionInRoot() + Offset(location[0].toFloat(), location[1].toFloat())
         }
-        .drawBehind {
+        .drawWithCache {
             val shortSide = minOf(size.width, size.height)
             val corner = cornerPx.coerceAtMost(shortSide / 2f)
-            shader.setFloatUniform("size", size.width, size.height)
-            shader.setFloatUniform("origin", origin.x, origin.y)
-            shader.setFloatUniform("radius", corner)
-            shader.setFloatUniform("bevel", minOf(shortSide * glass.bevel, MAX_BEVEL_DP * density))
-            shader.setFloatUniform("strength", glass.bend)
-            if (darkTint > 0f) drawRoundRect(Color.Black.copy(alpha = darkTint), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner))
-            shader.setFloatUniform("tint", rimTint)
-            shader.setFloatUniform("lift", lift)
-            shader.setFloatUniform("fillColor", own.red, own.green, own.blue)
-            shader.setFloatUniform("shine", glass.shine)
-            shader.setFloatUniform("edge", glass.edgeColor)
-            drawRect(brush)
+            val bevel = minOf(shortSide * glass.bevel, MAX_BEVEL_DP * density)
+            // The shader is clear everywhere but the edge band, so only the band is drawn: the element's shape with its
+            // middle cut out. On a widget or a panel that is most of its pixels the shader never has to run for.
+            val band = maxOf(bevel, 2f)
+            val ring = androidx.compose.ui.graphics.Path().apply {
+                fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(corner)))
+                if (size.width > 2 * band && size.height > 2 * band) addRoundRect(androidx.compose.ui.geometry.RoundRect(band, band, size.width - band, size.height - band,
+                    androidx.compose.ui.geometry.CornerRadius((corner - band).coerceAtLeast(0f))))
+            }
+            onDrawBehind {
+                shader.setFloatUniform("size", size.width, size.height)
+                shader.setFloatUniform("origin", origin.x, origin.y)
+                shader.setFloatUniform("radius", corner)
+                shader.setFloatUniform("bevel", bevel)
+                shader.setFloatUniform("strength", glass.bend)
+                if (darkTint > 0f) drawRoundRect(Color.Black.copy(alpha = darkTint), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner))
+                shader.setFloatUniform("tint", rimTint)
+                shader.setFloatUniform("lift", lift)
+                shader.setFloatUniform("fillColor", own.red, own.green, own.blue)
+                shader.setFloatUniform("shine", glass.shine)
+                shader.setFloatUniform("edge", glass.edgeColor)
+                drawPath(ring, brush)
+            }
         }
 }

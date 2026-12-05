@@ -78,7 +78,13 @@ import kotlin.math.sqrt
 
 // ---- Color math. Colors are opaque 0xFFRRGGBB ints; hue is 0 to 360, saturation and lightness 0 to 1. ----
 
-private const val OPAQUE = 0xFF000000.toInt()
+/** Opaque black and white. Black is also the alpha bits every opaque color carries. */
+internal val BLACK: Int = FolioColors.Value.Black.toInt()
+internal val WHITE: Int = FolioColors.Value.White.toInt()
+private val OPAQUE = BLACK
+
+/** A color as Folio saves it: its 32 bits in a Long, never negative. */
+internal fun colorLong(color: Int): Long = color.toLong() and FolioColors.Value.White
 
 /** Hue, saturation and lightness to an opaque color. */
 internal fun hslToRgb(hue: Float, saturation: Float, lightness: Float): Int {
@@ -123,16 +129,22 @@ internal fun rgbDistance(a: Int, b: Int): Float {
     return sqrt((dr * dr + dg * dg + db * db).toFloat())
 }
 
-private fun luminance(color: Int): Double {
+internal fun relativeLuminance(color: Int): Double {
     fun linear(v: Int): Double { val c = v / 255.0; return if (c <= .03928) c / 12.92 else ((c + .055) / 1.055).pow(2.4) }
     return .2126 * linear(color shr 16 and 0xFF) + .7152 * linear(color shr 8 and 0xFF) + .0722 * linear(color and 0xFF)
 }
 
 /** WCAG contrast between two opaque colors, 1 (the same) to 21 (black on white). */
 internal fun contrastRatio(a: Int, b: Int): Float {
-    val x = luminance(a); val y = luminance(b)
+    val x = relativeLuminance(a); val y = relativeLuminance(b)
     return ((maxOf(x, y) + .05) / (minOf(x, y) + .05)).toFloat()
 }
+
+/** Two colors closer than this look the same as swatches, so only one of them is offered. */
+internal const val SAME_SWATCH = 16f
+
+/** Whether [color] is, to the eye, already in [colors]. */
+internal fun isNear(color: Int, colors: List<Int>): Boolean = colors.any { rgbDistance(it, color) <= SAME_SWATCH }
 
 /** "#RRGGBB", in capitals. */
 internal fun hexOf(color: Int): String = "#%06X".format(java.util.Locale.ROOT, color and 0xFFFFFF)
@@ -190,11 +202,13 @@ internal fun FolioColorPicker(
             if (onDropper != null) ToolDot(Icons.Rounded.Colorize, stringResource(R.string.color_pick_from_home), "color-dropper", onDropper)
             suggestions.forEach { c ->
                 val ok = readable?.invoke(c)
-                ColorDot(c, showsSelection && c == color, stringResource(if (ok == true) R.string.color_suggestion_readable else R.string.color_suggestion, hexOf(c)), ok == true) {
+                ColorDot(c, showsSelection && rgbDistance(c, color) <= SAME_SWATCH, stringResource(if (ok == true) R.string.color_suggestion_readable else R.string.color_suggestion, hexOf(c)), ok == true) {
                     onColor(c); onSettled(c)
                 }
             }
-            (saved.map { it to R.string.color_saved_named } + recent.map { it to R.string.color_recent_named }).forEach { (c, name) ->
+            // A saved or recent color that is already offered above is not shown a second time.
+            val kept = saved.filter { !isNear(it, suggestions) }
+            (kept.map { it to R.string.color_saved_named } + recent.filter { !isNear(it, suggestions) && !isNear(it, kept) }.map { it to R.string.color_recent_named }).forEach { (c, name) ->
                 ColorDot(c, showsSelection && c == color, stringResource(name, hexOf(c)), false) { onColor(c); onSettled(c) }
             }
             ToolDot(Icons.Rounded.Add, stringResource(R.string.color_save_this), "color-save") { onSave(color) }
@@ -272,6 +286,9 @@ internal fun GradientSlider(label: String, valueText: String, fraction: Float, t
             val colors = if (rtl) track.reversed() else track
             drawRoundRect(Brush.horizontalGradient(colors, inset, size.width - inset), Offset(0f, (size.height - height) / 2f),
                 Size(size.width, height), CornerRadius(height / 2f))
+            // A hairline around it, so a track of very dark colors still shows on the dark sheet.
+            drawRoundRect(Color.White.copy(alpha = .22f), Offset(0f, (size.height - height) / 2f), Size(size.width, height), CornerRadius(height / 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
             val x = inset + (if (rtl) 1f - at else at) * (size.width - 2 * inset)
             drawCircle(Color.Black.copy(alpha = .35f), inset + 1.dp.toPx(), Offset(x, size.height / 2f))
             drawCircle(Color.White, inset, Offset(x, size.height / 2f))

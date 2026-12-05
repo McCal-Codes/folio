@@ -100,8 +100,14 @@ import kotlin.math.roundToInt
 /** The sheet's three short pages: what the glass is, its color, and the rest. */
 internal enum class LiquidPage(@androidx.annotation.StringRes val label: Int) { LOOK(R.string.look), COLOR(R.string.color), MORE(R.string.more) }
 
-/** What the sheet reads from Folio's background: its average (for the readable check), colors to offer, and the small picture the dropper samples. */
-internal class BackgroundColors(val average: Int, val suggestions: List<Int>, val picture: Bitmap)
+/**
+ * What the sheet reads from Folio's background: one of its light parts and one of its dark parts (for the readable check, see
+ * [backgroundTone]), colors to offer, and the small picture the dropper samples.
+ */
+internal class BackgroundColors(val light: Int, val dark: Int, val suggestions: List<Int>, val picture: Bitmap) {
+    /** The part of the background the text is hardest to read over: its light parts under white text, its dark parts under dark text. */
+    fun behind(inkDark: Boolean) = if (inkDark) dark else light
+}
 
 /** The editing panel's width beside Home on a wide window (dp); on a narrower one it is a sheet as wide as the window. */
 private const val PANEL_WIDTH_DP = 360
@@ -116,7 +122,7 @@ private fun rememberBackgroundColors(dark: Boolean): BackgroundColors? {
             runCatching {
                 LiquidGlassWallpaper.sample(context, view.width, view.height, dark)?.let { picture ->
                     val pixels = IntArray(picture.width * picture.height).also { picture.getPixels(it, 0, picture.width, 0, 0, picture.width, picture.height) }
-                    BackgroundColors(averageColor(pixels), backgroundSuggestions(pixels), picture)
+                    BackgroundColors(backgroundTone(pixels, .85f), backgroundTone(pixels, .15f), backgroundSuggestions(pixels), picture)
                 }
             }.getOrNull()
         }
@@ -162,7 +168,7 @@ internal fun LiquidGlassSheet(glass: LiquidGlass, onChange: (LiquidGlass) -> Uni
     colors?.takeIf { dropper }?.let { c ->
         ColorDropper(c.picture, onPick = { color ->
             dropper = false
-            val picked = color.toLong() and 0xFFFFFFFFL
+            val picked = colorLong(color)
             onChange(latest.copy(look = LiquidLook.COLOR, tint = picked).remembering(picked))
         }, onCancel = { dropper = false })
     }
@@ -204,7 +210,7 @@ private fun LiquidGlassHeader(original: LiquidGlass, glass: LiquidGlass, onDone:
 private fun ColumnScope.LiquidGlassPages(glass: LiquidGlass, onChange: (LiquidGlass) -> Unit, page: LiquidPage, onPage: (LiquidPage) -> Unit,
     colors: BackgroundColors?, background: Int?, dark: Boolean, inkDark: Boolean, dim: Float, beside: Boolean, onDropper: () -> Unit) {
     IosSegmented(LiquidPage.entries.map { it to stringResource(it.label) }, page, onPage, Modifier.padding(vertical = FolioSpace.SMALL.dp), tag = "liquid-glass-pages")
-    fun contrast(g: LiquidGlass) = colors?.let { liquidContrast(g, it.average, dark, dim, inkDark, background) }
+    fun contrast(g: LiquidGlass) = colors?.let { liquidContrast(g, it.behind(inkDark), dark, dim, inkDark, background) }
     when (page) {
         LiquidPage.LOOK -> {
             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
@@ -217,11 +223,11 @@ private fun ColumnScope.LiquidGlassPages(glass: LiquidGlass, onChange: (LiquidGl
             if (glass.look != LiquidLook.CLEAR) ShareSlider(R.string.liquid_strength, glass.strength, 1f, "liquid-glass-strength") { onChange(glass.copy(strength = it)) }
         }
         LiquidPage.COLOR -> {
-            fun with(color: Int) = glass.copy(look = LiquidLook.COLOR, tint = color.toLong() and 0xFFFFFFFFL)
+            fun with(color: Int) = glass.copy(look = LiquidLook.COLOR, tint = colorLong(color))
             // Touching anything here makes the look Color, so no control on this page is ever dead.
-            FolioColorPicker(glass.tint.toInt(), onColor = { onChange(with(it)) }, onSettled = { onChange(with(it).remembering(it.toLong() and 0xFFFFFFFFL)) },
+            FolioColorPicker(glass.tint.toInt(), onColor = { onChange(with(it)) }, onSettled = { color -> onChange(if (isNear(color, colors?.suggestions.orEmpty())) with(color) else with(color).remembering(colorLong(color))) },
                 suggestions = colors?.suggestions.orEmpty(), saved = glass.saved.map { it.toInt() }, recent = glass.recent.map { it.toInt() },
-                onSave = { onChange(glass.saving(it.toLong() and 0xFFFFFFFFL)) }, onDropper = onDropper.takeIf { colors != null },
+                onSave = { onChange(glass.saving(colorLong(it))) }, onDropper = onDropper.takeIf { colors != null },
                 readable = colors?.let { { color: Int -> (contrast(with(color)) ?: 0f) >= LIQUID_READABLE } }, showsSelection = glass.look == LiquidLook.COLOR)
         }
         LiquidPage.MORE -> {
@@ -258,7 +264,7 @@ private fun ColumnScope.LiquidGlassPages(glass: LiquidGlass, onChange: (LiquidGl
             if (!reads) colors?.let { c ->
                 Text(stringResource(R.string.liquid_fix), color = Color.Black, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(Color.White.copy(alpha = .9f)).heightIn(min = FolioTouch.MIN.dp)
-                        .clickable(role = Role.Button) { onChange(liquidMadeReadable(glass, c.average, dark, dim, inkDark, background)) }
+                        .clickable(role = Role.Button) { onChange(liquidMadeReadable(glass, c.behind(inkDark), dark, dim, inkDark, background)) }
                         .padding(horizontal = FolioSpace.MEDIUM.dp).wrapContentHeight(Alignment.CenterVertically).testTag("liquid-glass-fix"))
             }
         }
@@ -280,7 +286,7 @@ private fun LookTile(look: LiquidLook, selected: Boolean, glass: LiquidGlass, pi
         .testTag("liquid-glass-look-${look.name.lowercase()}"), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().height(64.dp).clip(frame).background(Color.White.copy(alpha = .08f))
             .then(if (selected) Modifier.border(3.dp, LocalAccent.current.ink, frame) else Modifier), contentAlignment = Alignment.Center) {
-            if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
             if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
             val sample = RoundedCornerShape(FolioRadius.CONTROL.dp)
             Box(Modifier.fillMaxWidth(.66f).height(36.dp).clip(sample).background(liquidFill(glass.copy(look = look), .04f, background, inkDark))
@@ -409,7 +415,7 @@ private fun LiquidGlassPanel(side: PanelSide, onSide: (PanelSide) -> Unit, onDon
                                 }
                             }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.padding(top = FolioSpace.COMPACT.dp, bottom = FolioSpace.SNUG.dp).size(width = 36.dp, height = 5.dp)
-                                    .background(Color.White.copy(alpha = .3f), RoundedCornerShape(3.dp)))
+                                    .background(Color.White.copy(alpha = .3f), CircleShape))
                                 header()
                             }
                             pages()
@@ -433,10 +439,10 @@ private fun ColorDropper(picture: Bitmap, onPick: (Int) -> Unit, onCancel: () ->
         var at by remember { mutableStateOf<Offset?>(null) }
         var size by remember { mutableStateOf(IntSize.Zero) }
         fun colorAt(p: Offset): Int {
-            if (size.width <= 0 || size.height <= 0) return 0xFF808080.toInt()
+            if (size.width <= 0 || size.height <= 0) return FolioColors.Value.Gray.toInt()
             val x = (p.x / size.width * picture.width).toInt().coerceIn(0, picture.width - 1)
             val y = (p.y / size.height * picture.height).toInt().coerceIn(0, picture.height - 1)
-            return picture.getPixel(x, y) or 0xFF000000.toInt()
+            return picture.getPixel(x, y) or BLACK
         }
         val hint = stringResource(R.string.color_pick_hint)
         val ring = with(LocalDensity.current) { LOUPE_DP.dp.toPx() }

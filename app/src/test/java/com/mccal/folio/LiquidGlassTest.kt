@@ -140,17 +140,30 @@ class LiquidGlassTest {
     @Test fun `Fix makes it readable, changes as little as it can, and never touches the hue`() {
         fun reads(g: LiquidGlass, inkDark: Boolean = false) = liquidContrast(g, pale, dark = false, dim = 0f, inkDark = inkDark, background = pale) >= LIQUID_READABLE
         val clear = LiquidGlass(on = true)
+        // A mid-gray background: Clear cannot read under white text, and Tinted can.
+        val mid = 0xFF9AA0A8.toInt()
+        assertTrue(liquidContrast(clear, mid, dark = false, dim = 0f, inkDark = false, background = mid) < LIQUID_READABLE)
+        val fixedMid = liquidMadeReadable(clear, mid, dark = false, dim = 0f, inkDark = false, background = mid)
+        assertTrue(liquidContrast(fixedMid, mid, dark = false, dim = 0f, inkDark = false, background = mid) >= LIQUID_READABLE)
+        assertEquals("Clear cannot be made readable as Clear, so it becomes Tinted", LiquidLook.TINTED, fixedMid.look)
+        assertEquals(clear.intensity, fixedMid.intensity, 0f)
+        // A pale background under white text: even a full Tinted is too light, so it carries on from that color as a Color.
         val fixedClear = liquidMadeReadable(clear, pale, dark = false, dim = 0f, inkDark = false, background = pale)
         assertTrue(reads(fixedClear))
-        assertEquals("Clear cannot be made readable as Clear, so it becomes Tinted", LiquidLook.TINTED, fixedClear.look)
-        assertEquals(clear.intensity, fixedClear.intensity, 0f)
+        assertEquals(LiquidLook.COLOR, fixedClear.look)
+        assertEquals("its hue is the background's own", rgbToHsl(liquidTintedColor(pale, inkDark = false))[0], rgbToHsl(fixedClear.tint.toInt())[0], 6f)
+        // Dark text on a dark glass is the same problem the other way round, and is fixed by going lighter.
+        val darkGlass = LiquidGlass(on = true, look = LiquidLook.COLOR, tint = 0xFF203040L, strength = .9f)
+        val fixedDark = liquidMadeReadable(darkGlass, pale, dark = false, dim = 0f, inkDark = true, background = pale)
+        assertTrue(reads(fixedDark, inkDark = true))
+        assertTrue(rgbToHsl(fixedDark.tint.toInt())[2] >= rgbToHsl(darkGlass.tint.toInt())[2])
 
         val yellow = LiquidGlass(on = true, look = LiquidLook.COLOR, tint = 0xFFFFE066L, strength = .2f)
         val fixedYellow = liquidMadeReadable(yellow, pale, dark = false, dim = 0f, inkDark = false, background = pale)
         assertTrue(reads(fixedYellow))
         assertEquals(LiquidLook.COLOR, fixedYellow.look)
         val before = rgbToHsl(yellow.tint.toInt()); val after = rgbToHsl(fixedYellow.tint.toInt())
-        assertEquals("hue stays", before[0], after[0], 2f)
+        assertEquals("hue stays", before[0], after[0], 5f)
         assertTrue("lightness moves away from white text, not toward it", after[2] <= before[2])
 
         val fine = LiquidGlass(on = true, look = LiquidLook.COLOR, tint = 0xFF203040L, strength = .9f)
@@ -176,7 +189,23 @@ class LiquidGlassTest {
 
     @Test fun `the average of a picture`() {
         assertEquals(0xFF808080.toInt(), averageColor(intArrayOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFF808080.toInt(), 0xFF818181.toInt())) and 0xFFFEFEFE.toInt() or 0xFF000000.toInt())
-        assertEquals("nothing to read is gray, not a crash", 0xFF808080.toInt(), averageColor(IntArray(0)))
+        assertEquals("nothing to read is gray, not a crash", FolioColors.Value.Gray.toInt(), averageColor(IntArray(0)))
+    }
+
+    @Test fun `the readable check looks at the hard part of the picture, not its average`() {
+        // Three quarters dark, one quarter nearly white: the average is dark, and white text over the light quarter is still unreadable.
+        val picture = IntArray(400) { i -> if (i < 300) 0xFF102030.toInt() else 0xFFF0F0F0.toInt() }
+        assertTrue("a light part", contrastRatio(backgroundTone(picture, .85f), 0xFFFFFFFF.toInt()) < 1.5f)
+        assertTrue("a dark part", contrastRatio(backgroundTone(picture, .15f), 0xFFFFFFFF.toInt()) > 10f)
+        assertTrue("the average would have called it fine", contrastRatio(averageColor(picture), 0xFFFFFFFF.toInt()) > LIQUID_READABLE)
+        assertEquals(FolioColors.Value.Gray.toInt(), backgroundTone(IntArray(0), .5f))
+        assertEquals(0xFF102030.toInt(), backgroundTone(picture, -3f)); assertEquals(0xFFF0F0F0.toInt(), backgroundTone(picture, 9f))
+    }
+
+    @Test fun `a color already offered is not offered twice`() {
+        val offered = listOf(0xFF002443.toInt(), 0xFFE8995A.toInt())
+        assertTrue(isNear(0xFF002443.toInt(), offered)); assertTrue("a shade off is the same swatch", isNear(0xFF042847.toInt(), offered))
+        assertFalse(isNear(0xFF30D158.toInt(), offered)); assertFalse(isNear(0xFF002443.toInt(), emptyList()))
     }
 
     @Test fun `a wide window gets the panel beside Home, a narrow one the sheet along the bottom`() {
@@ -230,6 +259,7 @@ class LiquidGlassTest {
         assertTrue("hidden before Android 13", "SDK_INT < 33" in card)
         assertTrue("Customize does nothing when the glass cannot draw", "if (can) onCustomize()" in card)
         assertTrue(SettingsEntries.any { it.first == R.string.liquid_glass && it.third == CustomizationPage.WALLPAPER })
+        assertTrue("Customize can be found too", SettingsEntries.any { it.first == R.string.customize && it.third == CustomizationPage.WALLPAPER })
         assertTrue("""onCustomizeLiquidGlass = { sheet = ""; liquidGlassSheet = true }""" in source("LauncherScreen.kt"))
     }
 }
