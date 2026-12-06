@@ -162,6 +162,8 @@ internal fun parseHex(text: String): Int? {
 private const val DOT_DP = 36
 private const val TRACK_DP = 12
 private const val THUMB_DP = 26
+/** A slider's name takes this much beside the slider's 1: room for "Saturation" and "Edge color" in a 360 dp panel without cutting them off. */
+internal const val LABEL_SHARE = .55f
 
 /**
  * Folio's color picker: one strip, no tabs. Colors to start from (the background's own, then saved and recent ones), then Hue,
@@ -300,7 +302,7 @@ internal fun GradientSlider(label: String, valueText: String, fraction: Float, t
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) { name(Modifier.weight(1f)); value() }
         bar(Modifier.fillMaxWidth())
     } else Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
-        Box(Modifier.weight(.36f).clearAndSetSemantics {}) { name(Modifier) }
+        Box(Modifier.weight(LABEL_SHARE).clearAndSetSemantics {}) { name(Modifier) }
         bar(Modifier.weight(1f))
         Box(Modifier.widthIn(min = 44.dp).clearAndSetSemantics {}, contentAlignment = Alignment.CenterEnd) { value() }
     }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -233,9 +234,10 @@ private fun ColumnScope.LiquidGlassPages(glass: LiquidGlass, onChange: (LiquidGl
         LiquidPage.MORE -> {
             SheetLabel(R.string.use_on)
             LiquidSurface.entries.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth().padding(bottom = FolioSpace.SMALL.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+                // Both chips of a row are as tall as the taller one, so a name that wraps does not leave its neighbor short.
+                Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(bottom = FolioSpace.SMALL.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                     pair.forEach { surface ->
-                        UseChip(stringResource(surface.label), glass.uses(surface), Modifier.weight(1f), "liquid-glass-use-${surface.name.lowercase()}") { used ->
+                        UseChip(stringResource(surface.label), glass.uses(surface), Modifier.weight(1f).fillMaxHeight(), "liquid-glass-use-${surface.name.lowercase()}") { used ->
                             onChange(glass.copy(unused = if (used) glass.unused - surface else glass.unused + surface))
                         }
                     }
@@ -316,7 +318,7 @@ private fun ShareSlider(@androidx.annotation.StringRes label: Int, value: Float,
         }
         slider(Modifier.fillMaxWidth())
     } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
-        Text(name, Modifier.weight(.36f).clearAndSetSemantics {}, color = Color.White, fontSize = FolioType.SUBHEAD.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, Modifier.weight(LABEL_SHARE).clearAndSetSemantics {}, color = Color.White, fontSize = FolioType.SUBHEAD.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         slider(Modifier.weight(1f))
         Box(Modifier.widthIn(min = 44.dp).clearAndSetSemantics {}, contentAlignment = Alignment.CenterEnd) {
             Text(text, color = Color.White.copy(alpha = .6f), fontSize = FolioType.SUBHEAD.sp, maxLines = 1)
@@ -399,7 +401,8 @@ private fun LiquidGlassPanel(side: PanelSide, onSide: (PanelSide) -> Unit, onDon
                             alpha = appear.value * fade.value * OverlayExits.alpha(leave, fades = true, reduce = exit.reduce)
                             translationY = (1f - appear.value) * size.height * .12f + OverlayExits.formDrop(leave, exit.reduce) * size.height
                         }.testTag("liquid-glass-panel"),
-                        shape = RoundedCornerShape(FolioRadius.PANEL.dp), color = FolioColors.SecondaryBackground.copy(alpha = .97f), contentColor = Color.White) {
+                        // Solid, like Folio's other sheets on a wide window: Home's text behind a see-through panel reads as noise under its rows.
+                        shape = RoundedCornerShape(FolioRadius.PANEL.dp), color = FolioColors.SecondaryBackground, contentColor = Color.White) {
                         Column(Modifier.padding(horizontal = FolioSpace.LARGE.dp).padding(bottom = FolioSpace.LARGE.dp).verticalScroll(rememberScrollState())) {
                             Column(Modifier.fillMaxWidth().pointerInput(room, window, panel) {
                                 detectHorizontalDragGestures(onDragStart = { dragging = true },
