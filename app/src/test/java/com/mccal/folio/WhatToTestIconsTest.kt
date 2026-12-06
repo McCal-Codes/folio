@@ -23,6 +23,19 @@ class WhatToTestIconsTest {
         assertTrue(WhatsNew.symbol("Six more wallpapers").second != FolioColors.Value.Yellow)
     }
 
+    @Test fun `a feature a release leads with gets its own icon`() {
+        val star = FolioColors.Value.Yellow
+        listOf("A backup brings back your whole setup", "Import from Nova Launcher", "Stories on Home", "Change an app's category").forEach {
+            assertTrue("$it falls back to the star", WhatsNew.symbol(it).second != star)
+        }
+        // "backup" wins over "setup" in the same title, and the short words match whole words only.
+        assertTrue(WhatsNew.symbol("A backup brings back your whole setup") != WhatsNew.symbol("Setup"))
+        assertTrue(WhatsNew.symbol("An important thing") != WhatsNew.symbol("Import from Nova Launcher"))
+        assertEquals(star, WhatsNew.symbol("What's newsworthy").second)
+        // A Discover line keeps Discover's icon even when it mentions news.
+        assertEquals(WhatsNew.symbol("Discover"), WhatsNew.symbol("Discover news sources and pictures"))
+    }
+
     @Test fun `the first What's New sheet shows four features`() {
         assertEquals(4, FEATURES_SHOWN)
     }

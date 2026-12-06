@@ -42,6 +42,9 @@ internal object FolioColors {
         const val Gray = 0xFF8E8E93L
         const val Warning = 0xFFFFB340L
         const val SecondaryBackground = 0xFF1C1C1EL
+        /** Black and white as numbers. Black is also the alpha bits of any opaque color, and White keeps a color's 32 bits when it is held in a Long. */
+        const val Black = 0xFF000000L
+        const val White = 0xFFFFFFFFL
         const val SheetSurface = 0xFF2C2C2EL
         const val MenuSurface = 0xFF3A3A3CL
         const val LightBackground = 0xFFF2F2F7L

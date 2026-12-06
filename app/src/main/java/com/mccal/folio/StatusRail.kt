@@ -308,7 +308,8 @@ fun StatusRail(
             // Same frosted capsule as the dock so status and dock read as one side rail.
             val tight = style.tight
             if (hasContent) Column(Modifier.fillMaxWidth()
-                .then(if (style.background) Modifier.background(Glass.copy(alpha = style.railGlass), capsule)
+                .then(if (style.background) Modifier.background(liquidGlassFill(LiquidSurface.DOCK) ?: Glass.copy(alpha = style.railGlass), capsule)
+                    .liquidGlassRim(LiquidSurface.DOCK, FolioRadius.RAIL * androidx.compose.ui.platform.LocalDensity.current.density)
                     .border(1.dp, LocalGlassLook.current.outlineColor, capsule) else Modifier)
                 .then(if (pressShade > 0f) Modifier.background(ink.copy(alpha = pressShade), capsule) else Modifier)
                 // Standard (4) and Compact (0) keep their old padding; the slider moves between and past them.
