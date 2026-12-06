@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,6 +27,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +40,20 @@ internal val LocalLiquidGlass = compositionLocalOf { LiquidGlass() }
 
 /** Set while Before is held in the Liquid Glass sheet: Home draws these in place of the saved settings, and nothing is saved. */
 internal val LiquidGlassPeek = mutableStateOf<LiquidGlass?>(null)
+
+/**
+ * A stand-in for the window, for a small drawing of Home that is not Home (the previews in Settings). The edge normally bends
+ * Folio's background at the element's place in the window; inside a preview that would bend the wrong part of the wrong
+ * picture, at the wrong size. A frame says which picture the preview has behind it and how large its own Home is (px, before
+ * the preview is scaled down), and the edge bends that instead, from the element's place within the frame.
+ */
+internal class LiquidGlassFrame(val picture: Bitmap, val width: Float, val height: Float) {
+    /** Where the frame is laid out, set by the preview once it is placed. */
+    var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
+}
+
+/** The preview this glass is drawn in, or null on Home itself. */
+internal val LocalLiquidGlassFrame = compositionLocalOf<LiquidGlassFrame?> { null }
 
 /** What Home lays over its background, which the glass has to bend too or its edges come out lighter than Home. */
 internal object LiquidGlassTuning {
@@ -221,14 +237,18 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
     val scrim = LiquidGlassTuning.scrim
     val dim = LiquidGlassTuning.dim
     val bounds = remember(view.width, view.height) { context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds }
-    val wallpaper by produceState<Bitmap?>(null, context, backgroundRevision, bounds.width(), bounds.height(), isDark, scrim, dim) {
-        value = withContext(Dispatchers.Default) {
+    val frame = LocalLiquidGlassFrame.current
+    val wallpaper by produceState<Bitmap?>(frame?.picture, frame, context, backgroundRevision, bounds.width(), bounds.height(), isDark, scrim, dim) {
+        // A preview brings its own picture; Home reads Folio's background.
+        value = frame?.picture ?: withContext(Dispatchers.Default) {
             // Folio's own background only. The system wallpaper is not asked for: reading it takes a storage permission Folio does not have.
             runCatching { LiquidGlassWallpaper.folioBackground(context, bounds.width(), bounds.height(), isDark, scrim, dim) }.getOrNull()
         }
     }
     val bitmap = wallpaper ?: return this
     var origin by remember { mutableStateOf(Offset.Zero) }
+    // In a preview the place is worked out when drawing, from the frame's and the element's layout, whichever was placed first.
+    var placed by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
     val background = LocalWallpaperTone.current.primary
     val inkDark = LocalHomeInk.current.dark
     // The element's own fill, which the edge has to match: its own white, or the look's fill.
@@ -239,10 +259,10 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
     val lift = if (onGlass) 1f - (1f - panel.alpha) * (1f - own.alpha) else own.alpha
     val darkTint = liquidDarken(glass, isDark, onGlass)
     val rimTint = if (onGlass) 1f - (1f - liquidDarken(glass, isDark)) * (1f - darkTint) else darkTint
-    val shader = remember(bitmap, bounds.width(), bounds.height()) {
-        val sw = bounds.width().toFloat()
-        val sh = bounds.height().toFloat()
-        // Folio's own background lines up exactly with the window: scaled to cover it, centered.
+    val shader = remember(bitmap, bounds.width(), bounds.height(), frame) {
+        val sw = frame?.width ?: bounds.width().toFloat()
+        val sh = frame?.height ?: bounds.height().toFloat()
+        // Folio's own background lines up exactly with the window (or the preview's with its frame): scaled to cover it, centered.
         val scale = maxOf(sw / bitmap.width, sh / bitmap.height)
         val content = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also {
             it.setLocalMatrix(Matrix().apply {
@@ -260,9 +280,11 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
         .onGloballyPositioned {
             // Within the window, not on the screen: the picture the edge bends covers the window from its own corner, so in
             // split screen or a floating window a screen position would look up the wrong part of it.
-            val location = IntArray(2)
-            view.getLocationInWindow(location)
-            origin = it.positionInRoot() + Offset(location[0].toFloat(), location[1].toFloat())
+            if (frame != null) placed = it else {
+                val location = IntArray(2)
+                view.getLocationInWindow(location)
+                origin = it.positionInRoot() + Offset(location[0].toFloat(), location[1].toFloat())
+            }
         }
         .drawWithCache {
             val shortSide = minOf(size.width, size.height)
@@ -279,7 +301,12 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
             }
             onDrawBehind {
                 shader.setFloatUniform("size", size.width, size.height)
-                shader.setFloatUniform("origin", origin.x, origin.y)
+                val at = if (frame == null) origin else {
+                    val within = frame.coordinates?.takeIf { it.isAttached }
+                    val mine = placed?.takeIf { it.isAttached }
+                    if (within != null && mine != null) within.localPositionOf(mine, Offset.Zero) else Offset.Zero
+                }
+                shader.setFloatUniform("origin", at.x, at.y)
                 shader.setFloatUniform("radius", corner)
                 shader.setFloatUniform("bevel", bevel)
                 shader.setFloatUniform("strength", glass.bend)

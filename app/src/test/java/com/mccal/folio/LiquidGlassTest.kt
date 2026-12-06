@@ -89,6 +89,15 @@ class LiquidGlassTest {
         assertFalse("getLocationOnScreen" in rim)
     }
 
+    @Test fun `a Settings preview bends its own picture, or keeps the usual glass when it has none`() {
+        val sheet = source("CustomizationSheet.kt").substringAfter("@Composable internal fun MiniHomePreview(").substringBefore("\n@Composable")
+        assertTrue("the preview gives the glass its own frame", "LocalLiquidGlassFrame provides glassFrame" in sheet)
+        assertTrue("no frame, no Liquid Glass in the preview", "if (glassFrame == null) it.copy(on = false) else it" in sheet)
+        assertTrue("Android's wallpaper has no picture to give", "background && !state.systemWallpaper" in sheet)
+        val rim = source("LiquidGlassRim.kt").substringAfter("internal fun Modifier.liquidGlassRim(")
+        assertTrue("in a frame the edge is placed within the frame", "within.localPositionOf(mine, Offset.Zero)" in rim)
+    }
+
     @Test fun `a surface switched off under Use On keeps its usual glass`() {
         val glass = LiquidGlass(on = true, unused = setOf(LiquidSurface.WIDGETS))
         assertFalse(glass.uses(LiquidSurface.WIDGETS))

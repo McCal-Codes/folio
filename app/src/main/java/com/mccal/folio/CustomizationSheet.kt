@@ -2479,7 +2479,14 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
         Box(Modifier.height(previewHeight).width(previewHeight * (refW / refH))
             .clip(RoundedCornerShape(if (framed) corner else 0.dp))
             .testTag("customization-home-preview").clearedDescription(R.string.preview_of_home), contentAlignment = Alignment.Center) {
-            Box(Modifier.requiredSize(refW.dp, refH.dp).graphicsLayer { scaleX = scale; scaleY = scale }) {
+            // Liquid Glass in the preview bends the preview's own picture at the preview's own size (LiquidGlassFrame); with no
+            // picture to bend (Android's wallpaper, or a caller that draws the background itself) the preview keeps the usual glass.
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            val glassFrame = remember(bitmap, density, background, state.systemWallpaper) {
+                bitmap?.takeIf { background && !state.systemWallpaper }?.let { LiquidGlassFrame(it, refW * density, refH * density) }
+            }
+            val previewGlass = LocalLiquidGlass.current.let { if (glassFrame == null) it.copy(on = false) else it }
+            Box(Modifier.requiredSize(refW.dp, refH.dp).graphicsLayer { scaleX = scale; scaleY = scale }.onGloballyPositioned { glassFrame?.coordinates = it }) {
                 if (background) {
                 if (state.systemWallpaper) Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(
                     androidx.compose.ui.graphics.Color(tone.primary ?: 0xFF5A6B78.toInt()), androidx.compose.ui.graphics.Color(tone.secondary ?: tone.primary ?: 0xFF2E3A42.toInt())))))
@@ -2493,7 +2500,8 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
                 // background; on Home the same scrim is baked into the background's cached layer.
                 HomeScrim.of(state.homeScrim, ink.dark, previewDim).let { if (it.draws) Box(Modifier.matchParentSize().homeScrim(it)) }
                 }
-                CompositionLocalProvider(LocalHomeInk provides ink, LocalDuoPalette provides basePalette.copy(glass = glass), LocalHomeIconSize provides geometry.iconSize) {
+                CompositionLocalProvider(LocalHomeInk provides ink, LocalDuoPalette provides basePalette.copy(glass = glass), LocalHomeIconSize provides geometry.iconSize,
+                    LocalLiquidGlassFrame provides glassFrame, LocalLiquidGlass provides previewGlass) {
                     Box(Modifier.offset(x = (if (left) refW - 16f - geometry.gridWidth else 16f).dp, y = geometry.contentTop.dp).width(geometry.gridWidth.dp).height((cells.height(shownRows)).dp)) {
                         placements.forEach { w ->
                             // A freely placed widget (Place Freely) is drawn a part of a cell from its cells, as on Home.
