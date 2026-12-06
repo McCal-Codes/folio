@@ -23,6 +23,10 @@ Private design-study images, copied reference files, device captures, and probe 
 
 Two woodblock prints by Utagawa Hiroshige (public domain). Six photographs from Unsplash, used under the Unsplash License (https://unsplash.com/license): Sies Kranen, Aperture Vintage, MagicPattern, Pramod Tiwari, BoliviaInteligente and Oxana Golubets. Six minimal pieces (Moon Hills, Ember Hills, Sage Dunes, Ember Dusk, Sand Grain and Teal Horizon) were drawn for Folio and share its MIT License. Each piece's title, artist, license and source page are shown under it in the wallpaper picker.
 
+## Liquid Glass (the glass edge)
+
+The edge's refraction profile (a dome bevel), its thin rim of light and the wallpaper colors reflected on it follow the Glass Lab work of Duo Fold Live, https://github.com/joeconsorti/duo-fold-live (MIT; its copyright line and the license text are under Duet below). It came to Folio as a contribution and was rebuilt here: `app/src/main/java/com/mccal/folio/LiquidGlassRim.kt`.
+
 ## Duet (the fold animation)
 
 Duet includes code adapted from these MIT-licensed projects. Details, commits and changes: `third_party/duet/PROVENANCE.md`.
