@@ -45,7 +45,10 @@ class FirstPartySourceTest {
         ),
     )
 
-    /** Folio's own index, read straight from docs/sdk/source, which is what the build copies into the app. */
+    /**
+     * Folio's own index, read straight from docs/sdk/source, which is what the build copies into the app. The bundled
+     * Cabinet moves on with folio-tweaks, so these tests compare against it at 1.0.0 whatever it says.
+     */
     private val builtIn: List<IndexPackage> = run {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
         val dir = File(root, "docs/sdk/source")
@@ -54,7 +57,11 @@ class FirstPartySourceTest {
             read = { path -> File(dir, path.removePrefix(prefix)).takeIf { it.isFile }?.readBytes() },
             list = { path -> File(dir, path.removePrefix(prefix)).list()?.sorted().orEmpty() },
         )
-        requireNotNull(source.index()).packages
+        val first = requireNotNull(DebVersion.parse("1.0.0"))
+        requireNotNull(source.index()).packages.map {
+            if (it.id != "com.mccal.folio.cabinet") it
+            else it.copy(version = first, manifest = requireNotNull(it.manifest).copy(version = first))
+        }
     }
     private val cabinet = builtIn.first { it.id == "com.mccal.folio.cabinet" }
 
