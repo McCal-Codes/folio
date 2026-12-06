@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -73,6 +74,37 @@ class LibraryRailAndSearchTest {
         show(library(app("Maps"), app("Slack", work = true), workAvailable = false))
         compose.onNodeWithTag("library-search-clear").assertIsDisplayed()
         compose.onNodeWithTag("library-search-work").assertDoesNotExist()
+    }
+
+    /**
+     * Reported on 0.6.9 and seen on a Fold8 on the beta 8 candidate: scroll the library, go to Home, come back, and it opened
+     * part-way down. Home had cleared the place, but the library was still built beside the last Home page and kept its scroll.
+     */
+    @Test fun `a visit that ends sends a library that is still built back to the top`() {
+        val place = LibraryPlace()
+        val state = library(*('A'..'Z').map { app("${it}pp") }.toTypedArray())
+        compose.setContent { AppLibrary(state, query, { query = it }, {}, { _, _ -> }, {}, place = place) }
+        compose.onNodeWithText("App").assertIsDisplayed()
+        compose.onNodeWithTag("all-apps-list").performTouchInput { swipeUp() }
+        compose.onNodeWithText("App").assertDoesNotExist()
+        compose.runOnIdle { assertTrue("the place follows the scroll", place.index > 0) }
+        compose.runOnIdle { place.clear() } // as Home does when the pager settles on another page
+        compose.onNodeWithText("App").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, place.index) }
+    }
+
+    /** A fold builds the library again with the same place and no visit ending: that must still keep the scroll. */
+    @Test fun `a library built again mid-visit keeps its place`() {
+        val place = LibraryPlace()
+        val state = library(*('A'..'Z').map { app("${it}pp") }.toTypedArray())
+        var built by mutableStateOf(0)
+        compose.setContent { androidx.compose.runtime.key(built) { AppLibrary(state, query, { query = it }, {}, { _, _ -> }, {}, place = place) } }
+        compose.onNodeWithTag("all-apps-list").performTouchInput { swipeUp() }
+        val kept = compose.runOnIdle { place.index }
+        assertTrue(kept > 0)
+        compose.runOnIdle { built++ }
+        compose.onNodeWithText("App").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(kept, place.index) }
     }
 
     @Test fun `scrubbing the index shows the letter beside it until the finger lifts`() {

@@ -271,18 +271,7 @@ internal fun FolderPanel(
                 FolioMenuPopup(folderMenu, onDismiss = { folderMenu = false }, tag = "folder-options") {
                     // Folder tint: none + a few iOS-like colors. Scrolls rather than assuming eight swatches fit
                     // the menu's own 280 dp max width.
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SNUG.dp)) {
-                        (listOf<Long?>(null) + FolderSwatches).forEach { swatch ->
-                            val selected = swatch == color
-                            Box(Modifier.width(40.dp).height(FolioTouch.MIN.dp)
-                                .clickable(onClickLabel = stringResource(if (swatch == null) R.string.no_folder_color else R.string.folder_color)) { onColor(swatch) },
-                                contentAlignment = Alignment.Center) {
-                                Box(Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(swatch?.let { Color(it) } ?: Color.White.copy(alpha = .18f))
-                                    .then(if (selected) Modifier.border(2.5.dp, Color.White, androidx.compose.foundation.shape.CircleShape) else Modifier))
-                            }
-                        }
-                    }
+                    FolderColorRow(color, onColor)
                     if (editing && onSortAlphabetically != null) {
                         MenuDivider()
                         MenuRow(stringResource(R.string.sort_a_to_z), icon = Icons.Rounded.SortByAlpha, tag = "folder-sort") {
@@ -556,6 +545,23 @@ internal object FolderBadge {
 
     /** The badge's placement for a cell [cellWidth] dp wide. */
     fun placement(cellWidth: Float, corner: BadgeCorner = CORNER) = BadgePlacement(corner, endLimit(cellWidth))
+}
+
+/** None and the folder colors, each a [FolioTouch.MIN] target around a 30 dp dot. */
+@Composable
+internal fun FolderColorRow(color: Long?, onColor: (Long?) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SNUG.dp)) {
+        (listOf<Long?>(null) + FolderSwatches).forEach { swatch ->
+            val selected = swatch == color
+            Box(Modifier.width(FolioTouch.MIN.dp).height(FolioTouch.MIN.dp)
+                .clickable(onClickLabel = stringResource(if (swatch == null) R.string.no_folder_color else R.string.folder_color)) { onColor(swatch) },
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(swatch?.let { Color(it) } ?: Color.White.copy(alpha = .18f))
+                    .then(if (selected) Modifier.border(2.5.dp, Color.White, androidx.compose.foundation.shape.CircleShape) else Modifier))
+            }
+        }
+    }
 }
 
 private val FolderSwatches = listOf(0xFFFF6B63, 0xFFFFA94D, 0xFFFFD84D, 0xFF63D98B, 0xFF4DB8FF, 0xFF8E7CFF, 0xFFFF7EB9)

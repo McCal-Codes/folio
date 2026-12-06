@@ -187,6 +187,30 @@ class LibraryLayoutTest {
         }
     }
 
+    @Test fun `with Reduce Transparency on the search field's placeholder and icons read on the field as drawn`() {
+        val ratios = mutableListOf<Pair<String, Double>>()
+        for (appearance in listOf(LightDuoPalette, DarkDuoPalette)) for (home in solid(appearance)) {
+            val panel = libraryPanelPalette(home)
+            for (surface in drawn(panel.glass, solid = true)) {
+                val field = panel.ink.copy(alpha = SEARCH_FIELD_ALPHA).compositeOver(surface)
+                val hint = panel.ink.copy(alpha = SEARCH_HINT_ALPHA).compositeOver(field)
+                ratios += "${if (panel.dark) "dark" else "light"} ink on $surface" to contrastRatio(hint.luminance(), field.luminance()).toDouble()
+            }
+        }
+        println("search hint worst %.2f:1 of ${ratios.size}".format(ratios.minOf { it.second }))
+        val low = ratios.filter { it.second < FolioIsland.TEXT_MIN_CONTRAST }
+        assertTrue("placeholder under ${FolioIsland.TEXT_MIN_CONTRAST}:1 in ${low.size} of ${ratios.size} (worst %.2f:1): $low".format(ratios.minOf { it.second }), low.isEmpty())
+    }
+
+    /** The default wallpaper's solid glass, read back from the screen: more tinted than the cases above, which pass where it did not. */
+    @Test fun `the search field's placeholder reads on the default wallpaper's solid glass`() {
+        val panel = libraryPanelPalette(DarkDuoPalette.copy(glass = Color(0xFF2B3A3D)))
+        for (surface in drawn(panel.glass, solid = true)) {
+            val field = panel.ink.copy(alpha = SEARCH_FIELD_ALPHA).compositeOver(surface)
+            assertTrue("placeholder on $field", reads(panel.ink.copy(alpha = SEARCH_HINT_ALPHA).compositeOver(field), field))
+        }
+    }
+
     @Test fun `the panel is as solid as its glass with Reduce Transparency on, and as thin as before with it off`() {
         for (appearance in listOf(LightDuoPalette, DarkDuoPalette)) {
             for (home in solid(appearance)) assertEquals(home.glass, libraryPanelColor(home.glass, solid = true))
