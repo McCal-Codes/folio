@@ -195,7 +195,8 @@ class BackupController(
                 // the record exists, so a Home recreated while it is written never takes it for one left by a stopped restore.
                 restoreRunning = true
                 if (stores != null) caught("Backup: noting what the restore replaces") {
-                    writeJournal(before.takeIf { !recovering }, stores, photoReplaced = setup?.wallpaper == BackgroundChoice.PHOTO && setup?.photo != null)
+                    writeJournal(before.takeIf { !recovering }, stores, photoReplaced = setup?.wallpaper == BackgroundChoice.PHOTO && setup?.photo != null,
+                        coverReplaced = setup?.wallpaper == BackgroundChoice.PHOTO)
                 }.onFailure {
                     // A photo copy written before the failure is someone's picture: it doesn't stay behind.
                     withContext(Dispatchers.IO) { clearJournal() }
@@ -355,23 +356,27 @@ class BackupController(
         // Settings that can't be read still leave a layout worth saving, as before they were carried.
         val setup = caught("Backup: reading settings") { readSetup() }.getOrNull()
         fun encode(photo: Boolean, withPackages: Boolean) = encodeLayoutBackup(portable, descriptors, scope, packages.takeIf { withPackages },
-            setup?.let { parts -> encodeSetup(state, parts.prefs, parts.wallpaper.takeIf { photo || parts.photo == null },
-                parts.photo.takeIf { photo }, parts.sources) })
+            setup?.let { parts -> encodeSetup(state, parts.prefs, parts.wallpaper.takeIf { photo || !parts.hasPhoto },
+                parts.photo.takeIf { photo }, parts.sources, parts.photoCover.takeIf { photo }) })
         // Largest first. The photo goes before the packages: a person can pick a photo again, but not what a package changed.
+        // The cover photo travels with the main one, so one cap and one "left out" message cover both.
         val tries = listOf(true to true, false to true, true to false, false to false)
-            .filter { (photo, withPackages) -> (!photo || setup?.photo != null) && (withPackages || packages != null) }
+            .filter { (photo, withPackages) -> (!photo || setup?.hasPhoto == true) && (withPackages || packages != null) }
             .ifEmpty { listOf(false to false) }
         var failure: Throwable? = null
         for ((photo, withPackages) in tries) {
             val attempt = caught("Backup: saving (photo $photo, packages $withPackages)") { encode(photo, withPackages) }
-            attempt.getOrNull()?.let { text -> photoLeftOut = setup?.photo != null && !photo; return text }
+            attempt.getOrNull()?.let { text -> photoLeftOut = setup?.hasPhoto == true && !photo; return text }
             if (failure == null) failure = attempt.exceptionOrNull()
         }
         throw failure ?: IllegalStateException("No backup could be made")
     }
 
     /** The parts of the setup section that live outside Home's saved state. Read with the backup, off the main thread. */
-    private class SetupParts(val prefs: Map<String, Map<String, *>>, val wallpaper: String, val photo: ByteArray?, val sources: List<SetupSource>)
+    private class SetupParts(val prefs: Map<String, Map<String, *>>, val wallpaper: String, val photo: ByteArray?, val sources: List<SetupSource>,
+        val photoCover: ByteArray? = null) {
+        val hasPhoto get() = photo != null || photoCover != null
+    }
 
     private fun readSetup(): SetupParts {
         val prefs = SetupPrefs.STORES.associateWith { store ->
@@ -380,8 +385,10 @@ class BackupController(
         val choice = backgroundChoice(activity)
         val photo = if (choice != BackgroundChoice.Photo) null
             else launcherPhotoFile(activity).takeIf { it.isFile && it.length() <= MAX_LAYOUT_BACKUP_BYTES }?.readBytes()
+        val photoCover = if (choice != BackgroundChoice.Photo) null
+            else launcherCoverPhotoFile(activity).takeIf { it.isFile && it.length() <= MAX_LAYOUT_BACKUP_BYTES }?.readBytes()
         val sources = if (marketOpen) caught("Backup: reading Market sources") { market.exportSources() }.getOrDefault(emptyList()) else emptyList()
-        return SetupParts(prefs, choice.save(), photo, sources)
+        return SetupParts(prefs, choice.save(), photo, sources, photoCover)
     }
 
     /**
@@ -389,7 +396,7 @@ class BackupController(
      * Nothing is written; a throw here means the restore stops before it begins.
      */
     private fun checkSetup(setup: SetupSection, state: LauncherState) {
-        setup.photo?.let { bytes ->
+        listOfNotNull(setup.photo, setup.photoCover).forEach { bytes ->
             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             require(bounds.outWidth in 1..BackgroundLibrary.MAX_ART_EDGE && bounds.outHeight in 1..BackgroundLibrary.MAX_ART_EDGE) { "Invalid photo" }
@@ -398,7 +405,8 @@ class BackupController(
     }
 
     /** Everything outside Home's saved state that a full restore changes, as it is now. */
-    private class Stores(val prefs: Map<String, Map<String, Any?>>, val wallpaper: String, val photo: ByteArray?, val photoId: String?)
+    private class Stores(val prefs: Map<String, Map<String, Any?>>, val wallpaper: String, val photo: ByteArray?, val photoId: String?,
+        val coverPhoto: ByteArray? = null, val coverPhotoId: String? = null)
 
     private class Applied(val addedSources: List<String>, val wallpaperMissing: Boolean, val wallpaperBack: Boolean)
 
@@ -413,14 +421,22 @@ class BackupController(
         return Stores(SetupPrefs.STORES.associateWith { store ->
             activity.getSharedPreferences(store, Context.MODE_PRIVATE).all.filterKeys { SetupPrefs.allowed(store, it) }
         }, backgroundChoice(activity).save(), photoFile.takeIf { it.isFile }?.readBytes(),
-            launcherBackgroundPreferences(activity).getString(PHOTO_ID, null))
+            launcherBackgroundPreferences(activity).getString(PHOTO_ID, null),
+            launcherCoverPhotoFile(activity).takeIf { it.isFile }?.readBytes(),
+            launcherBackgroundPreferences(activity).getString(PHOTO_ID_COVER, null))
     }
 
     private suspend fun applyStores(setup: SetupSection): Applied {
         writePrefs(setup.prefs)
         val wallpaperMissing = when (val choice = setup.wallpaper) {
             null -> false
-            BackgroundChoice.PHOTO -> { setup.photo?.let { writePhoto(it, "restored-" + java.util.UUID.randomUUID()) }; false }
+            BackgroundChoice.PHOTO -> {
+                setup.photo?.let { writePhoto(it, "restored-" + java.util.UUID.randomUUID()) }
+                // The backup's cover photo replaces this phone's, and a backup without one leaves none behind.
+                if (setup.photoCover != null) writePhoto(setup.photoCover, "restored-" + java.util.UUID.randomUUID(), PhotoSlot.COVER)
+                else removeCoverPhoto()
+                false
+            }
             else -> {
                 val parsed = BackgroundChoice.parse(choice) { BackgroundLibrary.exists(activity, it) }
                 // Art that came with a package the Market couldn't put back: the wallpaper stays as it is, and the message says so.
@@ -442,6 +458,9 @@ class BackupController(
             // The backup's photo is someone's picture: with no photo here before, it doesn't stay behind.
             if (stores.photo == null) withContext(Dispatchers.IO) { launcherPhotoFile(activity).delete() }
             else if (photoReplaced) writePhoto(stores.photo, stores.photoId ?: ("restored-" + java.util.UUID.randomUUID()))
+            val coverReplaced = launcherBackgroundPreferences(activity).getString(PHOTO_ID_COVER, null) != stores.coverPhotoId
+            if (stores.coverPhoto == null) removeCoverPhoto()
+            else if (coverReplaced) writePhoto(stores.coverPhoto, stores.coverPhotoId ?: ("restored-" + java.util.UUID.randomUUID()), PhotoSlot.COVER)
             setBackgroundChoice(activity, BackgroundChoice.parse(stores.wallpaper) { BackgroundLibrary.exists(activity, it) })
         } finally {
             // Whatever did go back is shown, even when a later step failed.
@@ -474,8 +493,8 @@ class BackupController(
      * Puts a photo behind Home the way choosing one does, already framed: written beside the old one and moved into place,
      * so a failure leaves the old photo whole. A new id makes Home and the live wallpaper read it again.
      */
-    private suspend fun writePhoto(bytes: ByteArray, id: String) = withContext(Dispatchers.IO) {
-        val target = launcherPhotoFile(activity)
+    private suspend fun writePhoto(bytes: ByteArray, id: String, slot: PhotoSlot = PhotoSlot.MAIN) = withContext(Dispatchers.IO) {
+        val target = launcherPhotoFileFor(activity, slot)
         val temporary = java.io.File(activity.filesDir, "launcher-background.restore.tmp")
         try {
             temporary.writeBytes(bytes)
@@ -485,8 +504,18 @@ class BackupController(
             // A write that ran out of room leaves no half photo taking up space.
             temporary.delete()
         }
+        // The cover photo is only another file and id: whether a photo is behind Home at all stays the main photo's to say.
+        if (slot == PhotoSlot.COVER) {
+            check(launcherBackgroundPreferences(activity).edit().putString(PHOTO_ID_COVER, id).commit()) { "Wallpaper could not be saved" }
+            return@withContext
+        }
         check(launcherBackgroundPreferences(activity).edit().putBoolean(PHOTO_ENABLED, true).putString(PHOTO_ID, id).commit()) { "Wallpaper could not be saved" }
         setBackgroundChoice(activity, BackgroundChoice.Photo)
+    }
+
+    private suspend fun removeCoverPhoto() = withContext(Dispatchers.IO) {
+        launcherCoverPhotoFile(activity).delete()
+        launcherBackgroundPreferences(activity).edit().remove(PHOTO_ID_COVER).commit()
     }
 
     /** Tells what is on screen that its preferences changed underneath it. */
@@ -700,10 +729,12 @@ class BackupController(
      * restore will write another one, and [before]'s settings (null over a damaged layout, which has none of its own).
      * Written whole and then moved into place, so a half-written journal is never read.
      */
-    private suspend fun writeJournal(before: LauncherState?, stores: Stores, photoReplaced: Boolean) = withContext(Dispatchers.IO) {
+    private suspend fun writeJournal(before: LauncherState?, stores: Stores, photoReplaced: Boolean, coverReplaced: Boolean = false) = withContext(Dispatchers.IO) {
         val dir = journalDir().apply { deleteRecursively(); check(mkdirs()) { "No room for the restore journal" } }
         if (photoReplaced && stores.photo != null) java.io.File(dir, JOURNAL_PHOTO).writeBytes(stores.photo)
-        val journal = RestoreJournal(stores.prefs, stores.wallpaper, stores.photo != null, stores.photoId, before?.let(::encodeSetupState))
+        if (coverReplaced && stores.coverPhoto != null) java.io.File(dir, JOURNAL_PHOTO_COVER).writeBytes(stores.coverPhoto)
+        val journal = RestoreJournal(stores.prefs, stores.wallpaper, stores.photo != null, stores.photoId, before?.let(::encodeSetupState),
+            stores.coverPhoto != null, stores.coverPhotoId)
         val temporary = java.io.File(dir, "$JOURNAL_FILE.tmp")
         temporary.writeText(encodeRestoreJournal(journal).toString())
         java.nio.file.Files.move(temporary.toPath(), journalFile().toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
@@ -722,7 +753,9 @@ class BackupController(
                     // A photo the restore didn't replace is still the one in place.
                     val photo = if (!journal.hadPhoto) null
                         else java.io.File(journalDir(), JOURNAL_PHOTO).takeIf { it.isFile }?.readBytes() ?: launcherPhotoFile(activity).readBytes()
-                    Stores(journal.prefs, journal.wallpaper, photo, journal.photoId) to journal.settings
+                    val cover = if (!journal.hadCoverPhoto) null
+                        else java.io.File(journalDir(), JOURNAL_PHOTO_COVER).takeIf { it.isFile }?.readBytes() ?: launcherCoverPhotoFile(activity).readBytes()
+                    Stores(journal.prefs, journal.wallpaper, photo, journal.photoId, cover, journal.coverPhotoId) to journal.settings
                 } }
                 read.rethrowCancellation()
                 model.state.first { !it.loading }
@@ -768,6 +801,7 @@ class BackupController(
         private const val JOURNAL_DIR = "layout-restore-journal"
         private const val JOURNAL_FILE = "journal.json"
         private const val JOURNAL_PHOTO = "photo.jpg"
+        private const val JOURNAL_PHOTO_COVER = "photo-cover.jpg"
         /**
          * A restore is running in this process. It outlives its activity (a fold or dark mode recreates it), and the
          * new activity must not take its journal for one left by a restore that was stopped.

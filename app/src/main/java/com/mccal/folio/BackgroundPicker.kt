@@ -123,12 +123,21 @@ internal fun BackgroundPicker(
         BackgroundGrid(listOf(Unit)) {
             PhotoTile(
                 selected = choice == BackgroundChoice.Photo,
-                hasPhoto = launcherPhotoFile(context).isFile,
+                hasPhoto = launcherShownPhotoFile(context).isFile,
                 onPick = controller::choosePhoto,
                 // With art behind Home, the tile puts your saved photo back (#148 review: it used to open the picker,
                 // so the photo you had was lost). With the photo already chosen, the tile is the way to a new one.
                 onSelect = if (choice == BackgroundChoice.Photo) controller::choosePhoto else controller::useSavedPhoto,
             )
+        }
+
+        // Only a photo has a second one to keep, and only a phone with a fold has a second screen to keep it for.
+        if (choice == BackgroundChoice.Photo && hasHinge(context)) {
+            val separate = remember(revision) { photoCoverSeparate(context) }
+            SettingsCard(null) {
+                SettingsSwitch(stringResource(R.string.cover_photo_separate), separate, controller::setSeparateCoverPhoto, "background-cover-separate-switch")
+                CardNote(stringResource(R.string.cover_photo_separate_note))
+            }
         }
 
         if (builtIn.isNotEmpty()) {
@@ -268,7 +277,7 @@ private fun RowScope.PhotoTile(selected: Boolean, hasPhoto: Boolean, onPick: () 
     val context = LocalContext.current
     var thumb by remember(hasPhoto) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(hasPhoto) {
-        thumb = if (hasPhoto) withContext(Dispatchers.IO) { decodeThumbnail(launcherPhotoFile(context)) } else null
+        thumb = if (hasPhoto) withContext(Dispatchers.IO) { decodeThumbnail(launcherShownPhotoFile(context)) } else null
     }
 
     Tile(

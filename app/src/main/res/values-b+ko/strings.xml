@@ -1985,6 +1985,8 @@
     <string name="wallpaper_group_note">Folio가 홈 화면 뒤에 이 그림을 그립니다. 잠금 화면에는 휴대전화 자체의 배경화면이 표시됩니다.</string>
     <string name="wallpapers_you_install_from_the_market">마켓에서 설치한 배경화면이 여기에 함께 제공된 작가와 라이선스 정보와 함께 표시됩니다. Folio는 출처를 밝힐 수 있는 작품만 보여 줍니다.</string>
     <string name="your_photo">내 사진</string>
+    <string name="cover_photo_separate">커버 화면에 별도 사진 사용</string>
+    <string name="cover_photo_separate_note">켜면 선택한 사진이 홈이 표시된 화면에 저장됩니다. 커버 화면은 자체 사진이 생기기 전까지 펼친 화면의 사진을 사용합니다.</string>
     <plurals name="show_all_widgets">
         <item quantity="other">%d개 모두 보기</item>
     </plurals>
