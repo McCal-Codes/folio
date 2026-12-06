@@ -57,11 +57,14 @@ internal object LauncherBackgroundCache {
         listeners.toList().forEach { it() }
     }
 
-    /** Home moved to another screen. The old bitmap stays until the new one is decoded, so the swap is the usual fade, never a flat frame. */
-    fun showing(onCover: Boolean) {
+    /**
+     * Home moved to another screen. Readers are only asked to look again when there is a [separate] cover photo to change to:
+     * with the switch off a fold changes nothing here, as before the switch existed.
+     */
+    fun showing(onCover: Boolean, separate: Boolean) {
         if (this.onCover == onCover) return
         this.onCover = onCover
-        refresh()
+        if (separate) refresh()
     }
 
     /** Asks every reader to look again at which photo is current, without dropping the one on screen. */
@@ -85,9 +88,12 @@ internal enum class PhotoSlot { MAIN, COVER }
 internal fun photoSlotToShow(separate: Boolean, onCover: Boolean, coverExists: Boolean) =
     if (separate && onCover && coverExists) PhotoSlot.COVER else PhotoSlot.MAIN
 
-/** Which photo a new pick replaces: the one for the screen Home is on, when the switch is on. */
-internal fun photoSlotToWrite(separate: Boolean, onCover: Boolean) =
-    if (separate && onCover) PhotoSlot.COVER else PhotoSlot.MAIN
+/**
+ * Which photo a new pick replaces: the one for the screen Home is on, when the switch is on. The first photo is always the
+ * main one, wherever it is picked: the unfolded screen has nothing else to show, and the cover falls back to it.
+ */
+internal fun photoSlotToWrite(separate: Boolean, onCover: Boolean, mainExists: Boolean) =
+    if (separate && onCover && mainExists) PhotoSlot.COVER else PhotoSlot.MAIN
 
 internal fun photoCoverSeparate(context: Context) =
     launcherBackgroundPreferences(context).getBoolean(PHOTO_COVER_SEPARATE, false)
@@ -529,7 +535,7 @@ class LauncherBackgroundController(
             previewFile()?.absolutePath != staged.file.absolutePath) return
         var framed: Bitmap? = null
         // The screen Home is on when Set is tapped, read once so the file and its id agree.
-        val slot = photoSlotToWrite(photoCoverSeparate(activity), LauncherBackgroundCache.onCover)
+        val slot = photoSlotToWrite(photoCoverSeparate(activity), LauncherBackgroundCache.onCover, launcherPhotoFile(activity).isFile)
         caught("Wallpaper: setting the photo") {
             // Blur or dim with no framing still saves the whole picture, adjusted.
             val region = crop?.takeIf { it.fitsIn(staged.bitmap.width, staged.bitmap.height) }

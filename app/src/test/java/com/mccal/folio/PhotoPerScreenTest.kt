@@ -17,13 +17,13 @@ class PhotoPerScreenTest {
     @Test fun `with the switch off every screen shows the main photo, whatever else is saved`() {
         for (onCover in listOf(false, true)) for (coverExists in listOf(false, true)) {
             assertEquals(PhotoSlot.MAIN, photoSlotToShow(separate = false, onCover = onCover, coverExists = coverExists))
-            assertEquals(PhotoSlot.MAIN, photoSlotToWrite(separate = false, onCover = onCover))
+            assertEquals(PhotoSlot.MAIN, photoSlotToWrite(separate = false, onCover = onCover, mainExists = true))
         }
     }
 
     @Test fun `the inner screen always shows the main photo`() {
         assertEquals(PhotoSlot.MAIN, photoSlotToShow(separate = true, onCover = false, coverExists = true))
-        assertEquals(PhotoSlot.MAIN, photoSlotToWrite(separate = true, onCover = false))
+        assertEquals(PhotoSlot.MAIN, photoSlotToWrite(separate = true, onCover = false, mainExists = true))
     }
 
     @Test fun `the cover shows its own photo once it has one`() {
@@ -35,8 +35,13 @@ class PhotoPerScreenTest {
     }
 
     @Test fun `choosing a photo on the cover writes the cover photo, and only with the switch on`() {
-        assertEquals(PhotoSlot.COVER, photoSlotToWrite(separate = true, onCover = true))
-        assertEquals(PhotoSlot.MAIN, photoSlotToWrite(separate = false, onCover = true))
+        assertEquals(PhotoSlot.COVER, photoSlotToWrite(separate = true, onCover = true, mainExists = true))
+        assertEquals(PhotoSlot.MAIN, photoSlotToWrite(separate = false, onCover = true, mainExists = true))
+        assertEquals(PhotoSlot.MAIN, photoSlotToWrite(separate = true, onCover = false, mainExists = true))
+    }
+
+    @Test fun `the first photo is the main one even when picked on the cover, so the unfolded screen is never left empty`() {
+        assertEquals(PhotoSlot.MAIN, photoSlotToWrite(separate = true, onCover = true, mainExists = false))
     }
 
     @Test fun `the switch is a backed-up wallpaper setting and nothing else new is`() {
