@@ -168,6 +168,10 @@ class DuneWallpaperService : WallpaperService() {
         private val backgroundPrefs = launcherBackgroundPreferences(this@DuneWallpaperService)
         private val loader = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private var photo: ImageBitmap? = cachedLauncherBackground(this@DuneWallpaperService)?.asImageBitmap()
+        /** Which picture [photo] is, so a change of picture with no preference changing (a fold, with a separate cover photo) is noticed. */
+        private var photoIdentity: String? = launcherBackgroundIdentity(this@DuneWallpaperService)
+        // The cache tells its listeners from whichever thread published, so this hops to the engine's own.
+        private val backgroundChanged: () -> Unit = { loader.launch { photoMayHaveChanged() } }
         private var photoLoad = 0
         private var photoLoading = false
         private var photoFailed = false
@@ -198,20 +202,34 @@ class DuneWallpaperService : WallpaperService() {
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height); appearance.reloadFromPreferences(systemDark()); render(holder)
         }
+        /** Drops the picture in hand when another one became current. The frame on screen stays until the new one is loaded and drawn. */
+        private fun photoMayHaveChanged() {
+            val identity = launcherBackgroundIdentity(this@DuneWallpaperService)
+            if (identity == photoIdentity) return
+            photoIdentity = identity
+            photoLoad++
+            photoLoading = false
+            photoFailed = false
+            photo = cachedLauncherBackground(this@DuneWallpaperService)?.asImageBitmap()
+            if (visible) render(surfaceHolder)
+        }
         override fun onVisibilityChanged(visible: Boolean) {
             this.visible = visible
             if (visible) {
                 photoLoad++
                 photoLoading = false
                 photoFailed = false
+                photoIdentity = launcherBackgroundIdentity(this@DuneWallpaperService)
                 photo = cachedLauncherBackground(this@DuneWallpaperService)?.asImageBitmap()
                 appearancePrefs.registerOnSharedPreferenceChangeListener(this)
                 backgroundPrefs.registerOnSharedPreferenceChangeListener(this)
+                LauncherBackgroundCache.listen(backgroundChanged)
                 registerTimeReceiver()
                 appearance.reloadFromPreferences(systemDark()); render(surfaceHolder)
             } else {
                 appearancePrefs.unregisterOnSharedPreferenceChangeListener(this)
                 backgroundPrefs.unregisterOnSharedPreferenceChangeListener(this)
+                LauncherBackgroundCache.forget(backgroundChanged)
                 unregisterTimeReceiver()
             }
         }
@@ -221,11 +239,13 @@ class DuneWallpaperService : WallpaperService() {
             unregisterTimeReceiver()
             appearancePrefs.unregisterOnSharedPreferenceChangeListener(this)
             backgroundPrefs.unregisterOnSharedPreferenceChangeListener(this)
+            LauncherBackgroundCache.forget(backgroundChanged)
             super.onDestroy()
         }
         override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
             if (sharedPreferences === backgroundPrefs) {
                 photoLoad++
+                photoIdentity = launcherBackgroundIdentity(this@DuneWallpaperService)
                 photo = cachedLauncherBackground(this@DuneWallpaperService)?.asImageBitmap()
                 photoLoading = false
                 photoFailed = false
