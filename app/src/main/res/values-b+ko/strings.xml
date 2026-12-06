@@ -1040,6 +1040,7 @@
     <string name="open_in_your_browser">브라우저에서 열기</string>
     <string name="version_history">버전 기록</string>
     <string name="clear_search">검색어 지우기</string>
+    <string name="search_work_apps">업무용 앱 검색</string>
     <string name="choose_1_s">%1$s 선택</string>
     <string name="choose_a_focus">집중 모드 선택</string>
     <string name="latitude">위도</string>
