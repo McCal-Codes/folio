@@ -42,6 +42,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -217,6 +218,12 @@ internal fun AppLibrary(
     LaunchedEffect(azState) {
         snapshotFlow { azState.firstVisibleItemIndex to azState.firstVisibleItemScrollOffset }
             .collect { (index, offset) -> kept.azIndex = index; kept.azOffset = offset }
+    }
+    // Home clears the place when it leaves the library, but the library stays built beside the last Home page, so both lists
+    // stayed where they were scrolled and the next visit opened part-way down. A visit ending sends them to the top. A fold
+    // builds this again without a visit ending (the count as it is built is skipped), so the place is still kept then.
+    LaunchedEffect(kept, listState, azState) {
+        snapshotFlow { kept.visitsEnded }.drop(1).collect { listState.requestScrollToItem(0); azState.requestScrollToItem(0) }
     }
     // Where each tile is, so an open category grows from its own tile ([FeatureGate.LIBRARY_REVAMP]). Read when it opens, not drawn from.
     val tilePlaces = remember { HashMap<LibraryCategory, androidx.compose.ui.layout.LayoutCoordinates>() }

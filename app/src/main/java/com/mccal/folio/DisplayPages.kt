@@ -49,6 +49,12 @@ internal class LibraryPlace {
     var azOffset = 0
     /** What the scroll was last reset for (list, search words): the same again after a rebuild keeps the place. */
     var scrollKey: Any? = null
+    /**
+     * How many visits have ended. The library stays built beside the last Home page, so its lists don't read [index] again
+     * when a visit ends; they watch this and go back to the top themselves.
+     */
+    var visitsEnded by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
 
-    fun clear() { work = false; category = null; index = 0; offset = 0; azIndex = 0; azOffset = 0; scrollKey = null }
+    fun clear() { work = false; category = null; index = 0; offset = 0; azIndex = 0; azOffset = 0; scrollKey = null; visitsEnded++ }
 }

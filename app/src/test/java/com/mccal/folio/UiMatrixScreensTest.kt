@@ -55,7 +55,7 @@ class UiMatrixScreensTest(private val config: UiConfig) {
                 UiMatrix.configs.filter { it.fontScale == 1f }.map { KnownUiGap(screen, it.name, UiDefectKind.SMALL_TARGET, 3, SEGMENT_TARGET, "none yet, needs its own change") }
             }
 
-        internal val SCREENS = setOf("home-edit-menu", "app-menu", "search-settings", "whats-new", "whats-new-fixes",
+        internal val SCREENS = setOf("home-edit-menu", "app-menu", "search-settings", "whats-new", "whats-new-fixes", "tint-swatches", "folder-colors",
             "liquid-glass-look", "liquid-glass-color", "liquid-glass-more")
 
         /**
@@ -129,6 +129,20 @@ class UiMatrixScreensTest(private val config: UiConfig) {
                     CardNote(stringResource(R.string.when_off_the_search_button_opens_spotlig))
                 }
             }
+        } }
+    }
+
+    /** The Tinted icons' color swatches (CustomizeHomeSheet.kt), shared by Customize and Settings: each a 48 dp target (A11Y-1). */
+    @Test fun tintSwatches() = check("tint-swatches") {
+        androidx.compose.material3.MaterialTheme(colorScheme = FolioSheetColors) { Box(Modifier.fillMaxSize().background(Color.Black)) {
+            IconTintSwatches(fromWallpaper = false, tint = FolioColors.Value.Warning, onWallpaper = {}, onColor = {})
+        } }
+    }
+
+    /** The folder menu's color row (FolderPanel.kt): none and seven colors, each a 48 dp target (A11Y-1). */
+    @Test fun folderColors() = check("folder-colors") {
+        androidx.compose.material3.MaterialTheme(colorScheme = FolioSheetColors) { Box(Modifier.fillMaxSize().background(Color.Black)) {
+            FolderColorRow(color = null, onColor = {})
         } }
     }
 

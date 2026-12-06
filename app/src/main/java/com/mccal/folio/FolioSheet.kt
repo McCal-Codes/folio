@@ -320,6 +320,10 @@ private fun FormSheet(onDismissRequest: () -> Unit, dismissOnBack: Boolean, widt
     }
 }
 
+/** The alert is always dark: its title is white and its message white at 85%. */
+internal val AlertTitleColor = Color.White
+internal val AlertTextColor = Color.White.copy(alpha = .85f)
+
 /**
  * iOS alert with Material's AlertDialog API (this package-level function shadows the star-imported one):
  * a 270dp rounded card, centered title and message, and full-width text buttons split by hairlines.
@@ -356,10 +360,13 @@ internal fun AlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composabl
                     .clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(FolioColors.SheetSurface.copy(alpha = .98f))) {
                     androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(start = FolioSpace.LARGE.dp, end = FolioSpace.LARGE.dp, top = 19.dp, bottom = FolioSpace.LARGE.dp),
                         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(FolioSpace.TINY.dp)) {
-                        title?.let { androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = FolioType.BODY.sp,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center), it) }
-                        text?.let { androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(color = Color.White.copy(alpha = .85f), fontSize = FolioType.FOOTNOTE.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)) { Box(Modifier.heightIn(max = 420.dp)) { it() } } }
+                        // LocalContentColor too: a Text with its own style (bodySmall) drops the text style below and reads it.
+                        title?.let { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides AlertTitleColor) {
+                            androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(color = AlertTitleColor, fontSize = FolioType.BODY.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center), it) } }
+                        text?.let { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides AlertTextColor) {
+                            androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(color = AlertTextColor, fontSize = FolioType.FOOTNOTE.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)) { Box(Modifier.heightIn(max = 420.dp)) { it() } } } }
                     }
                     androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = .16f), thickness = .5.dp)
                     if (neutralButton != null) {
