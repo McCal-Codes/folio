@@ -49,6 +49,16 @@ interface PackageHost {
      * can still be put back. Null when it can't be read ahead of time, which leaves that one change as it was.
      */
     fun snapshotBefore(change: PackageChange): String? = null
+
+    /**
+     * What the person has made of [change] since it went on, read just before a removal that Undo can take back: the
+     * settings they changed, or that its page effect is the one they chose. Taking the package off clears those, and
+     * putting it on again only gives the package's own, so [rechoose] hands this back. Null when there is nothing to keep.
+     */
+    fun choiceBefore(change: PackageChange): String? = null
+
+    /** Gives back what [choiceBefore] read, once the change is on again. */
+    fun rechoose(change: PackageChange, choice: String) = Unit
 }
 
 /** A package Folio has installed, and what it replaced. */
@@ -274,13 +284,21 @@ class PackageInstaller(
         apply(staged.pkg, staged.origin, staged.sourceUrl, builtIn = staged.builtIn, pinning = staged.pinning)
 
     /** What [removeKeeping] took off: enough to put it back as it was ([restoreRemoved]). */
-    class Removed internal constructor(val record: InstalledPackage, internal val changes: List<PackageChange>)
+    class Removed internal constructor(
+        val record: InstalledPackage,
+        internal val changes: List<PackageChange>,
+        /** By position in [changes]: what the person had made of each one ([PackageHost.choiceBefore]). */
+        internal val choices: Map<Int, String> = emptyMap(),
+    )
 
     /** [remove], keeping the record and what it changed so a batch's Undo can put it back. Null when nothing was removed. */
     fun removeKeeping(id: String): Removed? {
         val record = store.find(id) ?: return null
         val changes = store.changesFor(record.id, record.version) ?: return null
-        return if (remove(id)) Removed(record, changes) else null
+        // Read while it is still on: a package that is off has nothing of the person's on Home to keep.
+        val choices = if (!record.enabled) emptyMap() else changes.withIndex()
+            .mapNotNull { (at, change) -> runCatching { host.choiceBefore(change) }.getOrNull()?.let { at to it } }.toMap()
+        return if (remove(id)) Removed(record, changes, choices) else null
     }
 
     /**
@@ -293,7 +311,10 @@ class PackageInstaller(
         if (store.find(record.id) != null) return false
         if (!record.enabled) return store.put(record, removed.changes)
         if (!store.put(record.copy(enabled = false, snapshots = emptyList(), installedAt = clock()), removed.changes)) return false
-        return enable(record.id)
+        if (!enable(record.id)) return false
+        // On again with the package's own settings; now what the person had made of them, so it is back as it was.
+        for ((at, choice) in removed.choices) removed.changes.getOrNull(at)?.let { change -> runCatching { host.rechoose(change, choice) } }
+        return true
     }
 
     /** What [verify] found: a package that passed every check on the bytes, or the result to give instead. */

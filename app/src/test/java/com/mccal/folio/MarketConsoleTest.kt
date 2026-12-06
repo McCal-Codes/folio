@@ -238,7 +238,13 @@ class MarketConsoleTest {
     }
 
     @Test fun `only the bottom follows`() {
-        assertTrue(consoleFollows(atBottom = true))
-        assertFalse(consoleFollows(atBottom = false))
+        assertTrue(consoleFollows(atBottom = true, readerDragging = false))
+        assertFalse(consoleFollows(atBottom = false, readerDragging = false))
+    }
+
+    // A line arriving mid-drag scrolled the log to it and took the reader's place away.
+    @Test fun `nothing follows while the reader has hold of the log`() {
+        assertFalse(consoleFollows(atBottom = true, readerDragging = true))
+        assertFalse(consoleFollows(atBottom = false, readerDragging = true))
     }
 }

@@ -154,11 +154,18 @@ internal fun MarketConsoleSheet(
         var following by remember { mutableStateOf(true) }
         val dragged by list.interactionSource.collectIsDraggedAsState()
         var readerMoved by remember { mutableStateOf(false) }
-        LaunchedEffect(dragged) { if (dragged) readerMoved = true }
+        // Following stops the moment they take hold of the log, not when their scroll settles: a line arriving while
+        // they drag or while their fling runs would otherwise pull them back down to it.
+        LaunchedEffect(dragged) {
+            if (dragged) {
+                readerMoved = true
+                following = consoleFollows(atBottom = !list.canScrollForward, readerDragging = true)
+            }
+        }
         LaunchedEffect(list) {
             snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
                 if (!scrolling && readerMoved) {
-                    following = consoleFollows(atBottom = !list.canScrollForward)
+                    following = consoleFollows(atBottom = !list.canScrollForward, readerDragging = false)
                     readerMoved = false
                 }
             }
@@ -295,10 +302,10 @@ private fun ConsoleButton(label: String, filled: Boolean, tag: String, enabled: 
 }
 
 /**
- * Whether the log follows new lines once the reader's own scroll settles: only at the bottom. Anywhere else their
- * place is kept until they come back down or press Latest.
+ * Whether the log follows new lines: never while the reader has hold of it, and once their own scroll settles only
+ * at the bottom. Anywhere else their place is kept until they come back down or press Latest.
  */
-internal fun consoleFollows(atBottom: Boolean): Boolean = atBottom
+internal fun consoleFollows(atBottom: Boolean, readerDragging: Boolean): Boolean = atBottom && !readerDragging
 
 /** The title of a batch that stopped: "Nothing changed" only when everything it changed came back. */
 internal fun stoppedTitle(notBack: List<String>): Int =

@@ -42,6 +42,8 @@ internal interface MarketLauncher {
 
     /** Adds a packaged page effect to the picker. Nothing is chosen for the user; returns nothing to restore. */
     fun addPageEffect(effect: PackagedPageEffect) = Unit
+    /** Makes an effect that is on the phone the one Home draws, as picking it in Flipbook does. */
+    fun choosePageEffect(id: String) = Unit
 
     /** Takes a packaged page effect out of the picker again (remove, Undo, Safe Mode). */
     fun removePageEffect(id: String) = Unit
@@ -55,6 +57,7 @@ internal class ModelLauncher(private val model: LauncherModel, private val conte
     override fun setTweakOptions(id: String, options: Map<String, String>) = model.setTweakOptions(id, options)
     override fun setFeatureScope(id: String, screen: FolioScreen, value: ScopeValue) = model.setFeatureScope(id, screen, value)
     override fun addPageEffect(effect: PackagedPageEffect) = model.addPackagedEffect(effect)
+    override fun choosePageEffect(id: String) = model.setPackagedEffect(id)
     override fun removePageEffect(id: String) = model.removePackagedEffect(id)
     override fun applyTheme(theme: FolioTheme) = model.applyTheme(theme)
     override fun setDuet(options: com.mccal.folio.duet.DuetOptions, intensity: Float) = model.setDuet(options, intensity)
@@ -204,6 +207,22 @@ internal class MarketHost(
             is PackageChange.Tweaks -> restoreTweaks(snapshot)
             is PackageChange.Wallpaper -> launcher.restoreArtBackground(change.id, snapshot)
             is PackageChange.PageEffect -> launcher.removePageEffect(change.id)
+            else -> Unit
+        }
+    }
+
+    // Undo of a removal: the same two things an update keeps. Removing puts the tweaks back as they were before the
+    // package and clears a chosen effect, and putting the package on again gives only its own settings.
+    override fun choiceBefore(change: PackageChange): String? = when (change) {
+        is PackageChange.Tweaks -> tweakSnapshot(launcher.state, change.bundle)
+        is PackageChange.PageEffect -> CHOSEN.takeIf { launcher.state.packagedEffectId == change.id }
+        else -> null
+    }
+
+    override fun rechoose(change: PackageChange, choice: String) {
+        when (change) {
+            is PackageChange.Tweaks -> restoreTweaks(choice)
+            is PackageChange.PageEffect -> if (choice == CHOSEN) launcher.choosePageEffect(change.id)
             else -> Unit
         }
     }
@@ -381,6 +400,8 @@ internal class MarketHost(
         }
 
         const val PREVIOUS_THEME = "Before this package"
+        /** [choiceBefore] for a page effect: it was the one Home drew. */
+        const val CHOSEN = "chosen"
         const val INTENSITY = "intensity"
         /** On a snapshot entry: its Duet look was written at an update, not before the package first set one (bug A2). */
         const val DUET_RECORDED_LATER = "duetRecordedAtUpdate"

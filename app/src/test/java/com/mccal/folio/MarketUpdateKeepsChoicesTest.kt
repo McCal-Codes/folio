@@ -40,6 +40,8 @@ class MarketUpdateKeepsChoicesTest {
         override fun addPageEffect(effect: PackagedPageEffect) { state = state.copy(packagedEffects = state.packagedEffects.filterNot { it.id == effect.id } + effect) }
         override fun removePageEffect(id: String) { state = state.withoutPackagedEffect(id) }
         fun choose(id: String) { state = state.withPackagedEffect(id) }
+        // As LauncherModel.setPackagedEffect.
+        override fun choosePageEffect(id: String) = choose(id)
     }
 
     /** The Tilt example at [version], with its lean changed so the update really is different. */
@@ -147,5 +149,48 @@ class MarketUpdateKeepsChoicesTest {
         assertTrue(installer.installBuiltIn(duetPackage("1.2.0", """{"style": "subtle", "frost": 0.5}""")) is InstallResult.Installed)
         assertEquals("classic", launcher.state.duet.style)
         assertEquals(.5f, launcher.state.duet.frost, 1e-4f)
+    }
+
+    // Undo of Remove: removing clears a chosen effect and puts tweaks back as they were before the package, and
+    // putting the package on again gave only its own settings, so Undo was not "as it was".
+    @Test fun `Undo of removing the page effect the person chose makes it the chosen one again`() {
+        val launcher = Launcher(LauncherState(installedTweaks = setOf("pageEffects")).withPageEffect(PageEffect.CUBE))
+        val installer = PackageInstaller(InstalledStore(MemoryStore()), MarketHost(launcher))
+        assertTrue(installer.install(tilt("1.0.0")) is InstallResult.Installed)
+        launcher.choose("com.mccal.folio.effect.tilt")
+
+        val removed = installer.removeKeeping("com.mccal.folio.effect.tilt")!!
+        assertEquals("gone, and the choice with it", null, launcher.state.activePackagedEffect)
+
+        assertTrue(installer.restoreRemoved(removed))
+        assertEquals("com.mccal.folio.effect.tilt", launcher.state.activePackagedEffect?.id)
+    }
+
+    @Test fun `Undo of removing a page effect that wasn't chosen leaves the person's own choice`() {
+        val launcher = Launcher(LauncherState(installedTweaks = setOf("pageEffects")).withPageEffect(PageEffect.CUBE))
+        val installer = PackageInstaller(InstalledStore(MemoryStore()), MarketHost(launcher))
+        assertTrue(installer.install(tilt("1.0.0")) is InstallResult.Installed)
+
+        val removed = installer.removeKeeping("com.mccal.folio.effect.tilt")!!
+        assertTrue(installer.restoreRemoved(removed))
+
+        assertEquals(null, launcher.state.activePackagedEffect)
+        assertEquals(PageEffect.CUBE, launcher.state.pageEffect)
+        assertEquals("the effect is back on the phone", 1, launcher.state.packagedEffects.size)
+    }
+
+    @Test fun `Undo of removing Duet keeps the style the person picked over the package's`() {
+        val launcher = Launcher(LauncherState())
+        val store = InstalledStore(MemoryStore())
+        val installer = PackageInstaller(store, MarketHost(launcher))
+        assertTrue(installer.installBuiltIn(duetPackage("1.1.0", """{"style": "deep", "frost": 1.6}""")) is InstallResult.Installed)
+        launcher.setDuet(launcher.state.duet.copy(style = "classic"), launcher.state.foldIntensity)
+        val id = store.installed().single().id
+
+        val removed = installer.removeKeeping(id)!!
+        assertTrue(installer.restoreRemoved(removed))
+
+        assertEquals("classic", launcher.state.duet.style)
+        assertEquals("what the package set and they left alone", 1.6f, launcher.state.duet.frost, 1e-4f)
     }
 }
