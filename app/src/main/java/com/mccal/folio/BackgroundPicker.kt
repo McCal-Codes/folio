@@ -124,6 +124,8 @@ internal fun BackgroundPicker(
             PhotoTile(
                 selected = choice == BackgroundChoice.Photo,
                 hasPhoto = launcherShownPhotoFile(context).isFile,
+                // Which photo and when it was written: a new pick, or the other screen's photo after a fold, is a new picture for the tile.
+                stamp = remember(revision) { launcherShownPhotoFile(context).let { "${it.name}:${it.lastModified()}" } },
                 onPick = controller::choosePhoto,
                 // With art behind Home, the tile puts your saved photo back (#148 review: it used to open the picker,
                 // so the photo you had was lost). With the photo already chosen, the tile is the way to a new one.
@@ -273,10 +275,11 @@ private fun RowScope.ArtTile(art: Artwork, selected: Boolean, pending: Boolean, 
 }
 
 @Composable
-private fun RowScope.PhotoTile(selected: Boolean, hasPhoto: Boolean, onPick: () -> Unit, onSelect: () -> Unit) {
+private fun RowScope.PhotoTile(selected: Boolean, hasPhoto: Boolean, stamp: String, onPick: () -> Unit, onSelect: () -> Unit) {
     val context = LocalContext.current
-    var thumb by remember(hasPhoto) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(hasPhoto) {
+    // Not reset when the photo changes: the old picture stays in the tile until the new one is decoded, so the tile never blinks empty.
+    var thumb by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(hasPhoto, stamp) {
         thumb = if (hasPhoto) withContext(Dispatchers.IO) { decodeThumbnail(launcherShownPhotoFile(context)) } else null
     }
 
