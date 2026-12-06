@@ -113,7 +113,9 @@ class PinWidgetActivity : ComponentActivity() {
         // provider sizing the widget gallery uses, so a widget pinned from an app starts at the size the gallery would give it.
         val appRows = model.state.value.editRowsOn(model.screen)
         val grid = MeasuredHomeGrid.orFallback(visibleHomeRows(appRows))
-        val span = widgetSpanConstraints(providerSizing(provider, resources), grid)?.takeIf { it.minimumFitsGrid }?.preferred ?: WidgetSpan(2, 2)
+        // A widget whose smallest size is bigger than Home's grid is one the gallery marks as not fitting: say the same here.
+        val span = pinnedWidgetSpan(widgetSpanConstraints(providerSizing(provider, resources), grid))
+            ?: return this@PinWidgetActivity.getString(R.string.doesn_t_fit_this_layout)
         val (page, index) = firstFreeWidgetSpot(layout, span.width, span.height, appRows = appRows) ?: return this@PinWidgetActivity.getString(R.string.there_s_no_room_on_home_for_this_widget)
         val host = AppWidgetHost(this, 1024)
         val id = host.allocateAppWidgetId()
@@ -127,6 +129,17 @@ class PinWidgetActivity : ComponentActivity() {
         if (!placed) { host.deleteAppWidgetId(id); return this@PinWidgetActivity.getString(R.string.the_widget_couldn_t_be_added) }
         return null
     }
+}
+
+/**
+ * The size a widget pinned from an app starts at: the footprint the widget gallery gives it, 2 × 2 when its provider
+ * gives no sizing at all, and none when its smallest size is bigger than the grid, which the gallery shows as
+ * "Doesn't fit this layout" and won't add either.
+ */
+internal fun pinnedWidgetSpan(constraints: WidgetSpanConstraints?): WidgetSpan? = when {
+    constraints == null -> WidgetSpan(2, 2)
+    !constraints.minimumFitsGrid -> null
+    else -> constraints.preferred
 }
 
 /** The checks a pin request has to pass, apart from the Android calls that feed them, so they can be tested. */
