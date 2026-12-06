@@ -439,7 +439,7 @@
     <string name="intensity">Intensity</string>
     <string name="liquid_glass">Liquid Glass</string>
     <string name="liquid_glass_note">A clear edge that bends and reflects the picture behind Home. Your Glass settings come back when you turn it off.</string>
-    <string name="liquid_glass_needs_background">Liquid Glass needs one of Folio\'s backgrounds behind Home. With the Android wallpaper, Home keeps its usual glass.</string>
+    <string name="liquid_glass_needs_background">Liquid Glass needs a picture Folio draws behind Home: one of Folio\'s backgrounds or a photo of your own. With the Android wallpaper, Home keeps its usual glass.</string>
     <string name="liquid_glass_solid_note">Glass is solid because Reduce Transparency is on, so Liquid Glass is not drawn.</string>
     <string name="settings_keywords_liquid_glass">liquid glass clear tinted color tint edge shine refraction customize</string>
     <string name="liquid_use_dock">Dock and status</string>

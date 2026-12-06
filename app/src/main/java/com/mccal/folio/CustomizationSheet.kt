@@ -3547,6 +3547,9 @@ internal fun layoutSnapshotsShown(layoutHistory: Boolean, layoutDamaged: Boolean
             IosNavRow(stringResource(R.string.customize), if (glass.on) stringResource(glass.look.label) else null, { if (can) onCustomize() }, tag = "liquid-glass-customize")
         }
         CardNote(stringResource(when { !hasPicture -> R.string.liquid_glass_needs_background; solid -> R.string.liquid_glass_solid_note; else -> R.string.liquid_glass_note }))
+        // The same picker as Home's Edit menu > Wallpaper Photo (it also moves off Android's wallpaper, and back if cancelled).
+        if (!hasPicture) CardAction(stringResource(R.string.choose_a_photo), onClick = { (context.asActivity() as? MainActivity)?.chooseWallpaperPhoto() },
+            modifier = Modifier.testTag("liquid-glass-choose-photo"))
     }
 }
 
