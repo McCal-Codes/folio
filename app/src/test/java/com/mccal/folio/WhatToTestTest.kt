@@ -18,6 +18,15 @@ class WhatToTestTest {
         assertEquals("the new setup is the optional item", 1, list.items.count { it.action == "setup" })
     }
 
+    @Test fun `the list that ships fits on the page, so no item is left off without a word`() {
+        // Read past the page's own cut: the other tests go through parse, which stops at the cap and so cannot see what it drops.
+        val items = org.json.JSONObject(File(root, "app/src/main/assets/what-to-test.json").readText()).getJSONArray("items")
+        assertTrue("what-to-test.json has ${items.length()} items and the page shows ${WhatToTest.MAX_ITEMS}: cut the list to this beta's items",
+            items.length() <= WhatToTest.MAX_ITEMS)
+        val long = (0 until items.length()).map { items.getJSONObject(it).getString("title") }.filter { it.length > 40 }
+        assertEquals("titles over 40 characters", emptyList<String>(), long)
+    }
+
     @Test fun `the public checklist holds nothing a gated feature needs`() {
         val list = WhatToTest.parse(File(root, "app/src/main/assets/what-to-test.json").readText())!!
         val gated = list.items.filter { it.where.startsWith("Beta supporters and Folio Dev only") }

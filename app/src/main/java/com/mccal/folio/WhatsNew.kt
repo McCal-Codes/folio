@@ -164,6 +164,8 @@ internal object WhatsNew {
             "roadmap" in t -> Icons.Rounded.Map to FolioColors.Value.Indigo
             "island" in t || "ticker" in t -> Icons.Rounded.Sensors to FolioColors.Value.Indigo
             "theme" in t || "look" in t || "color" in t || "palette" in t || "tint" in t -> Icons.Rounded.Palette to FolioColors.Value.Pink
+            // Last, so "Folders blur Home" keeps the folder: a photo wallpaper's Blur and Dim are wallpaper settings.
+            "blur" in t -> Icons.Rounded.Wallpaper to FolioColors.Value.Cyan
             else -> Icons.Rounded.AutoAwesome to FolioColors.Value.Yellow
         }
     }
