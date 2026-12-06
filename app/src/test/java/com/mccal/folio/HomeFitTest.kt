@@ -1,6 +1,7 @@
 package com.mccal.folio
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -110,6 +111,19 @@ class HomeFitTest {
         val wrapped = oneRow + JIGGLE_BAR_ROW.value + FolioSpace.SMALL
         assertEquals(wrapped - oneRow, jiggleBarRoom(wrapped, 0f, false) - jiggleBarRoom(oneRow, 0f, false), 0.01f)
         assertEquals(0f, jiggleBarRoom(wrapped, 0f, true), 0f)
+    }
+
+    /**
+     * Long-press an app on normal Home and carry it: edit mode starts under the finger, but Home makes no room for the bar while something
+     * is held, and the bar drew over the cover's top-left widget for the whole carry (beta 8, d20). It waits for the drop as the room does.
+     */
+    @Test fun `a carry that starts edit mode brings the edit bar at the drop`() {
+        var shown = editBarShown(shown = false, editing = false, carrying = false)
+        shown = editBarShown(shown, editing = true, carrying = true)
+        assertFalse("during the carry", shown)
+        shown = editBarShown(shown, editing = true, carrying = false)
+        assertTrue("after the drop", shown)
+        assertTrue("already editing, picking something up keeps the bar", editBarShown(shown, editing = true, carrying = true))
     }
 
     /** F01 (27 Oct sweep): the fold AVD's inner display, upright and regular, with the Preview bar and without it. */

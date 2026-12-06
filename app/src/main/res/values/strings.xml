@@ -1860,6 +1860,15 @@
     <string name="previous_home_page">Previous home page</string>
     <string name="next_home_page">Next home page</string>
     <string name="drag_to_resize_widget">Drag to resize widget</string>
+    <string name="widget_resize_smallest">This widget can\'t be smaller</string>
+    <string name="widget_resize_largest">This widget can\'t be larger</string>
+    <string name="widget_resize_page_edge">That reaches the edge of the page</string>
+    <string name="widget_resize_fixed_size">This widget comes in one size.</string>
+    <string name="widget_resize_no_size_info">Folio can\'t get this widget\'s sizes from its app.</string>
+    <string name="widget_resize_widget_in_way">Another widget is in the way</string>
+    <string name="widget_resize_no_room_for_apps">No room for the apps it would move</string>
+    <string name="widget_resized">Widget resized</string>
+    <string name="folder_created">Folder created</string>
     <string name="continue_widget_setup">Continue widget setup</string>
     <string name="cancel_widget_setup">Cancel widget setup</string>
     <string name="exit_preview">Exit Preview</string>

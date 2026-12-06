@@ -1801,6 +1801,15 @@
     <string name="previous_home_page">上一个主屏幕页面</string>
     <string name="next_home_page">下一个主屏幕页面</string>
     <string name="drag_to_resize_widget">拖动以调整小组件大小</string>
+    <string name="widget_resize_smallest">此小组件不能再小了</string>
+    <string name="widget_resize_largest">此小组件不能再大了</string>
+    <string name="widget_resize_page_edge">已到达页面边缘</string>
+    <string name="widget_resize_fixed_size">此小组件只有一种大小。</string>
+    <string name="widget_resize_no_size_info">Folio 无法从此小组件的应用获取它的大小。</string>
+    <string name="widget_resize_widget_in_way">有另一个小组件挡住了</string>
+    <string name="widget_resize_no_room_for_apps">没有空间放下要移动的应用</string>
+    <string name="widget_resized">已调整小组件大小</string>
+    <string name="folder_created">已创建文件夹</string>
     <string name="continue_widget_setup">继续设置小组件</string>
     <string name="cancel_widget_setup">取消设置小组件</string>
     <string name="exit_preview">退出预览</string>

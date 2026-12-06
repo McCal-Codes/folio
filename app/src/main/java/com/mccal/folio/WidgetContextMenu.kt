@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -182,8 +183,9 @@ internal fun WidgetContextMenu(
     val minHeight = constraints?.minimum?.height ?: 2
     val maxSpanW = minOf(GRID_COLUMNS - placement.column, constraints?.maximum?.width ?: GRID_COLUMNS)
     val maxSpanH = minOf(rows.coerceAtMost(GRID_ROWS) - placement.row, constraints?.maximum?.height ?: GRID_ROWS)
-    val feasible = placement.page >= -1 && placement.row in 0 until GRID_ROWS &&
-        !(placement.id >= 0 && constraints == null) && minWidth <= maxSpanW && minHeight <= maxSpanH
+    val resizeBlock = resizeBlock(placement, constraints, resizeBounds(placement, constraints, rows.coerceAtMost(GRID_ROWS)))
+    // A fixed-size widget can still take its own size; only Resize on Home has nothing to offer it.
+    val feasible = resizeBlock == null || resizeBlock == ResizeBlock.FIXED_SIZE
     val valid = feasible && isValid(width, height)
     fun fits(w: Int, h: Int) = feasible && w in minWidth..maxSpanW && h in minHeight..maxSpanH && isValid(w, h)
     val stacked = stackCards.size > 1
@@ -304,8 +306,11 @@ internal fun WidgetContextMenu(
                                         }
                                         MenuDivider()
                                     }
-                                    MenuRow(stringResource(R.string.resize_on_home), Icons.Rounded.OpenInFull, enabled = feasible, maxLines = Int.MAX_VALUE,
+                                    MenuRow(stringResource(R.string.resize_on_home), Icons.Rounded.OpenInFull, enabled = resizeBlock == null, maxLines = Int.MAX_VALUE,
                                         tag = "widget-menu-resize-on-home") { onStartResize(placement.spanX, placement.spanY) }
+                                    // Why it can't, up front, rather than after a drag.
+                                    if (resizeBlock != null) Text(stringResource(resizeBlock.reason), color = FolioColors.SecondaryLabelOnDark, fontSize = FolioType.FOOTNOTE.sp,
+                                        modifier = Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp).testTag("widget-menu-resize-reason"))
                                 }
                                 WidgetMenuLevel.MORE -> {
                                     WidgetMenuHeader(stringResource(R.string.more)) { level = WidgetMenuLevel.MAIN }
@@ -327,7 +332,7 @@ internal fun WidgetContextMenu(
                                 }
                                 WidgetMenuLevel.CUSTOM_SIZE -> {
                                     WidgetMenuHeader(stringResource(R.string.custom_size)) { level = WidgetMenuLevel.MORE }
-                                    if (!feasible) Text(stringResource(R.string.move_this_widget_into_the_six_row_grid_b), color = FolioColors.RedOnDark, fontSize = FolioType.FOOTNOTE.sp,
+                                    if (!feasible && resizeBlock != null) Text(stringResource(resizeBlock.reason), color = FolioColors.RedOnDark, fontSize = FolioType.FOOTNOTE.sp,
                                         modifier = Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp))
                                     SizeStepper(stringResource(R.string.width), pluralStringResource(R.plurals.columns, width, width),
                                         stringResource(R.string.decrease_widget_width), stringResource(R.string.increase_widget_width),

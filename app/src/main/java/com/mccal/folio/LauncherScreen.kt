@@ -70,6 +70,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
@@ -168,6 +169,8 @@ fun LauncherScreen(
     var widgetPlacementMessage by remember { mutableStateOf<String?>(null) }
     val picker = rememberWidgetRequest()
     val resize = rememberWidgetResize()
+    // What the last edit did, named on the Undo pill ("Widget resized", "Folder created") while that edit is the one Undo takes back.
+    var undoNote by remember { mutableStateOf<UndoNote?>(null) }
     // The Performance log times Home's swipe and a widget's resize on their own, so a slow one shows up by name.
     LaunchedEffect(resize.active) {
         if (!resize.active) return@LaunchedEffect
@@ -690,7 +693,9 @@ fun LauncherScreen(
         val d = launcherActivity.resources.displayMetrics.density
         layoutScreenFor(bounds.width() / d, bounds.height() / d, windowConfig.classScale)
     }
-    val homeAppRows = state.homeAppRowsFor(currentScreen)
+    val homeAppRows = state.resizePreviewRows(currentScreen)
+    // Edits commit with these rows too, so a drop or a resize lands where Home showed it (see editRowsOn).
+    SideEffect { model.screen = currentScreen }
     val visibleRows = visibleHomeRows(homeAppRows)
     fun pageRows(page: Int) = shownHomeRows(homeAppRows, state.layout.slotsForPage(page), state.widgetPlacements.filter { it.page == page })
     fun draftAt(index: Int, span: WidgetSpan, slot: Int) = widgetCandidate(state.layout, slot, index, span.width, span.height, pageRows(homeCellPage(index)))
@@ -718,10 +723,10 @@ fun LauncherScreen(
         val occupant = state.layout.slotAt(index) ?: return null
         return occupant.takeIf { state.layout.folder(it) != null && drag.source?.folderId != it }
     }
-    // Folder or make room (FolderOrRoom), with the motion pass and folders on drop: only the middle of an app, held, makes a
-    // folder; its edge or a gap, held a moment, makes room; passing over an app does nothing. Without the pass, any app under
-    // the finger means a folder, as before.
-    val folderOrRoom = FolioMotion.v2 && folderEditing
+    // Folder or make room (FolderOrRoom), with folders on drop: only the middle of an app, held, makes a folder; its edge or a gap,
+    // held a moment, makes room; passing over an app does nothing. The gesture is the same with or without the motion pass and with
+    // Reduce Motion: only how the plate and the room appear differs.
+    val folderOrRoom = FolderOrRoom.rulesApply(folderEditing)
     val heldCenter = if (!folderOrRoom || !drag.active || !drag.moved) null
         else if (drag.landing.lifted) drag.landing.heldAt(drag.pointer - drag.rootOrigin) + Offset(drag.landing.size / 2f, drag.landing.size / 2f)
         else drag.pointer - drag.rootOrigin
@@ -815,7 +820,8 @@ fun LauncherScreen(
             // Drop an app on another app, like iOS and Android: the two become a new folder instead of swapping
             // places. Dropping on an existing folder already goes through DropTarget.Folder above.
             destination is DropTarget.Home && mergesAt(source.appId, destination.index) != null ->
-                model.createFolder(source.appId!!, mergesAt(source.appId, destination.index)!!, destination.index, newFolderTitle) != null
+                (model.createFolder(source.appId!!, mergesAt(source.appId, destination.index)!!, destination.index, newFolderTitle) != null)
+                    .also { if (it) undoNote = UndoNote(model.state.value.editRevision, R.string.folder_created) }
             destination != null && source.appId != null -> model.applyDrop(source.appId, destination)
             else -> false
         }
@@ -961,7 +967,7 @@ fun LauncherScreen(
             .union(rememberSideIslandInsets(state.island && androidx.compose.ui.platform.LocalConfiguration.current.let {
                 !it.fitsRegularHomeLayout() }))
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { homeBoxTop = it.positionInWindow().y }
-            .windowInsetsPadding(homeInsets)) {
+            .windowInsetsPadding(homeInsets).homeOverlayLayer(drag)) {
             // Tier C: a tiny cover screen gets the focused Home instead of a full page shrunk past tappable sizes.
             // Settings and first-run setup still open over the regular screen below.
             if (isMicroWindow(maxWidth.value, maxHeight.value) && sheet.isEmpty() && !showFirstRun) {
@@ -1036,9 +1042,11 @@ fun LauncherScreen(
             }
             SideEffect {
                 resize.pitchX = with(density) { geometry.cellWidth.dp.toPx() }
-                resize.pitchY = with(density) { minOf((geometry.widgetHeight + 18f) / 2f, geometry.rowHeight).dp.toPx() }
                 resize.topPitch = with(density) { ((geometry.widgetHeight + 18f) / 2f).dp.toPx() }
                 resize.appPitch = with(density) { geometry.rowHeight.dp.toPx() }
+                resize.geometry = geometry
+                MeasuredHomeGrid.grid = homeWidgetGrid(geometry, visibleRows)
+                resize.free = !geometry.splitColumns && hinge?.takeIf { it.active && !it.vertical } == null
             }
             LaunchedEffect(geometry.gridWidth, geometry.widgetHeight, geometry.rowHeight) { resize.stop() }
             SideEffect { expandedWorkspace = geometry.expanded }
@@ -1598,6 +1606,10 @@ fun LauncherScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)
                     ) {
+                        undoNoteLabel(undoNote, state.editRevision)?.let { what ->
+                            Text(stringResource(what) + " ·", color = Color.White.copy(alpha = .85f), fontSize = FolioType.CAPTION.sp,
+                                modifier = Modifier.testTag("undo-pill-note"))
+                        }
                         Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, tint = LocalAccent.current.ink, modifier = Modifier.size(16.dp))
                         Text(stringResource(R.string.undo), color = Color.White, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -1614,7 +1626,10 @@ fun LauncherScreen(
             // way for what the lift falls short by (HomePagePane reads it from here).
             val barStripDp = if (barBoxTopPx < 0f) JIGGLE_BAR_LIFT else with(density) { barBoxTopPx.toDp() } + 6.dp
             SideEffect { homeEdit.barLift = barStripDp.coerceIn(0.dp, JIGGLE_BAR_LIFT) }
-            androidx.compose.animation.AnimatedVisibility(homeEdit.active && sheet.isEmpty(),
+            // On the same terms as the room Home makes for it: a carry that starts edit mode brings the bar at the drop, not over the top row.
+            var editBar by remember { mutableStateOf(homeEdit.active) }
+            editBar = editBarShown(editBar, homeEdit.active, drag.active)
+            androidx.compose.animation.AnimatedVisibility(editBar && sheet.isEmpty(),
                 // At the top in every posture, as on iOS, clear of the Dynamic Island. Unfolded it used to sit at the bottom beside
                 // the page dots and the Library button, where Edit, Undo and Redo crowded them. Unfolded, the pills gather at the
                 // pager's far end, away from the island at the middle of the top edge.
@@ -1800,10 +1815,7 @@ fun LauncherScreen(
             // The widget's hold menu: a popover beside the widget, not a sheet (WidgetContextMenu).
             if (sheet == "widgetActions") OwnMethod {
                 model.placement(picker.slot)?.let { placement ->
-                    val topPitch = (geometry.widgetHeight + 18f) / 2f
-                    val gridSizing = WidgetGridSizing(GRID_COLUMNS, pageRows(placement.page).coerceAtLeast(visibleRows), geometry.cellWidth,
-                        minOf(topPitch, geometry.rowHeight), maxOf(topPitch, geometry.rowHeight), 10f, 18f,
-                        topRowHeightDp = topPitch, appRowHeightDp = geometry.rowHeight)
+                    val gridSizing = homeWidgetGrid(geometry, pageRows(placement.page).coerceAtLeast(visibleRows))
                     val constraints = widgets.manager.getAppWidgetInfo(placement.id)?.let { widgets.sizing(it, gridSizing) } ?: builtinWidgetConstraints(placement.id)
                     WidgetContextMenu(placement, constraints, rows = pageRows(placement.page),
                         stackCards = model.stackCards(placement.slot), stackLabel = { widgetLabel(launcherActivity, it, widgets, swappedApps) },
@@ -1817,7 +1829,9 @@ fun LauncherScreen(
                         canConfigure = widgets.canReconfigure(placement.id),
                         onConfigure = { widgets.reconfigure(placement.id); sheet = "" },
                         isValid = { x, y -> (x == placement.spanX && y == placement.spanY) || resizeWidgetMakingRoom(state.layout, picker.slot, x, y, homeAppRows) != state.layout },
-                        onResize = { x, y -> model.resizeWidget(picker.slot, x, y) },
+                        onResize = { x, y ->
+                            if (model.resizeWidget(picker.slot, x, y)) undoNote = UndoNote(model.state.value.editRevision, R.string.widget_resized)
+                        },
                         onStartResize = { x, y ->
                             resize.start(picker.slot, x, y, constraints)
                             sheet = ""
@@ -1894,10 +1908,7 @@ fun LauncherScreen(
                     value = withContext(Dispatchers.IO) { widgetCatalog(launcherActivity, providers, selectedProfile) }
                 }
                 val topPitch = (geometry.widgetHeight + 18f) / 2f
-                val pickerSizing = remember(geometry, visibleRows) { WidgetGridSizing(GRID_COLUMNS, visibleRows,
-                    geometry.cellWidth, minOf(topPitch, geometry.rowHeight),
-                    maxOf(topPitch, geometry.rowHeight), 10f, 18f,
-                    topRowHeightDp = topPitch, appRowHeightDp = geometry.rowHeight) }
+                val pickerSizing = remember(geometry, visibleRows) { homeWidgetGrid(geometry, visibleRows) }
                 val footprint: (AppWidgetProviderInfo) -> WidgetSpan? = { provider ->
                     widgets.sizing(provider, pickerSizing)?.takeIf { it.minimumFitsGrid }?.preferred
                 }
@@ -2214,7 +2225,8 @@ fun LauncherScreen(
             val shape = RoundedCornerShape(side * .24f)
             AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
                 .offset {
-                    val p = if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value
+                    // The landing works in the launcher root's pixels; this copy is drawn in Home's safe-area layer.
+                    val p = drag.inLayer((if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value) + drag.rootOrigin)
                     IntOffset(p.x.roundToInt(), p.y.roundToInt())
                 }
                 .size(side)
@@ -2235,12 +2247,12 @@ fun LauncherScreen(
                 val size = 66.dp
                 val px = with(LocalDensity.current) { size.toPx() }
                 AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
-                    .offset { IntOffset((drag.pointer.x - drag.rootOrigin.x - px / 2).roundToInt(), (drag.pointer.y - drag.rootOrigin.y - px * .65f).roundToInt()) }
+                    .offset { val at = drag.inLayer(drag.pointer); IntOffset((at.x - px / 2).roundToInt(), (at.y - px * .65f).roundToInt()) }
                     .size(size).shadow(16.dp, RoundedCornerShape(FolioRadius.GROUP.dp)).clip(RoundedCornerShape(FolioRadius.GROUP.dp)).testTag("drag-ghost"))
             }
             drag.source?.appId?.let { state.layout.folder(it) }?.let { folder ->
-                Surface(Modifier.offset { IntOffset((drag.pointer.x - drag.rootOrigin.x - 42.dp.toPx()).roundToInt(),
-                    (drag.pointer.y - drag.rootOrigin.y - 52.dp.toPx()).roundToInt()) }.size(84.dp)
+                Surface(Modifier.offset { val at = drag.inLayer(drag.pointer)
+                    IntOffset((at.x - 42.dp.toPx()).roundToInt(), (at.y - 52.dp.toPx()).roundToInt()) }.size(84.dp)
                     .shadow(16.dp, RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)).testTag("folder-drag-ghost"),
                     color = Glass.copy(alpha = .96f), shape = RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)) {
                     Box(contentAlignment = Alignment.Center) { Text(folder.title, color = Ink, textAlign = TextAlign.Center) }
@@ -2250,7 +2262,7 @@ fun LauncherScreen(
                 val width = 144.dp; val height = 108.dp
                 val x = with(LocalDensity.current) { width.toPx() }
                 val y = with(LocalDensity.current) { height.toPx() }
-                Surface(Modifier.offset { IntOffset((drag.pointer.x - x / 2).roundToInt(), (drag.pointer.y - y * .65f).roundToInt()) }
+                Surface(Modifier.offset { val at = drag.inLayer(drag.pointer); IntOffset((at.x - x / 2).roundToInt(), (at.y - y * .65f).roundToInt()) }
                     .size(width, height).shadow(16.dp, RoundedCornerShape(FolioRadius.PANEL.dp)).testTag("drag-ghost"),
                     color = Glass.copy(alpha = .95f), shape = RoundedCornerShape(FolioRadius.PANEL.dp)) {
                     Column(Modifier.padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2302,56 +2314,120 @@ fun LauncherScreen(
             val placement = model.placement(slot)
             val bounds = drag.regions[DropTarget.Widget(slot)]?.bounds
             if (placement == null || bounds == null) LaunchedEffect(slot) { placeSlot = null }
-            else WidgetPlaceOverlay(placement, bounds, state.layout, resize.pitchX, resize.topPitch, resize.appPitch,
+            else WidgetPlaceOverlay(placement, drag.inLayer(bounds), state.layout, resize.pitchX, resize.topPitch, resize.appPitch,
                 onApply = { column, row -> model.placeWidgetFreely(slot, column, row); placeSlot = null }, onClose = { placeSlot = null })
         }
         resize.slot?.let { slot ->
             val placement = model.placement(slot)
             val bounds = drag.regions[DropTarget.Widget(slot)]?.bounds
-            if (placement != null && bounds != null) {
-                val minW = resize.constraints?.minimum?.width ?: 2
-                val minH = resize.constraints?.minimum?.height ?: 2
-                val maxW = minOf(GRID_COLUMNS - placement.column, resize.constraints?.maximum?.width ?: GRID_COLUMNS)
-                val maxH = minOf(pageRows(placement.page) - placement.row, resize.constraints?.maximum?.height ?: GRID_ROWS)
-                val feasible = placement.page >= -1 && placement.row in 0 until GRID_ROWS &&
-                    !(placement.id >= 0 && resize.constraints == null) && minW <= maxW && minH <= maxH
-                val candidate = resizeWidgetMakingRoom(state.layout, slot, resize.width, resize.height, homeAppRows)
-                val valid = feasible && ((resize.width == placement.spanX && resize.height == placement.spanY) || candidate != state.layout)
-                val widthPx = (bounds.width + (resize.width - placement.spanX) * resize.pitchX).coerceAtLeast(resize.pitchX)
+            val resizeGeometry = resize.geometry
+            if (placement != null && bounds != null && resizeGeometry != null) {
+                val limits = resizeBounds(placement, resize.constraints, pageRows(placement.page))
+                val block = resizeBlock(placement, resize.constraints, limits)
+                val feasible = block == null || block == ResizeBlock.FIXED_SIZE
+                val refusal = if (feasible) resizeRefusal(state.layout, slot, resize.width, resize.height, homeAppRows) else ResizeLimit.NONE
+                val valid = feasible && refusal == ResizeLimit.NONE
                 val density = LocalDensity.current
-                fun resizeRowTop(row: Int) = if (row <= 2) row * resize.topPitch else 2 * resize.topPitch + (row - 2) * resize.appPitch
-                val heightPx = (resizeRowTop(placement.row + resize.height) - resizeRowTop(placement.row) -
-                    with(density) { 18.dp.toPx() }).coerceAtLeast(resize.pitchY)
-                Box(Modifier.offset { IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()) }
-                    .size(with(density) { widthPx.toDp() }, with(density) { heightPx.toDp() })
-                    .border(3.dp, if (valid) Color.White else FolioColors.InvalidDrop, RoundedCornerShape(FolioRadius.PANEL.dp))
-                    .testTag("widget-resize-preview-$slot")) {
-                    Box(Modifier.align(Alignment.BottomEnd).offset(12.dp, 12.dp).size(44.dp)
-                        .background(if (valid) Color.White else FolioColors.InvalidDrop, CircleShape)
-                        .testTag("widget-resize-handle-$slot")
-                        .pointerInput(slot, resize.constraints) {
-                            var dx = 0f; var dy = 0f; var startWidth = resize.width; var startHeight = resize.height
-                            detectDragGestures(onDragStart = {
-                                dx = 0f; dy = 0f; startWidth = resize.width; startHeight = resize.height
-                            }, onDrag = { change, amount ->
-                                change.consume(); dx += amount.x; dy += amount.y
-                                if (feasible && resize.constraints?.canResizeHorizontally != false)
-                                    resize.width = (startWidth + (dx / resize.pitchX).roundToInt()).coerceIn(minW, maxW)
-                                if (feasible && resize.constraints?.canResizeVertically != false)
-                                    resize.height = (startHeight + (dy / resize.pitchY).roundToInt()).coerceIn(minH, maxH)
-                            })
-                        }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.OpenInFull, stringResource(R.string.drag_to_resize_widget), tint = Ink, modifier = Modifier.size(22.dp))
+                // The preview is the frame the widget takes once committed (see resizePreviewFrame), placed by where the widget is drawn
+                // now. Home already draws the resize's layout (previewLayout above), so the measured bounds are of that frame: they fix the
+                // page's origin, which also takes in a fold's shift. The widget's top-left cell stays put; only the far edges follow the handle.
+                val shownLayout = resizeWidgetMakingRoom(state.layout, slot, resize.width, resize.height, homeAppRows)
+                val drawn = committedWidgetFrame(resizeGeometry, shownLayout, slot, homeAppRows, resize.free)
+                val frame = resizePreviewFrame(resizeGeometry, state.layout, slot, resize.width, resize.height, homeAppRows, resize.free)
+                if (drawn != null && frame != null) {
+                    val dpPx = density.density
+                    // Drop regions are in root coordinates; this overlay is drawn in Home's safe-area layer, which starts below the status
+                    // bar and a camera cutout (about 100 px down on a Fold's cover), not at Home's root.
+                    val widget = drag.inLayer(bounds)
+                    val left = widget.left + (frame.x - drawn.x) * dpPx
+                    val top = widget.top + (frame.y - drawn.y) * dpPx
+                    val cells = homePageCells(resizeGeometry, state.widgetPlacements.filter { it.page == placement.page }, pageRows(placement.page))
+                    val dragCells by rememberUpdatedState(cells)
+                    val dragLimits by rememberUpdatedState(limits)
+                    val dragFeasible by rememberUpdatedState(feasible)
+                    val sizeLabel = widgetSizeLabel(WidgetSpan(resize.width, resize.height))
+                    val reason = when (if (refusal != ResizeLimit.NONE) refusal else resize.limit) {
+                        ResizeLimit.SMALLEST -> stringResource(R.string.widget_resize_smallest)
+                        ResizeLimit.LARGEST -> stringResource(R.string.widget_resize_largest)
+                        ResizeLimit.PAGE_EDGE -> stringResource(R.string.widget_resize_page_edge)
+                        ResizeLimit.WIDGET_IN_WAY -> stringResource(R.string.widget_resize_widget_in_way)
+                        ResizeLimit.NO_ROOM_FOR_APPS -> stringResource(R.string.widget_resize_no_room_for_apps)
+                        ResizeLimit.NONE -> null
                     }
-                    Row(Modifier.align(Alignment.TopCenter).padding(top = FolioSpace.SMALL.dp)
-                        .background(Glass.copy(alpha = .96f), RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))) {
-                        TextButton(onClick = { resize.stop() }) { Text(stringResource(R.string.cancel)) }
-                        TextButton(enabled = valid, onClick = {
-                            model.resizeWidget(slot, resize.width, resize.height); resize.stop()
-                        }) { Text(stringResource(R.string.apply)) }
+                    Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                        .size(frame.width.dp, frame.height.dp)
+                        .border(3.dp, if (valid) Color.White else FolioColors.InvalidDrop, RoundedCornerShape(FolioRadius.PANEL.dp))
+                        .semantics { stateDescription = listOfNotNull(sizeLabel, reason).joinToString(", ") }
+                        .testTag("widget-resize-preview-$slot")) {
+                        // The proposed footprint, beside the handle, and why a size can't be had when the reason is known. It hangs just
+                        // under the outline, so it covers none of the widget and a one-column widget doesn't squeeze it. Beside a narrow
+                        // widget in the left columns it would start off the screen, so it moves over to stay inside Home's safe-area layer.
+                        val labelEnd = 40.dp
+                        Box(Modifier.align(Alignment.BottomEnd).height(0.dp).padding(end = labelEnd)
+                            .wrapContentHeight(Alignment.Top, unbounded = true).wrapContentWidth(Alignment.End, unbounded = true)) {
+                        Column(Modifier.layout { measurable, constraints ->
+                                val label = measurable.measure(constraints)
+                                layout(label.width, label.height) {
+                                    label.place(resizeLabelShift(left + (frame.width - labelEnd.value) * dpPx, label.width.toFloat(), drag.layerWidth,
+                                        FolioSpace.SMALL * dpPx).roundToInt(), 0)
+                                }
+                            }
+                            .padding(top = FolioSpace.SMALL.dp).widthIn(max = 280.dp)
+                            .clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.Black.copy(alpha = .65f))
+                            .padding(horizontal = FolioSpace.SMALL.dp, vertical = FolioSpace.TINY.dp)
+                            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+                            .testTag("widget-resize-footprint-$slot"),
+                            horizontalAlignment = Alignment.End) {
+                            Text(sizeLabel, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = FolioType.CAPTION.sp)
+                            if (reason != null) Text(reason, color = Color.White, fontSize = FolioType.CAPTION.sp, textAlign = TextAlign.End,
+                                modifier = Modifier.testTag("widget-resize-reason-$slot"))
+                        }
+                        }
+                        Box(Modifier.align(Alignment.BottomEnd).offset(12.dp, 12.dp).size(44.dp)
+                            .background(if (valid) Color.White else FolioColors.InvalidDrop, CircleShape)
+                            .testTag("widget-resize-handle-$slot")
+                            .pointerInput(slot, resize.constraints) {
+                                var dx = 0f; var dy = 0f; var startWidth = resize.width; var startHeight = resize.height
+                                detectDragGestures(onDragStart = {
+                                    dx = 0f; dy = 0f; startWidth = resize.width; startHeight = resize.height
+                                }, onDrag = { change, amount ->
+                                    change.consume(); dx += amount.x; dy += amount.y
+                                    if (dragFeasible) {
+                                        val b = dragLimits
+                                        var limit = ResizeLimit.NONE
+                                        // In the page's own dp: the far edge goes to the grid line nearest the finger, so the handle
+                                        // stays under it across the half-height widget rows and the taller app rows.
+                                        // A direction the widget doesn't resize in keeps its size and says so (a fixed-size widget).
+                                        val wantedWidth = resizeColumnsWanted(dragCells.cellWidth, placement.column, startWidth, dx / dpPx)
+                                        if (resize.constraints?.canResizeHorizontally != false) {
+                                            resize.width = wantedWidth.coerceIn(b.minWidth, b.maxWidth)
+                                            limit = b.clampReason(wantedWidth, resize.width, b.minWidth, b.providerMaxWidth)
+                                        } else limit = fixedSizeReason(wantedWidth, startWidth)
+                                        val wantedHeight = resizeRowsWanted(dragCells, placement.row, startHeight, dy / dpPx)
+                                        (if (resize.constraints?.canResizeVertically != false) {
+                                            resize.height = wantedHeight.coerceIn(b.minHeight, b.maxHeight)
+                                            b.clampReason(wantedHeight, resize.height, b.minHeight, b.providerMaxHeight)
+                                        } else fixedSizeReason(wantedHeight, startHeight))
+                                            .takeIf { it != ResizeLimit.NONE }?.let { limit = it }
+                                        resize.limit = limit
+                                    }
+                                })
+                            }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.OpenInFull, stringResource(R.string.drag_to_resize_widget), tint = Ink, modifier = Modifier.size(22.dp))
+                        }
+                        // May be wider than a one-column widget, so neither label breaks inside a word ("Ap" / "ply").
+                        Row(Modifier.align(Alignment.TopCenter).wrapContentWidth(unbounded = true).padding(top = FolioSpace.SMALL.dp)
+                            .background(Glass.copy(alpha = .96f), RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))) {
+                            TextButton(onClick = { resize.stop() }, modifier = Modifier.testTag("widget-resize-cancel-$slot")) { Text(stringResource(R.string.cancel), softWrap = false, maxLines = 1) }
+                            TextButton(enabled = valid, onClick = {
+                                // At its own size this only puts a nudged widget back on its cells, as the preview shows.
+                                if (model.resizeWidget(slot, resize.width, resize.height)) undoNote = UndoNote(model.state.value.editRevision, R.string.widget_resized)
+                                resize.stop()
+                            }, modifier = Modifier.testTag("widget-resize-apply-$slot")) { Text(stringResource(R.string.apply), softWrap = false, maxLines = 1) }
+                        }
+                        if (!feasible && block != null) Text(stringResource(block.reason),
+                            color = Color.White, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.Black.copy(alpha = .65f)).padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp))
                     }
-                    if (!feasible) Text(stringResource(R.string.move_this_widget_into_the_six_row_grid_b),
-                        color = Color.White, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.Black.copy(alpha = .65f)).padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp))
                 }
             }
         }
@@ -2543,8 +2619,9 @@ fun LauncherScreen(
                             val pages = (if (expandedWorkspace) listOf(-1) else emptyList()) + (0 until homePages)
                             val targetIndex = newFolderCell(state.layout, firstId, second.id, preferredPage, pages, blocked) { homeCellShown(it, homeAppRows) }
                             // Another page, or a new one, would leave the folder out of sight, so Home turns to it.
-                            if (model.createFolder(firstId, second.id, targetIndex, newFolderTitle) != null && homeCellPage(targetIndex) != preferredPage)
-                                revealFolderPage = homeCellPage(targetIndex)
+                            val made = model.createFolder(firstId, second.id, targetIndex, newFolderTitle) != null
+                            if (made) undoNote = UndoNote(model.state.value.editRevision, R.string.folder_created)
+                            if (made && homeCellPage(targetIndex) != preferredPage) revealFolderPage = homeCellPage(targetIndex)
                             overlays.newFolder = null
                         }, modifier = Modifier.fillMaxWidth().testTag("folder-app-${second.id}")) {
                             Text(second.label, Modifier.fillMaxWidth())

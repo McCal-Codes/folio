@@ -47,8 +47,7 @@ internal fun initialHomePicks(state: LauncherState, apps: List<AppEntry>, firstR
     homePicksFor(firstRun, state.homeSlots.filterNotNull().filter { id -> apps.any { it.id == id } }) {
         // The starters are one app per everyday job; the rest of the rows the screen fits are filled with the phone's other apps.
         // Not Folio's own entries (its settings, shortcuts and test copies), and not what the dock already holds.
-        val fill = apps.filter { !it.component.packageName.startsWith("com.mccal.") && it.id !in state.dock }
-        fillHomePicks(starterAppIds(apps.map { it.id to it.component.packageName }), fill.map { it.id }, rows * GRID_COLUMNS)
+        starterHomePicks(apps.map { it.id to it.component.packageName }, state.dock.filterNotNull().toSet(), rows)
     }.toSet()
 
 internal fun homePicksFor(firstRun: Boolean, onHome: List<String>, starters: () -> List<String>): List<String> =
@@ -81,9 +80,10 @@ internal fun applyHomePicks(model: LauncherModel, apps: List<AppEntry>, picked: 
  * finds on this phone; everything else is a tap away under All apps. Nothing is applied until Continue.
  */
 @Composable
-internal fun HomeAppsPage(apps: List<AppEntry>, picked: Set<String>, onToggle: (String) -> Unit) {
+internal fun HomeAppsPage(apps: List<AppEntry>, picked: Set<String>, dock: Set<String> = emptySet(), onToggle: (String) -> Unit) {
     var showAll by rememberSaveable { mutableStateOf(false) }
-    val suggested = remember(apps) { starterAppIds(apps.map { it.id to it.component.packageName }, max = STARTER_APP_GROUPS.size).toSet() }
+    // The short list offers the jobs the dock doesn't already cover; the dock's apps are still under All apps.
+    val suggested = remember(apps, dock) { dockFreeStarters(apps.map { it.id to it.component.packageName }, dock, max = STARTER_APP_GROUPS.size).toSet() }
     val shown = remember(apps, showAll, suggested, picked) {
         if (showAll) apps else apps.filter { it.id in suggested || it.id in picked }
     }
