@@ -21,6 +21,16 @@
       ]
     },
     {
+      "id": "cover-photo-separate",
+      "title": "Separate wallpaper photo for the cover",
+      "where": "Settings > Wallpaper & Appearance, under Your Photo, on a phone that folds",
+      "steps": [
+        "With a photo of your own behind Home, turn on Separate photo for the cover screen. Fold the phone and choose a different photo on the cover screen.",
+        "Fold and unfold a few times. Each screen should show its own photo. Tell us if the picture goes blank, flickers or shows the wrong photo, also with Liquid Glass on.",
+        "Restart Folio, and try a backup and a restore. Both photos should come back."
+      ]
+    },
+    {
       "id": "widget-resize-fold",
       "title": "Widgets across a fold",
       "where": "Home, cover screen and unfolded",
