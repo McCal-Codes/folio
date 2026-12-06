@@ -1,18 +1,32 @@
 package com.mccal.folio
 
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.provider.Settings
+import android.service.dreams.DreamService
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.SensorEventBuilder
+import org.robolectric.shadows.ShadowSensor
+import org.robolectric.util.ReflectionHelpers
 import kotlin.math.abs
 
 /** The rules StandBy's screen saver runs by, without a phone. */
@@ -103,6 +117,147 @@ class StandByScreenSaverTest {
     /** The first test build crashed here: it reached for a context while being constructed, and took Home down with it. */
     @Test fun `the screen saver is built and created without a crash`() {
         Robolectric.buildService(StandByScreenSaver::class.java).create().destroy()
+    }
+
+    private fun dream() = Robolectric.buildService(StandByScreenSaver::class.java).create()
+    private val StandByScreenSaver.state get() = owners.lifecycle.currentState
+
+    class Marker : ViewModel() {
+        var cleared = 0
+        public override fun onCleared() { cleared++ }
+    }
+
+    @Test fun `started, stopped, then the window going runs the lifecycle up and down once`() {
+        val controller = dream()
+        val saver = controller.get()
+        val marker = ViewModelProvider(saver.owners)[Marker::class.java]
+        assertEquals(Lifecycle.State.CREATED, saver.state)
+        saver.onDreamingStarted()
+        assertEquals(Lifecycle.State.RESUMED, saver.state)
+        saver.onDreamingStopped()
+        assertEquals(Lifecycle.State.CREATED, saver.state)
+        assertEquals(0, marker.cleared)
+        saver.onDetachedFromWindow()
+        assertEquals(Lifecycle.State.DESTROYED, saver.state)
+        assertEquals(1, marker.cleared)
+        controller.destroy()
+        assertEquals(1, marker.cleared)
+    }
+
+    /**
+     * The crash in 0.6.9 and 0.6.9.2 (Android 12 and 13): Android took the window away first and stopped the dream
+     * afterwards, and the stop tried to move a lifecycle that had already ended.
+     */
+    @Test fun `a stop that arrives after the window has gone doesn't crash`() {
+        val saver = dream().get()
+        val marker = ViewModelProvider(saver.owners)[Marker::class.java]
+        saver.onDreamingStarted()
+        saver.onDetachedFromWindow()
+        assertEquals(Lifecycle.State.DESTROYED, saver.state)
+        saver.onDreamingStopped()
+        assertEquals(Lifecycle.State.DESTROYED, saver.state)
+        assertEquals(1, marker.cleared)
+    }
+
+    /** The same order as Android runs it: the window goes, then onDestroy finds the dream still started and stops it. */
+    @Test fun `Android stopping the dream from onDestroy after the window went doesn't crash`() {
+        val controller = dream()
+        val saver = controller.get()
+        saver.onDreamingStarted()
+        ReflectionHelpers.setField(DreamService::class.java, saver, "mStarted", true) // as DreamService sets it before onDreamingStarted
+        saver.onDetachedFromWindow()
+        controller.destroy()
+        assertEquals(Lifecycle.State.DESTROYED, saver.state)
+    }
+
+    @Test fun `teardown calls that come twice, or in any order, are harmless`() {
+        val controller = dream()
+        val saver = controller.get()
+        val marker = ViewModelProvider(saver.owners)[Marker::class.java]
+        saver.onDreamingStarted()
+        saver.onDreamingStopped()
+        saver.onDreamingStopped()
+        saver.onDetachedFromWindow()
+        saver.onDetachedFromWindow()
+        saver.onDreamingStopped()
+        saver.onDreamingStarted() // a start with no window left is not a dream: nothing runs
+        assertEquals(Lifecycle.State.DESTROYED, saver.state)
+        controller.destroy()
+        assertEquals(1, marker.cleared)
+    }
+
+    /** A service destroyed with its window never reported gone must not leave the status monitor or Compose running in Home's process. */
+    @Test fun `destroying the service ends a dream Android never took the window from`() {
+        val controller = dream()
+        val saver = controller.get()
+        val marker = ViewModelProvider(saver.owners)[Marker::class.java]
+        saver.onDreamingStarted()
+        controller.destroy()
+        assertEquals(Lifecycle.State.DESTROYED, saver.state)
+        assertEquals(1, marker.cleared)
+    }
+
+    /** Android rebuilds the dream's activity when the screen turns or the phone folds: the window goes, a new one comes, and the dream starts again. */
+    @Test fun `a new window after the first went gets owners of its own, and they run`() {
+        val saver = dream().get()
+        saver.onDreamingStarted()
+        saver.onDetachedFromWindow()
+        val first = saver.owners
+        val window = Robolectric.buildActivity(Activity::class.java).setup().get().window
+        ReflectionHelpers.setField(DreamService::class.java, saver, "mWindow", window) // as DreamService does for the new activity
+        saver.onAttachedToWindow()
+        saver.onDreamingStarted()
+        assertNotSame(first, saver.owners)
+        assertEquals(Lifecycle.State.DESTROYED, first.lifecycle.currentState)
+        assertEquals(Lifecycle.State.RESUMED, saver.state)
+        assertSame(saver.owners, window.decorView.findViewTreeLifecycleOwner())
+        saver.onDreamingStopped()
+        saver.onDetachedFromWindow()
+        assertEquals(Lifecycle.State.DESTROYED, saver.state)
+    }
+
+    @Test fun `a new screen saver after one has been cleaned up starts as the first did`() {
+        dream().also { it.get().onDreamingStarted(); it.get().onDetachedFromWindow() }.destroy()
+        val again = dream().get()
+        again.onDreamingStarted()
+        assertEquals(Lifecycle.State.RESUMED, again.state)
+    }
+
+    private fun accelerometer(): SensorManager = context.getSystemService(SensorManager::class.java).also {
+        shadowOf(it).addSensor(ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER))
+    }
+
+    @Test fun `the motion sensor is let go whichever teardown call comes first`() {
+        val sensors = accelerometer()
+        val teardowns = listOf<(StandByScreenSaver) -> Unit>({ it.onDreamingStopped() }, { it.onDetachedFromWindow() })
+        for (teardown in teardowns) {
+            val saver = dream().get()
+            saver.onDreamingStarted()
+            assertEquals(1, shadowOf(sensors).listeners.size)
+            teardown(saver)
+            assertTrue(shadowOf(sensors).listeners.isEmpty())
+        }
+    }
+
+    /** Gravity readings every 60 ms from [fromMs] until [untilMs]. */
+    private fun SensorManager.gravity(fromMs: Long, untilMs: Long, x: Float, y: Float, z: Float) {
+        val sensor = checkNotNull(getDefaultSensor(Sensor.TYPE_ACCELEROMETER))
+        var t = fromMs
+        while (t < untilMs) {
+            val event = SensorEventBuilder.newBuilder().setSensor(sensor).setTimestamp(t * 1_000_000).setValues(floatArrayOf(x, y, z)).build()
+            shadowOf(this).sendSensorEventToListeners(event)
+            t += 60
+        }
+    }
+
+    @Test fun `picking the phone up still leaves the screen saver`() {
+        val sensors = accelerometer()
+        val saver = dream().get()
+        saver.onDreamingStarted()
+        sensors.gravity(0, 2_000, -9.8f, 0f, 0f) // resting on its side
+        assertFalse(shadowOf(saver).isStoppedBySelf)
+        sensors.gravity(2_000, 2_500, 0f, 9.8f, 0f) // turned upright
+        assertTrue(shadowOf(saver).isStoppedBySelf) // wakeUp() finishes the dream; with no dream token that is stopSelf()
     }
 
     @Test fun `Android lists it only while StandBy's charger ways are open`() {
