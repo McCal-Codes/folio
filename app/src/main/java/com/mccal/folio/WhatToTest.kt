@@ -12,7 +12,8 @@ internal data class TestList(val release: String, val items: List<TestItem>)
 internal object WhatToTest {
     private const val ASSET = "what-to-test.json"
     private const val PREFS = "what_to_test"
-    private const val MAX_ITEMS = 40
+    /** The page shows this many at most. The list that ships has to fit: a test fails when it does not. */
+    internal const val MAX_ITEMS = 40
     private const val MAX_STEPS = 8
 
     /** True for a beta build ("0.6.9-beta.1") and for Folio Dev, where the list is for the person who builds it. */
