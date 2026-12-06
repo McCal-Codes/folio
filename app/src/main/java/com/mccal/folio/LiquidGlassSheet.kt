@@ -81,11 +81,13 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -146,8 +148,14 @@ private fun rememberBackgroundColors(dark: Boolean): BackgroundColors? {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LiquidGlassSheet(glass: LiquidGlass, onChange: (LiquidGlass) -> Unit, dark: Boolean, inkDark: Boolean, dim: Float, onDone: () -> Unit) {
-    val original = remember { glass }
+    // Saved, so Before still compares with how Home was when the sheet opened after the app is restarted under it (the
+    // sheet itself comes back: a change of the system's dark mode is enough).
+    val original = rememberSaveable(saver = androidx.compose.runtime.saveable.Saver<LiquidGlass, String>(
+        { it.toJson().toString() }, { runCatching { LiquidGlass.fromJson(org.json.JSONObject(it)) }.getOrNull() })) { glass }
     DisposableEffect(Unit) { onDispose { LiquidGlassPeek.value = null } }
+    // Any change ends Before: left on (one tap turns it on with TalkBack), Home would keep the old look and every change
+    // after it would seem to do nothing.
+    val change: (LiquidGlass) -> Unit = { LiquidGlassPeek.value = null; onChange(it) }
     var page by rememberSaveable { mutableStateOf(LiquidPage.LOOK) }
     var dropper by remember { mutableStateOf(false) }
     val colors = rememberBackgroundColors(dark)
@@ -156,9 +164,9 @@ internal fun LiquidGlassSheet(glass: LiquidGlass, onChange: (LiquidGlass) -> Uni
     val latest by rememberUpdatedState(glass)
     val header: @Composable () -> Unit = { LiquidGlassHeader(original, glass, onDone) }
     val pages: @Composable ColumnScope.() -> Unit = {
-        LiquidGlassPages(glass, onChange, page, { page = it }, colors, background, dark, inkDark, dim, beside) { dropper = true }
+        LiquidGlassPages(glass, change, page, { page = it }, colors, background, dark, inkDark, dim, beside) { dropper = true }
     }
-    if (beside) LiquidGlassPanel(glass.side, { onChange(latest.copy(side = it)) }, onDone, header, pages)
+    if (beside) LiquidGlassPanel(glass.side, { change(latest.copy(side = it)) }, onDone, header, pages)
     else ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), keepHomeSharp = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.LARGE.dp).padding(bottom = FolioSpace.XL.dp)
             .verticalScroll(rememberScrollState()).testTag("liquid-glass-sheet")) {
@@ -170,7 +178,7 @@ internal fun LiquidGlassSheet(glass: LiquidGlass, onChange: (LiquidGlass) -> Uni
         ColorDropper(c.picture, onPick = { color ->
             dropper = false
             val picked = colorLong(color)
-            onChange(latest.copy(look = LiquidLook.COLOR, tint = picked).remembering(picked))
+            change(latest.copy(look = LiquidLook.COLOR, tint = picked).remembering(picked))
         }, onCancel = { dropper = false })
     }
 }
@@ -188,6 +196,8 @@ internal fun LiquidGlassHeader(original: LiquidGlass, glass: LiquidGlass, onDone
         // Nothing to compare until something has changed, so it is dimmed until then rather than shown doing nothing.
         val changed = !glass.sameLookAs(original)
         val hint = stringResource(R.string.liquid_before_hint)
+        val showingBefore = stringResource(R.string.on)
+        val showingNow = stringResource(R.string.off)
         Text(stringResource(R.string.liquid_before), color = Color.White, fontSize = FolioType.COMPACT.sp,
             // Before gives way when the row is tight (large text, a longer language): its words wrap, and Done is never squeezed.
             modifier = Modifier.weight(1f, fill = false).alpha(if (changed) 1f else .4f).clip(RoundedCornerShape(FolioRadius.CONTROL.dp))
@@ -201,6 +211,9 @@ internal fun LiquidGlassHeader(original: LiquidGlass, glass: LiquidGlass, onDone
                 // A hold cannot be done with TalkBack or a switch: there, one tap shows before and the next goes back.
                 .semantics {
                     role = Role.Button; contentDescription = hint
+                    // Nothing to compare yet: said as dimmed, not as a button that does nothing.
+                    if (!changed) disabled()
+                    if (changed) stateDescription = if (LiquidGlassPeek.value != null) showingBefore else showingNow
                     onClick { if (changed) LiquidGlassPeek.value = if (LiquidGlassPeek.value == null) original else null; changed }
                 }
                 .padding(horizontal = FolioSpace.MEDIUM.dp).wrapContentHeight(Alignment.CenterVertically).testTag("liquid-glass-before"))

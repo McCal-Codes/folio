@@ -74,42 +74,44 @@ private const val COLOR_PICTURE_PX = 240f
 internal object LiquidGlassWallpaper {
     private var renderedKey = ""
     private var rendered: Bitmap? = null
+    /**
+     * The last picture drawn, whatever it was drawn for. A new element starts with it, so its edge is there on its first
+     * frame with its fill, and not a frame or two later; the right picture replaces it if this one is out of date.
+     * Null once Folio has no background of its own, so an edge never bends a picture that is no longer shown.
+     */
+    @Volatile var latest: Bitmap? = null
+        private set
     private var sampleKey = ""
     private var sampled: Bitmap? = null
 
-    private fun draw(context: Context, photo: Bitmap, w: Int, h: Int, dark: Boolean, scrim: HomeScrim, dim: Float): Bitmap {
+    private fun draw(context: Context, photo: Bitmap, w: Int, h: Int, dark: Boolean): Bitmap {
         val soft = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
             androidx.compose.ui.unit.Density(context.resources.displayMetrics.density), androidx.compose.ui.unit.LayoutDirection.Ltr,
             androidx.compose.ui.graphics.Canvas(Canvas(soft)), androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat())
         ) {
+            // The picture alone. Home's "Darken behind text" bands and its dark-appearance dim are laid over it by the
+            // shader (the scrim and dim uniforms), so the picture is not drawn again for every step of the dim's fade.
             drawLauncherBackground(photo.asImageBitmap(), dark)
-            // Same bands as Modifier.homeScrim, so the glass bends the picture exactly as it looks on screen.
-            val band = size.height * HomeScrim.BAND
-            if (scrim.top > 0f) drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(HomeScrim.ramp(scrim.top), 0f, band),
-                Offset.Zero, androidx.compose.ui.geometry.Size(size.width, band))
-            if (scrim.bottom > 0f) drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(HomeScrim.ramp(scrim.bottom).reversed(), size.height - band, size.height),
-                Offset(0f, size.height - band), androidx.compose.ui.geometry.Size(size.width, band))
-            // Then the dark-appearance dim, which Home draws over the background and its scrim.
-            if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
         }
         return soft
     }
 
     /** Folio's own background, drawn once for the whole screen and shared by every glass element (hardware bitmap, reduced size). */
     @Synchronized
-    fun folioBackground(context: Context, width: Int, height: Int, dark: Boolean, scrim: HomeScrim = HomeScrim.None, dim: Float = 0f): Bitmap? {
-        if (!launcherBackgroundEnabled(context)) return null
-        val key = "$width x $height d$dark r${LauncherBackgroundCache.revision.intValue} s${scrim.top}/${scrim.bottom} m$dim"
+    fun folioBackground(context: Context, width: Int, height: Int, dark: Boolean): Bitmap? {
+        if (!launcherBackgroundEnabled(context)) { latest = null; return null }
+        val key = "$width x $height d$dark r${LauncherBackgroundCache.revision.intValue}"
         if (key == renderedKey) rendered?.let { return it }
         val photo = loadLauncherBackground(context) ?: return null
         val s = minOf(1f, BEND_PICTURE_PX / maxOf(width, height))
-        val soft = draw(context, photo, (width * s).toInt().coerceAtLeast(1), (height * s).toInt().coerceAtLeast(1), dark, scrim, dim)
+        val soft = draw(context, photo, (width * s).toInt().coerceAtLeast(1), (height * s).toInt().coerceAtLeast(1), dark)
         val hw = runCatching { soft.copy(Bitmap.Config.HARDWARE, false) }.getOrNull() ?: soft
         if (hw !== soft) soft.recycle()
         // The previous bitmap is never recycled: glass elements may still be drawing with it (this caused the crash on fold/unfold).
         rendered = hw
         renderedKey = key
+        latest = hw
         return hw
     }
 
@@ -124,7 +126,7 @@ internal object LiquidGlassWallpaper {
         if (key == sampleKey) sampled?.let { return it }
         val photo = loadLauncherBackground(context) ?: return null
         val s = COLOR_PICTURE_PX / maxOf(width, height)
-        val soft = draw(context, photo, (width * s).toInt().coerceAtLeast(1), (height * s).toInt().coerceAtLeast(1), dark, HomeScrim.None, 0f)
+        val soft = draw(context, photo, (width * s).toInt().coerceAtLeast(1), (height * s).toInt().coerceAtLeast(1), dark)
         sampled = soft
         sampleKey = key
         return soft
@@ -144,8 +146,20 @@ uniform float lift;
 uniform float3 fillColor;
 uniform float shine;
 uniform float edge;
+uniform float2 scrim;
+uniform float dim;
 
 float2 clampIn(float2 u){ return clamp(u, float2(0.5), screen - float2(0.5)); }
+
+// What Home lays over its background at height y: the two "Darken behind text" bands (HomeScrim: a raised cosine,
+// darkest at the screen's edge, nothing a band in) and the dark-appearance dim. One black over another multiplies.
+float homeShade(float y){
+ float band = max(screen.y * ${HomeScrim.BAND}, 1.0);
+ float keep = 1.0 - dim;
+ if (scrim.x > 0.0) keep *= 1.0 - scrim.x * (0.5 + 0.5 * cos(3.14159265 * clamp(y / band, 0.0, 1.0)));
+ if (scrim.y > 0.0) keep *= 1.0 - scrim.y * (0.5 + 0.5 * cos(3.14159265 * clamp((screen.y - y) / band, 0.0, 1.0)));
+ return keep;
+}
 
 half4 main(float2 p){
  float2 c = size * 0.5;
@@ -176,10 +190,13 @@ half4 main(float2 p){
  col.r = content.eval(clampIn(sp + n * disp)).r;
  col.g = content.eval(clampIn(sp)).g;
  col.b = content.eval(clampIn(sp - n * disp)).b;
+ // The band is a few pixels wide, so one shade serves the three samples and the reflection.
+ half shade = half(homeShade(clamp(sp.y, 0.0, screen.y)));
+ col *= shade;
  float rim = 1.0 - smoothstep(0.5, 1.9, d);
  float facing = clamp(dot(g, float2(-0.707, -0.707)) * 0.5 + 0.5, 0.0, 1.0);
  float sheen = 0.25 + 0.75 * facing;
- half3 refl = content.eval(clampIn(p + origin + n * (0.12 * W))).rgb;
+ half3 refl = content.eval(clampIn(p + origin + n * (0.12 * W))).rgb * shade;
  half lum = dot(refl, half3(0.299, 0.587, 0.114));
  half3 reflSat = clamp(mix(half3(lum), refl, half(2.6)) * half(1.4), half3(0.0), half3(1.0));
  half chroma = half(clamp((max(refl.r, max(refl.g, refl.b)) - min(refl.r, min(refl.g, refl.b))) * 2.5, 0.0, 1.0));
@@ -235,16 +252,17 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
     val view = LocalView.current
     val backgroundRevision = LauncherBackgroundCache.revision.intValue
     val isDark = LocalDuoPalette.current.dark
-    val scrim = LiquidGlassTuning.scrim
-    val dim = LiquidGlassTuning.dim
     val bounds = remember(view.width, view.height) { context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds }
     val frame = LocalLiquidGlassFrame.current
-    val wallpaper by produceState<Bitmap?>(frame?.picture, frame, context, backgroundRevision, bounds.width(), bounds.height(), isDark, scrim, dim) {
+    // It starts with the last picture drawn (LiquidGlassWallpaper.latest), so the edge is drawn with the fill on the element's
+    // first frame; without it the fill showed alone until the picture came back from the other thread.
+    val wallpaper by produceState<Bitmap?>(frame?.picture ?: LiquidGlassWallpaper.latest, frame, context, backgroundRevision, bounds.width(), bounds.height(), isDark) {
         // A preview brings its own picture; Home reads Folio's background.
         value = frame?.picture ?: withContext(Dispatchers.Default) {
             // Folio's own background only. The system wallpaper is not asked for: reading it takes a storage permission Folio does not have.
-            runCatching { LiquidGlassWallpaper.folioBackground(context, bounds.width(), bounds.height(), isDark, scrim, dim) }.getOrNull()
-        }
+            runCatching { LiquidGlassWallpaper.folioBackground(context, bounds.width(), bounds.height(), isDark) }.getOrNull()
+            // A picture that could not be drawn this time keeps the one before it. With no Folio background there is none to keep.
+        } ?: value.takeIf { LiquidGlassWallpaper.latest != null }
     }
     val bitmap = wallpaper ?: return this
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -318,6 +336,11 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
                 shader.setFloatUniform("lift", lift)
                 shader.setFloatUniform("fillColor", own.red, own.green, own.blue)
                 shader.setFloatUniform("shine", glass.shine)
+                // Home's scrim and dim are read here, while drawing: the dim fades in over several frames, and each of them
+                // only redraws the edge. A preview has neither over its picture.
+                val over = if (frame == null) LiquidGlassTuning.scrim else HomeScrim.None
+                shader.setFloatUniform("scrim", over.top, over.bottom)
+                shader.setFloatUniform("dim", if (frame == null) LiquidGlassTuning.dim else 0f)
                 shader.setFloatUniform("edge", glass.edgeColor)
                 drawIntoCanvas { canvas ->
                     if (hollow) canvas.nativeCanvas.drawDoubleRoundRect(outer, corner, corner, inner, innerCorner, innerCorner, paint)

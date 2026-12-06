@@ -126,6 +126,7 @@ internal object WhatsNew {
             // Specific words first, so "Discover" is not read as "cover", "Folders" as "fold" or "Spotlight" as nothing at all.
             "wallpaper" in t -> Icons.Rounded.Wallpaper to FolioColors.Value.Cyan
             "discover" in t -> Icons.Rounded.Explore to FolioColors.Value.Teal
+            word("glass") -> Icons.Rounded.WaterDrop to FolioColors.Value.CyanLight
             // A feature a release leads with should not fall to the star, and "backup" must win over "setup" in the same title.
             word("backup", "backups") -> Icons.Rounded.Backup to FolioColors.Value.Green
             word("import", "imports") -> Icons.Rounded.FileDownload to FolioColors.Value.Indigo
