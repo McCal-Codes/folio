@@ -29,6 +29,7 @@ import com.mccal.folio.market.CompatCheck
 import com.mccal.folio.market.CompatState
 import com.mccal.folio.market.FolioMinor
 import com.mccal.folio.market.Screen
+import com.mccal.folio.market.stopsGet
 
 /** One line of the Compatibility card: how it came out, and the words for it. [args] fill the title, [detailArgs] the detail. */
 internal data class CompatLine(
@@ -144,4 +145,32 @@ internal fun CompatibilityCard(lines: List<CompatLine>, modifier: Modifier = Mod
             }
         }
     }
+}
+
+/**
+ * What a newer listing of something already installed can be offered as. "Update" only when this Folio can put it on
+ * as it is now; a newer version that needs a later Folio is said as that, never as an update the person taps and
+ * then sees refused, and it isn't counted, announced or fetched in the background either.
+ */
+internal enum class UpdateOffer {
+    /** Nothing newer than what is installed, or nothing installed. */
+    NONE,
+    UPDATE,
+    /** Newer, but it needs a later Folio release or something this release can't do (`minFolio`, a capability, a kind). */
+    NEEDS_NEWER_FOLIO,
+    /** Newer, and stopped here for another reason: this Android, a conflict, a missing host. */
+    CANNOT,
+}
+
+/** [UpdateOffer] for a listing at [listing] when [installed] is on the phone, from the checks the installer refuses on. */
+internal fun updateOffer(installed: com.mccal.folio.market.DebVersion?, listing: com.mccal.folio.market.DebVersion, checks: List<CompatCheck>): UpdateOffer {
+    if (installed == null || listing <= installed) return UpdateOffer.NONE
+    // The same answer Get is turned off on: a need the plan can fill, or a host it can add, still updates.
+    if (!com.mccal.folio.market.PackageCompatibility.verdict(checks).stopsGet) return UpdateOffer.UPDATE
+    val blocked = checks.filter { it.state == CompatState.BLOCKED }
+    val needsFolio = blocked.any {
+        it is CompatCheck.Release || it is CompatCheck.Features ||
+            (it is CompatCheck.Kinds && com.mccal.folio.market.PackageKind.SCRIPT !in it.unsupported)
+    }
+    return if (needsFolio) UpdateOffer.NEEDS_NEWER_FOLIO else UpdateOffer.CANNOT
 }

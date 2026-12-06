@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 
 internal data class DragRegion(val target: DropTarget, val bounds: Rect, val appId: String?, val page: Int?,
     val widgetId: Int? = null, val folderId: String? = null, val scope: String? = null) {
@@ -28,6 +29,19 @@ internal class HomeDragState {
     var origin by mutableStateOf(Offset.Zero)
     var rootBounds by mutableStateOf(Rect.Zero)
     val rootOrigin get() = rootBounds.topLeft
+    /**
+     * Where Home's safe area starts, in the same root coordinates as [regions]: the layer the widget overlays (Resize on Home,
+     * Move Freely) are drawn in. It is inset from [rootOrigin] by the status bar and a camera cutout, so a Fold's cover puts it
+     * about 100 px lower; set by [homeOverlayLayer].
+     */
+    var layerOrigin by mutableStateOf(Offset.Zero)
+    /** That layer's width in px (0 until it is laid out), so a label drawn in it can be kept inside its edges. */
+    var layerWidth by mutableFloatStateOf(0f)
+
+    /** [bounds] (root coordinates, as [regions] hold them) in the coordinates of the layer [homeOverlayLayer] marks. */
+    fun inLayer(bounds: Rect): Rect = bounds.translate(-layerOrigin)
+    /** [point] (root coordinates, as [pointer] is) in that layer's coordinates: where a drag copy drawn there sits under the finger. */
+    fun inLayer(point: Offset): Offset = point - layerOrigin
     var originPage = 0
     var moved by mutableStateOf(false)
     var activeSourceScope by mutableStateOf<String?>(null)
@@ -190,6 +204,11 @@ private suspend fun AwaitPointerEventScope.awaitWidgetLongPressOrCancellation(
  */
 internal object HomeHoldClaim {
     var downTime: Long = -1L
+}
+
+/** Marks the layer Home's overlays are drawn in (after its safe-area padding), for [HomeDragState.inLayer]. */
+internal fun Modifier.homeOverlayLayer(drag: HomeDragState): Modifier = onGloballyPositioned {
+    drag.layerOrigin = it.positionInRoot(); drag.layerWidth = it.size.width.toFloat()
 }
 
 /** The root owns the pointer so paging cannot dispose the active gesture. */

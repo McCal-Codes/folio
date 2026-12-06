@@ -348,7 +348,7 @@ internal fun HomePagePane(
         // Jiggle mode: room under the + / Edit / Done bar so the top row's remove buttons never crowd it.
         // Frozen while something is held: sliding the grid under a finger would change where it drops.
         var roomWanted by remember { mutableStateOf(edit.active) }
-        if (!drag.active) roomWanted = edit.active
+        roomWanted = editBarShown(roomWanted, edit.active, drag.active)
         // Only as much room as the Edit bar actually needs above this page's first row; pushing the whole grid down by a
         // fixed amount cut off the bottom row's labels on screens that already had space at the top.
         // Unfolded, the bar is at the top too and the grid gives way by the little the pills need beyond the free strip.
@@ -392,13 +392,21 @@ internal fun HomePagePane(
 @Composable
 internal fun CircleControl(icon: ImageVector, label: String, tag: String, visualSize: Dp, action: () -> Unit) {
     IconButton(onClick = action, modifier = Modifier.size(visualSize.coerceAtLeast(48.dp)).testTag(tag)) {
-        Box(Modifier.size(visualSize).testTag("$tag-visual").background(Glass.copy(alpha = .22f), CircleShape)
+        Box(Modifier.size(visualSize).testTag("$tag-visual").background(liquidGlassFill(LiquidSurface.BUTTONS) ?: Glass.copy(alpha = .22f), CircleShape)
+            .liquidGlassRim(LiquidSurface.BUTTONS, LIQUID_CAPSULE)
             .border(1.dp, Color.White.copy(alpha = .25f), CircleShape), contentAlignment = Alignment.Center) {
             // Home's ink, not fixed white: on a light surface a white icon on light glass vanished (27 Oct sweep, F03 follow-up).
             Icon(icon, label, tint = LocalHomeInk.current.primary, modifier = Modifier.size(22.dp))
         }
     }
 }
+
+/**
+ * Whether an app or folder is drawn on the page whose cells are [pageRange], given where the live preview puts it ([previewIndex]:
+ * the layout Apply or the drop will commit, null when it leaves Home). An item the edit pushes onto another page is not drawn here,
+ * so the preview shows it gone, as Apply will; its saved cell only anchors its slide back if the edit is cancelled.
+ */
+internal fun drawnOnPage(previewIndex: Int?, pageRange: IntRange): Boolean = previewIndex != null && previewIndex in pageRange
 
 @Composable
 internal fun SharedHomeGrid(
@@ -455,7 +463,7 @@ internal fun SharedHomeGrid(
     // More rows: the rows Home shows, or more where apps or widgets already sit lower; cells past them aren't drawn.
     val shownRows = shownHomeRows(geometry.appRows, pageRange.map { previewAt(it) ?: savedAt(it) }, pageWidgets)
     // The retained overflow widget (stored under the grid) draws right after the shown rows.
-    fun displayRow(row: Int) = if (row >= GRID_ROWS) shownRows + row - GRID_ROWS else row
+    fun displayRow(row: Int) = displayHomeRow(row, shownRows)
     val widgetRows = pageWidgets.map { displayRow(it.row) to it.spanY }
     val renderedRows = maxOf(shownRows, widgetRows.maxOfOrNull { it.first + it.second } ?: 0)
     // Stacked, or two columns side by side in a short, wide window (see HomeCellLayout).
@@ -548,7 +556,7 @@ internal fun SharedHomeGrid(
                         else androidx.compose.animation.core.snap(),
                     label = "home insertion $id", // english-only
                 )
-                val visible = previewIndex != null && previewIndex in pageRange && renderIndex != hiddenIndex
+                val visible = drawnOnPage(previewIndex, pageRange) && renderIndex != hiddenIndex
                 val opacity by animateFloatAsState(
                     if (dimDragged && id == draggedId) .28f else 1f,
                     label = "home insertion visibility $id", // english-only
@@ -579,7 +587,8 @@ internal fun SharedHomeGrid(
                 val placed by animateIntOffsetAsState(place,
                     animationSpec = if (slides) FolioMotion.spring<IntOffset>(FolioMotion.Snap) else androidx.compose.animation.core.snap(),
                     label = "folderSlide ${folder.id}")
-                FolderTile(folder, appsById, iconSize, labels, drag, page,
+                // As for apps: a folder the edit sends to another page (a resize or a drop pushing it along) is not drawn on this one.
+                if (drawnOnPage(previewIndex, pageRange)) FolderTile(folder, appsById, iconSize, labels, drag, page,
                     Modifier.offset { placed }.width(cellWidth).height(rowHeight.dp)
                         .moveActions(folder.id, page, onMove).testTag("home-folder-${folder.id}"),
                     onLaunchApp = { onLaunch(it, null) },
@@ -589,17 +598,15 @@ internal fun SharedHomeGrid(
         }
         pageWidgets.forEach { placement ->
             key("widget-${placement.slot}") {
-                val width = (cellWidth * placement.spanX - 10.dp).coerceAtLeast(1.dp)
                 val row = displayRow(placement.row)
                 // A freely placed widget drifts part of a cell from the cells it keeps; the two-column and half-folded
-                // layouts move rows around, so there it stays on its cells.
+                // layouts move rows around, so there it stays on its cells. The resize preview draws from the same frame.
                 val free = !geometry.splitColumns && hinge == null
-                // The distance a whole row is on the side the offset goes: a clock nudged up from row 2 sits in the half-height rows above it.
-                val rowPitch = if (placement.offsetY < 0f && row > 0) rowTop(row) - rowTop(row - 1)
-                    else if (row + 1 < GRID_ROWS) rowTop(row + 1) - rowTop(row) else rowTop(row) - rowTop(row - 1)
-                val x = cellX(placement.column, row) + 5.dp + if (free) cellWidth * placement.offsetX else 0.dp
-                val y = rowTop(row) + if (free) rowPitch * placement.offsetY else 0f
-                val height = (cells.spanHeight(row, placement.spanY) - 18f).coerceAtLeast(48f)
+                val frame = widgetFrame(cells, placement, row, free, ::rowTop)
+                val width = frame.width.dp
+                val x = frame.x.dp
+                val y = frame.y
+                val height = frame.height
                 if (placement == pending) {
                     // TalkBack names the widget by what its app calls it, not by the class behind it.
                     val name = remember(widgets.pendingProvider) { widgets.pendingLabel() } ?: stringResource(R.string.widget)

@@ -75,6 +75,13 @@ internal class HomeEditMode {
     }
 }
 
+/**
+ * Whether the edit bar shows, and Home makes room under it, given whether it did ([shown]): edit mode's state, except that it waits
+ * while something is carried. Sliding the grid under a finger would change where it drops, so a carry that starts edit mode from
+ * normal Home gets neither until the drop; the bar alone would draw over the page's top row (a widget, on the Fold's cover).
+ */
+internal fun editBarShown(shown: Boolean, editing: Boolean, carrying: Boolean): Boolean = if (carrying) shown else editing
+
 internal val LocalHomeEdit = staticCompositionLocalOf { HomeEditMode() }
 
 /** Shared wiggle phase (0..1) while jiggling, null otherwise. Read only in the draw phase. */
@@ -165,6 +172,8 @@ internal fun JigglePill(label: String, icon: ImageVector? = null, description: S
         Row(Modifier.heightIn(min = 34.dp).clip(CircleShape)
             .background(if (emphasized) (if (homeInk.dark) homeInk.primary.copy(alpha = .92f) else Color.White.copy(alpha = .92f))
                 else if (homeInk.dark) Color.White.copy(alpha = .45f) else Color.White.copy(alpha = .22f))
+            // The rim takes the pill's own white, so the two match (an emphasized pill on dark ink is dark, so no white).
+            .liquidGlassRim(LiquidSurface.BUTTONS, LIQUID_CAPSULE, ownWhite = if (emphasized) (if (homeInk.dark) 0f else .92f) else if (homeInk.dark) .45f else .22f)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = description }
             .padding(horizontal = if (label.isEmpty()) 7.dp else FolioSpace.LARGE.dp), verticalAlignment = Alignment.CenterVertically) {
             val ink = if (emphasized) (if (homeInk.dark) Color.White else Color.Black) else homeInk.primary
@@ -179,6 +188,7 @@ internal fun JigglePill(label: String, icon: ImageVector? = null, description: S
 internal fun HomeSearchPill(onClick: () -> Unit) {
     val ink = LocalHomeInk.current
     Row(Modifier.heightIn(min = 30.dp).clip(CircleShape).background(if (ink.dark) Color.White.copy(alpha = .45f) else Color.White.copy(alpha = .2f))
+        .liquidGlassRim(LiquidSurface.BUTTONS, LIQUID_CAPSULE, ownWhite = if (ink.dark) .45f else .2f)
         .clickable(role = Role.Button, onClickLabel = stringResource(R.string.search), onClick = onClick)
         .padding(horizontal = FolioSpace.COMFY.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, tint = ink.primary, modifier = Modifier.size(15.dp))

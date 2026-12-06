@@ -81,6 +81,20 @@ class DependencyPlanTest {
         assertEquals(listOf("dev.a.target"), plan.steps.map { it.id })
     }
 
+    // Cabinet 1.0.1 from Folio's tweaks source is on; the only listing a relation fits is the 1.0.0 built into Folio.
+    @Test fun `a dependency is never met by putting an older listing over the newer one on the phone`() {
+        val bundled = listing(manifest("dev.a.base", "1.0.0"), source = "folio://built-in/", kind = Source.Kind.BUILT_IN)
+        val target = listing(manifest("dev.a.target", depends = listOf("dev.a.base (<< 1.0.1)")))
+        val problems = blocked(DependencyPlan.resolve(target, listOf(bundled, target), context(listOf(installed("dev.a.base", "1.0.1")))))
+        assertEquals(listOf(PlanProblem.Older("base", DebVersion.parse("1.0.1")!!, DebVersion.parse("1.0.0")!!)), problems)
+    }
+
+    @Test fun `a queued Get of an older listing than the one installed stops with both versions named`() {
+        val bundled = listing(manifest("dev.a.base", "1.0.0"), source = "folio://built-in/", kind = Source.Kind.BUILT_IN)
+        val problems = blocked(DependencyPlan.resolveAll(listOf(bundled), listOf(bundled), context(listOf(installed("dev.a.base", "1.0.1")))))
+        assertTrue("$problems", problems.single() is PlanProblem.Older)
+    }
+
     @Test fun `a dependency on at too old a version is updated in the plan`() {
         val base = listing(manifest("dev.a.base", "2.0"))
         val target = listing(manifest("dev.a.target", depends = listOf("dev.a.base (>= 2.0)")))

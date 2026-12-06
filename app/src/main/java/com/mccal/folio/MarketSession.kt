@@ -62,7 +62,7 @@ internal class MarketSession(
     private val store = InstalledStore(files)
     private val safeMode = PackageSafeMode(files)
     /** What the installer asks about the launcher; the screen asks the same thing before Get. */
-    private val host = MarketHost(launcher)
+    private val host = MarketHost(launcher) { gate -> gate.isOpen(appContext) }
     private val folioVersion = FolioVersion.fromAppVersion(WhatsNew.currentVersion(context))
     private val installer = PackageInstaller(store, host, safeMode, folioVersion = folioVersion, androidSdk = android.os.Build.VERSION.SDK_INT)
 
@@ -265,6 +265,31 @@ internal class MarketSession(
         Diagnostics.marketRemoved(id, it)
         if (it) pruneArt()
     }
+
+    /**
+     * Remove that Undo can take back: the record and what it changed are kept, and a removed wallpaper keeps its
+     * picture until the Undo is used or gone ([releaseKeptArt]). Null when nothing was removed. A record whose changes
+     * Folio no longer has can't be put back, so it is removed the plain way and offers no Undo.
+     */
+    fun removeKeeping(id: String): com.mccal.folio.market.PackageInstaller.Removed? {
+        val removed = installer.removeKeeping(id)
+        if (removed == null) {
+            remove(id)
+            return null
+        }
+        Diagnostics.marketRemoved(id, true)
+        artKept = artKept + id
+        pruneArt()
+        return removed
+    }
+
+    /** Undo of [removeKeeping]: the package back as it was, on again if it was on. */
+    fun undoRemove(removed: com.mccal.folio.market.PackageInstaller.Removed): Boolean =
+        installer.restoreRemoved(removed).also {
+            Diagnostics.marketUndone(removed.record.id, it)
+            artKept = artKept - removed.record.id
+            pruneArt()
+        }
 
     /**
      * Clears wallpaper art whose package has gone.
@@ -493,6 +518,17 @@ internal class MarketSession(
         return checks.map { if (it === needs) needs.copy(missing = emptyList()) else it }
     }
 
+    /**
+     * Whether [entry] can be offered as an update to [installed]: the one answer the Installed tab, the package page,
+     * the update notice and automatic updates all read ([UpdateOffer]). A listing this Folio can't read at all is a
+     * newer Folio's to install.
+     */
+    fun updateOffer(entry: MarketEntry, installed: InstalledPackage?): UpdateOffer {
+        if (installed == null || entry.entry.version <= installed.version) return UpdateOffer.NONE
+        val manifest = entry.entry.manifest ?: return UpdateOffer.NEEDS_NEWER_FOLIO
+        return updateOffer(installed.version, entry.entry.version, listingCompatibility(manifest))
+    }
+
     /** How a batch ended, in words ready for the banner. */
     sealed interface BatchEnd {
         /** Everything went on. [undo] takes all of it back. */
@@ -709,7 +745,8 @@ internal const val SUPPORTER_SOURCE_KEY =
  * same id from any other source, is still an impostor. The key ships in the app for that reason, as
  * [SUPPORTER_SOURCE_KEY] does, so a new key for this source needs a Folio release.
  *
- * Nothing adds this source by itself yet; it counts as Folio's own once someone has added it.
+ * Added for everyone once, when the Market is open ([MarketAccess.offerFirstPartySource], owner decision D2, 4 Dec
+ * 2026), so the tweaks Folio ships built in get their updates between releases without anyone pasting an address.
  */
 internal const val FIRST_PARTY_SOURCE = "https://mccal-codes.github.io/folio-tweaks/"
 
@@ -782,6 +819,34 @@ internal object MarketAccess {
         if (added) sources.trust(SUPPORTER_SOURCE, key, Source.Kind.RECOMMENDED)
         prefs.keydSourceOffered = true
         return added
+    }
+
+    /**
+     * Adds Folio's own tweaks source ([FIRST_PARTY_SOURCE]) for everyone with the Market open, once (owner decision D2).
+     * It is pinned to [FIRST_PARTY_SOURCE_KEY], which ships in the app, so there is no fingerprint to confirm, and a host
+     * answering with another key fails the signature: nothing from it is listed, and it can never stand in for a
+     * built-in package ([isFirstParty]).
+     *
+     * The same one-time rule as [offerKeydSource]: [MarketPrefs.firstPartySourceOffered] is set whether or not it was
+     * added here, so a person who removes it from Sources does not see it come back, and a copy they added themselves is
+     * left exactly as it is. With no network it still goes into the list and the bundled tweaks keep working; the list
+     * is read the next time the Market refreshes.
+     *
+     * Returns true when it added the source.
+     */
+    suspend fun offerFirstPartySource(sources: MarketSources, prefs: MarketPrefs): Boolean {
+        if (prefs.firstPartySourceOffered) return false
+        val key = SourceKey.parse(FIRST_PARTY_SOURCE_KEY) ?: return false
+        val added = !sources.has(FIRST_PARTY_SOURCE)
+        if (added) sources.trust(FIRST_PARTY_SOURCE, key, Source.Kind.RECOMMENDED)
+        prefs.firstPartySourceOffered = true
+        return added
+    }
+
+    /** The sources Folio adds for everyone with the Market open, each once: Keyd's and Folio's own tweaks. */
+    suspend fun offerDefaultSources(sources: MarketSources, prefs: MarketPrefs) {
+        offerKeydSource(sources, prefs)
+        offerFirstPartySource(sources, prefs)
     }
 
     /**

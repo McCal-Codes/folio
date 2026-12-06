@@ -211,6 +211,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
     onShowWelcome: () -> Unit = {},
     onShowWhatsNew: () -> Unit = {},
     onEditControlCenter: () -> Unit = {},
+    onCustomizeLiquidGlass: () -> Unit = {},
 ) {
     var wide by rememberSaveable { mutableStateOf(initiallyWide) }
     // Which inner layout the layout sliders edit, when the upright one is separate.
@@ -436,6 +437,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             SettingsSwitch(stringResource(R.string.dark_appearance_dims_wallpaper), state.dimWallpaperDark, model::setDimWallpaperDark, "dim-wallpaper-switch")
                         }
                     }
+                    LiquidGlassCard(state, model, onCustomizeLiquidGlass)
                     SettingsCard(stringResource(R.string.text_on_home)) {
                         IosMenuRow(stringResource(R.string.text_color), listOf("AUTO" to stringResource(R.string.automatic), "LIGHT" to stringResource(R.string.light), "DARK" to stringResource(R.string.dark)), state.homeInk, model::setHomeInk, tag = "home-ink")
                         HomeInkSmartHint(state.homeInk)
@@ -779,12 +781,15 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         })
                         CardNote(stringResource(R.string.learned_from_your_last_folds_and_used_to))
                     }
+                    // Duo Fold Live on: Folio's fold effect and stay-awake helper are paused (DuoFoldLiveLink); say so here.
+                    val duoFoldLive = DuoFoldLiveLink.rememberActive().value
                     // The fold animation is the Duet tweak now; its styles and sliders live on its own page.
                     SettingsCard(stringResource(R.string.fold_animation)) {
                         val duetOn = DUET_ID in state.installedTweaks && state.foldEffect
                         IosNavRow("Duet", if (duetOn) stringResource(state.duet.look.name) else stringResource(R.string.off), // english-only
                             { tweakId = DUET_ID; onPage(CustomizationPage.FOLD_TWEAK) }, "fold-duet")
                         CardNote(stringResource(R.string.duet_moved_note))
+                        if (duoFoldLive) CardNote(stringResource(R.string.duo_fold_live_handles_folds))
                     }
                     val standByMoreOpen = rememberGateOpen(FeatureGate.STANDBY_CHARGING)
                     // Only the ways this phone can use: half-open and tent need a hinge.
@@ -834,6 +839,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     SettingsCard(stringResource(R.string.closing_from_home)) {
                         SettingsSwitch(stringResource(R.string.stay_awake_on_the_cover_screen), state.stayAwakeOnFold, model::setStayAwakeOnFold, "fold-awake-switch")
                         CardNote(stringResource(R.string.samsung_locks_the_phone_when_you_fold_on))
+                        if (duoFoldLive) CardNote(stringResource(R.string.duo_fold_live_handles_folds))
                     }
                 }
                 CustomizationPage.BACKUP -> {
@@ -1531,6 +1537,7 @@ internal val SettingsIndex: List<Triple<Int, Int, CustomizationPage>> = listOf(
     Triple(R.string.settings_dock_and_status_position, R.string.settings_keywords_dock_and_status_position, CustomizationPage.HOME),
     Triple(R.string.settings_rounded_screen_corners, R.string.settings_keywords_rounded_screen_corners, CustomizationPage.WALLPAPER),
     Triple(R.string.glass, R.string.settings_keywords_glass, CustomizationPage.WALLPAPER),
+    Triple(R.string.liquid_glass, R.string.settings_keywords_liquid_glass, CustomizationPage.WALLPAPER),
     Triple(R.string.folders, R.string.settings_keywords_folders, CustomizationPage.HOME),
     Triple(R.string.software_update, R.string.settings_keywords_software_update, CustomizationPage.SOFTWARE_UPDATE),
     Triple(R.string.tweak_library, R.string.settings_keywords_tweak_library, CustomizationPage.TWEAK_LIBRARY),
@@ -1602,6 +1609,7 @@ internal val SettingsIndex: List<Triple<Int, Int, CustomizationPage>> = listOf(
 internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.align_dock_with_app_rows to CustomizationPage.HOME,
     R.string.app_icon_size to CustomizationPage.HOME,
+    R.string.customize to CustomizationPage.WALLPAPER,
     R.string.dock_height to CustomizationPage.HOME,
     R.string.dock_size to CustomizationPage.HOME,
     R.string.center_dock_on_the_side to CustomizationPage.HOME,
@@ -2471,7 +2479,14 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
         Box(Modifier.height(previewHeight).width(previewHeight * (refW / refH))
             .clip(RoundedCornerShape(if (framed) corner else 0.dp))
             .testTag("customization-home-preview").clearedDescription(R.string.preview_of_home), contentAlignment = Alignment.Center) {
-            Box(Modifier.requiredSize(refW.dp, refH.dp).graphicsLayer { scaleX = scale; scaleY = scale }) {
+            // Liquid Glass in the preview bends the preview's own picture at the preview's own size (LiquidGlassFrame); with no
+            // picture to bend (Android's wallpaper, or a caller that draws the background itself) the preview keeps the usual glass.
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            val glassFrame = remember(bitmap, density, background, state.systemWallpaper) {
+                bitmap?.takeIf { background && !state.systemWallpaper }?.let { LiquidGlassFrame(it, refW * density, refH * density) }
+            }
+            val previewGlass = LocalLiquidGlass.current.let { if (glassFrame == null) it.copy(on = false) else it }
+            Box(Modifier.requiredSize(refW.dp, refH.dp).graphicsLayer { scaleX = scale; scaleY = scale }.onGloballyPositioned { glassFrame?.coordinates = it }) {
                 if (background) {
                 if (state.systemWallpaper) Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(
                     androidx.compose.ui.graphics.Color(tone.primary ?: 0xFF5A6B78.toInt()), androidx.compose.ui.graphics.Color(tone.secondary ?: tone.primary ?: 0xFF2E3A42.toInt())))))
@@ -2485,7 +2500,8 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
                 // background; on Home the same scrim is baked into the background's cached layer.
                 HomeScrim.of(state.homeScrim, ink.dark, previewDim).let { if (it.draws) Box(Modifier.matchParentSize().homeScrim(it)) }
                 }
-                CompositionLocalProvider(LocalHomeInk provides ink, LocalDuoPalette provides basePalette.copy(glass = glass), LocalHomeIconSize provides geometry.iconSize) {
+                CompositionLocalProvider(LocalHomeInk provides ink, LocalDuoPalette provides basePalette.copy(glass = glass), LocalHomeIconSize provides geometry.iconSize,
+                    LocalLiquidGlassFrame provides glassFrame, LocalLiquidGlass provides previewGlass) {
                     Box(Modifier.offset(x = (if (left) refW - 16f - geometry.gridWidth else 16f).dp, y = geometry.contentTop.dp).width(geometry.gridWidth.dp).height((cells.height(shownRows)).dp)) {
                         placements.forEach { w ->
                             // A freely placed widget (Place Freely) is drawn a part of a cell from its cells, as on Home.
@@ -3507,6 +3523,33 @@ internal fun layoutSnapshotsShown(layoutHistory: Boolean, layoutDamaged: Boolean
             }, Modifier.testTag("dock-recent-dots-switch"))
         }
         CardNote(stringResource(R.string.a_small_dot_beside_dock_apps_you_ve_used))
+    }
+}
+
+/**
+ * Settings › Wallpaper & Appearance › Liquid Glass: the switch, and Customize, which closes Settings and edits it on Home in a short
+ * sheet ([LiquidGlassSheet]), where each change can be seen as it is made. Not shown before Android 13, which has no shader for it.
+ * When Liquid Glass cannot draw (the system wallpaper behind Home, or solid glass), Customize is dimmed and the note says why.
+ */
+@Composable private fun LiquidGlassCard(state: LauncherState, model: LauncherModel, onCustomize: () -> Unit) {
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val revision = LauncherBackgroundCache.revision.intValue
+    // The picture Home is showing, not merely one that is saved: with Android's wallpaper behind Home a saved Folio picture is not on screen.
+    val systemWallpaper = state.systemWallpaper && context.asActivity()?.showsWallpaper == true
+    val hasPicture = !systemWallpaper && remember(revision, context) { launcherBackgroundEnabled(context) }
+    val solid = LocalSolidGlass.current
+    val glass = state.liquidGlass
+    val can = glass.on && hasPicture && !solid
+    SettingsCard(stringResource(R.string.liquid_glass)) {
+        SettingsSwitch(stringResource(R.string.liquid_glass), glass.on, { model.setLiquidGlass(glass.copy(on = it)) }, "liquid-glass-switch")
+        Box(Modifier.alpha(if (can) 1f else .4f)) {
+            IosNavRow(stringResource(R.string.customize), if (glass.on) stringResource(glass.look.label) else null, { if (can) onCustomize() }, tag = "liquid-glass-customize")
+        }
+        CardNote(stringResource(when { !hasPicture -> R.string.liquid_glass_needs_background; solid -> R.string.liquid_glass_solid_note; else -> R.string.liquid_glass_note }))
+        // The same picker as Home's Edit menu > Wallpaper Photo (it also moves off Android's wallpaper, and back if cancelled).
+        if (!hasPicture) CardAction(stringResource(R.string.choose_a_photo), onClick = { (context.asActivity() as? MainActivity)?.chooseWallpaperPhoto() },
+            modifier = Modifier.testTag("liquid-glass-choose-photo"))
     }
 }
 

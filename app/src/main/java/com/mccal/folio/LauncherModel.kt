@@ -290,6 +290,8 @@ data class LauncherState(
      * wallpaper (A11Y-9). See [HomeScrim] for what it draws and how it composes with [dimWallpaperDark] and [homeInk].
      */
     val homeScrim: Boolean = true,
+    /** Liquid Glass (Settings › Wallpaper & Appearance): off until switched on. See [LiquidGlass]. */
+    val liquidGlass: LiquidGlass = LiquidGlass(),
     /** Tinted icons use the wallpaper's color instead of [iconTint]. */
     val iconTintFromWallpaper: Boolean = false,
     /** Velvet-style: notification cards take on their app icon's color. */
@@ -1039,12 +1041,18 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         var target = from + offset
         val step = if (offset < 0) -1 else 1
         val range = if (page == -1) homeCellIndex(-1, 0)..homeCellIndex(-1, HOME_CELLS - 1) else 0..maxOf(old.homeSlots.lastIndex, from)
-        while (target in range && target != from && !homeCellShown(target, old.homeAppRows)) target += step
+        while (target in range && target != from && !homeCellShown(target, old.editRowsOn(screen))) target += step
         applyDrop(id, DropTarget.Home(target.coerceIn(range)))
     }
 
     /** How many dock places the window now shown has (see [com.mccal.folio.dockCapacity]); set by the Home screen, not saved. */
     @Volatile var dockCapacity: Int = STANDARD_DOCK_SLOTS
+
+    /**
+     * Which screen Home is on now (set by the Home screen, not saved). Home's edits commit with that screen's app rows
+     * ([editRowsOn]), the rows its live previews already use, so a drop or a resize lands where it was shown.
+     */
+    @Volatile var screen: LayoutScreen? = null
 
     fun applyDrop(id: String, target: DropTarget): Boolean {
         val old = mutable.value
@@ -1052,7 +1060,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         if (old.apps.none { it.id == id } && folder == null) return false
         if (target is DropTarget.Folder) return folder == null && addAppToFolder(target.id, id)
         if (folder != null && target !is DropTarget.Home) return false
-        return commitLayout(dropApp(old.layout, id, target, old.homeAppRows, dockCapacity))
+        return commitLayout(dropApp(old.layout, id, target, old.editRowsOn(screen), dockCapacity))
     }
 
     fun createFolder(firstAppId: String, secondAppId: String, targetIndex: Int, title: String = "Folder"): String? {
@@ -1073,7 +1081,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         return commitLayout(com.mccal.folio.addAppsToFolder(mutable.value.layout, folderId, appIds.filter { it in installed }))
     }
     fun removeAppFromFolder(folderId: String, appId: String, target: DropTarget) =
-        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.homeAppRows))
+        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.editRowsOn(screen)))
     fun moveFolderApp(folderId: String, appId: String, index: Int) =
         commitLayout(com.mccal.folio.moveFolderApp(mutable.value.layout, folderId, appId, index))
     fun sortFolderAlphabetically(folderId: String): Boolean {
@@ -1188,9 +1196,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val target = mutable.value.layout.placement(to) ?: return false
         return moveWidgetTo(from, target.page * HOME_CELLS + target.row * GRID_COLUMNS + target.column)
     }
-    fun moveWidgetTo(slot: Int, index: Int) = mutable.value.let { commitLayout(moveWidgetMakingRoom(it.layout, slot, index, it.homeAppRows)) }
+    fun moveWidgetTo(slot: Int, index: Int) = mutable.value.let { commitLayout(moveWidgetMakingRoom(it.layout, slot, index, it.editRowsOn(screen))) }
     fun placeWidgetFreely(slot: Int, column: Float, row: Float) = commitLayout(placeWidgetFreely(mutable.value.layout, slot, column, row))
-    fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = mutable.value.let { commitLayout(resizeWidgetMakingRoom(it.layout, slot, spanX, spanY, it.homeAppRows)) }
+    fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = mutable.value.let { commitLayout(resizeWidgetMakingRoom(it.layout, slot, spanX, spanY, it.editRowsOn(screen))) }
     fun placeWidget(placement: WidgetPlacement) = commitLayout(placeWidget(mutable.value.layout, placement))
     fun placement(slot: Int) = mutable.value.layout.placement(slot)
     // Never reuse a slot number that a (possibly undoable) stack still refers to.
@@ -1442,6 +1450,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         it.copy(widgetGlass = frost, statusStyle = it.statusStyle.copy(railGlass = frost)) }
     fun setDimWallpaperDark(value: Boolean) = updateSettings(soon = false) { it.copy(dimWallpaperDark = value) }
     fun setHomeScrim(value: Boolean) = updateSettings(soon = false) { it.copy(homeScrim = value) }
+    /** Saved soon rather than at once: its sliders send a value for every step of a drag. */
+    fun setLiquidGlass(value: LiquidGlass) = updateSettings(soon = true) { it.copy(liquidGlass = value) }
     fun setIconTintFromWallpaper(value: Boolean) = updateSettings(soon = false) { it.copy(iconTintFromWallpaper = value) }
     fun setTintNotifications(value: Boolean) = updateSettings(soon = false) { it.copy(tintNotifications = value) }
     fun setTintMedia(value: Boolean) = updateSettings(soon = false) { it.copy(tintMedia = value) }
@@ -2027,7 +2037,7 @@ internal fun encodeLauncherState(s: LauncherState): JSONObject {
         .put("focusModes", focusModesToJson(s.focusModes))
         .put("activeFocus", s.activeFocus ?: "").put("leftPage", s.leftPage).put("todayUnfolded", s.todayUnfolded).put("unfoldedSeamlessGap", s.unfoldedSeamlessGap).put("todaySuggestions", s.todaySuggestions).put("systemWallpaper", s.systemWallpaper).put("homeInk", s.homeInk).put("tintedGlass", s.tintedGlass).put("glassTint", s.glassTint.toDouble()).put("reduceTransparency", s.reduceTransparency)
         .put("roundedCorners", s.roundedCorners).put("cornerRadius", s.cornerRadius.toDouble())
-        .put("dimWallpaperDark", s.dimWallpaperDark).put("homeScrim", s.homeScrim).put("iconTintFromWallpaper", s.iconTintFromWallpaper)
+        .put("dimWallpaperDark", s.dimWallpaperDark).put("homeScrim", s.homeScrim).put("liquidGlass", s.liquidGlass.toJson()).put("iconTintFromWallpaper", s.iconTintFromWallpaper)
         .put("tintNotifications", s.tintNotifications).put("tintMedia", s.tintMedia).put("dockMagnify", s.dockMagnify).put("appPanels", s.appPanels).put("haptics", s.haptics).put("lockCover", s.lockCover)
         .put("featureScopes", JSONObject().apply { s.featureScopes.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } })
         .put("tweakOptions", JSONObject().apply { s.tweakOptions.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } }).put("notificationAppRow", s.notificationAppRow)
@@ -2288,6 +2298,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         reduceTransparency = j.optBoolean("reduceTransparency", false),
         roundedCorners = j.optBoolean("roundedCorners", false), cornerRadius = j.optDouble("cornerRadius", 40.0).toFloat().coerceIn(16f, 72f), dimWallpaperDark = j.optBoolean("dimWallpaperDark", true),
         homeScrim = j.optBoolean("homeScrim", true),
+        liquidGlass = LiquidGlass.fromJson(j.optJSONObject("liquidGlass")),
         iconTintFromWallpaper = j.optBoolean("iconTintFromWallpaper", false),
         tintNotifications = j.optBoolean("tintNotifications", true), tintMedia = j.optBoolean("tintMedia", true),
         dockMagnify = j.optBoolean("dockMagnify", false), appPanels = j.optBoolean("appPanels", true), haptics = j.optBoolean("haptics", true), lockCover = j.optBoolean("lockCover", true),

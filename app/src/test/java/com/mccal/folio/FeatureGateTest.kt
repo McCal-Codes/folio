@@ -89,9 +89,18 @@ class FeatureGateTest {
         assertTrue("it is not the reorder gate", FeatureGate.CRACKGATE != FeatureGate.CC_REORDER)
     }
 
-    @Test fun `StandBy 2 is held back for 0_7_0 on a gate of its own`() {
+    @Test fun `StandBy 2 belongs to 0_7_0 on a gate of its own`() {
         assertEquals("0.7.0", FeatureGate.STANDBY_2.opensIn)
         assertTrue("it is not StandBy's charger gate", FeatureGate.STANDBY_2 != FeatureGate.STANDBY_CHARGING)
+    }
+
+    @Test fun `StandBy 2 and the App Library revamp open in beta 8 and the rest of 0_7_0 stays shut`() {
+        assertTrue("StandBy 2 is open to everyone", FeatureGate.STANDBY_2.open)
+        assertTrue("the App Library revamp is open to everyone", FeatureGate.LIBRARY_REVAMP.open)
+        val early = setOf(FeatureGate.STANDBY_2, FeatureGate.LIBRARY_REVAMP)
+        val sameRelease = FeatureGate.entries.filter { it.opensIn == FeatureGate.STANDBY_2.opensIn }
+        assertEquals("only those two opened early", early, sameRelease.filter { it.open }.toSet())
+        assertTrue("the rest of that release still waits", (sameRelease - early).isNotEmpty() && (sameRelease - early).none { it.open })
     }
 
     @Test fun `the Market is the gate it used to be`() {

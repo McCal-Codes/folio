@@ -158,6 +158,9 @@ private fun WidgetPlacement.valid() =
 private fun widgetCells(layout: HomeLayout, exceptSlot: Int? = null) = layout.widgetPlacements
     .filter { it.slot != exceptSlot }.flatMapTo(mutableSetOf()) { it.coveredIndices() }
 
+/** Whether two widgets share a cell (on the same page). */
+internal fun widgetsOverlap(a: WidgetPlacement, b: WidgetPlacement) = overlaps(a, b)
+
 private fun overlaps(a: WidgetPlacement, b: WidgetPlacement) = a.page == b.page &&
     a.column < b.column + b.spanX && b.column < a.column + a.spanX &&
     a.row < b.row + b.spanY && b.row < a.row + a.spanY

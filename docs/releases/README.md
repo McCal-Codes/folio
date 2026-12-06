@@ -4,6 +4,8 @@ A catalog of every Folio version: its notes, when it shipped and where its relea
 
 **Rows marked "not published" have no release on GitHub as of 9 Nov 2026**: either the version was a draft or was skipped, or its release page is gone. Check the notes file before assuming which.
 
+What each release taught, and what changed because of it, is in [retrospectives/](retrospectives/README.md) (REL-44).
+
 ## Versions
 
 | Version | Kind | Published | Notes | Release |

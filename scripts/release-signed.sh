@@ -102,6 +102,16 @@ if [[ -z "$python" ]]; then
 fi
 ANDROID_HOME="$sdk_dir" "$python" "$repository_root/tools/check-dex-registers.py" --variant release
 
+# R8 renames the code in a release build, and only this file turns a tester's stack trace back into names. It is kept
+# beside the release folder, not inside it: publish-beta.ps1 and tools/announce-release.mjs take their files from that
+# folder, and the mapping must never be uploaded.
+mapping_source="$repository_root/app/build/outputs/mapping/release/mapping.txt"
+if grep -q 'isMinifyEnabled = true' "$repository_root/app/build.gradle.kts" && [[ ! -s "$mapping_source" ]]; then
+    echo "R8 is on for release, but its mapping file is missing or empty at $mapping_source." >&2
+    echo "Without it a tester's obfuscated stack trace cannot be read, so the release is not made." >&2
+    exit 1
+fi
+
 output_parent=$(dirname "$output_dir")
 mkdir -p "$output_parent"
 staging_dir=$(mktemp -d "$output_parent/.folio-release.XXXXXX")
@@ -162,5 +172,11 @@ fi
 mv "$package_dir" "$output_dir"
 trap - EXIT
 rm -rf "$staging_dir"
+if [[ -s "$mapping_source" ]]; then
+    mapping_dir="$output_dir-mapping"
+    mkdir -p "$mapping_dir"
+    cp -p "$mapping_source" "$mapping_dir/Folio-$version-mapping.txt"
+    echo "R8 mapping kept at $mapping_dir/Folio-$version-mapping.txt (not part of the release)"
+fi
 echo "Signed release created at $output_dir"
 grep "SHA-256" "$output_dir/signing-certificate.txt" || true

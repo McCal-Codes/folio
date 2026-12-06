@@ -20,6 +20,28 @@ data class WidgetGridSizing(
     val appRowHeightDp: Float = cellHeightDp,
 )
 
+/**
+ * Home's widget grid for [geometry] with [rows] rows: measured column width, the half-height widget rows' pitch and the app rows'
+ * pitch. The widget gallery, a widget's Size menu and Android's Add to Home Screen card all size providers from this.
+ */
+fun homeWidgetGrid(geometry: HomeGeometry, rows: Int): WidgetGridSizing {
+    val topPitch = (geometry.widgetHeight + 18f) / 2f
+    return WidgetGridSizing(GRID_COLUMNS, rows, geometry.cellWidth, minOf(topPitch, geometry.rowHeight), maxOf(topPitch, geometry.rowHeight),
+        10f, 18f, topRowHeightDp = topPitch, appRowHeightDp = geometry.rowHeight)
+}
+
+/**
+ * The widget grid Home last measured, published by the Home screen, for a flow that sizes a widget while Home isn't drawn (Android's
+ * Add to Home Screen card). Null until Home has been laid out once in this process.
+ */
+object MeasuredHomeGrid {
+    @Volatile var grid: WidgetGridSizing? = null
+
+    /** The measured grid with [rows] rows, or Folio's usual phone pitch on a cold start (about 90 dp columns, 97 dp widget rows, 88 dp app rows). */
+    fun orFallback(rows: Int): WidgetGridSizing = grid?.copy(rows = rows)
+        ?: WidgetGridSizing(GRID_COLUMNS, rows, 90f, 88f, 97f, 10f, 18f, topRowHeightDp = 97f, appRowHeightDp = 88f)
+}
+
 data class WidgetContentSize(val widthDp: Float, val heightDp: Float)
 
 fun WidgetGridSizing.contentSize(column: Int, row: Int, spanX: Int, spanY: Int): WidgetContentSize {

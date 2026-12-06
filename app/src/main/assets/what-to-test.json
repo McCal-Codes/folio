@@ -1,427 +1,75 @@
 {
-  "release": "0.7.0-beta.1",
+  "release": "0.7.0-beta.8",
   "items": [
     {
-      "id": "pull-tabs",
-      "title": "Pull tabs",
-      "where": "Full-screen apps",
+      "id": "widget-resize-on-home",
+      "title": "Widget resize on Home",
+      "where": "Home, edit mode",
       "steps": [
-        "Pull the left tab for Notification Center, the right for Control Center."
+        "Hold a widget, choose Size, then Resize on Home. Drag the handle across rows and down to the last row. The outline should show where the widget will land, and Apply should put it exactly there.",
+        "Try a widget next to a folder. Tell us if the outline and the widget ever disagree, or if a size is refused without saying why."
       ]
     },
     {
-      "id": "panel-swipe-away",
-      "title": "Panels follow your finger",
-      "where": "Notification Center",
+      "id": "liquid-glass-home",
+      "title": "Liquid Glass on Home",
+      "where": "Settings > Wallpaper & Appearance > Liquid Glass, with one of Folio's backgrounds",
       "steps": [
-        "Swipe up slowly and let go early. It should spring back."
+        "Turn on Liquid Glass. The dock, the status capsule, widgets, Today View and the App Library should turn clear, with an edge that bends the picture behind it. Swipe between pages, open Today View and the App Library. Tell us if an edge flickers, trails behind its glass or shows the wrong picture.",
+        "Tap Customize. Try Clear, Tinted and Color, then Strength, and turn parts of Home off and on. Every change should show on Home as you make it. Hold Before to see Home as it was. Unfolded, drag the panel to the left, the middle and the right.",
+        "Pick a color that makes text on the glass hard to read. The sheet should say so and offer Fix. Then switch between Light and Dark Appearance, and tell us where glass or its text is hard to read."
       ]
     },
     {
-      "id": "standby-steady",
-      "title": "Steady StandBy clocks",
-      "where": "Settings > Fold & Displays > StandBy 2",
+      "id": "cover-photo-separate",
+      "title": "Separate wallpaper photo for the cover",
+      "where": "Settings > Wallpaper & Appearance, under Your Photo, on a phone that folds",
       "steps": [
-        "Try each clock. The colons should hold still."
+        "With a photo of your own behind Home, turn on Separate photo for the cover screen. Fold the phone and choose a different photo on the cover screen.",
+        "Fold and unfold a few times. Each screen should show its own photo. Tell us if the picture goes blank, flickers or shows the wrong photo, also with Liquid Glass on.",
+        "Restart Folio, and try a backup and a restore. Both photos should come back."
       ]
     },
     {
-      "id": "market-compat",
-      "title": "Compatibility before Get",
-      "where": "Market",
+      "id": "widget-resize-fold",
+      "title": "Widgets across a fold",
+      "where": "Home, cover screen and unfolded",
       "steps": [
-        "Open a package. Get should say if it works on your phone."
+        "Resize a widget on the cover screen, then again unfolded.",
+        "Fold and unfold with Home open. Your widgets should all still be there. Tell us which one moved or went missing."
       ]
     },
     {
-      "id": "spotlight-phone-settings",
-      "title": "Phone settings in Spotlight",
-      "where": "Home > Search",
-      "steps": [
-        "Type \"display\". Open the match."
-      ]
-    },
-    {
-      "id": "island-tint-rolling",
-      "title": "Island tint and ticker",
-      "where": "Settings > Dynamic Island",
-      "steps": [
-        "Get a notification. The pill should match the app's color."
-      ]
-    },
-    {
-      "id": "island-flashlight",
-      "title": "Island flashlight",
-      "where": "Dynamic Island",
-      "steps": [
-        "Turn the flashlight on. An amber light should show. Tap it to turn off."
-      ]
-    },
-    {
-      "id": "widget-drop-blueprint",
-      "title": "Widget drop preview",
-      "where": "Home",
-      "steps": [
-        "Move a widget around. An outline should show where it fits."
-      ]
-    },
-    {
-      "id": "app-menu-palette-tint",
-      "title": "App menu color",
-      "where": "Home",
-      "steps": [
-        "Hold an app. The menu should take the icon's color."
-      ]
-    },
-    {
-      "id": "unfolded-seamless-spacing",
-      "title": "Unfolded page spacing",
-      "where": "Fold, inner screen",
-      "steps": [
-        "Unfold flat: pages sit closer. Part way: they ease apart."
-      ]
-    },
-    {
-      "id": "standby-nixie-minimal",
-      "title": "Nixie and Minimal clocks",
-      "where": "Settings > Fold & Displays > StandBy",
-      "steps": [
-        "Pick each one and look at how it reads."
-      ]
-    },
-    {
-      "id": "standby-widget-carousel",
-      "title": "StandBy widget stack",
-      "where": "StandBy",
-      "steps": [
-        "Tap or swipe the card to switch widgets."
-      ]
-    },
-    {
-      "id": "page-edge-resistance",
-      "title": "Page edge resistance",
+      "id": "library-opens-at-top",
+      "title": "App Library opens at the top",
       "where": "Home and App Library",
       "steps": [
-        "Swipe past the first page. It should pull back softly."
+        "Scroll the App Library, go Home, then come back. It should be at the top again.",
+        "Drag the letter index at the side. It should show which letter you are on."
       ]
     },
     {
-      "id": "widget-expand-temporarily",
-      "title": "Expand a widget",
-      "where": "Home",
-      "steps": [
-        "Hold a widget, then choose Expand temporarily."
-      ]
-    },
-    {
-      "id": "status-rail-duo",
-      "title": "Status rail and charging bolt",
-      "where": "Home, Side Bar",
-      "steps": [
-        "Plug in. A small bolt should show by the battery."
-      ]
-    },
-    {
-      "id": "cc-toggles-refined",
-      "title": "Control Center toggles",
-      "where": "Control Center",
-      "steps": [
-        "Flip a few toggles. Tap Wi-Fi for its panel."
-      ]
-    },
-    {
-      "id": "standby-ambient-lamp",
-      "title": "Ambient lamp",
-      "where": "Settings > Fold & Displays > StandBy",
-      "steps": [
-        "Turn on Dual-Screen Ambient Light. The cover screen should glow."
-      ]
-    },
-    {
-      "id": "nc-preview-pane",
-      "title": "Notification preview pane",
-      "where": "Notification Center, unfolded",
-      "steps": [
-        "Tap a notification. Its preview should open on the right."
-      ]
-    },
-    {
-      "id": "standby-styles",
-      "title": "StandBy clock looks",
-      "where": "Settings > Fold & Displays > StandBy",
-      "steps": [
-        "Try all twelve. The preview should fit in day and night."
-      ]
-    },
-    {
-      "id": "standby-widgets",
-      "title": "StandBy widgets",
-      "where": "StandBy",
-      "steps": [
-        "Tap the card to switch between Calendar and Vitals."
-      ]
-    },
-    {
-      "id": "standby-notifications",
-      "title": "StandBy notifications",
-      "where": "Settings > Fold & Displays > StandBy",
-      "steps": [
-        "Send a notification. The edge should glow softly."
-      ]
-    },
-    {
-      "id": "standby-ambient",
-      "title": "Ambient glow",
-      "where": "Fold in tent or half open",
-      "steps": [
-        "Turn StandBy on. The outer screen should glow."
-      ]
-    },
-    {
-      "id": "discover-swipe",
-      "title": "Swipe to Discover",
-      "where": "Home",
-      "steps": [
-        "Swipe left. No background should flash."
-      ]
-    },
-    {
-      "id": "cc-swipes",
-      "title": "Control Center pages",
-      "where": "Home, Side Bar",
-      "steps": [
-        "Swipe down between tiles for the next page. Swipe up to go back."
-      ]
-    },
-    {
-      "id": "status-rail-press",
-      "title": "Side Bar tap and hold",
-      "where": "Home, Side Bar",
-      "steps": [
-        "Tap it for Control Center. Hold it: no second pill."
-      ]
-    },
-    {
-      "id": "cc-volume-keys",
-      "title": "Sliders follow volume keys",
-      "where": "Control Center",
-      "steps": [
-        "Play music, open Control Center, press the volume keys."
-      ]
-    },
-    {
-      "id": "folder-blur",
-      "title": "Folders blur Home",
+      "id": "library-reduce-transparency",
+      "title": "App Library with Reduce Transparency",
       "where": "Home and App Library",
       "steps": [
-        "Open a folder. Home should blur behind it."
+        "Turn on Reduce Transparency, then open the App Library and search it. Tell us if any text, the letter index or the search hint is hard to read."
       ]
     },
     {
-      "id": "landscape-home",
-      "title": "Landscape Home",
-      "where": "Home, rotated",
+      "id": "standby-screen-saver",
+      "title": "StandBy as your screen saver",
+      "where": "StandBy",
       "steps": [
-        "Rotate the phone. Every row should stay whole."
+        "If Folio's StandBy is your phone's screen saver, let it start and wake the phone a few times. Folio should stay open. If it closes, tell us your phone and Android version."
       ]
     },
     {
-      "id": "disabled-app-spot",
-      "title": "A turned-off app keeps its spot",
-      "where": "Android Settings > Apps",
+      "id": "large-text-search-alerts",
+      "title": "Large text in search and alerts",
+      "where": "Home, largest font size",
       "steps": [
-        "Turn an app off. Its icon should stay, dimmed."
-      ]
-    },
-    {
-      "id": "large-font",
-      "title": "Large text",
-      "where": "Android Settings > Display",
-      "steps": [
-        "Set the largest font. Nothing should be cut off."
-      ]
-    },
-    {
-      "id": "settings-display-size",
-      "title": "Settings stays put",
-      "where": "Folio Settings",
-      "steps": [
-        "Change Display size, then come back. You should be on the same page."
-      ]
-    },
-    {
-      "id": "pull-down-any-app",
-      "title": "Pull down from any app",
-      "where": "Settings > Notifications & Control Center",
-      "steps": [
-        "Drag down from the top of another app. A panel should open."
-      ]
-    },
-    {
-      "id": "cc-look-size",
-      "title": "Control Center look and size",
-      "where": "Settings > Notifications & Control Center",
-      "steps": [
-        "Try each look and size. Text should stay readable."
-      ]
-    },
-    {
-      "id": "smart-clock-ink",
-      "title": "Smart clock ink",
-      "where": "Settings > Wallpaper & Appearance",
-      "steps": [
-        "Turn it on. The clock should be light or dark to suit."
-      ]
-    },
-    {
-      "id": "setup-home-apps",
-      "title": "Setup: Your Home apps",
-      "where": "Open the New Setup below",
-      "steps": [
-        "Tick some apps. The grid should change at once. Then tap Skip."
-      ],
-      "action": "setup"
-    },
-    {
-      "id": "rows-automatic-label",
-      "title": "Rows shows Automatic",
-      "where": "Settings > Home Screen & Dock",
-      "steps": [
-        "Pick 6 rows, reopen the menu. Automatic should show its number."
-      ]
-    },
-    {
-      "id": "settings-three-groups",
-      "title": "Settings in three groups",
-      "where": "Settings",
-      "steps": [
-        "Look around. Tell us if anything is hard to find."
-      ]
-    },
-    {
-      "id": "widgets-make-room",
-      "title": "Widgets make room",
-      "where": "Home",
-      "steps": [
-        "Drop a widget on apps. They should move aside."
-      ]
-    },
-    {
-      "id": "badge-unread-numbers",
-      "title": "Badge numbers",
-      "where": "Home",
-      "steps": [
-        "Get several messages in one chat. The badge should show how many, and a dot where an app gives no count."
-      ]
-    },
-    {
-      "id": "page-overview",
-      "title": "Page overview",
-      "where": "Home > page dots, or the Edit menu",
-      "steps": [
-        "Long-press the page dots while icons wiggle. Hide a page, show it again, drag one to a new place, then tap Undo. With many pages, hold one near the bottom edge and check the grid scrolls and the page lands under your finger.",
-        "On a fold: open the overview, fold and unfold the phone. It should stay open, and Home should come back on the page it was on. Tell us if it does not."
-      ]
-    },
-    {
-      "id": "bug-report-form",
-      "title": "Report a Bug",
-      "where": "Settings > Help > Report a Bug",
-      "steps": [
-        "Choose Use GitHub Instead. The form should open with Screen already picked and a short summary in Diagnostics. Close it without submitting unless you mean to report something.",
-        "Choose Email a Report, attach a screenshot, and check the email has the screenshot and the report file."
-      ]
-    },
-    {
-      "id": "cc-two-pane-editor",
-      "title": "Control Center in two panes",
-      "where": "Control Center > Edit, on the unfolded screen",
-      "steps": [
-        "Unfold the phone, open Control Center and tap Edit, then Add. The Add a Control list should sit beside your layout, with the divider on the crease and no tile crossing it. Tap a plus to add a control, a minus to remove one, and Done to leave.",
-        "Fold the phone, or hold it half open, and open Add again. You should get the single Add a Control gallery as before. Tell us if a tile crosses the crease, the list covers your layout, or anything is cut off."
-      ]
-    },
-    {
-      "id": "badge-talkback",
-      "title": "TalkBack reads badges",
-      "where": "Home, with TalkBack on",
-      "steps": [
-        "Turn on TalkBack and touch an app icon that has a badge. It should say the app name and the count, such as \"Messages, 5 notifications\", or \"has notifications\" when the badge is a dot. With badges off it should say only the name. Tell us if a number is read twice or as a separate item."
-      ]
-    },
-    {
-      "id": "duet-no-outline",
-      "title": "No outline during the fold",
-      "where": "Fold and unfold the phone, Duet on",
-      "steps": [
-        "Fold and unfold the phone slowly with Home showing and look at the edge of the screen while the blur and shade play. There should be no thin light outline around the screen, and no step or jump at the edges.",
-        "Check it on the cover screen too, and with a wallpaper from Folio and one from your photos. Tell us if you still see a rim, and which screen and wallpaper it was on."
-      ]
-    },
-    {
-      "id": "duet-cover-smooth",
-      "title": "Smooth fold effect on the cover screen",
-      "where": "Fold the phone shut and open it again, Duet on with Duo Clip",
-      "steps": [
-        "Fold the phone shut and watch the cover screen. Home should come out of the dark and the blur in one even ease over the last part of the fade, with no snap from blurred to sharp at the end.",
-        "Start opening the phone from the cover and watch the cover frost over. It should build over a moment, not jump to fully blurred.",
-        "Do it a few times, fast and slow. Tell us if the cover still looks choppy, and whether it was while folding shut or while opening."
-      ]
-    },
-    {
-      "id": "duet-no-catch-up",
-      "title": "Smoother fold effect after the screen lights",
-      "where": "Fold and unfold the phone, Duet on",
-      "steps": [
-        "Unfold the phone several times, quickly and slowly, and watch Home come into focus. The blur should clear in one smooth ease, with no sudden step a moment after the screen turns on.",
-        "Fold it onto the cover a few times and watch the cover come into focus the same way.",
-        "Tell us if you still see a step, and whether it was on the open screen or the cover."
-      ]
-    },
-    {
-      "id": "duet-longer-depth",
-      "title": "Longer, softer fold effect",
-      "where": "Fold and unfold the phone, Duet on (Duo Clip)",
-      "steps": [
-        "Unfold the phone and watch Home come into focus. It should take a little under a second and ease out, with no jump. Then fold it and watch the cover come into focus the same way. Tell us if it feels too long, or if it ever seems to hold the blur after the phone is flat.",
-        "While the half that folds away is dark, look near the hinge: you should see a soft, dim hint of its own picture, getting darker toward the outer edge, and nothing bright or flickering anywhere.",
-        "Turn Reduce Motion on and try again: the effect should be a plain shade and finish quickly. Move the Intensity slider down and check the effect gets lighter all over."
-      ]
-    },
-    {
-      "id": "cc-open-arrive",
-      "title": "Control Center opens together",
-      "where": "Control Center",
-      "steps": [
-        "Open Control Center a few times, from the Side Bar and by pulling down. The controls should come in together, small and soft, and sharpen in about a quarter of a second. Nothing should flash.",
-        "Turn on Reduce Motion in Android's settings and open it again. The controls should just appear. Tell us if opening feels choppy or slower than before, or if any control flickers, on the cover screen or the unfolded one."
-      ]
-    },
-    {
-      "id": "photos-widget-flip",
-      "title": "Photos widget turns over",
-      "where": "Home, Photos widget",
-      "steps": [
-        "Hold the Photos widget and choose Edit Widget, or tap the widget. It should turn over like a card and show its options on the back, with Done at the top. Change an option, then tap Done or press Back and it should turn back to the photo.",
-        "Turn on Reduce Motion in Android's settings and try again. The widget should fade to its options instead of turning. Tell us if the turn stutters, shows a flash, or if any option can't be reached on a small widget."
-      ]
-    },
-    {
-      "id": "wallpaper-recolor-live",
-      "title": "Recoloring follows your finger",
-      "where": "Settings > Wallpaper & Appearance > Folio background > Moon Hills or Ember Hills > Customize",
-      "steps": [
-        "Pick Moon Hills, tap Customize and drag Hue slowly and then quickly. The picture should change color as you drag, with no lag and no steps, and settle sharp a moment after you let go. Try Saturation, Lightness and the color presets too.",
-        "Tell us if the picture trails behind your finger, flashes soft or sharp while you drag, or if Home behind it flickers."
-      ]
-    },
-    {
-      "id": "photo-blur-dim",
-      "title": "Blur and Dim for a photo",
-      "where": "Edit menu > Wallpaper Photo, or share a photo to Folio",
-      "steps": [
-        "Pick a photo and, on the framing screen, drag Blur and Dim slowly and then quickly. The picture should soften and darken as you drag, with no lag. Tap Set: Home should look the way the preview did, with icons easy to read on it.",
-        "Tell us if the blur or the dim steps or trails behind your finger, if Home looks softer or darker than the preview did, or if the sliders hide too much of the screen on the cover display."
+        "Set the phone's font size to the largest. Open the App Library search and an alert. Tell us which label is cut, and on which screen."
       ]
     },
     {
@@ -504,6 +152,116 @@
         "Set the phone's font size to the largest. Open Home's Edit menu, an app's hold menu and its More page. Every label should show whole or wrap between words, never end in an ellipsis.",
         "If you can, set Folio's language to Arabic or Hebrew and look again. Tell us which label is cut, and on which screen."
       ]
+    },
+    {
+      "id": "bug-report-form",
+      "title": "Report a Bug",
+      "where": "Settings > Help > Report a Bug",
+      "steps": [
+        "Choose Use GitHub Instead. The form should open with Screen already picked and a short summary in Diagnostics. Close it without submitting unless you mean to report something.",
+        "Choose Email a Report, attach a screenshot, and check the email has the screenshot and the report file."
+      ]
+    },
+    {
+      "id": "cc-two-pane-editor",
+      "title": "Control Center in two panes",
+      "where": "Control Center > Edit, on the unfolded screen",
+      "steps": [
+        "Unfold the phone, open Control Center and tap Edit, then Add. The Add a Control list should sit beside your layout, with the divider on the crease and no tile crossing it. Tap a plus to add a control, a minus to remove one, and Done to leave.",
+        "Fold the phone, or hold it half open, and open Add again. You should get the single Add a Control gallery as before. Tell us if a tile crosses the crease, the list covers your layout, or anything is cut off."
+      ]
+    },
+    {
+      "id": "badge-talkback",
+      "title": "TalkBack reads badges",
+      "where": "Home, with TalkBack on",
+      "steps": [
+        "Turn on TalkBack and touch an app icon that has a badge. It should say the app name and the count, such as \"Messages, 5 notifications\", or \"has notifications\" when the badge is a dot. With badges off it should say only the name. Tell us if a number is read twice or as a separate item."
+      ]
+    },
+    {
+      "id": "duet-no-outline",
+      "title": "No outline during the fold",
+      "where": "Fold and unfold the phone, Duet on",
+      "steps": [
+        "Fold and unfold the phone slowly with Home showing and look at the edge of the screen while the blur and shade play. There should be no thin light outline around the screen, and no step or jump at the edges.",
+        "Check it on the cover screen too, and with a wallpaper from Folio and one from your photos. Tell us if you still see a rim, and which screen and wallpaper it was on."
+      ]
+    },
+    {
+      "id": "duet-cover-smooth",
+      "title": "Smooth fold effect on the cover screen",
+      "where": "Fold the phone shut and open it again, Duet on with Duo Clip",
+      "steps": [
+        "Fold the phone shut and watch the cover screen. Home should come out of the dark and the blur in one even ease over the last part of the fade, with no snap from blurred to sharp at the end.",
+        "Start opening the phone from the cover and watch the cover frost over. It should build over a moment, not jump to fully blurred.",
+        "Do it a few times, fast and slow. Tell us if the cover still looks choppy, and whether it was while folding shut or while opening."
+      ]
+    },
+    {
+      "id": "duet-no-catch-up",
+      "title": "Smoother fold after the screen lights",
+      "where": "Fold and unfold the phone, Duet on",
+      "steps": [
+        "Unfold the phone several times, quickly and slowly, and watch Home come into focus. The blur should clear in one smooth ease, with no sudden step a moment after the screen turns on.",
+        "Fold it onto the cover a few times and watch the cover come into focus the same way.",
+        "Tell us if you still see a step, and whether it was on the open screen or the cover."
+      ]
+    },
+    {
+      "id": "duet-longer-depth",
+      "title": "Longer, softer fold effect",
+      "where": "Fold and unfold the phone, Duet on (Duo Clip)",
+      "steps": [
+        "Unfold the phone and watch Home come into focus. It should take a little under a second and ease out, with no jump. Then fold it and watch the cover come into focus the same way. Tell us if it feels too long, or if it ever seems to hold the blur after the phone is flat.",
+        "While the half that folds away is dark, look near the hinge: you should see a soft, dim hint of its own picture, getting darker toward the outer edge, and nothing bright or flickering anywhere.",
+        "Turn Reduce Motion on and try again: the effect should be a plain shade and finish quickly. Move the Intensity slider down and check the effect gets lighter all over."
+      ]
+    },
+    {
+      "id": "cc-open-arrive",
+      "title": "Control Center opens together",
+      "where": "Control Center",
+      "steps": [
+        "Open Control Center a few times, from the Side Bar and by pulling down. The controls should come in together, small and soft, and sharpen in about a quarter of a second. Nothing should flash.",
+        "Turn on Reduce Motion in Android's settings and open it again. The controls should just appear. Tell us if opening feels choppy or slower than before, or if any control flickers, on the cover screen or the unfolded one."
+      ]
+    },
+    {
+      "id": "photos-widget-flip",
+      "title": "Photos widget turns over",
+      "where": "Home, Photos widget",
+      "steps": [
+        "Hold the Photos widget and choose Edit Widget, or tap the widget. It should turn over like a card and show its options on the back, with Done at the top. Change an option, then tap Done or press Back and it should turn back to the photo.",
+        "Turn on Reduce Motion in Android's settings and try again. The widget should fade to its options instead of turning. Tell us if the turn stutters, shows a flash, or if any option can't be reached on a small widget."
+      ]
+    },
+    {
+      "id": "wallpaper-recolor-live",
+      "title": "Recoloring follows your finger",
+      "where": "Settings > Wallpaper & Appearance > Folio background > Moon Hills or Ember Hills > Customize",
+      "steps": [
+        "Pick Moon Hills, tap Customize and drag Hue slowly and then quickly. The picture should change color as you drag, with no lag and no steps, and settle sharp a moment after you let go. Try Saturation, Lightness and the color presets too.",
+        "Tell us if the picture trails behind your finger, flashes soft or sharp while you drag, or if Home behind it flickers."
+      ]
+    },
+    {
+      "id": "photo-blur-dim",
+      "title": "Blur and Dim for a photo",
+      "where": "Edit menu > Wallpaper Photo, or share a photo to Folio",
+      "steps": [
+        "Pick a photo and, on the framing screen, drag Blur and Dim slowly and then quickly. The picture should soften and darken as you drag, with no lag. Tap Set: Home should look the way the preview did, with icons easy to read on it.",
+        "Tell us if the blur or the dim steps or trails behind your finger, if Home looks softer or darker than the preview did, or if the sliders hide too much of the screen on the cover display."
+      ]
+    },
+    {
+      "id": "setup-home-apps",
+      "title": "Setup: Your Home apps",
+      "where": "Open the New Setup below",
+      "steps": [
+        "Tick some apps. The grid should change at once. Then tap Skip."
+      ],
+      "action": "setup"
     }
   ]
 }

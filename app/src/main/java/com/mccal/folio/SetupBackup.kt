@@ -67,7 +67,7 @@ internal val SETUP_STATE_KEYS = setOf(
     "badgeStyle", "badgeColor", "badgeLook", "badgeSize", "badgesWhenOpened",
     // Look
     "statusStyle", "panelBlur", "widgetGlass", "glassOutline", "tintedGlass", "glassTint", "reduceTransparency",
-    "roundedCorners", "cornerRadius", "dimWallpaperDark", "homeScrim", "homeInk", "systemWallpaper", "wallpaperMotion",
+    "roundedCorners", "cornerRadius", "dimWallpaperDark", "homeScrim", "liquidGlass", "homeInk", "systemWallpaper", "wallpaperMotion",
     "motionSpeed", "reduceMotion", "haptics",
     // Dock, island and button bar
     "dockRecentDots", "dockMagnify", SettingKeys.DOCK_EVERYWHERE, "island", SettingKeys.ISLAND_EVERYWHERE,
@@ -123,7 +123,9 @@ internal object SetupPrefs {
         SIDE_KEY -> "s".takeIf { key == "hold" }
         LAUNCHER -> "b".takeIf { key == SettingKeys.PRIVATE_WHILE_RECORDING }
         // The choice of picture travels as `wallpaper`, beside the photo it may need; the colors of Folio's own art live here.
-        BACKGROUND -> "s".takeIf { key.startsWith("art_tweaks_") && key.length > "art_tweaks_".length }
+        // The cover photo's switch travels here too; a backup without it restores with the switch off, as before it existed.
+        BACKGROUND -> if (key == PHOTO_COVER_SEPARATE) "b"
+            else "s".takeIf { key.startsWith("art_tweaks_") && key.length > "art_tweaks_".length }
         else -> null
     }
 }
@@ -142,10 +144,13 @@ data class SetupSection(
     /** The photo behind Home as it was saved (already framed, blurred and dimmed), or null. */
     val photo: ByteArray?,
     val sources: List<SetupSource>,
+    /** The photo kept for the cover screen, framed the same way, or null (an older backup, or no separate cover photo). */
+    val photoCover: ByteArray? = null,
 ) {
     override fun equals(other: Any?): Boolean = other is SetupSection && state.toString() == other.state.toString() &&
         prefs == other.prefs && wallpaper == other.wallpaper && sources == other.sources &&
-        (photo?.contentEquals(other.photo) ?: (other.photo == null))
+        (photo?.contentEquals(other.photo) ?: (other.photo == null)) &&
+        (photoCover?.contentEquals(other.photoCover) ?: (other.photoCover == null))
     override fun hashCode() = state.toString().hashCode()
 }
 
@@ -280,6 +285,7 @@ internal fun encodeSetup(
     wallpaper: String?,
     photo: ByteArray?,
     sources: List<SetupSource>,
+    photoCover: ByteArray? = null,
 ): JSONObject = JSONObject().put("version", SETUP_BACKUP_VERSION).put("state", encodeSetupState(withoutHiddenApps(state)))
     .put("prefs", JSONObject().apply { SetupPrefs.STORES.forEach { store -> prefs[store]?.let { put(store, encodeSetupPrefs(store, it)) } } })
     .apply { wallpaper?.let { put("wallpaper", it) } }
@@ -287,6 +293,8 @@ internal fun encodeSetup(
     .put("sources", JSONArray().apply { sources.filter { isPlainSourceUrl(it.url) }
         .forEach { put(JSONObject().put("url", it.url).putOpt("name", it.name)) } })
     .apply { photo?.let { put("photo", java.util.Base64.getEncoder().encodeToString(it)) } }
+    // Optional: left out unless there is a separate cover photo, so a backup without one is byte for byte what it was.
+    .apply { photoCover?.let { put("photoCover", java.util.Base64.getEncoder().encodeToString(it)) } }
 
 /**
  * Reads a setup section, or throws so the whole restore is refused before anything changes. The settings go through
@@ -305,6 +313,9 @@ internal class RestoreJournal(
     val hadPhoto: Boolean,
     val photoId: String?,
     val settings: JSONObject?,
+    /** The same two facts for the cover photo, absent in a journal an earlier Folio wrote. */
+    val hadCoverPhoto: Boolean = false,
+    val coverPhotoId: String? = null,
 )
 
 internal fun encodeRestoreJournal(journal: RestoreJournal): JSONObject = JSONObject()
@@ -313,6 +324,8 @@ internal fun encodeRestoreJournal(journal: RestoreJournal): JSONObject = JSONObj
     .put("hadPhoto", journal.hadPhoto)
     .putOpt("photoId", journal.photoId)
     .putOpt("settings", journal.settings)
+    .apply { if (journal.hadCoverPhoto) put("hadCoverPhoto", true) }
+    .putOpt("coverPhotoId", journal.coverPhotoId)
 
 internal fun decodeRestoreJournal(json: JSONObject): RestoreJournal = RestoreJournal(
     prefs = json.getJSONObject("prefs").let { all ->
@@ -322,6 +335,8 @@ internal fun decodeRestoreJournal(json: JSONObject): RestoreJournal = RestoreJou
     hadPhoto = json.getBoolean("hadPhoto"),
     photoId = json.optString("photoId").takeIf { it.isNotEmpty() },
     settings = json.optJSONObject("settings"),
+    hadCoverPhoto = json.optBoolean("hadCoverPhoto", false),
+    coverPhotoId = json.optString("coverPhotoId").takeIf { it.isNotEmpty() },
 )
 
 internal fun decodeSetup(section: JSONObject): SetupSection {
@@ -335,13 +350,15 @@ internal fun decodeSetup(section: JSONObject): SetupSection {
     val wallpaper = section.optString("wallpaper").takeIf { it.isNotEmpty() }?.also { choice ->
         require(choice == "none" || choice == "photo" || (choice.startsWith("art:") && choice.length in 5..200)) { "Invalid wallpaper" }
     }
-    val photo = section.optString("photo").takeIf { it.isNotEmpty() }?.let { text ->
+    fun jpeg(key: String) = section.optString(key).takeIf { it.isNotEmpty() }?.let { text ->
         java.util.Base64.getDecoder().decode(text).also { bytes ->
             require(bytes.size in 4..MAX_LAYOUT_BACKUP_BYTES) { "Invalid photo" }
             // A JPEG starts FF D8 FF; Folio only ever saves its photo as one.
             require(bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) { "Invalid photo" }
         }
     }
+    val photo = jpeg("photo")
+    val photoCover = jpeg("photoCover")
     val sourcesArray = section.optJSONArray("sources") ?: JSONArray()
     require(sourcesArray.length() <= MAX_SETUP_SOURCES) { "Too many sources" }
     val sources = List(sourcesArray.length()) { index ->
@@ -351,7 +368,7 @@ internal fun decodeSetup(section: JSONObject): SetupSection {
         require(url.startsWith("https://") && url.length in 9..MAX_SETUP_TEXT && url.none { it.isWhitespace() }) { "Invalid source" }
         SetupSource(url, item.optString("name").takeIf { it.isNotBlank() }?.take(120))
     }.distinctBy { it.url }
-    return SetupSection(state, prefs, wallpaper, photo, sources)
+    return SetupSection(state, prefs, wallpaper, photo, sources, photoCover)
 }
 
 private fun decodeSetupPrefs(store: String, values: JSONObject): Map<String, Any> = buildMap {
