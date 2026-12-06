@@ -33,17 +33,42 @@ private const val BACKGROUND_PREFS = "launcher_background"
 private const val BACKGROUND_ENABLED = "photoEnabled"
 private const val BACKGROUND_ID = "photoId"
 private const val BACKGROUND_FILE = "launcher-background.jpg"
+private const val BACKGROUND_COVER_FILE = "launcher-background-cover.jpg"
+/** The switch for a separate cover photo, and the identity of that photo: the cover's own `photoId`. */
+internal const val PHOTO_COVER_SEPARATE = "photoCoverSeparate"
+internal const val PHOTO_ID_COVER = "photoIdCover"
 private const val MAX_BACKGROUND_EDGE = 2048
 
 internal object LauncherBackgroundCache {
     @Volatile var bitmap: Bitmap? = null
     @Volatile var identity: String? = null
+    /**
+     * Whether Home is on the cover screen right now (what [fitsRegularHomeLayout] says it is not). MainActivity sets it at start and on every
+     * fold, so which photo is "the" photo is decided in one place for every reader. Only matters with a separate cover photo.
+     */
+    @Volatile var onCover = false
     val revision = mutableIntStateOf(0)
     private val listeners = mutableSetOf<() -> Unit>()
 
     fun changed(bitmap: Bitmap?, identity: String? = null) {
         this.bitmap = bitmap
         this.identity = identity
+        revision.intValue++
+        listeners.toList().forEach { it() }
+    }
+
+    /**
+     * Home moved to another screen. Readers are only asked to look again when there is a [separate] cover photo to change to:
+     * with the switch off a fold changes nothing here, as before the switch existed.
+     */
+    fun showing(onCover: Boolean, separate: Boolean) {
+        if (this.onCover == onCover) return
+        this.onCover = onCover
+        if (separate) refresh()
+    }
+
+    /** Asks every reader to look again at which photo is current, without dropping the one on screen. */
+    fun refresh() {
         revision.intValue++
         listeners.toList().forEach { it() }
     }
@@ -54,6 +79,34 @@ internal object LauncherBackgroundCache {
 /** The one photo the user picked. Written by [LauncherBackgroundController] and nothing else. */
 internal fun launcherPhotoFile(context: Context) = File(context.filesDir, BACKGROUND_FILE)
 
+/** The photo kept for the cover screen, only used while [photoCoverSeparate] is on. */
+internal fun launcherCoverPhotoFile(context: Context) = File(context.filesDir, BACKGROUND_COVER_FILE)
+
+internal enum class PhotoSlot { MAIN, COVER }
+
+/** Which photo Home shows: the cover's own when the switch is on, Home is on the cover and one was saved; otherwise the main one. */
+internal fun photoSlotToShow(separate: Boolean, onCover: Boolean, coverExists: Boolean) =
+    if (separate && onCover && coverExists) PhotoSlot.COVER else PhotoSlot.MAIN
+
+/**
+ * Which photo a new pick replaces: the one for the screen Home is on, when the switch is on. The first photo is always the
+ * main one, wherever it is picked: the unfolded screen has nothing else to show, and the cover falls back to it.
+ */
+internal fun photoSlotToWrite(separate: Boolean, onCover: Boolean, mainExists: Boolean) =
+    if (separate && onCover && mainExists) PhotoSlot.COVER else PhotoSlot.MAIN
+
+internal fun photoCoverSeparate(context: Context) =
+    launcherBackgroundPreferences(context).getBoolean(PHOTO_COVER_SEPARATE, false)
+
+internal fun launcherPhotoFileFor(context: Context, slot: PhotoSlot) =
+    if (slot == PhotoSlot.COVER) launcherCoverPhotoFile(context) else launcherPhotoFile(context)
+
+internal fun launcherPhotoSlot(context: Context) =
+    photoSlotToShow(photoCoverSeparate(context), LauncherBackgroundCache.onCover, launcherCoverPhotoFile(context).isFile)
+
+/** The photo file behind Home right now, for the screen Home is on. With the switch off it is always [launcherPhotoFile]. */
+internal fun launcherShownPhotoFile(context: Context) = launcherPhotoFileFor(context, launcherPhotoSlot(context))
+
 /**
  * The file behind Home right now, whichever kind of picture it is.
  *
@@ -62,14 +115,14 @@ internal fun launcherPhotoFile(context: Context) = File(context.filesDir, BACKGR
  */
 internal fun launcherBackgroundFile(context: Context): File = when (val choice = backgroundChoice(context)) {
     BackgroundChoice.None -> launcherPhotoFile(context)
-    BackgroundChoice.Photo -> launcherPhotoFile(context)
+    BackgroundChoice.Photo -> launcherShownPhotoFile(context)
     is BackgroundChoice.Art -> BackgroundLibrary.artFile(context, choice.id)
 }
 internal fun launcherBackgroundPreferences(context: Context) =
     context.getSharedPreferences(BACKGROUND_PREFS, Context.MODE_PRIVATE)
 internal fun launcherBackgroundEnabled(context: Context) = when (val choice = backgroundChoice(context)) {
     BackgroundChoice.None -> false
-    BackgroundChoice.Photo -> launcherPhotoFile(context).isFile
+    BackgroundChoice.Photo -> launcherShownPhotoFile(context).isFile
     is BackgroundChoice.Art -> BackgroundLibrary.exists(context, choice.id)
 }
 /**
@@ -85,7 +138,9 @@ internal fun launcherBackgroundIdentity(context: Context): String? {
     return when (val choice = backgroundChoice(context)) {
         BackgroundChoice.None -> null
         is BackgroundChoice.Art -> choice.save() + artTweaksIdentity(context, choice.id)
-        BackgroundChoice.Photo -> launcherBackgroundPreferences(context).getString(BACKGROUND_ID, null)
+        BackgroundChoice.Photo -> if (launcherPhotoSlot(context) == PhotoSlot.COVER)
+            launcherBackgroundPreferences(context).getString(PHOTO_ID_COVER, null) ?: "legacy-cover-${launcherCoverPhotoFile(context).lastModified()}"
+        else launcherBackgroundPreferences(context).getString(BACKGROUND_ID, null)
             ?: "legacy-${launcherPhotoFile(context).lastModified()}"
     }
 }
@@ -317,7 +372,7 @@ class LauncherBackgroundController(
      * art is chosen, so this needs no picker: "Choose a different photo" is the way to replace it.
      */
     fun useSavedPhoto() {
-        if (!launcherPhotoFile(activity).isFile) return choosePhoto()
+        if (!launcherShownPhotoFile(activity).isFile) return choosePhoto()
         if (previewPending) cancelPreview()
         cancelPendingArt()
         setBackgroundChoice(activity, BackgroundChoice.Photo)
@@ -445,14 +500,25 @@ class LauncherBackgroundController(
         // A Compose or wallpaper-service canvas may still be drawing the old bitmap.
         LauncherBackgroundCache.changed(null)
         launcherPhotoFile(activity).delete()
+        launcherCoverPhotoFile(activity).delete()
         // Clearing the photo clears the background: a piece of art is chosen in the picker, not fallen back to.
         setBackgroundChoice(activity, BackgroundChoice.None)
         Diagnostics.backgroundSet(BackgroundChoice.None)
-        prefs.edit().putBoolean(BACKGROUND_ENABLED, false).remove(BACKGROUND_ID).remove(PICKER_PENDING).remove(PENDING_URI)
+        prefs.edit().putBoolean(BACKGROUND_ENABLED, false).remove(BACKGROUND_ID).remove(PHOTO_ID_COVER).remove(PICKER_PENDING).remove(PENDING_URI)
             .remove(PENDING_OPERATION).remove(PREVIEW_PHASE).remove(PREVIEW_FILE).apply()
         photoSelected = false; errorMessage = null; successMessage = activity.getString(R.string.no_background_behind_home)
         onExternalResultChanged(false)
         cleanupStagedFiles()
+    }
+
+    /**
+     * The switch for a separate cover photo. Nothing is copied or deleted: off goes back to the main photo, and the cover
+     * photo stays saved for when it is turned on again.
+     */
+    fun setSeparateCoverPhoto(on: Boolean) {
+        prefs.edit().putBoolean(PHOTO_COVER_SEPARATE, on).apply()
+        photoSelected = launcherBackgroundEnabled(activity)
+        LauncherBackgroundCache.refresh()
     }
 
     fun clearMessage() { errorMessage = null; successMessage = null }
@@ -468,18 +534,21 @@ class LauncherBackgroundController(
         if (!previewPending || pendingOperation() != staged.operation ||
             previewFile()?.absolutePath != staged.file.absolutePath) return
         var framed: Bitmap? = null
+        // The screen Home is on when Set is tapped, read once so the file and its id agree.
+        val slot = photoSlotToWrite(photoCoverSeparate(activity), LauncherBackgroundCache.onCover, launcherPhotoFile(activity).isFile)
         caught("Wallpaper: setting the photo") {
             // Blur or dim with no framing still saves the whole picture, adjusted.
             val region = crop?.takeIf { it.fitsIn(staged.bitmap.width, staged.bitmap.height) }
                 ?: PhotoCrop(0, 0, staged.bitmap.width, staged.bitmap.height).takeIf { !adjust.isNone }
             framed = region?.let { staged.frame(it, adjust) }
-            staged.commit(launcherPhotoFile(activity))
+            staged.commit(launcherPhotoFileFor(activity, slot))
         }
             .onSuccess {
                 releasePreviewGrant(staged.operation)
                 setBackgroundChoice(activity, BackgroundChoice.Photo)
                 Diagnostics.backgroundSet(BackgroundChoice.Photo)
-                prefs.edit().putBoolean(BACKGROUND_ENABLED, true).putString(BACKGROUND_ID, staged.operation)
+                prefs.edit().putBoolean(BACKGROUND_ENABLED, true)
+                    .putString(if (slot == PhotoSlot.COVER) PHOTO_ID_COVER else BACKGROUND_ID, staged.operation)
                     .remove(PENDING_URI).remove(PENDING_OPERATION).remove(PREVIEW_PHASE).remove(PREVIEW_FILE).apply()
                 preview = null
                 previewBitmap = null

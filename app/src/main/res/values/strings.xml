@@ -1984,6 +1984,8 @@
     <string name="stack">Stack</string>
     <string name="home_pages_turn_in_3d_as_you_swipe_off_w">Home pages move in 3D as you swipe. Off while Home shows two pages side by side, off with Reduce Motion on, and worth watching for dropped frames before you keep it.</string>
     <string name="your_photo">Your Photo</string>
+    <string name="cover_photo_separate">Separate photo for the cover screen</string>
+    <string name="cover_photo_separate_note">When on, a photo you choose is kept for the screen Home is on. The cover screen uses the unfolded photo until it has its own.</string>
     <string name="from_folio">From Folio</string>
     <string name="wallpaper_by_artist">%1$s by %2$s</string>
     <string name="wallpaper_preview">Wallpaper preview</string>

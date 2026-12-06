@@ -153,6 +153,8 @@ class MainActivity : ComponentActivity() {
         backups = BackupController(this, model, widgets) { active ->
             LiveDiscover.setExternalResultPending(this, "main", "layout-backup", active)
         }.also { it.restore() }
+        // Which screen Home starts on, before anything reads the photo (a separate cover photo, LauncherBackgroundCache.onCover).
+        LauncherBackgroundCache.showing(!resources.configuration.fitsRegularHomeLayout(), photoCoverSeparate(this))
         backgrounds = LauncherBackgroundController(this) { active ->
             LiveDiscover.setExternalResultPending(this, "main", "launcher-background", active)
         }
@@ -994,6 +996,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        LauncherBackgroundCache.showing(!newConfig.fitsRegularHomeLayout(), photoCoverSeparate(this))
         // A panel is drawn for the screen it opened on. Folding, unfolding or being resized leaves it laid out for a
         // screen that is no longer there, and on some phones it can't be dismissed at all (reported on r/GalaxyFold
         // from a Fold8 Ultra), so a real size change closes it and Home comes back clean.
