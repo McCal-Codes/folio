@@ -445,7 +445,7 @@
     <string name="intensity">强度</string>
     <string name="liquid_glass">液态玻璃</string>
     <string name="liquid_glass_note">一道透明的边缘，会折射并映出主屏幕背后的图片。关闭后，你的玻璃设置会恢复。</string>
-    <string name="liquid_glass_needs_background">液态玻璃需要主屏幕背后使用 Folio 自己的背景。使用 Android 墙纸时，主屏幕保持原来的玻璃效果。</string>
+    <string name="liquid_glass_needs_background">液态玻璃需要主屏幕背后有 Folio 绘制的图片：Folio 自己的背景或你自己的照片。使用 Android 墙纸时，主屏幕保持原来的玻璃效果。</string>
     <string name="liquid_glass_solid_note">已开启“降低透明度”，玻璃为不透明，因此不绘制液态玻璃。</string>
     <string name="settings_keywords_liquid_glass">液态玻璃 透明 着色 颜色 边缘 光泽 折射 自定 liquid glass clear tinted color tint edge shine</string>
     <string name="liquid_use_dock">程序坞和状态</string>
