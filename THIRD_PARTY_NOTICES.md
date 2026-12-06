@@ -34,7 +34,7 @@ Duet's styles carry renderer math from these MIT projects. Each file keeps its u
 
 ## Behind Liquid Glass, the glass edge
 
-The edge's refraction profile (a dome bevel), its thin rim of light and the wallpaper colors reflected on it follow the Glass Lab work of [duo-fold-live](https://github.com/joeconsorti/duo-fold-live) (joeconsorti and contributors, MIT). It came to Folio as a contribution and was rebuilt here, in `app/src/main/java/com/mccal/folio/LiquidGlassRim.kt`.
+The edge's refraction profile (a dome bevel), its thin rim of light and the wallpaper colors reflected on it are by [3n1r0pia](https://github.com/3n1r0pia) (formerly Sime90 on GitHub), who wrote the same Liquid Glass first in Duo Fold Live's Glass Lab ([their fork](https://github.com/3n1r0pia/duo-fold-live)) and contributed it to Folio under Folio's MIT license. It was rebuilt here, in `app/src/main/java/com/mccal/folio/LiquidGlassRim.kt`.
 
 ## Inspiration (no code included)
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Liquid Glass: the edge Folio draws around the dock, widgets, the status capsule, Today View, the App Library and Home's buttons.
 // The refraction profile (a dome bevel: gentle inside, steep at the border), the thin rim of light and the wallpaper colors
-// reflected on the edge come from the Duo Fold Live Glass Lab work.
+// reflected on the edge are by 3n1r0pia (formerly Sime90 on GitHub), who wrote the same Liquid Glass first in Duo Fold Live's
+// Glass Lab and contributed it to Folio under Folio's MIT license.
 package com.mccal.folio
 
 import android.content.Context
