@@ -89,6 +89,25 @@ class LiquidGlassTest {
         assertFalse("getLocationOnScreen" in rim)
     }
 
+    @Test fun `the edge is there on an element's first frame, and Home's dim is not drawn into its picture`() {
+        val rim = source("LiquidGlassRim.kt")
+        assertTrue("a new element starts with the last picture drawn", "produceState<Bitmap?>(frame?.picture ?: LiquidGlassWallpaper.latest," in rim)
+        val key = rim.substringAfter("fun folioBackground(").substringBefore("if (key == renderedKey)")
+        assertTrue("the picture is not drawn again for each step of the dim's fade", "dim" !in key && "scrim" !in key)
+        assertTrue("the shader lays the scrim and the dim over what it reads", "uniform float2 scrim;" in rim && "uniform float dim;" in rim)
+        assertTrue("over the same band as HomeScrim", "screen.y * \${HomeScrim.BAND}" in rim)
+        assertTrue("a preview has neither over its picture", "if (frame == null) LiquidGlassTuning.dim else 0f" in rim)
+        assertTrue("with no Folio background the last picture is let go", "if (!launcherBackgroundEnabled(context)) { latest = null; return null }" in rim)
+        assertTrue("and no edge is kept from it", "?: value.takeIf { LiquidGlassWallpaper.latest != null }" in rim)
+    }
+
+    @Test fun `any change ends Before, and Before keeps its starting point when the app is restarted under the sheet`() {
+        val sheet = source("LiquidGlassSheet.kt")
+        assertTrue("LiquidGlassPeek.value = null; onChange(it)" in sheet)
+        assertTrue("val original = rememberSaveable(" in sheet)
+        assertTrue("with nothing to compare it is said as dimmed", "if (!changed) disabled()" in sheet)
+    }
+
     @Test fun `a Settings preview bends its own picture, or keeps the usual glass when it has none`() {
         val sheet = source("CustomizationSheet.kt").substringAfter("@Composable internal fun MiniHomePreview(").substringBefore("\n@Composable")
         assertTrue("the preview gives the glass its own frame", "LocalLiquidGlassFrame provides glassFrame" in sheet)

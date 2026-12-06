@@ -25,7 +25,8 @@ class WhatToTestIconsTest {
 
     @Test fun `a feature a release leads with gets its own icon`() {
         val star = FolioColors.Value.Yellow
-        listOf("A backup brings back your whole setup", "Import from Nova Launcher", "Stories on Home", "Change an app's category").forEach {
+        listOf("A backup brings back your whole setup", "Import from Nova Launcher", "Stories on Home", "Change an app's category",
+            "Liquid Glass", "Edit Liquid Glass on Home").forEach {
             assertTrue("$it falls back to the star", WhatsNew.symbol(it).second != star)
         }
         // "backup" wins over "setup" in the same title, and the short words match whole words only.

@@ -488,6 +488,16 @@
       ]
     },
     {
+      "id": "liquid-glass-home",
+      "title": "Liquid Glass on Home",
+      "where": "Settings > Wallpaper & Appearance > Liquid Glass, with one of Folio's backgrounds",
+      "steps": [
+        "Turn on Liquid Glass. The dock, the status capsule, widgets, Today View and the App Library should turn clear, with an edge that bends the picture behind it. Swipe between pages, open Today View and the App Library. Tell us if an edge flickers, trails behind its glass or shows the wrong picture.",
+        "Tap Customize. Try Clear, Tinted and Color, then Strength, and turn parts of Home off and on. Every change should show on Home as you make it. Hold Before to see Home as it was. Unfolded, drag the panel to the left, the middle and the right.",
+        "Pick a color that makes text on the glass hard to read. The sheet should say so and offer Fix. Then switch between Light and Dark Appearance, and tell us where glass or its text is hard to read."
+      ]
+    },
+    {
       "id": "menus-close-back",
       "title": "Edit menu and app panels close",
       "where": "Home, with New motion on",
