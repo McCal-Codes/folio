@@ -42,6 +42,8 @@ internal interface MarketLauncher {
 
     /** Adds a packaged page effect to the picker. Nothing is chosen for the user; returns nothing to restore. */
     fun addPageEffect(effect: PackagedPageEffect) = Unit
+    /** Makes an effect that is on the phone the one Home draws, as picking it in Flipbook does. */
+    fun choosePageEffect(id: String) = Unit
 
     /** Takes a packaged page effect out of the picker again (remove, Undo, Safe Mode). */
     fun removePageEffect(id: String) = Unit
@@ -55,6 +57,7 @@ internal class ModelLauncher(private val model: LauncherModel, private val conte
     override fun setTweakOptions(id: String, options: Map<String, String>) = model.setTweakOptions(id, options)
     override fun setFeatureScope(id: String, screen: FolioScreen, value: ScopeValue) = model.setFeatureScope(id, screen, value)
     override fun addPageEffect(effect: PackagedPageEffect) = model.addPackagedEffect(effect)
+    override fun choosePageEffect(id: String) = model.setPackagedEffect(id)
     override fun removePageEffect(id: String) = model.removePackagedEffect(id)
     override fun applyTheme(theme: FolioTheme) = model.applyTheme(theme)
     override fun setDuet(options: com.mccal.folio.duet.DuetOptions, intensity: Float) = model.setDuet(options, intensity)
@@ -141,20 +144,16 @@ internal class ModelLauncher(private val model: LauncherModel, private val conte
  * [capabilities] is only what this build really does: a package asking for anything else is told it needs a newer
  * Folio rather than being half applied. Layouts, wallpapers and icon-pack links come in later phases.
  */
-internal class MarketHost(private val launcher: MarketLauncher) : PackageHost {
-    override val capabilities = setOf(
-        Capability.THEME,
-        Capability.WALLPAPER,
-        Capability.APP_PANELS,
-        Capability.DOCK_MAGNIFY,
-        Capability.NOTIFICATION_APP_ROW,
-        Capability.TINT_NOTIFICATIONS,
-        Capability.TINT_MEDIA,
-        Capability.PAGE_EFFECTS,
-        Capability.PAGE_EFFECT_CHANNELS,
-        Capability.FOLD_TRANSITION,
-        Capability.STANDBY_2,
-    )
+internal class MarketHost(
+    private val launcher: MarketLauncher,
+    /**
+     * Whether a gate is open on this phone. A tweak whose gate is shut is drawn nowhere, so its capability is left out
+     * and a package asking for it reads as needing a newer Folio instead of installing to do nothing. Open for every
+     * gate unless the session says otherwise (tests, and the store's read-only uses).
+     */
+    gateOpen: (FeatureGate) -> Boolean = { true },
+) : PackageHost {
+    override val capabilities = ALL.filterTo(mutableSetOf()) { capability -> gateFor(capability)?.let(gateOpen) ?: true }
 
     // Added from the Market or from Settings' Tweak Library: either way it's in installedTweaks.
     override fun hasTweak(id: String): Boolean = id in launcher.state.installedTweaks
@@ -212,13 +211,36 @@ internal class MarketHost(private val launcher: MarketLauncher) : PackageHost {
         }
     }
 
-    // Only tweaks for now: they are what a person changes after a package sets them (screens, options, Duet's look).
-    override fun canUpdateInPlace(old: PackageChange, new: PackageChange): Boolean =
-        old is PackageChange.Tweaks && new is PackageChange.Tweaks
+    // Undo of a removal: the same two things an update keeps. Removing puts the tweaks back as they were before the
+    // package and clears a chosen effect, and putting the package on again gives only its own settings.
+    override fun choiceBefore(change: PackageChange): String? = when (change) {
+        is PackageChange.Tweaks -> tweakSnapshot(launcher.state, change.bundle)
+        is PackageChange.PageEffect -> CHOSEN.takeIf { launcher.state.packagedEffectId == change.id }
+        else -> null
+    }
 
-    override fun updateInPlace(old: PackageChange, snapshot: String, new: PackageChange): String {
-        check(old is PackageChange.Tweaks && new is PackageChange.Tweaks) { "only tweaks update in place" }
-        return updateTweaks(old.bundle, snapshot, new.bundle)
+    override fun rechoose(change: PackageChange, choice: String) {
+        when (change) {
+            is PackageChange.Tweaks -> restoreTweaks(choice)
+            is PackageChange.PageEffect -> if (choice == CHOSEN) launcher.choosePageEffect(change.id)
+            else -> Unit
+        }
+    }
+
+    // Tweaks, which a person changes after a package sets them (screens, options, Duet's look), and a page effect,
+    // which they choose. Taking an effect off and adding it again cleared that choice (tracker bug A1).
+    override fun canUpdateInPlace(old: PackageChange, new: PackageChange): Boolean =
+        (old is PackageChange.Tweaks && new is PackageChange.Tweaks) ||
+            (old is PackageChange.PageEffect && new is PackageChange.PageEffect && old.id == new.id)
+
+    override fun updateInPlace(old: PackageChange, snapshot: String, new: PackageChange): String = when {
+        old is PackageChange.Tweaks && new is PackageChange.Tweaks -> updateTweaks(old.bundle, snapshot, new.bundle)
+        // The same id with its new numbers, in place: it stays chosen if it was, and stays unchosen if it wasn't.
+        old is PackageChange.PageEffect && new is PackageChange.PageEffect && old.id == new.id -> {
+            apply(new)
+            snapshot
+        }
+        else -> error("only tweaks and a page effect update in place")
     }
 
     /**
@@ -244,12 +266,20 @@ internal class MarketHost(private val launcher: MarketLauncher) : PackageHost {
             val was = old.tweaks.firstOrNull { it.id == setting.id }
             // Written before anything changes, as at install, when the old version had nothing to say for this tweak.
             val entry = before[setting.id.id]?.takeIf { was != null } ?: tweakEntry(launcher.state, setting, feature)
+            // What Duet's look was before any version of the package touched it: recorded when one first set options. With no
+            // record, Duet's own defaults are the only look known to be untouched (tracker bug A2).
+            // Only a record from the snapshot counts: an entry made just now (a restore moving from a backup's older
+            // version passes no snapshot) holds the look as it is now, which proves nothing untouched.
+            val untouchedLook = before[setting.id.id]?.takeIf { was != null && it.has("duet") && !it.optBoolean(DUET_RECORDED_LATER) }
+                ?: JSONObject().put("duet", com.mccal.folio.duet.DuetOptions().toJson()).put("foldIntensity", 1.0)
             // The old version left Duet's look alone, so the look now is the one to put back if this one changes it.
             if (setting.id == TweakId.DUET && setting.options.isNotEmpty() && !entry.has("duet")) {
+                // Marked: this is the person's look at an update, what Remove puts back, but not proof of what is untouched.
                 entry.put("duet", launcher.state.duet.toJson()).put("foldIntensity", launcher.state.foldIntensity.toDouble())
+                    .put(DUET_RECORDED_LATER, true)
             }
             kept.put(entry)
-            if (was == null) applyTweak(setting) else moveTweak(was, setting, feature)
+            if (was == null) applyTweak(setting) else moveTweak(was, setting, feature, untouchedLook)
         }
         // Last, so a tweak both versions name is settled first.
         for (gone in old.tweaks) {
@@ -259,7 +289,7 @@ internal class MarketHost(private val launcher: MarketLauncher) : PackageHost {
     }
 
     /** One tweak both versions name, moved from what [was] set to what [now] sets, keeping what the person chose. */
-    private fun moveTweak(was: TweakSetting, now: TweakSetting, feature: TweakFeature) {
+    private fun moveTweak(was: TweakSetting, now: TweakSetting, feature: TweakFeature, before: JSONObject) {
         val installed = feature.id in launcher.state.installedTweaks
         if (was.enabled != now.enabled) {
             // The new version turns the tweak on or off. If the person hadn't already done that themselves, it goes the
@@ -279,21 +309,30 @@ internal class MarketHost(private val launcher: MarketLauncher) : PackageHost {
                 launcher.setFeatureScope(feature.id, screen, scopeFor(to))
             }
         }
-        if (now.id == TweakId.DUET && now.enabled) moveDuet(was.options, now.options)
+        if (now.id == TweakId.DUET && now.enabled) moveDuet(was.options, now.options, before)
     }
 
-    /** Duet's look, one key at a time by the same rule. A key the new version leaves out stays as it is now. */
-    private fun moveDuet(was: Map<String, Any>, now: Map<String, Any>) {
+    /**
+     * Duet's look, one key at a time by the same rule. A key neither version names stays as it is now. A key only
+     * the new version names follows it only while it is still what it was before the package ([before]'s look, or Duet's
+     * defaults when no version recorded one); a value the person chose stays (tracker bug A2).
+     */
+    private fun moveDuet(was: Map<String, Any>, now: Map<String, Any>, before: JSONObject) {
+        val beforeLook = before.optJSONObject("duet")
         val state = launcher.state
         val look = state.duet.toJson()
         var intensity = state.foldIntensity
         var changed = false
         for (key in DUET_KEYS + INTENSITY) {
-            val to = now[key] ?: continue
             val from = was[key]
+            val untouched: Any? = if (key == INTENSITY) before.opt("foldIntensity").takeIf { beforeLook != null } else beforeLook?.opt(key)
+            // A key the old version set and this one drops goes back to its untouched value, as Remove would put it,
+            // which is also how Undo of an update takes a newly set key back off.
+            val to = now[key] ?: (if (from != null) untouched else null) ?: continue
             if (from != null && same(from, to)) continue
             val mine: Any? = if (key == INTENSITY) state.foldIntensity.toDouble() else look.opt(key)
             if (from != null && !same(mine, from)) continue
+            if (from == null && (untouched == null || !same(mine, untouched))) continue
             if (key == INTENSITY) intensity = (to as? Number)?.toFloat() ?: continue else look.put(key, to)
             changed = true
         }
@@ -337,9 +376,35 @@ internal class MarketHost(private val launcher: MarketLauncher) : PackageHost {
         json.optJSONObject("duet")?.let { launcher.setDuet(com.mccal.folio.duet.DuetOptions.fromJson(it), json.optDouble("foldIntensity", 1.0).toFloat()) }
     }
 
-    private companion object {
+    companion object {
+        /** Everything this build can apply when every gate is open. */
+        val ALL = setOf(
+            Capability.THEME,
+            Capability.WALLPAPER,
+            Capability.APP_PANELS,
+            Capability.DOCK_MAGNIFY,
+            Capability.NOTIFICATION_APP_ROW,
+            Capability.TINT_NOTIFICATIONS,
+            Capability.TINT_MEDIA,
+            Capability.PAGE_EFFECTS,
+            Capability.PAGE_EFFECT_CHANNELS,
+            Capability.FOLD_TRANSITION,
+            Capability.STANDBY_2,
+        )
+
+        /** The gate a capability's effect is drawn behind, the same one its Tweak Library entry has ([TweakFeature.gate]). */
+        fun gateFor(capability: Capability): FeatureGate? = when (capability) {
+            Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS -> FeatureGate.PAGE_EFFECTS
+            Capability.STANDBY_2 -> FeatureGate.STANDBY_2
+            else -> null
+        }
+
         const val PREVIOUS_THEME = "Before this package"
+        /** [choiceBefore] for a page effect: it was the one Home drew. */
+        const val CHOSEN = "chosen"
         const val INTENSITY = "intensity"
+        /** On a snapshot entry: its Duet look was written at an update, not before the package first set one (bug A2). */
+        const val DUET_RECORDED_LATER = "duetRecordedAtUpdate"
 
         /** Duet's options a package may set, apart from [INTENSITY], which is the fold's own slider. */
         val DUET_KEYS = listOf("style", "frost", "darkening", "perspective", "direction")

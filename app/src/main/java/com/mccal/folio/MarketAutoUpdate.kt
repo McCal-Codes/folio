@@ -41,7 +41,9 @@ internal object MarketAutoUpdate {
         return session.installed().mapNotNull { installed ->
             entries.filter { it.id == installed.id && "${it.id}@${it.entry.version}" !in skipped }.filter { e ->
                 isCandidate(installed.origin, installed.enabled, installed.sourceUrl, installed.version, e.source.url, e.entry.version,
-                    e.unavailable, e.clash != null, e.entry.needs.isNotEmpty(), e.entry.installable)
+                    e.unavailable, e.clash != null, e.entry.needs.isNotEmpty(), e.entry.installable) &&
+                    // Not fetched in the background, not announced: a version this Folio would refuse isn't an update yet.
+                    session.updateOffer(e, installed) == UpdateOffer.UPDATE
             }.maxByOrNull { it.entry.version }?.let { installed to it }
         }
     }
