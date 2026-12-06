@@ -177,16 +177,20 @@ internal fun LiquidGlassSheet(glass: LiquidGlass, onChange: (LiquidGlass) -> Uni
 
 /** The title, Before (hold it to see Home as it was when the sheet opened) and Done. */
 @Composable
-private fun LiquidGlassHeader(original: LiquidGlass, glass: LiquidGlass, onDone: () -> Unit) {
+internal fun LiquidGlassHeader(original: LiquidGlass, glass: LiquidGlass, onDone: () -> Unit) {
     val exit = LocalOverlayExit.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
-        Text(stringResource(R.string.liquid_glass), Modifier.weight(1f).semantics { heading() }, color = Color.White, fontSize = FolioType.BODY.sp,
-            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    // At large text the title takes a line of its own, so it is not squeezed into a sliver beside the two buttons.
+    val large = LocalDensity.current.fontScale > LARGE_TEXT
+    val title = @Composable { m: Modifier -> Text(stringResource(R.string.liquid_glass), m.semantics { heading() }, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.Bold) }
+    if (large) title(Modifier.fillMaxWidth().padding(top = FolioSpace.SMALL.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp, Alignment.End)) {
+        if (!large) title(Modifier.weight(1f))
         // Nothing to compare until something has changed, so it is dimmed until then rather than shown doing nothing.
         val changed = !glass.sameLookAs(original)
         val hint = stringResource(R.string.liquid_before_hint)
         Text(stringResource(R.string.liquid_before), color = Color.White, fontSize = FolioType.COMPACT.sp,
-            modifier = Modifier.alpha(if (changed) 1f else .4f).clip(RoundedCornerShape(FolioRadius.CONTROL.dp))
+            // Before gives way when the row is tight (large text, a longer language): its words wrap, and Done is never squeezed.
+            modifier = Modifier.weight(1f, fill = false).alpha(if (changed) 1f else .4f).clip(RoundedCornerShape(FolioRadius.CONTROL.dp))
                 .background(Color.White.copy(alpha = if (LiquidGlassPeek.value != null) .3f else .12f)).heightIn(min = FolioTouch.MIN.dp)
                 .pointerInput(original, changed) {
                     if (changed) detectTapGestures(onPress = {
@@ -208,13 +212,18 @@ private fun LiquidGlassHeader(original: LiquidGlass, glass: LiquidGlass, onDone:
 }
 
 @Composable
-private fun ColumnScope.LiquidGlassPages(glass: LiquidGlass, onChange: (LiquidGlass) -> Unit, page: LiquidPage, onPage: (LiquidPage) -> Unit,
+internal fun ColumnScope.LiquidGlassPages(glass: LiquidGlass, onChange: (LiquidGlass) -> Unit, page: LiquidPage, onPage: (LiquidPage) -> Unit,
     colors: BackgroundColors?, background: Int?, dark: Boolean, inkDark: Boolean, dim: Float, beside: Boolean, onDropper: () -> Unit) {
     IosSegmented(LiquidPage.entries.map { it to stringResource(it.label) }, page, onPage, Modifier.padding(vertical = FolioSpace.SMALL.dp), tag = "liquid-glass-pages")
     fun contrast(g: LiquidGlass) = colors?.let { liquidContrast(g, it.behind(inkDark), dark, dim, inkDark, background) }
     when (page) {
         LiquidPage.LOOK -> {
-            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
+            // Three side by side; at large text one under another with the name beside the sample, where a name has room.
+            if (LocalDensity.current.fontScale > LARGE_TEXT) Column(Modifier.fillMaxWidth().selectableGroup()) {
+                LiquidLook.entries.forEach { look ->
+                    LookTile(look, look == glass.look, glass, colors?.picture, background, dark, inkDark, dim, Modifier.fillMaxWidth(), beside = true) { onChange(glass.copy(look = look)) }
+                }
+            } else Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
                 LiquidLook.entries.forEach { look ->
                     LookTile(look, look == glass.look, glass, colors?.picture, background, dark, inkDark, dim, Modifier.weight(1f)) { onChange(glass.copy(look = look)) }
                 }
@@ -282,21 +291,28 @@ private fun SheetLabel(@androidx.annotation.StringRes text: Int) {
 /** One look, drawn as a piece of glass over the person's own background, with its name under it. */
 @Composable
 private fun LookTile(look: LiquidLook, selected: Boolean, glass: LiquidGlass, picture: Bitmap?, background: Int?, dark: Boolean, inkDark: Boolean, dim: Float,
-    modifier: Modifier, onClick: () -> Unit) {
+    modifier: Modifier, beside: Boolean = false, onClick: () -> Unit) {
     val frame = RoundedCornerShape(FolioRadius.CARD.dp)
-    Column(modifier.clip(frame).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(vertical = FolioSpace.TINY.dp)
-        .testTag("liquid-glass-look-${look.name.lowercase()}"), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(64.dp).clip(frame).background(Color.White.copy(alpha = .08f))
+    val tile = modifier.clip(frame).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(vertical = FolioSpace.TINY.dp)
+        .testTag("liquid-glass-look-${look.name.lowercase()}")
+    val sample = @Composable { size: Modifier ->
+        Box(size.height(64.dp).clip(frame).background(Color.White.copy(alpha = .08f))
             .then(if (selected) Modifier.border(3.dp, LocalAccent.current.ink, frame) else Modifier), contentAlignment = Alignment.Center) {
             if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
             if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
-            val sample = RoundedCornerShape(FolioRadius.CONTROL.dp)
-            Box(Modifier.fillMaxWidth(.66f).height(36.dp).clip(sample).background(liquidFill(glass.copy(look = look), .04f, background, inkDark))
-                .background(Color.Black.copy(alpha = liquidDarken(glass, dark))).border(1.dp, Color.White.copy(alpha = .3f + .4f * glass.shine), sample))
+            val glassShape = RoundedCornerShape(FolioRadius.CONTROL.dp)
+            Box(Modifier.fillMaxWidth(.66f).height(36.dp).clip(glassShape).background(liquidFill(glass.copy(look = look), .04f, background, inkDark))
+                .background(Color.Black.copy(alpha = liquidDarken(glass, dark))).border(1.dp, Color.White.copy(alpha = .3f + .4f * glass.shine), glassShape))
         }
-        Text(stringResource(look.label), color = Color.White.copy(alpha = if (selected) 1f else .6f), fontSize = FolioType.FOOTNOTE.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = FolioSpace.TINY.dp))
+    }
+    val name = @Composable { m: Modifier ->
+        Text(stringResource(look.label), m, color = Color.White.copy(alpha = if (selected) 1f else .6f), fontSize = FolioType.FOOTNOTE.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+    }
+    if (beside) Row(tile.heightIn(min = FolioTouch.MIN.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
+        sample(Modifier.width(96.dp)); name(Modifier.weight(1f))
+    } else Column(tile, horizontalAlignment = Alignment.CenterHorizontally) {
+        sample(Modifier.fillMaxWidth()); name(Modifier.padding(top = FolioSpace.TINY.dp))
     }
 }
 
@@ -311,14 +327,14 @@ private fun ShareSlider(@androidx.annotation.StringRes label: Int, value: Float,
     val slider = @Composable { modifier: Modifier ->
         IosSlider(value.coerceIn(0f, max), onChange, 0f..max, modifier.heightIn(min = FolioTouch.MIN.dp).semantics { contentDescription = name }.testTag(tag))
     }
-    if (LocalDensity.current.fontScale > 1.3f) Column(Modifier.fillMaxWidth()) {
+    if (LocalDensity.current.fontScale > LARGE_TEXT) Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
             Text(name, Modifier.weight(1f), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
             Text(text, color = Color.White.copy(alpha = .6f), fontSize = FolioType.SUBHEAD.sp)
         }
         slider(Modifier.fillMaxWidth())
     } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
-        Text(name, Modifier.weight(LABEL_SHARE).clearAndSetSemantics {}, color = Color.White, fontSize = FolioType.SUBHEAD.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, Modifier.weight(LABEL_SHARE).clearAndSetSemantics {}, color = Color.White, fontSize = FolioType.SUBHEAD.sp)
         slider(Modifier.weight(1f))
         Box(Modifier.widthIn(min = 44.dp).clearAndSetSemantics {}, contentAlignment = Alignment.CenterEnd) {
             Text(text, color = Color.White.copy(alpha = .6f), fontSize = FolioType.SUBHEAD.sp, maxLines = 1)

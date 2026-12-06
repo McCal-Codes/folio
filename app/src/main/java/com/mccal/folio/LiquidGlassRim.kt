@@ -25,7 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -275,7 +276,6 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
             it.setFloatUniform("screen", sw, sh)
         }
     }
-    val brush = remember(shader) { ShaderBrush(shader) }
     return this
         .onGloballyPositioned {
             // Within the window, not on the screen: the picture the edge bends covers the window from its own corner, so in
@@ -283,7 +283,9 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
             if (frame != null) placed = it else {
                 val location = IntArray(2)
                 view.getLocationInWindow(location)
-                origin = it.positionInRoot() + Offset(location[0].toFloat(), location[1].toFloat())
+                val at = it.positionInRoot() + Offset(location[0].toFloat(), location[1].toFloat())
+                // A move of less than a pixel changes nothing on screen, and following it would redraw the element for nothing.
+                if ((at - origin).getDistance() >= 1f) origin = at
             }
         }
         .drawWithCache {
@@ -292,13 +294,14 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
             val bevel = minOf(shortSide * glass.bevel, MAX_BEVEL_DP * density)
             // The shader is clear everywhere but the edge band, so only the band is drawn: the element's shape with its
             // middle cut out. On a widget or a panel that is most of its pixels the shader never has to run for.
+            // Drawn as the space between two rounded rectangles, which the GPU fills directly; a general path of the same
+            // shape is turned into a mask first, on every frame the element moves.
             val band = maxOf(bevel, 2f)
-            val ring = androidx.compose.ui.graphics.Path().apply {
-                fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-                addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(corner)))
-                if (size.width > 2 * band && size.height > 2 * band) addRoundRect(androidx.compose.ui.geometry.RoundRect(band, band, size.width - band, size.height - band,
-                    androidx.compose.ui.geometry.CornerRadius((corner - band).coerceAtLeast(0f))))
-            }
+            val outer = android.graphics.RectF(0f, 0f, size.width, size.height)
+            val inner = android.graphics.RectF(band, band, size.width - band, size.height - band)
+            val hollow = size.width > 2 * band && size.height > 2 * band
+            val innerCorner = (corner - band).coerceAtLeast(0f)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader }
             onDrawBehind {
                 shader.setFloatUniform("size", size.width, size.height)
                 val at = if (frame == null) origin else {
@@ -316,7 +319,10 @@ internal fun Modifier.liquidGlassRim(surface: LiquidSurface, cornerPx: Float, on
                 shader.setFloatUniform("fillColor", own.red, own.green, own.blue)
                 shader.setFloatUniform("shine", glass.shine)
                 shader.setFloatUniform("edge", glass.edgeColor)
-                drawPath(ring, brush)
+                drawIntoCanvas { canvas ->
+                    if (hollow) canvas.nativeCanvas.drawDoubleRoundRect(outer, corner, corner, inner, innerCorner, innerCorner, paint)
+                    else canvas.nativeCanvas.drawRoundRect(outer, corner, corner, paint)
+                }
             }
         }
 }

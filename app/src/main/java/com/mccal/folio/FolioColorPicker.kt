@@ -164,6 +164,8 @@ private const val TRACK_DP = 12
 private const val THUMB_DP = 26
 /** A slider's name takes this much beside the slider's 1: room for "Saturation" and "Edge color" in a 360 dp panel without cutting them off. */
 internal const val LABEL_SHARE = .55f
+/** Above this text size a row's name and value take a line of their own, and things that sat side by side stack. */
+internal const val LARGE_TEXT = 1.3f
 
 /**
  * Folio's color picker: one strip, no tabs. Colors to start from (the background's own, then saved and recent ones), then Hue,
@@ -296,9 +298,10 @@ internal fun GradientSlider(label: String, valueText: String, fraction: Float, t
             drawCircle(Color.White, inset, Offset(x, size.height / 2f))
         }
     }
-    val name = @Composable { nameModifier: Modifier -> Text(label, nameModifier, color = Color.White, fontSize = FolioType.SUBHEAD.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    // The name wraps when it is long (a longer language, larger text); it is never cut off.
+    val name = @Composable { nameModifier: Modifier -> Text(label, nameModifier, color = Color.White, fontSize = FolioType.SUBHEAD.sp) }
     val value = @Composable { Text(valueText, color = Color.White.copy(alpha = .6f), fontSize = FolioType.SUBHEAD.sp, maxLines = 1) }
-    if (LocalDensity.current.fontScale > 1.3f) Column(modifier.fillMaxWidth()) {
+    if (LocalDensity.current.fontScale > LARGE_TEXT) Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) { name(Modifier.weight(1f)); value() }
         bar(Modifier.fillMaxWidth())
     } else Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
@@ -316,11 +319,12 @@ private fun HexField(color: Int, onColor: (Int) -> Unit) {
     val focus = LocalFocusManager.current
     val label = stringResource(R.string.color_hex)
     fun commit() { parseHex(text)?.let { if (it != color) onColor(it) }; text = hexOf(parseHex(text) ?: color) }
+    // The padding is inside the field (decorationBox), so the whole 48 dp box is the field's touch target, not only its line of text.
     BasicTextField(text, { new -> text = new.filter { it == '#' || it.isLetterOrDigit() }.take(7) },
-        Modifier.width(132.dp).heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(Color.White.copy(alpha = .12f))
-            .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.MEDIUM.dp).testTag("color-hex")
-            .semantics { contentDescription = label }
+        Modifier.widthIn(min = 132.dp).heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(Color.White.copy(alpha = .12f))
+            .testTag("color-hex").semantics { contentDescription = label }
             .onFocusChanged { if (!it.isFocused && text != shown) commit() },
+        decorationBox = { field -> Box(Modifier.heightIn(min = FolioTouch.MIN.dp).padding(horizontal = FolioSpace.MEDIUM.dp), contentAlignment = Alignment.CenterStart) { field() } },
         textStyle = TextStyle(color = Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace),
         singleLine = true, cursorBrush = SolidColor(Color.White),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),

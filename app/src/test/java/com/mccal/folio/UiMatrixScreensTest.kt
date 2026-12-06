@@ -5,6 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
@@ -42,10 +46,17 @@ class UiMatrixScreensTest(private val config: UiConfig) {
          * Each count is exact, so a new defect or a fixed one
          * fails until this list is updated. Checked for typos by the last test.
          */
-        internal val KNOWN_GAPS: List<KnownUiGap> =
-            UiMatrix.configs.map { KnownUiGap("search-settings", it.name, UiDefectKind.SMALL_TARGET, 8, SWITCH_TARGET, "none yet, needs its own change") }
+        private const val SEGMENT_TARGET = "IosSegmented's segments are 32 dp tall at normal text size, in every place Folio uses it (A11Y-1)"
 
-        internal val SCREENS = setOf("home-edit-menu", "app-menu", "search-settings", "whats-new", "whats-new-fixes")
+        internal val KNOWN_GAPS: List<KnownUiGap> =
+            UiMatrix.configs.map { KnownUiGap("search-settings", it.name, UiDefectKind.SMALL_TARGET, 8, SWITCH_TARGET, "none yet, needs its own change") } +
+            // The Liquid Glass sheet's Look, Color and More tabs are one segmented control: three segments on each page.
+            listOf("liquid-glass-look", "liquid-glass-color", "liquid-glass-more").flatMap { screen ->
+                UiMatrix.configs.filter { it.fontScale == 1f }.map { KnownUiGap(screen, it.name, UiDefectKind.SMALL_TARGET, 3, SEGMENT_TARGET, "none yet, needs its own change") }
+            }
+
+        internal val SCREENS = setOf("home-edit-menu", "app-menu", "search-settings", "whats-new", "whats-new-fixes",
+            "liquid-glass-look", "liquid-glass-color", "liquid-glass-more")
 
         /**
          * A beta's notes written by the 90-character rule (REL-41), with an earlier beta and an older release for Version
@@ -133,6 +144,27 @@ class UiMatrixScreensTest(private val config: UiConfig) {
 
     /** The same sheet with Fixes and Improvements open: every line a title and one short sentence, then Full Changelog. */
     @Test fun whatsNewFixes() = check("whats-new-fixes", whatsNew(fixesOpen = true))
+
+    /**
+     * One page of the Liquid Glass sheet (LiquidGlassSheet.kt) as it is laid out: the full window width on the cover, where it is a
+     * bottom sheet, and the panel's width on the open screen. Dark Appearance, so More has every row it can have.
+     */
+    private fun liquidGlass(page: LiquidPage): @androidx.compose.runtime.Composable () -> Unit = {
+        val glass = LiquidGlass(on = true, look = LiquidLook.COLOR, saved = listOf(0xFFFF6B63L), recent = listOf(0xFF30D158L))
+        val colors = BackgroundColors(light = 0xFF9AA0A8.toInt(), dark = 0xFF102030.toInt(),
+            suggestions = listOf(0xFF002443.toInt(), 0xFFE8995A.toInt(), 0xFF5A2D4F.toInt(), 0xFF9A9A9A.toInt()), picture = Bitmap.createBitmap(8, 12, Bitmap.Config.ARGB_8888))
+        val beside = liquidPanelBeside(config.widthDp)
+        androidx.compose.material3.MaterialTheme(colorScheme = FolioSheetColors) { Box(Modifier.fillMaxSize().background(Color(FolioColors.Value.MenuSurface))) {
+            Column((if (beside) Modifier.width(360.dp) else Modifier.fillMaxWidth()).padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+                LiquidGlassHeader(original = glass.copy(look = LiquidLook.CLEAR), glass = glass, onDone = {})
+                LiquidGlassPages(glass, {}, page, {}, colors, background = null, dark = true, inkDark = false, dim = .3f, beside = beside, onDropper = {})
+            }
+        } }
+    }
+
+    @Test fun liquidGlassLook() = check("liquid-glass-look", liquidGlass(LiquidPage.LOOK))
+    @Test fun liquidGlassColor() = check("liquid-glass-color", liquidGlass(LiquidPage.COLOR))
+    @Test fun liquidGlassMore() = check("liquid-glass-more", liquidGlass(LiquidPage.MORE))
 
     /** Every known gap names a screen and a configuration that exist, so a typo can't hide a defect. */
     @Test fun knownGapsNameRealScreensAndConfigs() {
