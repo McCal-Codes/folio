@@ -154,7 +154,9 @@ private fun ForecastFace(w: WeatherNow, stale: Boolean) {
         (if (stale) " " + stringResource(R.string.weather_updated, android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(w.fetchedAt))) else "")
     BoxWithConstraints(Modifier.fillMaxSize().semantics(mergeDescendants = true) { contentDescription = spoken }.testTag("weather-forecast")) {
         val wide = maxWidth >= 200.dp && maxWidth >= maxHeight * 1.6f
-        val short = maxHeight < 90.dp
+        // The full face needs about 100 dp (label row, the big figure, high and low) at a large font; a one-row card (about 95 dp on a
+        // Fold) did not fit it and cut the last line, so anything under 120 dp gets the one-row face.
+        val short = maxHeight < 120.dp
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.fillMaxHeight().weight(if (wide) .9f else 1f), verticalArrangement = Arrangement.SpaceBetween) {
                 if (!short) Row(verticalAlignment = Alignment.CenterVertically) {
