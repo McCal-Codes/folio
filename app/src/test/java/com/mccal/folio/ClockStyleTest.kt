@@ -140,5 +140,8 @@ class ClockStyleTest {
         val old = decodeLauncherState(json.toString(), legacyRaw = null).bigClockStyles[4]
         assertEquals(BigClockStyle(weight = 300), old)
         assertEquals(FolioColors.Value.White, old!!.color)
+        // A color written without its alpha is read back opaque, never see-through.
+        json.getJSONObject("bigClockStyles").getJSONObject("3").put("color", 0x33AA77L)
+        assertEquals(0xFF33AA77L, decodeLauncherState(json.toString(), legacyRaw = null).bigClockStyles[3]!!.color)
     }
 }

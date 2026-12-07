@@ -207,10 +207,7 @@ internal fun HomeDarkening.alphaOver(box: Rect): Float {
 /** The same sample with [alpha] black over it: luminance falls with the square-ish law of light, color with the black itself. */
 internal fun ClockInkSample.darkenedBy(alpha: Float): ClockInkSample {
     if (alpha <= 0f) return this
-    val keep = (1f - alpha.coerceIn(0f, 1f))
-    val light = keep.toDouble().pow(2.2).toFloat()
-    fun RegionStats.dim() = RegionStats(mean * light, p15 * light, p85 * light, r * keep, g * keep, b * keep)
-    return copy(under = under.dim(), whole = whole.dim())
+    return copy(under = under.shaded(alpha), whole = whole.shaded(alpha))
 }
 
 internal data class ClockInkSample(val under: RegionStats, val whole: RegionStats, val suggestions: List<Int>,
@@ -385,7 +382,7 @@ private val DarkInk = FolioColors.SecondaryBackground
 /** A light ink holds more contrast on black than on white, so a dark halo can help it; a dark ink never wants one. */
 private fun isLightInk(inkLuminance: Float) = contrastRatio(inkLuminance, 0f) > contrastRatio(inkLuminance, 1f)
 
-/** [region] as it looks under a black halo of [alpha] (the same dimming [darkenedBy] applies). */
+/** A region as it looks with [alpha] black over it: the one dimming both [darkenedBy] and the clock's halo use. */
 private fun RegionStats.shaded(alpha: Float): RegionStats {
     val keep = 1f - alpha.coerceIn(0f, 1f)
     val light = keep.toDouble().pow(2.2).toFloat()

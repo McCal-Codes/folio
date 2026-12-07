@@ -104,7 +104,8 @@ data class LiquidGlass(
             )
         }
 
-        private fun opaque(color: Long) = (color and 0xFFFFFFL) or FolioColors.Value.Black
+        /** A stored color with its alpha forced to opaque, whatever was written. */
+        internal fun opaque(color: Long) = (color and 0xFFFFFFL) or FolioColors.Value.Black
     }
 }
 
