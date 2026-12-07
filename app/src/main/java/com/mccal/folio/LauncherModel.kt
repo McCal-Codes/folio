@@ -539,6 +539,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     private var needsMigration = sourceSchema < 2
     private var statePayloadInvalid = false
     private val mutable = MutableStateFlow(load())
+    private val saver = LatestWinsSaver(viewModelScope, ::encodeState, ::writeState)
     val state = mutable.asStateFlow()
     private var undoLayout: Pair<HomeLayout, HomeLayout>? = null
     /** What Undo just took back, as (the layout now, the layout it undid): Redo puts the second back while the first is still what Home shows. */
@@ -1866,9 +1867,12 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
 
     /** Writes a change that is still waiting out its delay, so leaving Home within that moment doesn't lose it. */
     fun flushPending() {
-        if (!persistPending) return
-        persistJob?.cancel()
-        persist()
+        if (persistPending) {
+            persistJob?.cancel()
+            persist()
+        }
+        // Also covers a save still waiting on the background thread: Home may be killed right after this returns.
+        saver.flush()
     }
 
     /** Whether the saved Home layout couldn't be read (it's kept untouched and editing is paused until the user decides). */
@@ -1912,12 +1916,19 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     private fun persist() {
         persistPending = false
         if (readOnly || needsMigration || statePayloadInvalid) return
-        traced("Folio.persist", ::writeState)
+        // The state is immutable, so the current value is a safe snapshot. Encoding and the disk write happen off the
+        // main thread (see LatestWinsSaver), so a drop or resize no longer waits for them.
+        saver.submit(mutable.value)
     }
 
-    private fun writeState() {
-        val s = mutable.value
-        val data = encodeLauncherState(s)
+    /** What the background save needs, worked out from one snapshot: the JSON plus the few values saved beside it. */
+    private class EncodedState(val data: String, val schema: Int, val dockMirror: String?, val systemWallpaper: Boolean)
+
+    private fun encodeState(s: LauncherState) = traced("Folio.encodeState") {
+        EncodedState(encodeLauncherState(s).toString(), stateSchemaFor(s), dockMirrorJson(s.dock), s.systemWallpaper)
+    }
+
+    private fun writeState(e: EncodedState) = traced("Folio.persist") {
         val editor = prefs.edit()
         if (legacyRaw != null && sourceSchema == 2 && !prefs.contains("state_v2_backup"))
             editor.putString("state_v2_backup", legacyRaw)
@@ -1934,16 +1945,16 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         if (legacyRaw != null && sourceSchema < 9 && !prefs.contains("state_v8_backup"))
             editor.putString("state_v8_backup", legacyRaw)
         // The first save that writes schema 10 (one with icon actions) keeps the schema 9 file it replaces, like every step before it.
-        if (legacyRaw != null && v9BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v9_backup")))
+        if (legacyRaw != null && v9BackupNeeded(sourceSchema, e.schema, prefs.contains("state_v9_backup")))
             editor.putString("state_v9_backup", legacyRaw)
-        if (legacyRaw != null && v10BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v10_backup")))
+        if (legacyRaw != null && v10BackupNeeded(sourceSchema, e.schema, prefs.contains("state_v10_backup")))
             editor.putString("state_v10_backup", legacyRaw)
-        if (legacyRaw != null && v11BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v11_backup")))
+        if (legacyRaw != null && v11BackupNeeded(sourceSchema, e.schema, prefs.contains("state_v11_backup")))
             editor.putString("state_v11_backup", legacyRaw)
-        dockMirrorJson(s.dock).let { if (it != null) editor.putString(DOCK_MIRROR_KEY, it) else editor.remove(DOCK_MIRROR_KEY) }
-        editor.putString("state", data.toString()).putBoolean("initialized", true)
+        if (e.dockMirror != null) editor.putString(DOCK_MIRROR_KEY, e.dockMirror) else editor.remove(DOCK_MIRROR_KEY)
+        editor.putString("state", e.data).putBoolean("initialized", true)
             // Kept beside the state so a restore or theme import that changes it chooses the right window next time.
-            .putBoolean(SettingKeys.SYSTEM_WALLPAPER, s.systemWallpaper).apply()
+            .putBoolean(SettingKeys.SYSTEM_WALLPAPER, e.systemWallpaper).apply()
     }
 
     private fun load(): LauncherState = traced("Folio.decodeState") { runCatching {
