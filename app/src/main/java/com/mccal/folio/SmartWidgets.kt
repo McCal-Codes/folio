@@ -45,6 +45,8 @@ const val MUSIC_WIDGET = -9
 const val SEARCH_WIDGET = -11
 /** Home's Discover widget (DiscoverWidget.kt): a card that opens the Discover feed. */
 const val DISCOVER_WIDGET = -12
+/** Home's Weather widget (WeatherWidget.kt): today's forecast and the next three days from Open-Meteo. */
+const val WEATHER_WIDGET = -13
 
 /** The size of a Home icon in dp, for widgets that show apps and must never draw them bigger than Home does. */
 internal val LocalHomeIconSize = staticCompositionLocalOf { 66f }

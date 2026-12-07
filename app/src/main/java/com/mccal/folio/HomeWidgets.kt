@@ -243,6 +243,7 @@ internal fun widgetLabel(context: android.content.Context, id: Int, controller: 
     PHOTO_WIDGET -> context.getString(R.string.photos_widget)
     SEARCH_WIDGET -> context.getString(R.string.search)
     DISCOVER_WIDGET -> context.getString(R.string.discover)
+    WEATHER_WIDGET -> context.getString(R.string.weather)
     INFO_WIDGET -> context.getString(R.string.widget_panel)
     EMPTY_WIDGET -> context.getString(R.string.add_widget)
     else -> controller.manager.getAppWidgetInfo(id)?.provider?.packageName?.let { swapped[it]?.label } ?: controller.label(id)
@@ -288,6 +289,7 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
 internal fun builtinWidgetApp(id: Int): Intent? = when (id) {
     CLOCK_WIDGET, BIG_CLOCK_WIDGET -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
     DATE_WIDGET, UP_NEXT_WIDGET -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR)
+    WEATHER_WIDGET -> null  // no weather intent is invented: a tap does nothing special
     else -> null
 }
 
@@ -331,6 +333,7 @@ internal fun BuiltinWidgetCard(id: Int, slot: Int, opensApp: Boolean = false, on
                 })
             }
         }
+        WEATHER_WIDGET -> WeatherWidgetCard(live = opensApp && !edit.active, onTap = onTap)
         INFO_WIDGET -> if (slot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
             Icon(Icons.Rounded.Widgets, null, tint = Color.White, modifier = Modifier.size(28.dp))
             Text(stringResource(R.string.your_widgets), color = Color.White, fontSize = FolioType.SUBHEAD.sp, maxLines = 1)

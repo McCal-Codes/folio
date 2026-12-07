@@ -3194,4 +3194,29 @@
     <plurals name="market_console_saved_undo_all">
         <item quantity="other">저장했습니다. 실행 취소하면 %1$d개 모두 되돌립니다.</item>
     </plurals>
+    <string name="weather">날씨</string>
+    <string name="weather_clear">맑음</string>
+    <string name="weather_mainly_clear">대체로 맑음</string>
+    <string name="weather_partly_cloudy">구름 조금</string>
+    <string name="weather_overcast">흐림</string>
+    <string name="weather_fog">안개</string>
+    <string name="weather_drizzle">이슬비</string>
+    <string name="weather_rain">비</string>
+    <string name="weather_snow">눈</string>
+    <string name="weather_showers">소나기</string>
+    <string name="weather_snow_showers">소난눈</string>
+    <string name="weather_thunderstorm">뇌우</string>
+    <string name="weather_unknown">날씨</string>
+    <string name="weather_needs_location">이곳의 일기예보를 보려면 위치를 허용하세요.</string>
+    <string name="weather_allow_location">위치 허용</string>
+    <string name="weather_open_settings">설정 열기</string>
+    <string name="weather_locating">위치를 찾는 중</string>
+    <string name="weather_no_answer">아직 예보가 없습니다</string>
+    <string name="weather_no_location">위치를 찾지 못했습니다</string>
+    <string name="weather_high_low">최고:%1$s° 최저:%2$s°</string>
+    <string name="weather_updated">%1$s 에 업데이트됨</string>
+    <string name="weather_refresh">새로고침</string>
+    <string name="weather_credit">날씨 데이터 제공: Open-Meteo.com</string>
+    <string name="weather_summary">날씨: %1$s, %2$s도. 최고 %3$s, 최저 %4$s.</string>
+    <string name="weather_day_summary">%1$s: %2$s, 최고 %3$s, 최저 %4$s.</string>
 </resources>

@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.ui.res.stringResource
 import android.appwidget.AppWidgetProviderInfo
@@ -337,6 +338,8 @@ internal fun VisualWidgetPicker(
     val searchWidgetOpen = rememberGateOpen(FeatureGate.SEARCH_WIDGET)
     val discoverLabel = stringResource(R.string.discover)
     val discoverWidgetOpen = rememberGateOpen(FeatureGate.DISCOVER_WIDGET)
+    val weatherLabel = stringResource(R.string.weather)
+    val weatherWidgetOpen = rememberGateOpen(FeatureGate.WEATHER_WIDGET)
     val upNextLabel = stringResource(R.string.up_next)
     val dateLabel = stringResource(R.string.date)
     val clockLabel = stringResource(R.string.clock)
@@ -380,12 +383,13 @@ internal fun VisualWidgetPicker(
     } }
     val allBuiltins = listOf(Triple(CLOCK_WIDGET, clockLabel, Icons.Rounded.Schedule), Triple(DATE_WIDGET, dateLabel, Icons.Rounded.CalendarToday),
         Triple(UP_NEXT_WIDGET, upNextLabel, androidx.compose.material.icons.Icons.AutoMirrored.Rounded.EventNote), Triple(BIG_CLOCK_WIDGET, bigClockLabel, Icons.Rounded.LockClock), Triple(SUGGESTIONS_WIDGET, suggestionsLabel, androidx.compose.material.icons.Icons.Rounded.AutoAwesome),
-        Triple(MUSIC_WIDGET, musicWidgetLabel, Icons.Rounded.MusicNote), Triple(PHOTO_WIDGET, photosLabel, Icons.Rounded.PhotoLibrary), Triple(SEARCH_WIDGET, searchLabel, Icons.Rounded.Search), Triple(DISCOVER_WIDGET, discoverLabel, Icons.Rounded.Explore),
+        Triple(MUSIC_WIDGET, musicWidgetLabel, Icons.Rounded.MusicNote), Triple(PHOTO_WIDGET, photosLabel, Icons.Rounded.PhotoLibrary), Triple(SEARCH_WIDGET, searchLabel, Icons.Rounded.Search), Triple(DISCOVER_WIDGET, discoverLabel, Icons.Rounded.Explore), Triple(WEATHER_WIDGET, weatherLabel, Icons.Rounded.WbSunny),
         Triple(INFO_WIDGET, widgetPanelLabel, Icons.Rounded.Widgets))
         .filter { it.first != MUSIC_WIDGET || musicWidgetOpen }
         .filter { it.first != PHOTO_WIDGET || photoWidgetOpen }
         .filter { it.first != SEARCH_WIDGET || searchWidgetOpen }
         .filter { it.first != DISCOVER_WIDGET || discoverWidgetOpen }
+        .filter { it.first != WEATHER_WIDGET || weatherWidgetOpen }
     // Folio's own widgets are searchable like any app's, and shown with the Folio chip or while browsing.
     val builtins = if ((selectedApp == null || selectedApp == FOLIO_WIDGETS) && selectedProfile.isPersonal)
         allBuiltins.filter { matchesWidgetSearch(words, it.second, folioLabel) } else emptyList()

@@ -110,4 +110,21 @@ class WeatherWidgetTest {
         // However fine the input, no digit past the second decimal leaves the phone.
         assertFalse(Regex("""=-?\d+\.\d{3,}""").containsMatchIn(weatherUrl(12.3456789, 98.7654321, WeatherUnit.CELSIUS).query))
     }
+
+    @Test fun `the widget is registered, backed up and gated for Folio Dev until it opens`() {
+        assertEquals(-13, WEATHER_WIDGET)
+        assertTrue(WEATHER_WIDGET in BACKUP_BUILTIN_WIDGETS)
+        assertNotNull(builtinWidgetConstraints(WEATHER_WIDGET))
+        assertTrue(FeatureGate.WEATHER_WIDGET.devOnly)
+        // Closed: a supporter is kept out, Folio Dev sees it. Open: everyone does, with no code asked.
+        assertFalse(FeatureGate.opensFor(open = false, devBuild = false, devOnly = true) { true })
+        assertTrue(FeatureGate.opensFor(open = false, devBuild = true, devOnly = true) { false })
+        assertTrue(FeatureGate.opensFor(open = true, devBuild = false, devOnly = true) { false })
+    }
+
+    @Test fun `the menu offers Refresh and the Open-Meteo credit only for the weather widget`() {
+        assertEquals(listOf(WidgetMoreEntry.CUSTOM_SIZE, WidgetMoreEntry.WEATHER_REFRESH, WidgetMoreEntry.WEATHER_CREDIT),
+            widgetMoreEntries(1, false, false, false, false, weather = true))
+        assertFalse(WidgetMoreEntry.WEATHER_REFRESH in widgetMoreEntries(1, false, false, false, false))
+    }
 }

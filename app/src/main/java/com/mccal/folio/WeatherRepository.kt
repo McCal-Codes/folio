@@ -56,6 +56,10 @@ internal object WeatherRepository {
         cache.value = weatherCacheFromJson(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
     }
 
+    /** Whether the person has said no to the location question: after that Android may stop asking, and the card opens Settings instead. */
+    fun refused(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("refused", false)
+    fun setRefused(context: Context, value: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("refused", value).apply()
+
     /** The saved answer, read once. Cheap enough to call when a card appears. */
     fun restore(context: Context) = load(context.applicationContext)
 
