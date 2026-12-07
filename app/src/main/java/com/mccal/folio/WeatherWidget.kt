@@ -136,8 +136,10 @@ private fun ForecastFace(w: WeatherNow, stale: Boolean) {
     val days = w.next.map { it to weatherCondition(it.code) }
     val nowName = stringResource(now.label)
     val highLow = stringResource(R.string.weather_high_low, w.today.high.toString(), w.today.low.toString())
+    // TalkBack hears the next days too, whether or not the card is wide enough to draw them.
     val dayLines = days.map { (d, c) -> stringResource(R.string.weather_day_summary, dayName(d.date), stringResource(c.label), d.high.toString(), d.low.toString()) }
     val spoken = stringResource(R.string.weather_summary, nowName, w.temperature.toString(), w.today.high.toString(), w.today.low.toString()) +
+        dayLines.joinToString("") { " $it" } +
         (if (stale) " " + stringResource(R.string.weather_updated, android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(w.fetchedAt))) else "")
     BoxWithConstraints(Modifier.fillMaxSize().semantics(mergeDescendants = true) { contentDescription = spoken }.testTag("weather-forecast")) {
         val wide = maxWidth >= 200.dp && maxWidth >= maxHeight * 1.6f
@@ -154,7 +156,7 @@ private fun ForecastFace(w: WeatherNow, stale: Boolean) {
                         Icon(now.icon, null, tint = ink.primary, modifier = Modifier.size(FolioSpace.XXL.dp))
                         Spacer(Modifier.width(FolioSpace.SMALL.dp))
                     }
-                    Text("${w.temperature}°", color = ink.primary, fontWeight = FontWeight.SemiBold, fontSize = 40.sp, lineHeight = 42.sp, maxLines = 1)
+                    Text("${w.temperature}°", color = ink.primary, fontWeight = FontWeight.SemiBold, fontSize = FolioType.CARD_FIGURE.sp, lineHeight = FolioType.CARD_FIGURE_LINE.sp, maxLines = 1)
                 }
                 Column {
                     Text(if (short) "$nowName  $highLow" else highLow, color = ink.secondary, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
