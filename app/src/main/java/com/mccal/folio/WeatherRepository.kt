@@ -71,6 +71,9 @@ internal object WeatherRepository {
         val app = context.applicationContext
         if (!hasPermission(app)) return
         mutex.withLock {
+          // A try cut short (the card left the screen, Folio went to the back) must not leave the card saying "Finding your
+          // location" for good, and must not count as a try: the next one starts at once.
+          try {
             load(app)
             val now = System.currentTimeMillis()
             val unit = weatherUnitFor(Locale.getDefault().country)
@@ -86,9 +89,7 @@ internal object WeatherRepository {
             if (place == null) { statusFlow.value = if (saved == null) WeatherStatus.NO_LOCATION else WeatherStatus.IDLE; return }
             val rounded = roundCoordinate(place.latitude) to roundCoordinate(place.longitude)
             if (!force && weatherCacheFresh(saved, now, rounded.first, rounded.second, unit)) { statusFlow.value = WeatherStatus.IDLE; return }
-            if (!force && lastTryPlace == rounded && now - lastTry in 0 until WEATHER_MAX_AGE_MS) return
-            lastTry = now
-            lastTryPlace = rounded
+            if (!force && lastTryPlace == rounded && now - lastTry in 0 until WEATHER_MAX_AGE_MS) { statusFlow.value = WeatherStatus.IDLE; return }
             statusFlow.value = WeatherStatus.LOADING
             val fresh = withContext(Dispatchers.IO) {
                 runCatching {
@@ -96,11 +97,16 @@ internal object WeatherRepository {
                     parseWeather(String(reply.bytes, Charsets.UTF_8), System.currentTimeMillis(), unit)
                 }.getOrNull()
             }
+            lastTry = now
+            lastTryPlace = rounded
             if (fresh == null) { statusFlow.value = WeatherStatus.FAILED; return }
             val next = WeatherCache(fresh, rounded.first, rounded.second)
             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, next.toJson()).apply()
             cache.value = next
             statusFlow.value = WeatherStatus.IDLE
+          } finally {
+            if (statusFlow.value == WeatherStatus.LOCATING || statusFlow.value == WeatherStatus.LOADING) statusFlow.value = WeatherStatus.IDLE
+          }
         }
     }
 

@@ -10,7 +10,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,6 +85,7 @@ internal fun WeatherWidgetCard(live: Boolean, onTap: () -> Unit) {
     val status by WeatherRepository.status.collectAsStateWithLifecycle()
     val taps by WeatherRepository.refreshTaps.collectAsStateWithLifecycle()
     val foreground by FolioForeground.visible.collectAsStateWithLifecycle()
+    // Read where the card decides "stale", so "Updated <time>" appears on the minute it applies, with no request needed.
     val tick by rememberMinuteTick()
     var permitted by remember { mutableStateOf(WeatherRepository.hasPermission(context)) }
     var refused by remember { mutableStateOf(WeatherRepository.refused(context)) }
@@ -100,14 +104,18 @@ internal fun WeatherWidgetCard(live: Boolean, onTap: () -> Unit) {
     }
     // Returning from Settings with the permission given: the card notices when Folio comes back to the front.
     LaunchedEffect(foreground) { if (foreground) permitted = WeatherRepository.hasPermission(context) }
-    LaunchedEffect(live, permitted, foreground, tick) { if (live && permitted && foreground) WeatherRepository.refresh(context) }
+    // One loop per stretch on screen: a minute passing never cancels a request half way, as restarting the effect would.
+    LaunchedEffect(live, permitted, foreground) {
+        if (!(live && permitted && foreground)) return@LaunchedEffect
+        while (true) { WeatherRepository.refresh(context); kotlinx.coroutines.delay(60_000) }
+    }
     LaunchedEffect(taps) { if (taps > 0 && live && permitted && foreground) WeatherRepository.refresh(context, force = true) }
 
     val face = weatherFace(cache, permitted, status)
     GlassCard(onClick = onTap) {
         Crossfade(face, Modifier.fillMaxSize(), animationSpec = weatherFade(), label = "weather face") { shown ->
             when (shown) {
-                is WeatherFace.Forecast -> ForecastFace(shown.weather, stale = System.currentTimeMillis() - shown.weather.fetchedAt > WEATHER_MAX_AGE_MS)
+                is WeatherFace.Forecast -> ForecastFace(shown.weather, stale = tick.let { System.currentTimeMillis() } - shown.weather.fetchedAt > WEATHER_MAX_AGE_MS)
                 WeatherFace.NeedsLocation -> MessageFace(R.string.weather_needs_location, if (live) (if (viaSettings) R.string.weather_open_settings else R.string.weather_allow_location) else null, allow)
                 WeatherFace.Locating -> MessageFace(R.string.weather_locating)
                 WeatherFace.NoLocation -> MessageFace(R.string.weather_no_location)
@@ -124,7 +132,10 @@ private fun MessageFace(message: Int, action: Int? = null, onAction: () -> Unit 
         Text(stringResource(R.string.weather), color = ink.secondary, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.Bold, letterSpacing = .6.sp, maxLines = 1)
         Text(stringResource(message), color = ink.primary, fontSize = FolioType.FOOTNOTE.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("weather-message"))
-        if (action != null) FolioButton(stringResource(action), onAction, Modifier.heightIn(min = FolioTouch.MIN.dp).testTag("weather-allow"), style = FolioButtonStyle.TONAL)
+        // Home's own ink, not the accent: an accent color over glass and a photo was too faint to read on the emulator.
+        if (action != null) Text(stringResource(action), color = ink.primary, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.heightIn(min = FolioTouch.MIN.dp).clickable(role = Role.Button, onClick = onAction)
+                .wrapContentHeight(Alignment.CenterVertically).testTag("weather-allow"))
     }
 }
 
@@ -156,7 +167,9 @@ private fun ForecastFace(w: WeatherNow, stale: Boolean) {
                         Icon(now.icon, null, tint = ink.primary, modifier = Modifier.size(FolioSpace.XXL.dp))
                         Spacer(Modifier.width(FolioSpace.SMALL.dp))
                     }
-                    Text("${w.temperature}°", color = ink.primary, fontWeight = FontWeight.SemiBold, fontSize = FolioType.CARD_FIGURE.sp, lineHeight = FolioType.CARD_FIGURE_LINE.sp, maxLines = 1)
+                    // A one-row card has no room for the big figure and the line under it, so the figure takes the title size there.
+                    Text("${w.temperature}°", color = ink.primary, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        fontSize = (if (short) FolioType.TITLE else FolioType.CARD_FIGURE).sp, lineHeight = (if (short) FolioType.TITLE else FolioType.CARD_FIGURE_LINE).sp)
                 }
                 Column {
                     Text(if (short) "$nowName  $highLow" else highLow, color = ink.secondary, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -167,8 +180,9 @@ private fun ForecastFace(w: WeatherNow, stale: Boolean) {
             if (wide) days.forEach { (d, c) ->
                 Column(Modifier.fillMaxHeight().weight(.7f), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(dayName(d.date), color = ink.secondary, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Icon(c.icon, null, tint = ink.primary, modifier = Modifier.size(FolioSpace.XXL.dp))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(c.icon, null, tint = ink.primary, modifier = Modifier.size((if (short) FolioSpace.LARGE else FolioSpace.XXL).dp))
+                    if (short) Text("${d.high}° ${d.low}°", color = ink.primary, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("${d.high}°", color = ink.primary, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                         Text("${d.low}°", color = ink.secondary, fontSize = FolioType.COMPACT.sp, maxLines = 1)
                     }
