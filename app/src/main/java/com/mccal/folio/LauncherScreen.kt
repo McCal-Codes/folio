@@ -2305,6 +2305,9 @@ fun LauncherScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = if (clockLow) Alignment.TopCenter else Alignment.BottomCenter) {
                     ClockEditBar(slot, state.bigClockStyles[slot], { model.setBigClockStyle(slot, it) },
                         onDone = { clockEditSlot = null }, enterFromTop = clockLow,
+                        saved = state.liquidGlass.saved.map { it.toInt() }, recent = state.liquidGlass.recent.map { it.toInt() },
+                        onSave = { model.setLiquidGlass(state.liquidGlass.saving(colorLong(it))) },
+                        onRecent = { model.setLiquidGlass(state.liquidGlass.remembering(colorLong(it))) },
                         modifier = if (clockLow) Modifier.windowInsetsPadding(WindowInsets.folioSafeTop).padding(top = FolioSpace.SMALL.dp)
                             else Modifier.navigationBarsPadding().padding(bottom = FolioSpace.LARGE.dp))
                 }

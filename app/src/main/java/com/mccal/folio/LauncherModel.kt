@@ -2050,7 +2050,7 @@ internal fun encodeLauncherState(s: LauncherState): JSONObject {
             put(slot.toString(), JSONObject().put("mode", st.mode).put("customIndex", st.customIndex).put("weight", st.weight)
                 .put("size", st.size.toDouble()).put("face", st.face).put("shadow", st.shadow).put("date", st.date)
                 .put("showNext", st.showNext).put("align", st.align)
-                .put("stacked", st.stacked).put("hours", st.hours).put("ampm", st.ampm)) } })
+                .put("stacked", st.stacked).put("hours", st.hours).put("ampm", st.ampm).put("color", st.color)) } })
         .put("iconStacks", JSONObject().apply { s.iconStacks.forEach { (id, apps) -> put(id, JSONArray(apps)) } })
         .put("appNames", JSONObject().apply { s.appNames.forEach { (id, name) -> put(id, name) } })
         .put("appIconStyles", appIconStylesToJson(s.appIconStyles))
@@ -2324,13 +2324,14 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         bigClockStyles = j.optJSONObject("bigClockStyles")?.let { o -> o.keys().asSequence().mapNotNull { key ->
             val slot = key.toIntOrNull() ?: return@mapNotNull null
             val st = o.optJSONObject(key) ?: return@mapNotNull null
-            val mode = st.optString("mode", "AUTO").takeIf { it in setOf("AUTO", "WALLPAPER", "WHITE", "CUSTOM") } ?: "AUTO"
+            val mode = st.optString("mode", "AUTO").takeIf { it in setOf("AUTO", "WALLPAPER", "WHITE", "CUSTOM", "COLOR") } ?: "AUTO"
             fun pick(key: String, allowed: Set<String>, fallback: String) = st.optString(key, fallback).takeIf { it in allowed } ?: fallback
             slot to BigClockStyle(mode, st.optInt("customIndex", 0).coerceIn(0, 4), st.optInt("weight", 600).coerceIn(100, 900),
                 st.optDouble("size", 1.0).toFloat().coerceIn(.7f, 1.3f), pick("face", setOf("SANS", "ROUNDED", "SERIF", "MONO"), "SANS"),
                 pick("shadow", setOf("OFF", "SOFT", "GLOW"), "SOFT"), pick("date", setOf("LONG", "SHORT", "OFF"), "LONG"),
                 st.optBoolean("showNext", true), pick("align", setOf("LEFT", "CENTER", "RIGHT"), "CENTER"),
-                st.optBoolean("stacked", false), pick("hours", setOf("SYSTEM", "12", "24"), "SYSTEM"), st.optBoolean("ampm", false))
+                st.optBoolean("stacked", false), pick("hours", setOf("SYSTEM", "12", "24"), "SYSTEM"), st.optBoolean("ampm", false),
+                st.optLong("color", FolioColors.Value.White))
         }.toMap() } ?: emptyMap(),
         pageStyles = j.optJSONObject("pageStyles")?.let { o -> o.keys().asSequence().mapNotNull { key ->
             val page = key.toIntOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
