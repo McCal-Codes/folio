@@ -94,17 +94,21 @@ class DuoApplication : Application() {
      * against Folio every time Android goes looking for something to kill, including while the user is in another
      * app and Folio is drawing nothing at all.
      *
-     * **Only once the UI is hidden**, which is what [TRIM_MEMORY_UI_HIDDEN] means and why every level at or above it
-     * qualifies. Dropping it while Home is visible would be worse than keeping it: the next frame asks for the
-     * background again, decodes the same file, and arrives back where it started having flashed an empty Home on the
-     * way. So the tighter foreground levels are deliberately not handled here.
+     * **Not on every app switch.** [TRIM_MEMORY_UI_HIDDEN] fires each time the person opens another app, so dropping
+     * the picture there made every return to Home decode the whole file again and rebuild the glass rims from it,
+     * which is the stall people saw on the first frame back. There is no smaller copy to keep instead (the cache holds
+     * the one decoded picture), so the trade-off is to hold it through a quick trip to another app and let go only at
+     * [TRIM_MEMORY_BACKGROUND] and above: that is Android saying Folio is now in the list of processes it may kill, which
+     * is exactly when the memory is worth giving back. A person who stays away long enough still gets the lean
+     * footprint; one who just checks a message gets Home back at once. The tighter foreground levels stay unhandled:
+     * dropping it while Home is visible would flash an empty Home while the same file is decoded again.
      *
      * Nothing is recycled, only let go of. A canvas or a RenderThread frame may still be drawing this bitmap, and
      * [LauncherBackgroundCache] leaves collection to the garbage collector for that reason.
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_UI_HIDDEN) LauncherBackgroundCache.changed(null)
+        if (level >= TRIM_MEMORY_BACKGROUND) LauncherBackgroundCache.changed(null)
     }
 }
 
