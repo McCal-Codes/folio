@@ -200,15 +200,17 @@ private fun ForecastFace(w: WeatherNow, stale: Boolean) {
         val label = maxOf(FolioSpace.XL.dp, measure.size(nowName, FolioType.GROUP_LABEL, weight = FontWeight.Medium).height)
         val bigFigure = measure.size(figure, FolioType.CARD_FIGURE, FolioType.CARD_FIGURE_LINE, FontWeight.SemiBold)
         val smallFigure = measure.size(figure, FolioType.TITLE, FolioType.TITLE, FontWeight.SemiBold)
-        val hl = measure.size(highLow, FolioType.GROUP_LABEL, weight = FontWeight.Medium).height
-        val upd = measure.size(updated, FolioType.CAPTION).height
+        val hlSize = measure.size(highLow, FolioType.GROUP_LABEL, weight = FontWeight.Medium)
+        val hl = hlSize.height
+        val upd = measure.size(updated, FolioType.CAPTION)
         val fullH = label + bigFigure.height + hl
+        // High and low are never cut: a card too narrow for the whole line drops it and shows the temperature alone.
         val fit = when {
+            maxWidth < hlSize.width -> ForecastFit.MINI
             maxHeight >= fullH -> ForecastFit.FULL
             maxHeight >= maxOf(FolioSpace.XXL.dp, smallFigure.height) + hl -> ForecastFit.COMPACT
             else -> ForecastFit.MINI
         }
-        val showUpdated = stale && fit == ForecastFit.FULL && maxHeight >= fullH + upd
         // The next days: two lines of numbers when the card is tall, one when it is not, none when even that would be cut.
         val names = days.map { measure.size(dayName(it.first.date), FolioType.GROUP_LABEL, weight = FontWeight.SemiBold) }
         val tallTemps = days.map { (d, _) -> measure.size("${d.high}°", FolioType.COMPACT, weight = FontWeight.Medium) to measure.size("${d.low}°", FolioType.COMPACT) }
@@ -220,10 +222,18 @@ private fun ForecastFace(w: WeatherNow, stale: Boolean) {
         val dayW = days.indices.maxOfOrNull { i ->
             maxOf(names[i].width, FolioSpace.XXL.dp, if (tallDays) maxOf(tallTemps[i].first.width, tallTemps[i].second.width) else oneTemps[i].width)
         } ?: 0.dp
-        val leftW = if (fit == ForecastFit.FULL) bigFigure.width else FolioSpace.XXL.dp + FolioSpace.SMALL.dp + smallFigure.width
+        val figureW = if (fit == ForecastFit.FULL) bigFigure.width else FolioSpace.XXL.dp + FolioSpace.SMALL.dp + smallFigure.width
+        val leftW = if (fit == ForecastFit.MINI) figureW else maxOf(figureW, hlSize.width)
         // The left column and each day share the width by weight: days are drawn only when every column holds its widest line.
         val share = maxWidth / (LEFT_WEIGHT + DAY_WEIGHT * days.size)
         val showDays = (tallDays || oneDays) && maxWidth >= maxHeight * 1.6f && share * LEFT_WEIGHT >= leftW && share * DAY_WEIGHT >= dayW
+        val columnW = if (showDays) share * LEFT_WEIGHT else maxWidth
+        // The compact face puts the condition before high and low when the whole line fits the column; otherwise the
+        // condition goes, since TalkBack and the icon still give it, and the numbers stay whole.
+        val withName = "$nowName  $highLow"
+        val bottomLine = if (fit == ForecastFit.COMPACT && measure.size(withName, FolioType.GROUP_LABEL, weight = FontWeight.Medium).width <= columnW)
+            withName else highLow
+        val showUpdated = stale && fit == ForecastFit.FULL && maxHeight >= fullH + upd.height && upd.width <= columnW
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.fillMaxHeight().weight(if (showDays) LEFT_WEIGHT else 1f),
                 verticalArrangement = if (fit == ForecastFit.MINI) Arrangement.Center else Arrangement.SpaceBetween) {
@@ -242,7 +252,7 @@ private fun ForecastFace(w: WeatherNow, stale: Boolean) {
                         fontSize = (if (big) FolioType.CARD_FIGURE else FolioType.TITLE).sp, lineHeight = (if (big) FolioType.CARD_FIGURE_LINE else FolioType.TITLE).sp)
                 }
                 if (fit != ForecastFit.MINI) Column {
-                    Text(if (fit == ForecastFit.COMPACT) "$nowName  $highLow" else highLow, color = ink.secondary, fontSize = FolioType.GROUP_LABEL.sp,
+                    Text(bottomLine, color = ink.secondary, fontSize = FolioType.GROUP_LABEL.sp,
                         fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (showUpdated) Text(updated, color = ink.secondary.copy(alpha = .7f), fontSize = FolioType.CAPTION.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
