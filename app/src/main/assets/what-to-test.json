@@ -31,6 +31,16 @@
       ]
     },
     {
+      "id": "big-clock-own-color",
+      "title": "Any color for the Big Clock",
+      "where": "Home, hold a Big Clock, then Edit Widget",
+      "steps": [
+        "Hold a Big Clock on Home and tap Edit Widget. In Color, tap the palette dot at the end of the row and pick a color. The clock should draw exactly that color. Try a pale color over a bright picture: a soft dark halo may appear behind it, but the color itself should not change.",
+        "Tap the plus button to save one color. Then open Liquid Glass's Color page (Settings > Wallpaper & Appearance > Liquid Glass > Customize, then Color) and check the saved color is there too.",
+        "Pick another look or color dot, then the palette dot again. Your color should still be there. Tell us if the picker looks wrong on the dark panel or the clock flickers."
+      ]
+    },
+    {
       "id": "widget-resize-fold",
       "title": "Widgets across a fold",
       "where": "Home, cover screen and unfolded",

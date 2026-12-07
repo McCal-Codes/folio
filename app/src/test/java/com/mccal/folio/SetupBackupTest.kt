@@ -43,7 +43,7 @@ class SetupBackupTest {
         islandHideLandscapeInner = true,
         folderColors = mapOf("folder:a" to 0xFF336699),
         widgetStacks = mapOf(5 to listOf(CLOCK_WIDGET, 4242)),
-        bigClockStyles = mapOf(5 to BigClockStyle(weight = 300)),
+        bigClockStyles = mapOf(5 to BigClockStyle(mode = "COLOR", weight = 300, color = 0xFF336699L)),
         simple = SimpleSetup(apps = listOf(phone.id)),
         portrait = LayoutPreset(),
         fullWidthRestore = mapOf("status" to "true"),
@@ -81,7 +81,7 @@ class SetupBackupTest {
         assertTrue(restored.islandHideLandscapeInner)
         assertEquals(configured.folderColors, restored.folderColors)
         // The clock's look and its stack follow the widget to its new number; an Android widget in the stack does not.
-        assertEquals(mapOf(9 to BigClockStyle(weight = 300)), restored.bigClockStyles)
+        assertEquals(mapOf(9 to BigClockStyle(mode = "COLOR", weight = 300, color = 0xFF336699L)), restored.bigClockStyles)
         assertEquals(mapOf(9 to listOf(CLOCK_WIDGET)), restored.widgetStacks)
         // This phone's layout, apps and private lists are untouched.
         assertEquals(other.homeSlots, restored.homeSlots)

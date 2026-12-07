@@ -73,4 +73,75 @@ class ClockStyleTest {
         assertEquals(CropRect(0, 0, 600, 800), centerCropRect(600, 800, 0f))
         assertEquals(CropRect(0, 0, 600, 800), centerCropRect(600, 800, Float.NaN))
     }
+
+    private fun own(color: Long) = BigClockStyle(mode = "COLOR", color = color)
+    private val brightRegion = region(mean = .8f, p15 = .7f, p85 = .9f)
+    private val darkRegion = region(.02f)
+    private fun inkLum(color: Long) = region(0f).let { luminance(((color shr 16) and 0xFF).toFloat(), ((color shr 8) and 0xFF).toFloat(), (color and 0xFF).toFloat()) }
+
+    @Test fun `COLOR draws the picked color, with no halo when it already reads`() {
+        val yellow = 0xFFFFE066L
+        val result = resolveClockInk(own(yellow), sample(darkRegion), fallbackDark = false)
+        assertEquals(Color(yellow.toInt()), result.color)
+        assertFalse(result.shade)
+    }
+
+    @Test fun `a light COLOR over a bright picture gets the halo and a higher ratio`() {
+        val cream = 0xFFFFF4C2L
+        val plain = contrastRatio(inkLum(cream), brightRegion.p85)
+        val result = resolveClockInk(own(cream), sample(brightRegion), fallbackDark = false)
+        assertEquals(Color(cream.toInt()), result.color)
+        assertTrue(result.shade)
+        assertTrue(result.ratio > plain)
+    }
+
+    @Test fun `a dark COLOR over a dark picture is drawn as picked with no halo`() {
+        val navy = 0xFF101830L
+        val result = resolveClockInk(own(navy), sample(darkRegion), fallbackDark = false)
+        assertEquals(Color(navy.toInt()), result.color)
+        assertFalse(result.shade)
+    }
+
+    @Test fun `a dark COLOR over a bright picture is drawn as picked and never given the dark halo`() {
+        val result = resolveClockInk(own(0xFF202020L), sample(brightRegion), fallbackDark = false)
+        assertEquals(Color(0xFF202020.toInt()), result.color)
+        assertFalse(result.shade)
+    }
+
+    @Test fun `COLOR on a picture that can't be measured shades a light color only`() {
+        val unmeasured = ClockInkSample(region(.4f), region(.4f), emptyList(), estimated = true)
+        assertTrue(resolveClockInk(own(0xFFFFFFC0L), unmeasured, fallbackDark = false).shade)
+        assertFalse(resolveClockInk(own(0xFF202040L), unmeasured, fallbackDark = false).shade)
+        assertEquals(Color(0xFF202040.toInt()), resolveClockInk(own(0xFF202040L), unmeasured, fallbackDark = true).color)
+    }
+
+    @Test fun `COLOR with no sample yet draws the picked color, not white`() {
+        val result = resolveClockInk(own(0xFFFF8800L), null, fallbackDark = true)
+        assertEquals(Color(0xFFFF8800.toInt()), result.color)
+        assertFalse(result.shade)
+    }
+
+    @Test fun `readsWell says whether a color holds 4_5 to 1, or null when it can't be measured`() {
+        assertEquals(true, sample(darkRegion).readsWell(0xFFFFFFFF.toInt()))
+        assertEquals(false, sample(brightRegion).readsWell(0xFFFFFFFF.toInt()))
+        assertEquals(true, sample(brightRegion).readsWell(0xFF101010.toInt()))
+        assertEquals(null, ClockInkSample(region(.4f), region(.4f), emptyList(), estimated = true).readsWell(0xFFFFFFFF.toInt()))
+        val smart = ClockInkSample(region(.4f), region(.4f), emptyList(), estimated = true, measuredUnder = darkRegion)
+        assertEquals(true, smart.readsWell(0xFFFFFFFF.toInt()))
+    }
+
+    @Test fun `the style JSON round trips mode COLOR and its color, and an older style decodes with the default`() {
+        val state = LauncherState(loading = false, bigClockStyles = mapOf(3 to own(0xFF33AA77L), 4 to BigClockStyle(weight = 300)))
+        val json = encodeLauncherState(state)
+        val back = decodeLauncherState(json.toString(), legacyRaw = null)
+        assertEquals(own(0xFF33AA77L), back.bigClockStyles[3])
+        // A style saved before the color key existed: the same object without it.
+        json.getJSONObject("bigClockStyles").getJSONObject("4").remove("color")
+        val old = decodeLauncherState(json.toString(), legacyRaw = null).bigClockStyles[4]
+        assertEquals(BigClockStyle(weight = 300), old)
+        assertEquals(FolioColors.Value.White, old!!.color)
+        // A color written without its alpha is read back opaque, never see-through.
+        json.getJSONObject("bigClockStyles").getJSONObject("3").put("color", 0x33AA77L)
+        assertEquals(0xFF33AA77L, decodeLauncherState(json.toString(), legacyRaw = null).bigClockStyles[3]!!.color)
+    }
 }
