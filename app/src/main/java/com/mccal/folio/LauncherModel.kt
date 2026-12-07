@@ -761,7 +761,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
                 mutable.update { old ->
                     val entries = apps.entries.withAppNames(old.appNames)
                     val profiles = apps.profiles
-                    val dock = if (!prefs.getBoolean("initialized", false)) initialDock(entries) else old.dock
+                    // savedThisRun as well as the flag on disk: a save is written in the background now, so a second
+                    // refresh right after the first save must not take the dock for unsaved and build it again.
+                    val dock = if (!savedThisRun && !prefs.getBoolean("initialized", false)) initialDock(entries) else old.dock
                     val installed = entries.map { it.id }
                     val legacyPins = if (needsMigration) migrateHomePins(old.order, installed, suggestedPins(entries, dock))
                         else old.homeSlots
@@ -1919,7 +1921,11 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         // The state is immutable, so the current value is a safe snapshot. Encoding and the disk write happen off the
         // main thread (see LatestWinsSaver), so a drop or resize no longer waits for them.
         saver.submit(mutable.value)
+        savedThisRun = true
     }
+
+    /** Whether this run has handed a state to [saver]; see the dock check in refresh. */
+    @Volatile private var savedThisRun = false
 
     /** What the background save needs, worked out from one snapshot: the JSON plus the few values saved beside it. */
     private class EncodedState(val data: String, val schema: Int, val dockMirror: String?, val systemWallpaper: Boolean)
