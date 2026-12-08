@@ -1682,6 +1682,9 @@
     <plurals name="packages_replace_what_this_phone_has">
         <item quantity="other">%1$d 个来自 Market 的软件包会恢复，并替换这部手机上已安装的版本。</item>
     </plurals>
+    <plurals name="n_more_listed_under_folio">
+        <item quantity="other">另有 %1$d 个与 Folio 内置的软件包相同，因此列在 Folio 下。</item>
+    </plurals>
     <plurals name="n_packages">
         <item quantity="other">%1$d 个软件包</item>
     </plurals>
