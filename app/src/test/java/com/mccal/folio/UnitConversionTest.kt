@@ -11,42 +11,47 @@ class UnitConversionTest {
     private fun c(q: String, metric: Boolean = true) = convertUnits(q, metric)
 
     @Test fun length() {
-        assertEquals("3.106856 mi", c("5 km in mi"))
+        assertEquals("3.11 mi", c("5 km in mi"))
         assertEquals("1000 m", c("1 km to m"))
         assertEquals("5 km", c("5 kilometers to km"))
     }
 
+    @Test fun smallResultsKeepThreeSignificantDigits() {
+        assertEquals("0.0311 mi", c("50 m to mi"))
+        assertEquals("0 °C", c("32 f to c"))
+    }
+
     @Test fun mass() {
         assertEquals("1 kg", c("1000 g to kg"))
-        assertEquals("453.59237 g", c("1 lb to g"))
+        assertEquals("453.59 g", c("1 lb to g"))
     }
 
     @Test fun volume() {
-        assertEquals("709.764709 ml", c("3 cups to ml"))
-        assertEquals("3.785412 l", c("1 gal to l"))
+        assertEquals("709.76 ml", c("3 cups to ml"))
+        assertEquals("3.79 l", c("1 gal to l"))
     }
 
     @Test fun speed() {
-        assertEquals("62.137119 mph", c("100 km/h to mph"))
+        assertEquals("62.14 mph", c("100 km/h to mph"))
     }
 
     @Test fun temperature() {
-        assertEquals("21.111111 °C", c("70f to c"))
+        assertEquals("21.11 °C", c("70f to c"))
         assertEquals("212 °F", c("100 °C to f"))
         assertEquals("-40 °C", c("-40 f to c"))
         assertEquals("273.15 K", c("0 c to k"))
-        assertEquals("21.111111 °C", c("70°F"))
+        assertEquals("21.11 °C", c("70°F"))
     }
 
     @Test fun noTargetGoesToTheOtherSystem() {
-        assertEquals("22.046226 lb", c("10 kg", metric = true))
-        assertEquals("22.046226 lb", c("10 kg", metric = false))
-        assertEquals("8.04672 km", c("5 miles", metric = false))
+        assertEquals("22.05 lb", c("10 kg", metric = true))
+        assertEquals("22.05 lb", c("10 kg", metric = false))
+        assertEquals("8.05 km", c("5 miles", metric = false))
     }
 
     @Test fun noTargetForNeutralUnitsFollowsTheLocale() {
         assertEquals("18.52 km/h", c("10 knots", metric = true))
-        assertEquals("11.507794 mph", c("10 knots", metric = false))
+        assertEquals("11.51 mph", c("10 knots", metric = false))
         assertEquals("26.85 °C", c("300 k to c"))
         assertEquals("80.33 °F", c("300 kelvin", metric = false))
         assertEquals("26.85 °C", c("300 kelvin", metric = true))
@@ -65,8 +70,8 @@ class UnitConversionTest {
         assertNull(c("70 f"))
         assertNull(c("70f"))
         assertNull(c("5 in"))
-        assertEquals("16.404199 ft", c("5 m to ft"))
-        assertEquals("21.111111 °C", c("70 f to c"))
+        assertEquals("16.4 ft", c("5 m to ft"))
+        assertEquals("21.11 °C", c("70 f to c"))
     }
 
     @Test fun nonMatchesReturnNull() {
@@ -82,7 +87,7 @@ class UnitConversionTest {
     }
 
     @Test fun otherLanguageWords() {
-        assertEquals("3.106856 mi", c("5公里 in mi"))
-        assertEquals("11.023113 lb", c("5 킬로그램"))
+        assertEquals("3.11 mi", c("5公里 in mi"))
+        assertEquals("11.02 lb", c("5 킬로그램"))
     }
 }
