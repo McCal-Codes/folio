@@ -639,9 +639,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             SettingsReveal(state.badgeStyle != BadgeStyle.OFF) { BadgePreviewRow(state) }
                             // Clear Badges When Opened, for supporters until 0.6.8 (FeatureGate.BADGES_WHEN_OPENED).
                             val badgesWhenOpenedOpen = rememberGateOpen(FeatureGate.BADGES_WHEN_OPENED)
-                                SettingsReveal((state.badgeStyle != BadgeStyle.OFF) && (badgesWhenOpenedOpen)) { SettingsSwitch(stringResource(R.string.clear_badges_when_opened), state.badgesWhenOpened,
-                                    model::setBadgesWhenOpened, "badges-when-opened-switch") }
-                                SettingsReveal((state.badgeStyle != BadgeStyle.OFF) && (badgesWhenOpenedOpen), note = true) { CardNote(stringResource(R.string.a_badge_goes_away_when_you_open_the_app)) }
+                            SettingsReveal((state.badgeStyle != BadgeStyle.OFF) && (badgesWhenOpenedOpen)) { SettingsSwitch(stringResource(R.string.clear_badges_when_opened), state.badgesWhenOpened,
+                                model::setBadgesWhenOpened, "badges-when-opened-switch") }
+                            SettingsReveal((state.badgeStyle != BadgeStyle.OFF) && (badgesWhenOpenedOpen), note = true) { CardNote(stringResource(R.string.a_badge_goes_away_when_you_open_the_app)) }
                         CardAction(stringResource(R.string.refresh_icons), onClick = model::reloadIcons)
                         CardNote(stringResource(R.string.refresh_icons_note))
                     }
