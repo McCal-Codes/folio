@@ -278,7 +278,8 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
     }
     // Folio's own settings and pages, found the way Settings search finds them (the same index and gates), under the same Settings switch as the phone's.
     val folioHits = remember(q, settingsVisible, configuration) { if (settingsVisible && q.isNotEmpty()) folioSettingHits(context, q) else emptyList() }
-    val math = remember(q) { evaluateMath(q) }
+    val metricDefault = isMetricLocale(configuration.locales[0])
+    val math = remember(q, metricDefault) { evaluateMath(q) ?: convertUnits(q, metricDefault) }
     var contactsGranted by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsGranted = it }
     val contacts by produceState(emptyList<ContactHit>(), q, contactsGranted) {
@@ -412,7 +413,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                         }
                     }
                     if (math == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty()) item("none") {
-                        Text(stringResource(R.string.no_results_on_this_phone), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,
+                        Text(stringResource(R.string.no_results_on_this_phone) + "\n" + stringResource(if (shows(SpotlightSection.WEB)) R.string.no_results_try_web else R.string.no_results_check_spelling), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     }
                 }
@@ -625,9 +626,7 @@ internal fun evaluateMath(input: String): String? {
     return runCatching {
         val parser = MathParser(text)
         val value = parser.expression()
-        if (!parser.done || value.isNaN() || value.isInfinite()) null
-        else if (value == Math.rint(value) && kotlin.math.abs(value) < 1e15) value.toLong().toString()
-        else String.format(java.util.Locale.ROOT, "%.6f", value).trimEnd('0').trimEnd('.')
+        if (!parser.done) null else formatCalcNumber(value)
     }.getOrNull()
 }
 
