@@ -918,7 +918,8 @@ fun LauncherScreen(
         ProvideJiggle(homeEdit, homeHidden = { homeHiddenByPage(LauncherPages.isOpen(launcherActivity), SettingsPeek.value != null) }) {
         val panelWide = androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout()
         val tone = LocalWallpaperTone.current
-        val homeInk = rememberHomeInk(state.homeInk, tone)
+        val homeInk = rememberHomeInk(state.homeInk, tone).let { if (state.strongerLabels) it.copy(strongLabels = true) else it }
+        val swiping = remember(nativePager) { { nativePager.isScrollInProgress } }
         val basePalette = LocalDuoPalette.current
         val tintAmount = state.glassTintAmount
         val tinted = if (tintAmount > 0f) remember(basePalette, tone.primary, tintAmount) { basePalette.copy(glass = tintedGlass(basePalette.glass, tone.primary, tintAmount)) } else basePalette
@@ -939,7 +940,7 @@ fun LauncherScreen(
         SideEffect { LiquidGlassTuning.scrim = scrim; LiquidGlassTuning.dim = dim }
         CompositionLocalProvider(LocalOpenMenuId provides homeLiftedMenuId(overlays.menu, overlays.libraryMenu), LocalDiscoverOpener provides discoverOpener, LocalWidgetStacks provides state.widgetStacks, LocalHomeDarkening provides HomeDarkening(dim, scrim), LocalStackRotate provides state.stackRotate, LocalHomeApps provides homeApps,
             LocalBigClockStyles provides bigClockStyles,
-            LocalHomeInk provides homeInk, LocalDuoPalette provides palette,
+            LocalHomeInk provides homeInk, LocalHomeSwiping provides swiping, LocalDuoPalette provides palette,
             // Remembered so every icon isn't recomposed each time Home recomposes (a new lambda changes the local).
             LocalStackedApps provides state.iconStacks.keys,
             LocalRemovedIcons provides removedIcons,

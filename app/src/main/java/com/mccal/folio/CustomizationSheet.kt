@@ -875,6 +875,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         // The other half of "make Folio calmer": glass turns nearly solid. Android's high contrast does it too.
                         SettingsSwitch(stringResource(R.string.reduce_transparency), state.reduceTransparency, model::setReduceTransparency, "reduce-transparency-switch")
                         CardNote(stringResource(R.string.reduce_transparency_note))
+                        SettingsSwitch(stringResource(R.string.stronger_label_contrast), state.strongerLabels, model::setStrongerLabels, "stronger-labels-switch")
+                        CardNote(stringResource(R.string.stronger_label_contrast_note))
                         // Battery Saver already asks the phone to spend less; Home follows without touching the settings above.
                         SettingsSwitch(stringResource(R.string.follow_battery_saver), state.followBatterySaver, model::setFollowBatterySaver, "follow-battery-saver-switch")
                         CardNote(stringResource(R.string.follow_battery_saver_note))
@@ -1548,6 +1550,7 @@ internal val SettingsIndex: List<Triple<Int, Int, CustomizationPage>> = listOf(
     Triple(R.string.settings_animation_speed, R.string.settings_keywords_animation_speed, CustomizationPage.GESTURES),
     Triple(R.string.reduce_motion, R.string.settings_keywords_reduce_motion, CustomizationPage.ACCESSIBILITY),
     Triple(R.string.follow_battery_saver, R.string.settings_keywords_follow_battery_saver, CustomizationPage.ACCESSIBILITY),
+    Triple(R.string.stronger_label_contrast, R.string.settings_keywords_stronger_label_contrast, CustomizationPage.ACCESSIBILITY),
     Triple(R.string.settings_app_name_size, R.string.settings_keywords_app_name_size, CustomizationPage.STATUS),
     Triple(R.string.tint_glass_with_wallpaper_color, R.string.settings_keywords_tint_glass_with_wallpaper_color, CustomizationPage.WALLPAPER),
     Triple(R.string.dark_appearance_dims_wallpaper, R.string.settings_keywords_dark_appearance_dims_wallpaper, CustomizationPage.WALLPAPER),

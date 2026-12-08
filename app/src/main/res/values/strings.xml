@@ -1627,6 +1627,7 @@
     <string name="settings_keywords_animation_speed">animation motion speed fast slow snappy relaxed</string>
     <string name="settings_keywords_reduce_motion">reduce motion animation accessibility fade wiggle jiggle bounce dizzy</string>
     <string name="settings_keywords_follow_battery_saver">battery saver power save low power mode glass blur animation accessibility</string>
+    <string name="settings_keywords_stronger_label_contrast">text labels names contrast readable bright wallpaper pill bold accessibility</string>
     <string name="settings_app_name_size">App name size</string>
     <string name="settings_keywords_app_name_size">label name text size small large</string>
     <string name="settings_keywords_tint_glass_with_wallpaper_color">glass tint frost blur</string>
@@ -2771,6 +2772,8 @@
     </plurals>
     <string name="reduce_transparency_note">Widgets, the Side Bar and the dock turn nearly solid with a clearer edge, and the Glass settings are hidden until this is off. Android\'s high contrast does the same.</string>
     <string name="follow_battery_saver">Follow Battery Saver</string>
+    <string name="stronger_label_contrast">Stronger label contrast</string>
+    <string name="stronger_label_contrast_note">Home\'s app and folder names get a soft pill behind them and Medium weight, on top of the color Folio already picks to read against your photo.</string>
     <string name="follow_battery_saver_note">While Android\'s Battery Saver is on, Home turns glass solid, drops the blur, and stops looping animations. Your settings stay as they are.</string>
     <string name="follow_battery_saver_active">Battery Saver is on, so blur, Liquid Glass and motion are paused. Your settings above are unchanged.</string>
     <string name="glass_is_nearly_solid_turn_off_reduce_transparency">Glass is nearly solid because Reduce Transparency is on. Turn it off in Accessibility to bring these settings back.</string>

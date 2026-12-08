@@ -492,6 +492,23 @@ internal fun SharedHomeGrid(
     val iconSize by animateFloatAsState(geometry.iconSize,
         if (layoutSettling) FolioMotion.spring<Float>(FolioMotion.Snap) else androidx.compose.animation.core.snap<Float>(), label = "home icon size")
     var gridTopDp by remember { mutableFloatStateOf(0f) }
+    // Over Folio's own photo each label reads the patch of it behind the label (LabelInk), worked out off the main thread per photo and
+    // grid. The grid's left edge is estimated (centered in the window, or the left pane when unfolded); Android's wallpaper has none.
+    val windowConfig = androidx.compose.ui.platform.LocalConfiguration.current
+    val windowWidthDp = windowConfig.screenWidthDp.toFloat(); val windowHeightDp = windowConfig.screenHeightDp.toFloat()
+    val labelLineDp = LocalLabelSize.current.lineSp
+    val labelCells = remember(cells, shownRows, geometry, gridTopDp, windowWidthDp, windowHeightDp, labelLineDp) {
+        val left = if (geometry.expanded) expandedLeftPaneOrigin(windowWidthDp, geometry.homeWidth, geometry.gridWidth) else (windowWidthDp - geometry.gridWidth) / 2f
+        labelBoxes(GRID_COLUMNS, shownRows, { column, row -> cells.x(column, row) }, { row -> cells.y(row) }, cells.cellWidth, left, gridTopDp,
+            geometry.iconSize, labelLineDp, windowWidthDp, windowHeightDp)
+    }
+    val labelRegions = rememberLabelRegions(labelCells, windowWidthDp / windowHeightDp.coerceAtLeast(1f), !LocalWallpaperTone.current.fromAndroid)
+    val darkening = LocalHomeDarkening.current
+    fun labelRegionAt(column: Int, row: Int): RegionStats? {
+        val index = row * GRID_COLUMNS + column
+        val region = labelRegions?.getOrNull(index) ?: return null
+        return region.shaded(darkening.alphaOver(labelCells.getOrNull(index) ?: return null))
+    }
     val fold = hinge?.let { h -> with(density) {
         foldDisplacement(cells, renderedRows, gridTopDp, h.startPx.toDp().value, h.endPx.toDp().value, widgetRows)
     } }
@@ -562,14 +579,15 @@ internal fun SharedHomeGrid(
                     label = "home insertion visibility $id", // english-only
                 )
                 val plateOn = drag.mergePreview == id
+                val labelInk = rememberLabelInk(labelRegionAt(localIndex % GRID_COLUMNS, row))
                 val plateGrowth by animateFloatAsState(if (plateOn) 1f else 0f,
                     FolioMotion.spring(if (plateOn) FolioMotion.Quick else FolioMotion.Firm), label = "folderPlate $id")
                 Box(Modifier.offset { animatedOffset }.width(cellWidth).height(rowHeight.dp)
                     .graphicsLayer { alpha = opacity * drag.landing.cellAlpha(id) }.moveActions(id, page, onMove).testTag("home-app-$id"), contentAlignment = Alignment.TopCenter) {
-                    if (visible) AppTile(app, iconSize, labels,
+                    if (visible) CompositionLocalProvider(LocalLabelInk provides labelInk) { AppTile(app, iconSize, labels,
                         onClick = { if (!edit.active) onLaunch(app, it) }, onLongClick = { onActions(app) },
                         onRemove = if (edit.active && savedIndex != null) {{ edit.onRemove(DropTarget.Home(savedIndex)) }} else null,
-                        plate = if (plateOn || plateGrowth > .001f) ({ plateGrowth }) else null)
+                        plate = if (plateOn || plateGrowth > .001f) ({ plateGrowth }) else null) }
                 }
             }
         }
@@ -588,12 +606,13 @@ internal fun SharedHomeGrid(
                     animationSpec = if (slides) FolioMotion.spring<IntOffset>(FolioMotion.Snap) else androidx.compose.animation.core.snap(),
                     label = "folderSlide ${folder.id}")
                 // As for apps: a folder the edit sends to another page (a resize or a drop pushing it along) is not drawn on this one.
-                if (drawnOnPage(previewIndex, pageRange)) FolderTile(folder, appsById, iconSize, labels, drag, page,
+                val labelInk = rememberLabelInk(labelRegionAt(localIndex % GRID_COLUMNS, row))
+                if (drawnOnPage(previewIndex, pageRange)) CompositionLocalProvider(LocalLabelInk provides labelInk) { FolderTile(folder, appsById, iconSize, labels, drag, page,
                     Modifier.offset { placed }.width(cellWidth).height(rowHeight.dp)
                         .moveActions(folder.id, page, onMove).testTag("home-folder-${folder.id}"),
                     onLaunchApp = { onLaunch(it, null) },
                     onRemove = if (edit.active && savedIndex != null) {{ edit.onRemove(DropTarget.Home(savedIndex)) }} else null,
-                    onClick = { onFolder(folder.id) })
+                    onClick = { onFolder(folder.id) }) }
             }
         }
         pageWidgets.forEach { placement ->
