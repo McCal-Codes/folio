@@ -89,9 +89,11 @@ internal fun snapPose(phase: Float): SnapPose {
 internal fun SnapLoader(modifier: Modifier = Modifier, size: Dp = 26.dp, color: Color = LocalAccent.current.ink, description: String? = null) {
     val still = LocalReduceMotion.current
     val speed = MotionSpeed.current.factor
-    val transition = rememberInfiniteTransition(label = "snap loader")
-    val phase = transition.animateFloat(0f, 1f, infiniteRepeatable(tween((SNAP_LOOP_MS / speed).toInt(), easing = LinearEasing)), label = "snap phase")
-    val breathe = transition.animateFloat(.55f, 1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "snap breathe")
+    // Only the loop that is shown is created: the moving one, or under Reduce Motion the slow fade.
+    val phase = if (!still) rememberInfiniteTransition(label = "snap loader")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween((SNAP_LOOP_MS / speed).toInt(), easing = LinearEasing)), label = "snap phase") else null
+    val breathe = if (still) rememberInfiniteTransition(label = "snap breathe loader")
+        .animateFloat(.55f, 1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "snap breathe") else null
     val soft = remember(color) { lerp(color, Color.White, .45f) }
     val a11y = Modifier.semantics {
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
@@ -99,8 +101,8 @@ internal fun SnapLoader(modifier: Modifier = Modifier, size: Dp = 26.dp, color: 
     }
     Canvas(modifier.size(size).then(a11y)) {
         val u = this.size.minDimension / 190f
-        val pose = if (still) SnapPose(gap = 20f, scaleX = 1f, scaleY = 1f, drop = 0f, ringAlpha = 0f, ringScale = 1f) else snapPose(phase.value)
-        val fade = if (still) breathe.value else 1f
+        val pose = if (still) SnapPose(gap = 20f, scaleX = 1f, scaleY = 1f, drop = 0f, ringAlpha = 0f, ringScale = 1f) else snapPose(phase?.value ?: 0f)
+        val fade = if (still) breathe?.value ?: 1f else 1f
         val panelW = 68f * u; val panelH = 130f * u; val gap = pose.gap * u
         val cx = this.size.width / 2f; val cy = this.size.height / 2f
         if (pose.ringAlpha > 0f) {

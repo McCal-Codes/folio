@@ -1112,8 +1112,8 @@ private fun BigClock(
         ) {
             AnimatedVisibility(
                 visible = isEditing,
-                enter = fadeIn(tween(250)),
-                exit = fadeOut(tween(200)),
+                enter = fadeIn(FolioMotion.fade(LocalReduceMotion.current, 250)),
+                exit = fadeOut(FolioMotion.fade(LocalReduceMotion.current, 200)),
             ) {
                 Row(
                     modifier = Modifier
@@ -1252,8 +1252,8 @@ private fun BigClock(
 
             AnimatedVisibility(
                 visible = isEditing,
-                enter = fadeIn(tween(250)),
-                exit = fadeOut(tween(200)),
+                enter = fadeIn(FolioMotion.fade(LocalReduceMotion.current, 250)),
+                exit = fadeOut(FolioMotion.fade(LocalReduceMotion.current, 200)),
             ) {
                 Column(
                     modifier = Modifier.padding(top = 14.dp),
@@ -2312,16 +2312,17 @@ private fun StandByWidgetCarousel(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val reduceMotion = LocalReduceMotion.current
         Box(modifier = Modifier.weight(1f)) {
             androidx.compose.animation.AnimatedContent(
                 targetState = widgetIndex,
                 transitionSpec = {
                     if (swipeDirection > 0) {
-                        (androidx.compose.animation.slideInVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { it / 2 } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)))
-                            .togetherWith(androidx.compose.animation.slideOutVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { -it / 2 } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)))
+                        (androidx.compose.animation.slideInVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { it / 2 } + androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(reduceMotion)))
+                            .togetherWith(androidx.compose.animation.slideOutVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { -it / 2 } + androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(reduceMotion)))
                     } else {
-                        (androidx.compose.animation.slideInVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { -it / 2 } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)))
-                            .togetherWith(androidx.compose.animation.slideOutVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { it / 2 } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)))
+                        (androidx.compose.animation.slideInVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { -it / 2 } + androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(reduceMotion)))
+                            .togetherWith(androidx.compose.animation.slideOutVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { it / 2 } + androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(reduceMotion)))
                     }
                 },
                 label = "standby carousel card" // english-only

@@ -167,7 +167,7 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
         // Where the backdrop is a picture (over an app that cannot blur its window, or Home behind a panel): the picture, blurred once, fades in
         // under a dim. Over an app with no picture yet or none possible, Folio's frosted glass stands in.
         val picture = LocalShadeBackdropImage.current
-        val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) SHADE_PICTURE_ALPHA else 0f, androidx.compose.animation.core.tween(160), label = "backdrop picture")
+        val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) SHADE_PICTURE_ALPHA else 0f, FolioMotion.fadeInSpec(LocalReduceMotion.current), label = "backdrop picture")
         // The picture is taken after the panel has begun to open: until it exists the frosted glass holds the place, so the tiles never sit on sharp Home.
         val standIn = shadeStandInAlpha(LocalShadeBackdropPending.current, picture != null, fadeIn)
         if (standIn > 0f) FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = standIn })

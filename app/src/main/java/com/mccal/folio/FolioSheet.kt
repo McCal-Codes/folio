@@ -224,7 +224,7 @@ private fun FullScreenPage(onDismissRequest: () -> Unit, content: @Composable Co
         // the slider stays readable (a capsule drawn where it is).
         val peek = SettingsPeek.value
         val fade = androidx.compose.animation.core.animateFloatAsState(if (peek != null) .14f else 1f,
-            if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(250), label = "settings peek")
+            if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else FolioMotion.spring<Float>(FolioMotion.Sheet), label = "settings peek")
         DisposableEffect(Unit) { onDispose { SettingsPeek.value = null } }
         androidx.compose.runtime.CompositionLocalProvider(LocalOverlayExit provides exit) {
         MaterialTheme(colorScheme = FolioSheetColors, typography = MaterialTheme.typography) {

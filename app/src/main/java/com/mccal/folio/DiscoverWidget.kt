@@ -537,8 +537,14 @@ internal fun DiscoverWidgetCard(live: Boolean, onOpen: (DiscoverCardState) -> Un
                     if (line) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()) { NewsFooterLine(footer, interact, frame, refreshNow) { onOpen(state) } }
                     // It sits clear of the offline line, and as far in from the edge as a card's own padding.
                     val undoInset = if (line) frame.footer.dp else if (layout.header) FolioSpace.LARGE.dp else 0.dp
-                    undo?.let { outlet ->
-                        NewsUndoBar(outlet, Modifier.align(Alignment.BottomCenter).padding(bottom = undoInset)) { DiscoverNews.unhide(context, outlet); undo = null }
+                    // The last outlet stays in the bar while it fades out, so the text does not go blank mid-exit.
+                    val lastUndo = remember { arrayOf("") }
+                    undo?.let { lastUndo[0] = it }
+                    val undoStill = LocalReduceMotion.current
+                    androidx.compose.animation.AnimatedVisibility(undo != null, Modifier.align(Alignment.BottomCenter).padding(bottom = undoInset),
+                        enter = androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(undoStill)),
+                        exit = androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(undoStill))) {
+                        NewsUndoBar(lastUndo[0], Modifier) { DiscoverNews.unhide(context, lastUndo[0]); undo = null }
                     }
                 }
             }
@@ -803,7 +809,7 @@ private fun NewsFooterLine(footer: NewsFooter, interact: Boolean, frame: NewsFra
     }
 }
 
-/** The line shown for a few seconds after a source is hidden, so one slip is one tap to take back. Not animated: it appears and goes. */
+/** The line shown for a few seconds after a source is hidden, so one slip is one tap to take back. It fades in and out. */
 @Composable
 private fun NewsUndoBar(outlet: String, modifier: Modifier, onUndo: () -> Unit) {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(FolioColors.MenuSurface)

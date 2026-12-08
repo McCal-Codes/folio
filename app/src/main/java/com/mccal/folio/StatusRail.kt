@@ -254,7 +254,7 @@ fun StatusRail(
     // and the ripple lit that as a faint second pill behind it.
     val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val pressShade by animateFloatAsState(if (pressed && onOpen != null) .14f else 0f, androidx.compose.animation.core.tween(120), label = "rail press") // english-only
+    val pressShade by animateFloatAsState(if (pressed && onOpen != null) .14f else 0f, FolioMotion.fade(LocalReduceMotion.current, 120), label = "rail press") // english-only
     val still = LocalReduceMotion.current
     val chargingSurge = remember { Animatable(0f) }
     LaunchedEffect(status.charging) {

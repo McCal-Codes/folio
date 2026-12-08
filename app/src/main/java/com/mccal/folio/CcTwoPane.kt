@@ -201,7 +201,7 @@ internal fun CcAddPane(feed: CcAddPaneFeed, modifier: Modifier = Modifier) {
     val reduceMotion = LocalReduceMotion.current
     var arrived by remember { mutableStateOf(reduceMotion) }
     LaunchedEffect(Unit) { arrived = true }
-    val alpha by animateFloatAsState(if (arrived) 1f else 0f, if (reduceMotion) androidx.compose.animation.core.snap() else tween(180), label = "add pane")
+    val alpha by animateFloatAsState(if (arrived) 1f else 0f, FolioMotion.fadeInSpec(reduceMotion), label = "add pane")
     // Reading order is the layout first, then this list (A11Y-8); the pane is announced by name.
     Column(modifier.graphicsLayer { this.alpha = alpha }.clip(RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)).background(FolioColors.MenuSurface)
         // A tap or a vertical drag on the list's own chrome stays here: the panel's margins close it and pull it up.
