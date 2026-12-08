@@ -2763,6 +2763,7 @@
     <string name="reduce_transparency_note">Widgets, the Side Bar and the dock turn nearly solid with a clearer edge, and the Glass settings are hidden until this is off. Android\'s high contrast does the same.</string>
     <string name="follow_battery_saver">Follow Battery Saver</string>
     <string name="follow_battery_saver_note">While Android\'s Battery Saver is on, Home turns glass solid, drops the blur, and stops looping animations. Your settings stay as they are.</string>
+    <string name="follow_battery_saver_active">Battery Saver is on, so blur, Liquid Glass and motion are paused. Your settings above are unchanged.</string>
     <string name="glass_is_nearly_solid_turn_off_reduce_transparency">Glass is nearly solid because Reduce Transparency is on. Turn it off in Accessibility to bring these settings back.</string>
     <plurals name="backup_widgets_left_out">
         <item quantity="one">%d widget was left out because its app is missing.</item>

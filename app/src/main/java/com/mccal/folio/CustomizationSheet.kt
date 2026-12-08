@@ -878,6 +878,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         // Battery Saver already asks the phone to spend less; Home follows without touching the settings above.
                         SettingsSwitch(stringResource(R.string.follow_battery_saver), state.followBatterySaver, model::setFollowBatterySaver, "follow-battery-saver-switch")
                         CardNote(stringResource(R.string.follow_battery_saver_note))
+                        if (LocalPowerLookOn.current) CardNote(stringResource(R.string.follow_battery_saver_active))
                     }
                     // How Folio moves belongs with Reduce Motion: this one chooses the newer motion, that one calms it.
                     if (FolioMotion.switchVisible(sheetContext)) SettingsCard(stringResource(R.string.motion_pass)) {

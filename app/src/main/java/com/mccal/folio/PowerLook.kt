@@ -50,10 +50,25 @@ internal object PowerLook {
             widgetGlass = lerp(state.widgetGlass, solid.widgetGlass, f),
             glassOutline = lerp(state.glassOutline, solid.glassOutline, f),
             statusStyle = state.statusStyle.copy(railGlass = lerp(state.statusStyle.railGlass, solid.statusStyle.railGlass, f)),
-            // These two cannot be half on: they switch at the middle of the fade.
+            // Liquid Glass cannot be half on: it switches at the middle of the fade.
             liquidGlass = if (f >= .5f) state.liquidGlass.copy(on = false) else state.liquidGlass,
-            reduceMotion = state.reduceMotion || f >= .5f,
         )
+    }
+
+    /** Looping motion stands still from the middle of the fade. It is OR-ed into Reduce Motion where that is provided, never put in the state Settings reads. */
+    fun stills(state: LauncherState, factor: Float): Boolean = state.followBatterySaver && factor >= .5f
+
+    /**
+     * What Settings shows while the Battery Saver look is on: the person's own blur, Liquid Glass, glass and Reduce Motion, so
+     * nothing there looks changed. [before] is the state ahead of [effective]; Reduce Transparency and high contrast
+     * ([solidWithoutPower]) still show their solid glass, as they do today.
+     */
+    fun forSettings(drawn: LauncherState, before: LauncherState, factor: Float, solidWithoutPower: Boolean): LauncherState {
+        if (!before.followBatterySaver || factor <= 0f) return drawn
+        val own = drawn.copy(panelBlur = before.panelBlur, liquidGlass = before.liquidGlass)
+        if (solidWithoutPower) return own
+        return own.copy(widgetGlass = before.widgetGlass, glassOutline = before.glassOutline,
+            statusStyle = own.statusStyle.copy(railGlass = before.statusStyle.railGlass))
     }
 
     /** Glass controls show as solid (the shared flag every glass surface reads) once the fade is half done. */
@@ -126,3 +141,9 @@ internal fun rememberPowerFactor(active: Boolean, still: Boolean): State<Float> 
     val raw by animateFloatAsState(if (active) 1f else 0f, if (still) snap() else tween(PowerLook.FADE_MS), label = "battery saver look")
     return remember { derivedStateOf { PowerLook.quantize(raw) } }
 }
+
+/** The state Settings reads while the Battery Saver look is on (null: the drawn state is right). */
+internal val LocalSettingsLook = androidx.compose.runtime.compositionLocalOf<LauncherState?> { null }
+
+/** The Battery Saver look is being drawn right now, for the note under its switch. */
+internal val LocalPowerLookOn = androidx.compose.runtime.compositionLocalOf { false }
