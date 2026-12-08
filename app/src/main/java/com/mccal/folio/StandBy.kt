@@ -1364,7 +1364,7 @@ private fun AnalogClock(now: LocalDateTime, ink: Color, soft: Color, night: Bool
                 val endX = (center.x + (radius - 2.dp.toPx()) * Math.cos(angleRad)).toFloat()
                 val endY = (center.y + (radius - 2.dp.toPx()) * Math.sin(angleRad)).toFloat()
                 drawLine(
-                    color = if (isMajor) ink else soft.copy(alpha = standByNightTextAlpha(night, 0.6f)),
+                    color = if (isMajor) ink else soft.copy(alpha = 0.6f),
                     start = Offset(startX, startY),
                     end = Offset(endX, endY),
                     strokeWidth = tickWidth,

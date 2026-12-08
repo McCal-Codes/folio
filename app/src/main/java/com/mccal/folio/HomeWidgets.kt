@@ -617,7 +617,12 @@ internal fun ExpandedWidgetPreview(
                                 Column(Modifier.padding(FolioSpace.MEDIUM.dp)) {
                                     Text(stringResource(R.string.battery), color = Color.White.copy(alpha = 0.6f), fontSize = FolioType.CAPTION.sp)
                                     Text("${status.battery ?: 100}%", color = if (status.charging) FolioColors.Green else Color.White, fontSize = vitalsHeroSize, fontWeight = FontWeight.Bold)
-                                    Text(if (status.charging) stringResource(R.string.charging) else stringResource(R.string.battery_saver), color = Color.White.copy(alpha = 0.5f), fontSize = FolioType.GROUP_LABEL.sp)
+                                    // Battery saver only when the phone is really in power save mode; otherwise the line stays empty.
+                                    val powerSave = androidx.compose.ui.platform.LocalContext.current.let { c ->
+                                        remember(status.battery, status.charging) { runCatching { c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false) }
+                                    }
+                                    val batteryNote = if (status.charging) stringResource(R.string.charging) else if (powerSave) stringResource(R.string.battery_saver) else null
+                                    if (batteryNote != null) Text(batteryNote, color = Color.White.copy(alpha = 0.5f), fontSize = FolioType.GROUP_LABEL.sp)
                                 }
                             }
                             Surface(color = Color.White.copy(alpha = 0.08f), shape = RoundedCornerShape(FolioRadius.CONTROL.dp), modifier = Modifier.weight(1f)) {
