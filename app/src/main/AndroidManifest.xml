@@ -32,7 +32,16 @@
          never used for location, so no location permission (minSdk 31). See PERMISSIONS.md and docs/airpods-ble.md. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- Spotlight timers and alarms: hands a timer or alarm to the clock app, which shows it for you to confirm. A normal permission: no prompt. See PERMISSIONS.md. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <queries>
+        <!-- Whether a clock app answers a timer or an alarm, so Spotlight shows its row only when it can do something. -->
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
         <!-- Whether any mail app can take a bug report, so Folio can offer the share sheet instead of an empty one. It names no
              app: Android answers yes or no for this kind of intent. -->
         <intent>

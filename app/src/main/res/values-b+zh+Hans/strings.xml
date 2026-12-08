@@ -3229,4 +3229,23 @@
     <string name="weather_credit">天气数据由 Open-Meteo.com 提供</string>
     <string name="weather_summary">天气：%1$s，%2$s度。最高 %3$s，最低 %4$s。</string>
     <string name="weather_day_summary">%1$s：%2$s，最高 %3$s，最低 %4$s。</string>
+    <!-- Spotlight timers and alarms: each clock_keywords_* is words people might type, separated by spaces. Translate them, and keep English words people may still type (timer, alarm). -->
+    <string name="clock_keywords_timer">计时器 定时器 倒计时 timer</string>
+    <string name="clock_keywords_alarm">闹钟 闹铃 alarm</string>
+    <string name="clock_keywords_hour">小时 h hr hour hours</string>
+    <string name="clock_keywords_minute">分钟 分 m min minute minutes</string>
+    <string name="clock_keywords_second">秒钟 秒 s sec second seconds</string>
+    <string name="clock_keywords_am">上午 am</string>
+    <string name="clock_keywords_pm">下午 晚上 pm</string>
+    <string name="clock_set_timer">设置%1$s计时器</string>
+    <string name="clock_set_alarm">设置%1$s的闹钟</string>
+    <plurals name="clock_hours">
+        <item quantity="other">%d 小时</item>
+    </plurals>
+    <plurals name="clock_minutes">
+        <item quantity="other">%d 分钟</item>
+    </plurals>
+    <plurals name="clock_seconds">
+        <item quantity="other">%d 秒</item>
+    </plurals>
 </resources>
