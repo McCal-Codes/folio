@@ -270,7 +270,7 @@ internal fun WidgetContextMenu(
                 .border(FolioGlass.edge, RoundedCornerShape(FolioRadius.FLOATING.dp))
                 .clickable(remember { MutableInteractionSource() }, null) {}) {
                 // A fade between levels, never a flash: the old level leaves as the new one arrives.
-                AnimatedContent(level, transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) }, label = "widget menu level") { shown ->
+                AnimatedContent(level, transitionSpec = { fadeIn(FolioMotion.fadeInSpec(still)) togetherWith fadeOut(FolioMotion.fadeOutSpec(still)) }, label = "widget menu level") { shown ->
                     Column(Modifier.heightIn(max = maxMenuH)) {
                         Column(Modifier.weight(1f, fill = false).fadingVerticalScroll()) {
                             when (shown) {

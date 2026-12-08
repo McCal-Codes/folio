@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import androidx.compose.animation.togetherWith
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -175,6 +176,7 @@ internal fun MarketScreen(
     /** Whether the queue's Review sheet is open. The queue itself lives in [MarketQueueHolder], past this screen. */
     var reviewing by rememberSaveable { mutableStateOf(false) }
     SaveMarketQueue()
+    val marketStill = LocalReduceMotion.current
     var message by remember { mutableStateOf<String?>(null) }
     /** An action the message offers other than Undo, such as getting the tweak an add-on needs. */
     var offer by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -1016,7 +1018,11 @@ internal fun MarketScreen(
                 }
             }
         }
-        if (reviewing) {
+        androidx.compose.animation.AnimatedContent(reviewing, Modifier.fillMaxSize(), label = "market review",
+            transitionSpec = {
+                androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(marketStill)).togetherWith(androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(marketStill)))
+            }) { reviewShown ->
+        if (reviewShown) {
             val queue = MarketQueueHolder.queue
             // Taking the last change out closes Review: there is nothing left to confirm.
             LaunchedEffect(queue.isEmpty()) { if (queue.isEmpty()) reviewing = false }
@@ -1044,6 +1050,7 @@ internal fun MarketScreen(
                     )
                 }
             }
+        }
         }
         val console = MarketWork.console
         if (MarketWork.consoleShown && console != null) {

@@ -377,6 +377,22 @@ internal object FolioMotion {
     /** Reduce Motion's stand-in for anything that would slide or grow in: a fade where it lands, this long. */
     const val FADE_MS = 150
 
+    /** The shared fade: in 180 ms, out 120 ms. The outgoing side is shorter so two fades crossing never leave both half shown for long. */
+    const val FADE_IN_MS = 180
+    const val FADE_OUT_MS = 120
+
+    /**
+     * A fade's length with Animation Speed applied the way [MotionSpeed.spring] does, except that it only ever gets longer: Snappy keeps
+     * the standard length rather than shortening a fade (WCAG 2.3.1), and Relaxed stretches it.
+     */
+    fun fadeMs(ms: Int, speed: MotionSpeed = MotionSpeed.current): Int = (ms / minOf(speed.factor, 1f)).toInt()
+
+    /** One fade of [ms] (the shared in length by default) that snaps under Reduce Motion. Every plain fade in Folio goes through here. */
+    fun fade(reduce: Boolean, ms: Int = FADE_IN_MS, speed: MotionSpeed = MotionSpeed.current): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+        if (reduce) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(fadeMs(ms, speed))
+    fun fadeInSpec(reduce: Boolean) = fade(reduce, FADE_IN_MS)
+    fun fadeOutSpec(reduce: Boolean) = fade(reduce, FADE_OUT_MS)
+
     // Advanced island › Animation speed (docs/mockups/lab/island-adjust.html, 2d). Multipliers on the island's own springs and
     // fades, on top of Settings › Gestures › Animation Speed. Reduce Motion still wins; nothing loops at any step.
     /** Slower: the island's morph and fades take about two thirds longer. */

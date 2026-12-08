@@ -1479,8 +1479,8 @@ fun LauncherScreen(
                     val reduceStripMotion = LocalReduceMotion.current
                     androidx.compose.animation.AnimatedContent(stripOnDiscover, label = "discover strip",
                         transitionSpec = {
-                            (if (reduceStripMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
-                                (if (reduceStripMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))) using
+                            androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(reduceStripMotion)) togetherWith
+                                androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(reduceStripMotion)) using
                                 androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() }
                         }, contentAlignment = Alignment.Center) { stripMode ->
                     if (stripMode != DiscoverStrip.NORMAL) Box(Modifier.height(normalStripHeight).widthIn(min = FolioTouch.MIN.dp), contentAlignment = Alignment.Center) {
@@ -1524,8 +1524,8 @@ fun LauncherScreen(
                                         }
                                     }
                                 }.description(R.string.page_scrubber),
-                                transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) togetherWith
-                                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) },
+                                transitionSpec = { androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(reduceStripMotion)) togetherWith
+                                    androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(reduceStripMotion)) },
                                 contentAlignment = Alignment.Center) { view ->
                                 if (view == StripView.PILL) HomeSearchPill { if (!state.googleSearch || !onGoogleSearch(null)) launcherActivity.openSpotlight() }
                                 // Nothing at rest, but the strip keeps its height and width so Home never shifts and dragging

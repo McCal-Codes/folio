@@ -848,7 +848,7 @@ private fun ButtonBar(s: EverywhereOverlay.ButtonBarSettings, onAction: (Int) ->
     }
     // Full-screen apps are handled by the service, which takes the whole window away.
     val alpha by androidx.compose.animation.core.animateFloatAsState(
-        if (faded) .35f else 1f, androidx.compose.animation.core.tween(350), label = "button bar")
+        if (faded) .35f else 1f, FolioMotion.fade(LocalReduceMotion.current, 350), label = "button bar")
     val ink = if (s.light) FolioColors.SecondaryBackground else androidx.compose.ui.graphics.Color.White
     val actions = listOf(
         Triple(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS, stringResource(R.string.action_a11y_recents), Icons.Rounded.Menu),
