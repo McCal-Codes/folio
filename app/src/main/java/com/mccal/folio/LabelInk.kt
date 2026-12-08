@@ -1,6 +1,9 @@
 package com.mccal.folio
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect as AndroidRect
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -11,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -121,25 +125,41 @@ internal fun labelBoxes(columns: Int, rows: Int, cellX: (Int, Int) -> Float, row
     } }
 }
 
+/** How long an uncached grid waits before its stats are worked out, so the work does not land mid fold or page transition. */
+internal const val LABEL_REGION_SETTLE_MS = 400L
+private const val LABEL_SAMPLE_W = 144
+private const val LABEL_SAMPLE_H = 256
+
+/** One small bitmap and pixel array that every sample reuses; calls are serialized. */
+private object LabelSampleBuffer {
+    private val bitmap: Bitmap by lazy { Bitmap.createBitmap(LABEL_SAMPLE_W, LABEL_SAMPLE_H, Bitmap.Config.ARGB_8888) }
+    private val pixels = IntArray(LABEL_SAMPLE_W * LABEL_SAMPLE_H)
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /** The [crop] of [source] scaled into the small bitmap, as pixels. The array is only valid inside [read]. */
+    @Synchronized fun <T> use(source: Bitmap, crop: CropRect, read: (IntArray) -> T): T {
+        bitmap.eraseColor(0)
+        Canvas(bitmap).drawBitmap(source, AndroidRect(crop.left, crop.top, crop.left + crop.width, crop.top + crop.height),
+            AndroidRect(0, 0, LABEL_SAMPLE_W, LABEL_SAMPLE_H), paint)
+        bitmap.getPixels(pixels, 0, LABEL_SAMPLE_W, 0, 0, LABEL_SAMPLE_W, LABEL_SAMPLE_H)
+        return read(pixels)
+    }
+}
+
 /**
  * Stats for the picture behind each of [boxes] (fractions of the window), from one small copy of [bitmap]. Home draws the picture
  * center-cropped to the window ([windowAspect], width over height), so the same crop is taken first. Off the main thread only.
  */
 internal fun labelRegionStats(bitmap: Bitmap, boxes: List<Rect>, windowAspect: Float): List<RegionStats> {
-    val cw = 144; val ch = 256
+    val cw = LABEL_SAMPLE_W; val ch = LABEL_SAMPLE_H
     val crop = centerCropRect(bitmap.width, bitmap.height, windowAspect)
-    val visible = if (crop.width == bitmap.width && crop.height == bitmap.height) bitmap
-        else Bitmap.createBitmap(bitmap, crop.left, crop.top, crop.width, crop.height)
-    val small = Bitmap.createScaledBitmap(visible, cw, ch, true)
-    val pixels = IntArray(cw * ch)
-    small.getPixels(pixels, 0, cw, 0, 0, cw, ch)
-    if (small !== visible) small.recycle()
-    if (visible !== bitmap) visible.recycle()
-    return boxes.map { box ->
+    // The crop is drawn straight into one small reused bitmap: no full-size crop copy and no second scaled copy, so a fold or
+    // unfold (a new grid) does not allocate a large block while the fold animation runs.
+    return LabelSampleBuffer.use(bitmap, crop) { pixels -> boxes.map { box ->
         val x0 = (box.left * cw).toInt().coerceIn(0, cw - 1); val x1 = (box.right * cw).toInt().coerceIn(x0 + 1, cw)
         val y0 = (box.top * ch).toInt().coerceIn(0, ch - 1); val y1 = (box.bottom * ch).toInt().coerceIn(y0 + 1, ch)
         pixelRegionStats(pixels, cw, x0, y0, x1, y1)
-    }
+    } }
 }
 
 /** Whether a page is being swiped right now: a label never changes ink during a swipe. */
@@ -162,6 +182,8 @@ internal fun rememberLabelRegions(boxes: List<Rect>, windowAspect: Float, enable
     val regions by produceState<List<RegionStats>?>(null, key) {
         if (key == null) { value = null; return@produceState }
         LabelRegionCache.get(key)?.let { value = it; return@produceState }
+        // Not cached: let a fold or page transition settle first. Labels keep Home's ink while the value is null.
+        delay(LABEL_REGION_SETTLE_MS)
         value = withContext(Dispatchers.Default) {
             val photo = loadLauncherBackground(context)?.takeUnless { it.isRecycled } ?: return@withContext null
             runCatching { labelRegionStats(photo, boxes, windowAspect) }.getOrNull()?.also { LabelRegionCache.put(key, it) }
