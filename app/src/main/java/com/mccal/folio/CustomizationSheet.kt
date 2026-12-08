@@ -412,7 +412,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         }, modifier = Modifier.testTag("background-change-system"))
                         // Only Android's wallpaper drifts now, and the system moves it, so the switch lives with the
                         // wallpaper it moves. Folio's own picture has no spare width to slide (see DuneWallpaper).
-                        if (state.systemWallpaper) SettingsSwitch(stringResource(R.string.wallpaper_moves_with_pages), state.wallpaperMotion, model::setWallpaperMotion, "wallpaper-motion-switch")
+                        SettingsReveal(state.systemWallpaper) { SettingsSwitch(stringResource(R.string.wallpaper_moves_with_pages), state.wallpaperMotion, model::setWallpaperMotion, "wallpaper-motion-switch") }
                         CardNote(if (state.systemWallpaper) stringResource(R.string.uses_the_same_wallpaper_as_your_phone_s)
                             else stringResource(R.string.wallpaper_group_note))
                     }
@@ -445,14 +445,14 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         // wallpaper that white text still has to read over.
                         SettingsSwitch(stringResource(R.string.darken_behind_text), state.homeScrim, model::setHomeScrim, "home-scrim-switch")
                         // Only where it matters: Folio's own pictures are already read, Android's wallpaper needs this.
-                        if (state.systemWallpaper) SmartClockInkRow()
+                        SettingsReveal(state.systemWallpaper) { SmartClockInkRow() }
                         CardNote(stringResource(R.string.labels_status_page_dots_and_widget_text))
                     }
                     GlassCardSettings(state, model)
                     SettingsCard(stringResource(R.string.screen_corners)) {
                         SettingsSwitch(stringResource(R.string.rounded_corners), state.roundedCorners, model::setRoundedCorners, "rounded-corners-switch")
-                        if (state.roundedCorners) CustomizationSlider(stringResource(R.string.size), stringResource(R.string.dp_value, state.cornerRadius.toInt()), state.cornerRadius, 16f..72f,
-                            onChange = model::setCornerRadius)
+                        SettingsReveal(state.roundedCorners) { CustomizationSlider(stringResource(R.string.size), stringResource(R.string.dp_value, state.cornerRadius.toInt()), state.cornerRadius, 16f..72f,
+                            onChange = model::setCornerRadius) }
                         CardNote(stringResource(R.string.draws_iphone_style_rounded_corners_over))
                     }
                 }
@@ -475,6 +475,10 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         CardNote(stringResource(R.string.pull_down_from_the_top_left_for_notifica))
                         CardNote(stringResource(R.string.touch_and_hold_note))
                     }
+                    if (page == CustomizationPage.GESTURES) SettingsCard(stringResource(R.string.haptics_by_area)) {
+                        HapticSurfaceRows(state, model)
+                        CardNote(stringResource(R.string.haptics_by_area_note))
+                    }
                     // One page for the panels: the on/off switch and, when on, their options.
                     if (page == CustomizationPage.NOTIFICATIONS) {
                     // The deeper Control Center settings, in short cards, for supporters and Folio Dev first (FeatureGate.CC_SETTINGS_V2).
@@ -485,32 +489,28 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         CustomizationSlider(stringResource(R.string.background_blur), "${(state.panelBlur * 100).toInt()}%", state.panelBlur, 0f..1f) { model.setPanelBlur(it) }
                         SettingsSwitch(stringResource(R.string.shade_over_apps), state.shadeOverApps, model::setShadeOverApps, "shade-over-apps-switch")
                         CardNote(stringResource(R.string.shade_over_apps_note))
-                        if (state.shadeOverApps) {
-                            SettingsSwitch(stringResource(R.string.shade_pull), state.shadePull, model::setShadePull, "shade-pull-switch")
-                            CardNote(stringResource(R.string.shade_pull_note))
-                            if (state.shadePull) {
-                                SettingsSwitch(stringResource(R.string.pull_tab), state.shadePullTab, model::setShadePullTab, "pull-tab-switch")
-                                CardNote(stringResource(R.string.pull_tab_note))
+                            SettingsReveal(state.shadeOverApps) { SettingsSwitch(stringResource(R.string.shade_pull), state.shadePull, model::setShadePull, "shade-pull-switch") }
+                            SettingsReveal(state.shadeOverApps, note = true) { CardNote(stringResource(R.string.shade_pull_note)) }
+                                SettingsReveal((state.shadeOverApps) && (state.shadePull)) { SettingsSwitch(stringResource(R.string.pull_tab), state.shadePullTab, model::setShadePullTab, "pull-tab-switch") }
+                                SettingsReveal((state.shadeOverApps) && (state.shadePull), note = true) { CardNote(stringResource(R.string.pull_tab_note)) }
                                 val pullChoices = listOf(PullTarget.BOTH to stringResource(R.string.pull_target_both),
                                     PullTarget.FOLIO_NOTIFICATIONS to stringResource(R.string.pull_target_notifications),
                                     PullTarget.FOLIO_CONTROL_CENTER to stringResource(R.string.pull_target_control_center))
-                                IosMenuRow(stringResource(R.string.pull_target_title), pullChoices, state.pullTarget, model::setPullTarget, tag = "pull-target")
-                                CardNote(stringResource(R.string.pull_target_note))
-                            }
-                        }
+                                SettingsReveal((state.shadeOverApps) && (state.shadePull)) { IosMenuRow(stringResource(R.string.pull_target_title), pullChoices, state.pullTarget, model::setPullTarget, tag = "pull-target") }
+                                SettingsReveal((state.shadeOverApps) && (state.shadePull), note = true) { CardNote(stringResource(R.string.pull_target_note)) }
                         SettingsSwitch(stringResource(R.string.big_clock_in_notification_center), state.notificationClock, model::setNotificationClock, "notification-clock-switch")
                         SettingsSwitch(stringResource(R.string.stack_notifications_by_app), state.groupNotifications, model::setGroupNotifications, "notification-group-switch")
                         IosMenuRow(stringResource(R.string.nc_layout_title), NcLayout.entries.map { it to stringResource(it.label) }, state.ncLayout, model::setNcLayout, tag = "nc-layout")
                         CardNote(stringResource(R.string.nc_layout_note))
                         SettingsSwitch(stringResource(R.string.notification_sections), state.notificationSections, model::setNotificationSections, "notification-sections-switch")
-                        if (state.notificationSections) CardNote(stringResource(R.string.notification_sections_note))
+                        SettingsReveal(state.notificationSections, note = true) { CardNote(stringResource(R.string.notification_sections_note)) }
                         if (!ccV2) {
                         IosMenuRow(stringResource(R.string.control_center_size), PanelSize.entries.map { it to stringResource(it.label) }, state.ccSize, model::setCcSize, tag = "cc-size")
                         CcSizeNote()
                         IosMenuRow(stringResource(R.string.control_center_look), CcLook.entries.map { it to stringResource(it.label) }, state.ccLook, model::setCcLook, tag = "cc-look")
                         CardNote(stringResource(R.string.cc_look_note))
                         // Side by side puts Control Center on the right itself, and a card sits under its own corner, so only Full screen can centre it.
-                        if (state.ncLayout == NcLayout.FULL_SCREEN) CcSideChoice(state, model)
+                        SettingsReveal(state.ncLayout == NcLayout.FULL_SCREEN) { CcSideChoice(state, model) }
                         CardNote(stringResource(R.string.tip_tap_at_the_top_of_control_center_to))
                         CardNote(stringResource(R.string.to_restyle_samsungs_own_pull_down_colors))
                         }
@@ -523,7 +523,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             WebSearchTarget.enterEngines.map { it.name to when (it) { WebSearchTarget.GOOGLE -> stringResource(R.string.google_no_ai); WebSearchTarget.DUCKDUCKGO -> stringResource(R.string.duckduckgo); else -> it.label } } +
                                 (CUSTOM_SEARCH to stringResource(R.string.custom_search_engine)),
                             state.searchEngine, model::setSearchEngine, tag = "search-engine")
-                        if (state.searchEngine == CUSTOM_SEARCH) CustomSearchField(state.searchCustomUrl, model::setSearchCustomUrl)
+                        SettingsReveal(state.searchEngine == CUSTOM_SEARCH) { CustomSearchField(state.searchCustomUrl, model::setSearchCustomUrl) }
                         SpotlightSection.entries.forEach { section ->
                             SettingsSwitch(stringResource(section.title), section.name !in state.spotlightHidden,
                                 { model.setSpotlightSection(section.name, it) }, "spotlight-${section.name.lowercase()}")
@@ -575,17 +575,15 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             LaunchedEffect(Unit) { DiscoverAvailability.refresh(probeContext) }
                             if (discoverRefused) CardNote(stringResource(R.string.discover_refused_note), modifier = Modifier.testTag("discover-refused-note"))
                         }
-                        if (state.leftPage == "TODAY") {
-                            IosMenuRow(stringResource(R.string.when_unfolded), listOf("PAGE" to stringResource(R.string.swipe_to_it), "BESIDE" to stringResource(R.string.beside_home), "OFF" to stringResource(R.string.none)),
-                                state.todayUnfolded, model::setTodayUnfolded, tag = "today-unfolded")
-                            CardNote(when (state.todayUnfolded) {
+                            SettingsReveal(state.leftPage == "TODAY") { IosMenuRow(stringResource(R.string.when_unfolded), listOf("PAGE" to stringResource(R.string.swipe_to_it), "BESIDE" to stringResource(R.string.beside_home), "OFF" to stringResource(R.string.none)),
+                                state.todayUnfolded, model::setTodayUnfolded, tag = "today-unfolded") }
+                            SettingsReveal(state.leftPage == "TODAY", note = true) { CardNote(when (state.todayUnfolded) {
                                 "BESIDE" -> stringResource(R.string.like_ipad_today_view_stays_on_the_left_o)
                                 "OFF" -> stringResource(R.string.no_today_view_while_unfolded_it_s_still)
                                 else -> stringResource(R.string.swipe_right_from_your_first_home_page_to)
-                            })
-                            SettingsSwitch(stringResource(R.string.suggestions), state.todaySuggestions, model::setTodaySuggestions, "today-suggestions-switch")
-                            CardNote(stringResource(R.string.today_suggestions_note))
-                        }
+                            }) }
+                            SettingsReveal(state.leftPage == "TODAY") { SettingsSwitch(stringResource(R.string.suggestions), state.todaySuggestions, model::setTodaySuggestions, "today-suggestions-switch") }
+                            SettingsReveal(state.leftPage == "TODAY", note = true) { CardNote(stringResource(R.string.today_suggestions_note)) }
                     }
                     if (page == CustomizationPage.SEARCH) SettingsCard(stringResource(R.string.app_library)) {
                         SettingsSwitch(stringResource(R.string.group_apps_into_categories), state.libraryCategories, model::setLibraryCategories, "library-categories-switch")
@@ -622,9 +620,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         // iOS Home Screen customization: Default, Dark and Tinted side by side.
                         Text(stringResource(R.string.style), color = androidx.compose.ui.graphics.Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.padding(top = FolioSpace.SMALL.dp))
                         IosSegmented(IconStyle.entries.map { it to stringResource(it.label) }, state.iconStyle, { model.setIconStyle(it, state.iconTint) }, Modifier.padding(vertical = FolioSpace.TINY.dp), tag = "icon-style")
-                        if (state.iconStyle == IconStyle.TINTED) IconTintSwatches(state.iconTintFromWallpaper, state.iconTint,
+                        SettingsReveal(state.iconStyle == IconStyle.TINTED) { IconTintSwatches(state.iconTintFromWallpaper, state.iconTint,
                             onWallpaper = { model.setIconTintFromWallpaper(true) },
-                            onColor = { model.setIconTintFromWallpaper(false); model.setIconStyle(IconStyle.TINTED, it) })
+                            onColor = { model.setIconTintFromWallpaper(false); model.setIconStyle(IconStyle.TINTED, it) }) }
                         IosMenuRow(stringResource(R.string.icon_pack), listOf<Pair<String?, String>>(null to stringResource(R.string.app_icons)) + packs.map { it.packageName to it.label },
                             state.iconPack, { IconPacks.clear(); model.setIconPack(it) }, tag = "icon-pack")
                         CardNote(stringResource(R.string.icon_packs_and_themes_are_made_by_indepe))
@@ -635,52 +633,44 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             if (state.liveIcons) state.liveIconLook else "OFF",
                             { if (it == "OFF") model.setLiveIcons(false) else model.setLiveIconLook(it) }, tag = "live-icons-menu")
                         IosMenuRow(stringResource(R.string.notification_badges), BadgeStyle.entries.map { it to stringResource(it.label) }, state.badgeStyle, model::setBadgeStyle, tag = "badge-style")
-                        if (state.badgeStyle != BadgeStyle.OFF) {
-                            IosMenuRow(stringResource(R.string.badge_color), BadgeColor.entries.map { it to stringResource(it.label) }, state.badgeColor, model::setBadgeColor, tag = "badge-color")
-                            IosMenuRow(stringResource(R.string.badge_look), BadgeLook.entries.map { it to stringResource(it.label) }, state.badgeLook, model::setBadgeLook, tag = "badge-look")
-                            IosMenuRow(stringResource(R.string.badge_size), BadgeSize.entries.map { it to stringResource(it.label) }, state.badgeSize, model::setBadgeSize, tag = "badge-size")
-                            BadgePreviewRow(state)
+                            SettingsReveal(state.badgeStyle != BadgeStyle.OFF) { IosMenuRow(stringResource(R.string.badge_color), BadgeColor.entries.map { it to stringResource(it.label) }, state.badgeColor, model::setBadgeColor, tag = "badge-color") }
+                            SettingsReveal(state.badgeStyle != BadgeStyle.OFF) { IosMenuRow(stringResource(R.string.badge_look), BadgeLook.entries.map { it to stringResource(it.label) }, state.badgeLook, model::setBadgeLook, tag = "badge-look") }
+                            SettingsReveal(state.badgeStyle != BadgeStyle.OFF) { IosMenuRow(stringResource(R.string.badge_size), BadgeSize.entries.map { it to stringResource(it.label) }, state.badgeSize, model::setBadgeSize, tag = "badge-size") }
+                            SettingsReveal(state.badgeStyle != BadgeStyle.OFF) { BadgePreviewRow(state) }
                             // Clear Badges When Opened, for supporters until 0.6.8 (FeatureGate.BADGES_WHEN_OPENED).
                             val badgesWhenOpenedOpen = rememberGateOpen(FeatureGate.BADGES_WHEN_OPENED)
-                            if (badgesWhenOpenedOpen) {
-                                SettingsSwitch(stringResource(R.string.clear_badges_when_opened), state.badgesWhenOpened,
-                                    model::setBadgesWhenOpened, "badges-when-opened-switch")
-                                CardNote(stringResource(R.string.a_badge_goes_away_when_you_open_the_app))
-                            }
-                        }
+                                SettingsReveal((state.badgeStyle != BadgeStyle.OFF) && (badgesWhenOpenedOpen)) { SettingsSwitch(stringResource(R.string.clear_badges_when_opened), state.badgesWhenOpened,
+                                    model::setBadgesWhenOpened, "badges-when-opened-switch") }
+                                SettingsReveal((state.badgeStyle != BadgeStyle.OFF) && (badgesWhenOpenedOpen), note = true) { CardNote(stringResource(R.string.a_badge_goes_away_when_you_open_the_app)) }
                         CardAction(stringResource(R.string.refresh_icons), onClick = model::reloadIcons)
                         CardNote(stringResource(R.string.refresh_icons_note))
                     }
                     if (page == CustomizationPage.STATUS) SettingsCard(stringResource(R.string.side_rail)) {
                         SettingsSwitch(stringResource(R.string.left_handed_layout_rail_on_the_left), state.leftHanded, model::setLeftHanded, "left-handed-switch")
                         SettingsSwitch(stringResource(R.string.show_app_names), state.labels, model::setLabels, "label-switch")
-                        if (state.labels) IosMenuRow(stringResource(R.string.name_size), LabelSize.entries.map { it to stringResource(it.label) }, state.labelSize, model::setLabelSize, tag = "label-size")
+                        SettingsReveal(state.labels) { IosMenuRow(stringResource(R.string.name_size), LabelSize.entries.map { it to stringResource(it.label) }, state.labelSize, model::setLabelSize, tag = "label-size") }
                         CardNote(stringResource(R.string.frost_and_outline_are_in_wallpaper_appea))
                     }
                     if (page == CustomizationPage.STATUS) SettingsCard(stringResource(R.string.status)) {
                         SettingsSwitch(stringResource(R.string.show_status_in_the_rail), state.verticalStatus, model::setVerticalStatus, "status-switch")
-                        if (state.verticalStatus) {
-                            IosMenuRow(stringResource(R.string.icon_style), StatusGlyph.entries.map { it to stringResource(it.label) }, st.glyph, { model.setStatusStyle(st.copy(glyph = it)) }, tag = "status-glyph")
-                        if (st.glyph != StatusGlyph.ICONS && st.glyph != StatusGlyph.NONE) {
-                            SettingsSwitch(stringResource(R.string.stronger_rings), st.strongRings, { model.setStatusStyle(st.copy(strongRings = it)) }, "stronger-rings-switch")
-                            CardNote(stringResource(R.string.stronger_rings_note))
-                        }
-                            SettingsSwitch(stringResource(R.string.time), st.showTime, { model.setStatusStyle(st.copy(showTime = it)) }, "status-time")
-                            SettingsSwitch(stringResource(R.string.date), st.showDate, { model.setStatusStyle(st.copy(showDate = it)) }, "status-date")
-                            SettingsSwitch(stringResource(R.string.battery_percentage), st.showBatteryPercent, { model.setStatusStyle(st.copy(showBatteryPercent = it)) }, "status-percent")
-                            CustomizationSlider(stringResource(R.string.status_spacing), when (st.spacing.roundToInt()) {
+                            SettingsReveal(state.verticalStatus) { IosMenuRow(stringResource(R.string.icon_style), StatusGlyph.entries.map { it to stringResource(it.label) }, st.glyph, { model.setStatusStyle(st.copy(glyph = it)) }, tag = "status-glyph") }
+                            SettingsReveal((state.verticalStatus) && (st.glyph != StatusGlyph.ICONS && st.glyph != StatusGlyph.NONE)) { SettingsSwitch(stringResource(R.string.stronger_rings), st.strongRings, { model.setStatusStyle(st.copy(strongRings = it)) }, "stronger-rings-switch") }
+                            SettingsReveal((state.verticalStatus) && (st.glyph != StatusGlyph.ICONS && st.glyph != StatusGlyph.NONE), note = true) { CardNote(stringResource(R.string.stronger_rings_note)) }
+                            SettingsReveal(state.verticalStatus) { SettingsSwitch(stringResource(R.string.time), st.showTime, { model.setStatusStyle(st.copy(showTime = it)) }, "status-time") }
+                            SettingsReveal(state.verticalStatus) { SettingsSwitch(stringResource(R.string.date), st.showDate, { model.setStatusStyle(st.copy(showDate = it)) }, "status-date") }
+                            SettingsReveal(state.verticalStatus) { SettingsSwitch(stringResource(R.string.battery_percentage), st.showBatteryPercent, { model.setStatusStyle(st.copy(showBatteryPercent = it)) }, "status-percent") }
+                            SettingsReveal(state.verticalStatus) { CustomizationSlider(stringResource(R.string.status_spacing), when (st.spacing.roundToInt()) {
                                 StatusStyle.COMPACT_SPACING.roundToInt() -> stringResource(R.string.compact); StatusStyle.STANDARD_SPACING.roundToInt() -> stringResource(R.string.standard)
-                                else -> stringResource(R.string.dp_value, st.spacing.roundToInt()) }, st.spacing, 0f..16f, StatusStyle.STANDARD_SPACING, peek = true) { model.setStatusStyle(st.copy(spacing = it)) }
-                            CustomizationSlider(stringResource(R.string.status_circle_size), "${(st.glyphScale * 100).roundToInt()}%", st.glyphScale,
-                                STATUS_GLYPH_SCALE_MIN..STATUS_GLYPH_SCALE_MAX, 1f, peek = true) { model.setStatusStyle(st.copy(glyphScale = it)) }
-                            SettingsSwitch(stringResource(R.string.show_network_type), st.showNetworkType, { model.setStatusStyle(st.copy(showNetworkType = it)) }, "status-network-switch")
-                            CardNote(stringResource(R.string.show_network_type_note))
-                            SettingsSwitch(stringResource(R.string.status_bar_background), st.background, { model.setStatusStyle(st.copy(background = it)) }, "status-background")
-                            SettingsSwitch(stringResource(R.string.silent_mode_icon), st.showSilent, { model.setStatusStyle(st.copy(showSilent = it)) }, "status-silent")
-                            SettingsSwitch(stringResource(R.string.color_battery_when_charging_or_low), st.colorfulBattery, { model.setStatusStyle(st.copy(colorfulBattery = it)) }, "status-color")
-                            SettingsSwitch(stringResource(R.string.charging_bolt), st.chargingBolt, { model.setStatusStyle(st.copy(chargingBolt = it)) }, "status-bolt")
-                            CardNote(stringResource(R.string.status_colors_green_while_charging_orang))
-                        }
+                                else -> stringResource(R.string.dp_value, st.spacing.roundToInt()) }, st.spacing, 0f..16f, StatusStyle.STANDARD_SPACING, peek = true) { model.setStatusStyle(st.copy(spacing = it)) } }
+                            SettingsReveal(state.verticalStatus) { CustomizationSlider(stringResource(R.string.status_circle_size), "${(st.glyphScale * 100).roundToInt()}%", st.glyphScale,
+                                STATUS_GLYPH_SCALE_MIN..STATUS_GLYPH_SCALE_MAX, 1f, peek = true) { model.setStatusStyle(st.copy(glyphScale = it)) } }
+                            SettingsReveal(state.verticalStatus) { SettingsSwitch(stringResource(R.string.show_network_type), st.showNetworkType, { model.setStatusStyle(st.copy(showNetworkType = it)) }, "status-network-switch") }
+                            SettingsReveal(state.verticalStatus, note = true) { CardNote(stringResource(R.string.show_network_type_note)) }
+                            SettingsReveal(state.verticalStatus) { SettingsSwitch(stringResource(R.string.status_bar_background), st.background, { model.setStatusStyle(st.copy(background = it)) }, "status-background") }
+                            SettingsReveal(state.verticalStatus) { SettingsSwitch(stringResource(R.string.silent_mode_icon), st.showSilent, { model.setStatusStyle(st.copy(showSilent = it)) }, "status-silent") }
+                            SettingsReveal(state.verticalStatus) { SettingsSwitch(stringResource(R.string.color_battery_when_charging_or_low), st.colorfulBattery, { model.setStatusStyle(st.copy(colorfulBattery = it)) }, "status-color") }
+                            SettingsReveal(state.verticalStatus) { SettingsSwitch(stringResource(R.string.charging_bolt), st.chargingBolt, { model.setStatusStyle(st.copy(chargingBolt = it)) }, "status-bolt") }
+                            SettingsReveal(state.verticalStatus, note = true) { CardNote(stringResource(R.string.status_colors_green_while_charging_orang)) }
                     }
                     if (page == CustomizationPage.ISLAND) {
                         // Why the island is or is not showing over other apps, with the fix when there is one.
@@ -703,7 +693,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             if (on && !IslandListenerService.hasAccess(islandContext))
                                 runCatching { islandContext.startActivity(IslandListenerService.accessSettingsIntent(islandContext)) }
                         }, "island-switch")
-                        if (state.island && state.verticalStatus) SettingsSwitch(stringResource(R.string.live_activities_under_the_status_bar), state.railActivities, model::setRailActivities, "rail-activities-switch")
+                        SettingsReveal(state.island && state.verticalStatus) { SettingsSwitch(stringResource(R.string.live_activities_under_the_status_bar), state.railActivities, model::setRailActivities, "rail-activities-switch") }
                         if (state.island && !IslandListenerService.hasAccess(islandContext)) CardAction(stringResource(R.string.allow_notification_access), onClick = {
                             runCatching { islandContext.startActivity(IslandListenerService.accessSettingsIntent(islandContext)) }
                         })
@@ -742,11 +732,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             CardNote(stringResource(R.string.island_notif_rolling_detail))
                         } else {
                             SettingsSwitch(stringResource(R.string.headphones_speakers), "BLUETOOTH" !in state.islandEventsOff, { model.setIslandEvent("BLUETOOTH", it) }, "island-event-bluetooth")
-                            if (state.messagesAvoidDouble) {
                                 // Apps that were switched to the island show no pop-up at all while the island is off.
-                                CardNote(stringResource(R.string.message_pop_ups_come_from_the_island_whi))
-                                MessageChannelList()
-                            }
+                                SettingsReveal(state.messagesAvoidDouble, note = true) { CardNote(stringResource(R.string.message_pop_ups_come_from_the_island_whi)) }
+                                SettingsReveal(state.messagesAvoidDouble) { MessageChannelList() }
                         }
                         CardNote(stringResource(R.string.reads_only_music_calls_timers_navigation))
                     }
@@ -756,16 +744,12 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         SettingsSwitch(stringResource(R.string.dynamic_island), state.islandEverywhere, { on ->
                             model.setIslandEverywhere(on); if (on && !SystemShadeAccessibilityService.isConnected()) onShadeSetup()
                         }, "island-everywhere-switch")
-                        if (state.islandEverywhere) {
                             // A pill over a full-screen film or game is in the way, so it steps aside by default.
-                            SettingsSwitch(stringResource(R.string.hide_in_full_screen), state.islandHideFullScreen, model::setIslandHideFullScreen, "island-hide-full-screen-switch")
-                            SettingsSwitch(stringResource(R.string.hide_in_landscape), state.islandHideLandscape, model::setIslandHideLandscape, "island-hide-landscape-switch")
-                            if (state.islandHideLandscape) {
-                                SettingsSwitch(stringResource(R.string.also_on_the_unfolded_screen), state.islandHideLandscapeInner, model::setIslandHideLandscapeInner, "island-hide-landscape-inner-switch")
-                                CardNote(stringResource(R.string.the_unfolded_screen_is_always_wider_than_tall))
-                            }
-                            CardNote(stringResource(R.string.the_island_comes_back_as_soon_as_the_app))
-                        }
+                            SettingsReveal(state.islandEverywhere) { SettingsSwitch(stringResource(R.string.hide_in_full_screen), state.islandHideFullScreen, model::setIslandHideFullScreen, "island-hide-full-screen-switch") }
+                            SettingsReveal(state.islandEverywhere) { SettingsSwitch(stringResource(R.string.hide_in_landscape), state.islandHideLandscape, model::setIslandHideLandscape, "island-hide-landscape-switch") }
+                                SettingsReveal((state.islandEverywhere) && (state.islandHideLandscape)) { SettingsSwitch(stringResource(R.string.also_on_the_unfolded_screen), state.islandHideLandscapeInner, model::setIslandHideLandscapeInner, "island-hide-landscape-inner-switch") }
+                                SettingsReveal((state.islandEverywhere) && (state.islandHideLandscape), note = true) { CardNote(stringResource(R.string.the_unfolded_screen_is_always_wider_than_tall)) }
+                            SettingsReveal(state.islandEverywhere, note = true) { CardNote(stringResource(R.string.the_island_comes_back_as_soon_as_the_app)) }
                         SettingsSwitch(stringResource(R.string.dock_handle_on_the_rail_edge), state.dockEverywhere, { on ->
                             model.setDockEverywhere(on); if (on && !SystemShadeAccessibilityService.isConnected()) onShadeSetup()
                         }, "dock-everywhere-switch")
@@ -898,22 +882,19 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         }, "button-bar-switch")
                         // The footer says what the switch does, so it shows while the switch is off too.
                         CardNote(stringResource(R.string.big_back_home_and_recents_buttons_float))
-                        if (state.buttonBar) {
-                            IosMenuRow(stringResource(R.string.size), listOf(44f to stringResource(R.string.standard), 52f to stringResource(R.string.large), 60f to stringResource(R.string.extra_large)), state.buttonBarHeight,
-                                model::setButtonBarHeight, tag = "button-bar-size")
-                            IosMenuRow(stringResource(R.string.width), listOf(.36f to stringResource(R.string.compact), .5f to stringResource(R.string.half_the_screen), .7f to stringResource(R.string.wide)), state.buttonBarWidth,
-                                model::setButtonBarWidth, tag = "button-bar-width")
-                            IosMenuRow(stringResource(R.string.order), listOf(false to stringResource(R.string.recents_home_back), true to stringResource(R.string.back_home_recents)), state.buttonBarAndroidOrder,
-                                model::setButtonBarAndroidOrder, tag = "button-bar-order")
-                            IosMenuRow(stringResource(R.string.look), listOf(false to stringResource(R.string.dark_glass), true to stringResource(R.string.light_glass)), state.buttonBarLight,
-                                model::setButtonBarLight, tag = "button-bar-look")
-                            SettingsSwitch(stringResource(R.string.fade_when_idle), state.buttonBarFade, model::setButtonBarFade, "button-bar-fade-switch")
+                            SettingsReveal(state.buttonBar) { IosMenuRow(stringResource(R.string.size), listOf(44f to stringResource(R.string.standard), 52f to stringResource(R.string.large), 60f to stringResource(R.string.extra_large)), state.buttonBarHeight,
+                                model::setButtonBarHeight, tag = "button-bar-size") }
+                            SettingsReveal(state.buttonBar) { IosMenuRow(stringResource(R.string.width), listOf(.36f to stringResource(R.string.compact), .5f to stringResource(R.string.half_the_screen), .7f to stringResource(R.string.wide)), state.buttonBarWidth,
+                                model::setButtonBarWidth, tag = "button-bar-width") }
+                            SettingsReveal(state.buttonBar) { IosMenuRow(stringResource(R.string.order), listOf(false to stringResource(R.string.recents_home_back), true to stringResource(R.string.back_home_recents)), state.buttonBarAndroidOrder,
+                                model::setButtonBarAndroidOrder, tag = "button-bar-order") }
+                            SettingsReveal(state.buttonBar) { IosMenuRow(stringResource(R.string.look), listOf(false to stringResource(R.string.dark_glass), true to stringResource(R.string.light_glass)), state.buttonBarLight,
+                                model::setButtonBarLight, tag = "button-bar-look") }
+                            SettingsReveal(state.buttonBar) { SettingsSwitch(stringResource(R.string.fade_when_idle), state.buttonBarFade, model::setButtonBarFade, "button-bar-fade-switch") }
                             val buttonContext = androidx.compose.ui.platform.LocalContext.current
-                            CardAction(stringResource(R.string.put_the_buttons_back_at_the_bottom), onClick = { ButtonBarPosition.reset(buttonContext) })
-                            CardNote(stringResource(R.string.long_press_and_drag_the_bar_to_move_it_u))
-                            if (!gestureNavigation(androidx.compose.ui.platform.LocalContext.current))
-                                CardNote(stringResource(R.string.android_s_three_buttons_are_on_so_you_ll))
-                        }
+                            SettingsReveal(state.buttonBar) { CardAction(stringResource(R.string.put_the_buttons_back_at_the_bottom), onClick = { ButtonBarPosition.reset(buttonContext) }) }
+                            SettingsReveal(state.buttonBar, note = true) { CardNote(stringResource(R.string.long_press_and_drag_the_bar_to_move_it_u)) }
+                            SettingsReveal((state.buttonBar) && (!gestureNavigation(androidx.compose.ui.platform.LocalContext.current)), note = true) { CardNote(stringResource(R.string.android_s_three_buttons_are_on_so_you_ll)) }
                     }
                 }
                 CustomizationPage.SIDE_KEY -> SideKeyPage()
@@ -1202,7 +1183,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
         SettingsNavBar(settingsBackLabel(page, columns = 1)?.let { stringResource(it) }, onBack, onClose)
         if (page != CustomizationPage.OVERVIEW) SettingsLargeTitle(title)
         Column(Modifier.weight(1f).edgeFade(bodyScroll).verticalScroll(bodyScroll).padding(bottom = FolioSpace.XL.dp),
-            verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) { pageContent(page) }
+            verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
+            SettingsPageTransition(page, slide = true, Modifier.fillMaxWidth()) { pageContent(it) }
+        }
     } else {
         // Half folded with the fold running down the screen, the divider goes on the fold, so no row sits on the
         // crease (iPhone Duo: controls move away from the fold). Flat, it's a share of the width.
@@ -1278,7 +1261,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             state.presetFor(if (upright && state.portrait != null) LayoutScreen.INNER_UPRIGHT else LayoutScreen.INNER))
                         else if (page == CustomizationPage.HOME || page == CustomizationPage.STATUS)
                             MiniHomePreview(backgrounds.previewBitmap, state, 240.dp)
-                        pageContent(page)
+                        SettingsPageTransition(page, slide = !threeColumns, Modifier.fillMaxWidth()) { pageContent(it) }
                     }
                 }
             }
@@ -1588,6 +1571,7 @@ internal val SettingsIndex: List<Triple<Int, Int, CustomizationPage>> = listOf(
     Triple(R.string.app_library, R.string.settings_keywords_app_library, CustomizationPage.SEARCH),
     Triple(R.string.settings_search_button_swipe_down, R.string.settings_keywords_search_button_swipe_down, CustomizationPage.SEARCH),
     Triple(R.string.settings_page_dots_haptics, R.string.settings_keywords_page_dots_haptics, CustomizationPage.GESTURES),
+    Triple(R.string.haptics_by_area, R.string.settings_keywords_haptics_by_area, CustomizationPage.GESTURES),
     Triple(R.string.settings_gestures_pull_downs, R.string.settings_keywords_gestures_pull_downs, CustomizationPage.GESTURES),
     Triple(R.string.settings_swipe_down_on_home, R.string.settings_keywords_swipe_down_on_home, CustomizationPage.GESTURES),
     Triple(R.string.actions, R.string.settings_keywords_actions, CustomizationPage.GESTURES),
@@ -4276,3 +4260,15 @@ private data class BridgeWayRow(val tier: PrivilegeTier?, @androidx.annotation.S
             color = if (tier == PrivilegeTier.STANDARD) FolioColors.Green else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** One switch for each area's haptics; they follow the Haptic feedback switch above, so they dim and stop answering while it is off. */
+@Composable
+private fun HapticSurfaceRows(state: LauncherState, model: LauncherModel) {
+    for (surface in HapticSurface.entries) {
+        Box(Modifier.alpha(if (state.haptics) 1f else .4f)) {
+            SettingsSwitch(stringResource(surface.label), surface !in state.hapticOff, { model.setHapticSurface(surface, it) },
+                "haptic-surface-${surface.name.lowercase().replace('_', '-')}", enabled = state.haptics)
+        }
+    }
+}
+

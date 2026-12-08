@@ -28,7 +28,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
-private const val NOTE = "settings-note"
+internal const val NOTE = "settings-note"
 
 /**
  * An explanation inside a settings group. Like a footer in iOS Settings (and PreferenceLoader tweak panes), a note

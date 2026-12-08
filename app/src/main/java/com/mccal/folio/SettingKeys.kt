@@ -25,6 +25,8 @@ internal object SettingKeys {
     const val ISLAND_ALERTS = "islandAlerts"
     /** Apps turned off in that list (package names). */
     const val ISLAND_ALERT_APPS_OFF = "islandAlertAppsOff"
+    /** Haptic areas switched off on their own (names of HapticSurface), under the master haptics switch. */
+    const val HAPTIC_OFF = "hapticOff"
     /** Buttons in Every App: a large Back / Home / Recents bar drawn over other apps. */
     const val BUTTON_BAR = "buttonBar"
     const val BUTTON_BAR_HEIGHT = "buttonBarHeight"

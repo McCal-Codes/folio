@@ -309,6 +309,8 @@ data class LauncherState(
     /** Activator-style trigger → action (names of [FolioTrigger] → [FolioAction]). */
     val triggerActions: Map<String, String> = emptyMap(),
     val haptics: Boolean = true,
+    /** Areas whose haptics are turned off on their own, under the master [haptics] switch. Empty: every area follows it. */
+    val hapticOff: Set<HapticSurface> = emptySet(),
     /** iPhone-style cover shown when unlocking straight to Home. */
     val lockCover: Boolean = true,
     /** Per-screen overrides for tweaks: feature id → screen → "ON"/"OFF" (absent = follow the main switch). */
@@ -1467,6 +1469,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     fun setDockMagnify(value: Boolean) = updateSettings(soon = false) { it.copy(dockMagnify = value) }
     fun setAppPanels(value: Boolean) = updateSettings(soon = false) { it.copy(appPanels = value) }
     fun setHaptics(value: Boolean) = updateSettings(soon = false) { it.copy(haptics = value) }
+    fun setHapticSurface(surface: HapticSurface, on: Boolean) = updateSettings(soon = false) {
+        it.copy(hapticOff = if (on) it.hapticOff - surface else it.hapticOff + surface) }
     fun setLockCover(value: Boolean) = updateSettings(soon = false) { it.copy(lockCover = value) }
     fun setTweakOptions(tweakId: String, values: Map<String, String>) =
         updateSettings(soon = false) { it.copy(tweakOptions = TweakOptions.replace(it.tweakOptions, tweakId, values)) }
@@ -2061,7 +2065,7 @@ internal fun encodeLauncherState(s: LauncherState): JSONObject {
         .put("activeFocus", s.activeFocus ?: "").put("leftPage", s.leftPage).put("todayUnfolded", s.todayUnfolded).put("unfoldedSeamlessGap", s.unfoldedSeamlessGap).put("todaySuggestions", s.todaySuggestions).put("systemWallpaper", s.systemWallpaper).put("homeInk", s.homeInk).put("tintedGlass", s.tintedGlass).put("glassTint", s.glassTint.toDouble()).put("reduceTransparency", s.reduceTransparency).put("strongerLabels", s.strongerLabels).put("followBatterySaver", s.followBatterySaver)
         .put("roundedCorners", s.roundedCorners).put("cornerRadius", s.cornerRadius.toDouble())
         .put("dimWallpaperDark", s.dimWallpaperDark).put("homeScrim", s.homeScrim).put("liquidGlass", s.liquidGlass.toJson()).put("iconTintFromWallpaper", s.iconTintFromWallpaper)
-        .put("tintNotifications", s.tintNotifications).put("tintMedia", s.tintMedia).put("dockMagnify", s.dockMagnify).put("appPanels", s.appPanels).put("haptics", s.haptics).put("lockCover", s.lockCover)
+        .put("tintNotifications", s.tintNotifications).put("tintMedia", s.tintMedia).put("dockMagnify", s.dockMagnify).put("appPanels", s.appPanels).put("haptics", s.haptics).put(SettingKeys.HAPTIC_OFF, if (s.hapticOff.isEmpty()) null else hapticOffToJson(s.hapticOff)).put("lockCover", s.lockCover)
         .put("featureScopes", JSONObject().apply { s.featureScopes.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } })
         .put("tweakOptions", JSONObject().apply { s.tweakOptions.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } }).put("notificationAppRow", s.notificationAppRow)
         .put("pageScrub", s.pageScrub).put("reduceMotion", s.reduceMotion).put("wallpaperMotion", s.wallpaperMotion).put("liveIcons", s.liveIcons).put("liveIconLook", s.liveIconLook)
@@ -2326,7 +2330,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         liquidGlass = LiquidGlass.fromJson(j.optJSONObject("liquidGlass")),
         iconTintFromWallpaper = j.optBoolean("iconTintFromWallpaper", false),
         tintNotifications = j.optBoolean("tintNotifications", true), tintMedia = j.optBoolean("tintMedia", true),
-        dockMagnify = j.optBoolean("dockMagnify", false), appPanels = j.optBoolean("appPanels", true), haptics = j.optBoolean("haptics", true), lockCover = j.optBoolean("lockCover", true),
+        dockMagnify = j.optBoolean("dockMagnify", false), appPanels = j.optBoolean("appPanels", true), haptics = j.optBoolean("haptics", true), hapticOff = hapticOffFromJson(j.optJSONArray(SettingKeys.HAPTIC_OFF)), lockCover = j.optBoolean("lockCover", true),
         featureScopes = j.optJSONObject("featureScopes")?.let { o -> o.keys().asSequence().associateWith { id ->
             o.optJSONObject(id)?.let { inner -> inner.keys().asSequence().associateWith { inner.getString(it) } }.orEmpty()
         } } ?: emptyMap(),
