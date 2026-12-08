@@ -66,7 +66,7 @@ internal val SETUP_STATE_KEYS = setOf(
     "folderColumns", "folderBackground", "folderColors", "folderSizes",
     "badgeStyle", "badgeColor", "badgeLook", "badgeSize", "badgesWhenOpened",
     // Look
-    "statusStyle", "panelBlur", "widgetGlass", "glassOutline", "tintedGlass", "glassTint", "reduceTransparency",
+    "statusStyle", "panelBlur", "widgetGlass", "glassOutline", "tintedGlass", "glassTint", "reduceTransparency", "followBatterySaver",
     "roundedCorners", "cornerRadius", "dimWallpaperDark", "homeScrim", "liquidGlass", "homeInk", "systemWallpaper", "wallpaperMotion",
     "motionSpeed", "reduceMotion", "haptics",
     // Dock, island and button bar
