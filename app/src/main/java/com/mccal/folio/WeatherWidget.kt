@@ -87,7 +87,7 @@ private fun dayName(date: String): String = runCatching { LocalDate.parse(date).
 internal fun WeatherWidgetCard(live: Boolean, onTap: () -> Unit) {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    remember { WeatherRepository.restore(context) }
+    WeatherRepository.restore(context) // Reads the saved answer once (guarded inside), before the first frame collects it.
     val cache by WeatherRepository.answer.collectAsStateWithLifecycle()
     val status by WeatherRepository.status.collectAsStateWithLifecycle()
     val taps by WeatherRepository.refreshTaps.collectAsStateWithLifecycle()
