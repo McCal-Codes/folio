@@ -14,6 +14,29 @@ packages/<name>/
   tweaks.json              for tweak packages: which built-in tweak to turn on
 ```
 
+## Where each package is written
+
+The eight tweaks are written in [McCal-Codes/folio-tweaks](https://github.com/McCal-Codes/folio-tweaks), Folio's
+first-party source: manifest, page, changelog, pictures and what each one switches on. What is here is a copy of them at
+the commit named in [`../tweaks.pin.json`](../tweaks.pin.json). **Don't edit those copies**: CI fails if they differ
+from the pin. The themes, the app listings and `revoked.json` are written here.
+
+To bring in a change, merge it in folio-tweaks first, then:
+
+```bash
+python3 tools/sync-bundled-tweaks.py update --commit <full folio-tweaks commit id>
+python3 tools/sync-bundled-tweaks.py check --upstream
+```
+
+`update` copies every package that `index.json` lists and folio-tweaks has a folder for, with the pictures it names,
+rewrites those entries in `index.json` and writes the pin. To bundle another one, add its entry to `index.json` first.
+The repository it reads is the pin's `repository`. `check` needs no network and runs with the other tool tests; CI also
+compares the pin with GitHub. While a folio-tweaks change is still being written, `update --from ../folio-tweaks` copies
+its working tree and leaves the commit empty, which CI refuses, so the Folio change can't merge first.
+
+Bundled copies update with a Folio release. A phone gets a newer version between releases from the folio-tweaks source
+itself, when it has that source.
+
 ## What's here
 
 | Package | Section | Configures |
@@ -40,5 +63,6 @@ Folio's built-in copy is used directly.
 
 ## Images
 
-`assets/home-clear.webp` is a real capture of the Clear theme. The other packages have no screenshots yet: their pages
-are text until there are real captures of each tweak, rather than a picture that doesn't show the feature.
+The tweaks' icons, page pictures and captures come from folio-tweaks with the packages; their drawings are there too.
+The themes' icons are drawn by `assets/icons/generate.py` here. `assets/home-clear.webp` is a real capture of the Clear
+theme.

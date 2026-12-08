@@ -78,6 +78,8 @@ class RepoClientTest {
         val json = JSONObject(realIndex)
         val packages = json.getJSONArray("packages")
         val cabinet = (0 until packages.length()).map { packages.getJSONObject(it) }.first { it.getString("id") == CABINET }
+        // The bundled package moves on with folio-tweaks; these tests start from 1.0.0 whatever it says.
+        cabinet.put("version", "1.0.0").getJSONObject("manifest").put("version", "1.0.0")
         cabinet.put("url", "packages/${CABINET}_1.0.0.foliopkg")
             .put("sha256", sha256Hex(File(root, "docs/sdk/source/packages/cabinet/manifest.json").readBytes()))
             .put("size", 24680)

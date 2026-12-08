@@ -128,6 +128,7 @@ class AuthorSignatureTest {
             generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() },
             "docs/sdk/source/packages/cabinet/manifest.json",
         ).readText().replace("\"\$schema\": \"https://folio.mccal.dev/schema/v1/manifest.schema.json\",", "")
+            .replace(Regex("\"version\": \"[0-9.]+\""), "\"version\": \"1.0.0\"")
         val index = """
             {"format":1,"name":"Maya's packages","packages":[
               {"id":"com.mccal.folio.cabinet","version":"1.0.0","url":"packages/cabinet.foliopkg",
