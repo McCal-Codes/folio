@@ -10,6 +10,7 @@ What each release taught, and what changed because of it, is in [retrospectives/
 
 | Version | Kind | Published | Notes | Release |
 |---|---|---|---|---|
+| 0.7.0-beta.8 | beta |  | [0.7.0-beta.8.md](0.7.0-beta.8.md) | not published |
 | 0.7.0-beta.7 | beta | 2026-12-04 | [0.7.0-beta.7.md](0.7.0-beta.7.md) | [folio-beta](https://github.com/McCal-Codes/folio-beta/releases/tag/v0.7.0-beta.7) |
 | 0.7.0-beta.6 | beta | 2026-11-25 | [0.7.0-beta.6.md](0.7.0-beta.6.md) | [folio-beta](https://github.com/McCal-Codes/folio-beta/releases/tag/v0.7.0-beta.6) |
 | 0.7.0-beta.5 | beta | 2026-11-22 | [0.7.0-beta.5.md](0.7.0-beta.5.md) | [folio-beta](https://github.com/McCal-Codes/folio-beta/releases/tag/v0.7.0-beta.5) |
