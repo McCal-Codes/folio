@@ -147,7 +147,7 @@ private fun RenameCategoryAlert(defaultName: String, current: String, onDismiss:
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(ink),
                     decorationBox = { field ->
                         Box {
-                            if (name.isEmpty()) Text(defaultName, color = ink.copy(alpha = .4f), fontSize = FolioType.BODY.sp)
+                            if (name.isEmpty()) Text(defaultName, color = FolioColors.PlaceholderLabel, fontSize = FolioType.BODY.sp)
                             field()
                         }
                     },
