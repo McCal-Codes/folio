@@ -19,10 +19,21 @@ DOC = ROOT / "PERMISSIONS.md"
 ANDROID = "{http://schemas.android.com/apk/res/android}name"
 
 
+# Platform permissions outside android.permission (SET_ALARM lives in the alarm clock's own namespace). The doc names them short.
+PLATFORM_PREFIXES = ("android.permission.", "com.android.alarm.permission.")
+
+
+def short_name(name: str) -> str:
+    for prefix in PLATFORM_PREFIXES:
+        if name.startswith(prefix):
+            return name.removeprefix(prefix)
+    return name
+
+
 def declared() -> set[str]:
     tree = ET.parse(MANIFEST)
     return {
-        el.get(ANDROID).removeprefix("android.permission.")
+        short_name(el.get(ANDROID))
         for el in tree.getroot().iter("uses-permission")
         if el.get(ANDROID)
     }
