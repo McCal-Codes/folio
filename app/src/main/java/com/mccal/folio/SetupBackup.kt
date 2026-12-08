@@ -68,7 +68,7 @@ internal val SETUP_STATE_KEYS = setOf(
     // Look
     "statusStyle", "panelBlur", "widgetGlass", "glassOutline", "tintedGlass", "glassTint", "reduceTransparency", "strongerLabels", "followBatterySaver",
     "roundedCorners", "cornerRadius", "dimWallpaperDark", "homeScrim", "liquidGlass", "homeInk", "systemWallpaper", "wallpaperMotion",
-    "motionSpeed", "reduceMotion", "haptics",
+    "motionSpeed", "reduceMotion", "haptics", SettingKeys.HAPTIC_OFF,
     // Dock, island and button bar
     "dockRecentDots", "dockMagnify", SettingKeys.DOCK_EVERYWHERE, "island", SettingKeys.ISLAND_EVERYWHERE,
     SettingKeys.ISLAND_EVENTS_OFF, SettingKeys.ISLAND_ALERTS, SettingKeys.ISLAND_ALERT_APPS_OFF,

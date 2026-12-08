@@ -378,12 +378,12 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
                         LocalReduceMotion provides reduceMotion, LocalShadeBackdropBlur provides (shadeBlurPx > 0), LocalShadeBackdropImage provides shadeBackdrop.collectAsStateWithLifecycle().value, LocalWallpaperTone provides wallpaperTone,
                         LocalTintOptions provides (look?.let { tintOptionsFor(it, wide) } ?: TintOptions()),
                         LocalGlassLook provides (look?.let { GlassLook(it.widgetGlass, it.glassOutline) } ?: GlassLook())) {
-                        TopPanels(current, { progress }, status, onClose = { closeShade() },
+                        HapticSurfaceHost(HapticSurface.CONTROL_CENTER, look?.hapticOff.orEmpty()) { TopPanels(current, { progress }, status, onClose = { closeShade() },
                             // "Android notifications" and the like ask for the phone's own shade: ours closes while it opens.
                             onSystemPanel = { p -> closeShade(); SystemShadeAccessibilityService.open(service, p) },
                             showClock = config.clock, grouped = config.grouped, sections = config.sections, ccControls = config.controls,
                             ccSize = config.size, ccCentered = config.centered, ccLeft = config.left, ncLayout = config.layout, ccLook = config.look, ccOptions = config.options, ccLayout = config.ccLayout,
-                            onSwitchPanel = { p -> shadePanel.value = p })
+                            onSwitchPanel = { p -> shadePanel.value = p }) }
                     }
                 }
             }

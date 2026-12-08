@@ -115,6 +115,10 @@
     <string name="swipe_down_on_home_for_spotlight">Swipe down on Home for Spotlight</string>
     <string name="drag_page_dots_to_flip_pages">Drag page dots to flip pages</string>
     <string name="haptic_feedback">Haptic feedback</string>
+    <string name="haptics_by_area">Haptics by area</string>
+    <string name="haptics_area_controls">Controls</string>
+    <string name="haptics_by_area_note">Switch off the buzz for one area at a time. The island and the Control Center slider ticks keep their own settings.</string>
+    <string name="settings_keywords_haptics_by_area">haptics by area home dock control center controls spotlight vibration feedback buzz</string>
     <string name="search_button_opens_the_google_app">Search opens the Google app</string>
     <string name="when_off_the_search_button_opens_spotlig">When off, Search opens Spotlight: apps, contacts, settings, a calculator, Google without AI, and ChatGPT, Claude or Perplexity.</string>
     <string name="app_icons">App icons</string>
