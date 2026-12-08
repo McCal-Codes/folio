@@ -779,7 +779,12 @@ internal fun StandByFace(
     locked: Boolean = false,
     onDismiss: (() -> Unit)? = null,
 ) {
-    CompositionLocalProvider(LocalStandBySteady provides config.steadyClock) {
+    // A glance surface of fixed layout (the clock, the day header): it follows the font size only up to the glance cap, as Home's cards do.
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalStandBySteady provides config.steadyClock,
+        LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE)),
+    ) {
         StandByFaceContent(status, posture, modifier, config, locked, onDismiss)
     }
 }

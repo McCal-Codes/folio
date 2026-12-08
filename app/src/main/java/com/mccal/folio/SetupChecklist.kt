@@ -73,7 +73,7 @@ internal fun rememberSetupSteps(isDefaultHome: Boolean, onMakeDefault: () -> Uni
     val context = LocalContext.current
     val tickState = rememberSetupTick()
     val tick = tickState.intValue
-    val contacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tickState.intValue++ }
+    val contacts = rememberPermissionAsker(Manifest.permission.READ_CONTACTS) { tickState.intValue++ }
     fun open(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
     return remember(tick, isDefaultHome, messagesApp, systemWallpaper) {
@@ -108,7 +108,7 @@ internal fun rememberSetupSteps(isDefaultHome: Boolean, onMakeDefault: () -> Uni
                 context.getString(R.string.samsung_side_button_press_and_hold_digit),
                 sideKeyHoldIsAssistant(context), false, context.getString(R.string.open)) { sideKeySettings(context)?.let(::open) } else null,
             SetupStep(Icons.Rounded.Contacts, context.getString(R.string.contacts_in_spotlight), context.getString(R.string.search_your_contacts_from_spotlight),
-                granted(context, Manifest.permission.READ_CONTACTS), false, context.getString(R.string.allow)) { contacts.launch(Manifest.permission.READ_CONTACTS) },
+                granted(context, Manifest.permission.READ_CONTACTS), false, context.getString(R.string.allow)) { contacts() },
             // Only for people who already use OpenBubbles (iMessage on Android); Folio just opens it.
             if (Messaging.installed(context, Messaging.OPENBUBBLES)) SetupStep(Icons.Rounded.Forum, context.getString(R.string.imessage_with_openbubbles),
                 context.getString(R.string.message_contacts_from_spotlight_in_openb),

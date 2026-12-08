@@ -877,17 +877,11 @@ private fun ColumnScope.NewsEmptyState(kind: NewsEmpty, roomy: Boolean, onRetry:
         }
         roomy -> {
             val failed = kind == NewsEmpty.FAILED
-            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(if (failed) Icons.Rounded.CloudOff else Icons.Rounded.VisibilityOff, null, tint = ink.secondary, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.height(FolioSpace.SMALL.dp))
-                Text(stringResource(if (failed) R.string.news_empty_title else R.string.news_all_hidden_title), color = ink.primary,
-                    fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                Text(stringResource(if (failed) R.string.news_empty_failed_body else R.string.news_all_hidden_body), color = ink.secondary,
-                    fontSize = FolioType.FOOTNOTE.sp, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(FolioSpace.SMALL.dp))
-                NewsActionButton(stringResource(if (failed) R.string.news_try_again else R.string.news_show_hidden), ink.primary,
-                    if (failed) onRetry else onShowHidden, tag = if (failed) "news-retry" else "news-show-hidden")
-            }
+            FolioEmptyState(stringResource(if (failed) R.string.news_empty_failed_body else R.string.news_all_hidden_body), Modifier.weight(1f),
+                title = stringResource(if (failed) R.string.news_empty_title else R.string.news_all_hidden_title),
+                icon = if (failed) Icons.Rounded.CloudOff else Icons.Rounded.VisibilityOff, primary = ink.primary, secondary = ink.secondary,
+                action = { NewsActionButton(stringResource(if (failed) R.string.retry else R.string.news_show_hidden), ink.primary,
+                    if (failed) onRetry else onShowHidden, tag = if (failed) "news-retry" else "news-show-hidden") })
         }
         kind == NewsEmpty.FAILED -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {
             Text(stringResource(R.string.news_failed), color = ink.secondary, fontSize = FolioType.FOOTNOTE.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)

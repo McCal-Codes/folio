@@ -286,7 +286,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
         parseClockQuery(q, is24Hour, clockKeywords(context))?.let { request -> clockIntent(request).takeIf { clockAppAnswers(context, it) }?.let { request to it } }
     }
     var contactsGranted by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
-    val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsGranted = it }
+    val contactsPermission = rememberPermissionAsker(Manifest.permission.READ_CONTACTS) { contactsGranted = it }
     val contacts by produceState(emptyList<ContactHit>(), q, contactsGranted) {
         if (contactsGranted && q.length >= 2) kotlinx.coroutines.delay(150) // debounce typing
         value = if (contactsGranted && q.length >= 2) withContext(Dispatchers.IO) { queryContacts(context, q) } else emptyList()
@@ -421,7 +421,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                         } }
                     } else if (shows(SpotlightSection.CONTACTS) && !contactsGranted && q.length >= 2) item("contacts-permission") {
                         Section(stringResource(R.string.contacts)) { ResultRow(Icons.Rounded.PersonSearch, stringResource(R.string.search_your_contacts), stringResource(R.string.allow_contacts_access)) {
-                            contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                            contactsPermission()
                         } }
                     }
                     if (shows(SpotlightSection.WEB)) item("web") {

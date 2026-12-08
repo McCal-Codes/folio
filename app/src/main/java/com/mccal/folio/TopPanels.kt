@@ -315,14 +315,14 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
         if (showClock && !detail) Column(Modifier.fillMaxWidth().padding(top = FolioSpace.TINY.dp, bottom = FolioSpace.SMALL.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = Color.White.copy(alpha = .9f), fontSize = FolioType.BODY.sp,
                 fontWeight = FontWeight.SemiBold)
-            Text(now.format(DateTimeFormatter.ofPattern(clock)), color = Color.White, fontSize = 76.sp, fontWeight = FontWeight.Bold,
-                lineHeight = 80.sp)
+            Text(now.format(DateTimeFormatter.ofPattern(clock)), color = Color.White, fontSize = cappedSp(NOTIFICATION_CLOCK_SP), fontWeight = FontWeight.Bold,
+                lineHeight = 80.sp, maxLines = 1)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.TINY.dp), verticalAlignment = Alignment.CenterVertically) {
             // Beside a preview pane the window is wide, and the small clock leads the header in place of the 76 sp one above; when the
             // hoisted switch already sits in the top middle, keep the date under the time so it never crowds the switch pill.
             if (showClock && detail) Column(Modifier.weight(1f)) {
-                Text(now.format(DateTimeFormatter.ofPattern(clock)), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold, lineHeight = 42.sp)
+                Text(now.format(DateTimeFormatter.ofPattern(clock)), color = Color.White, fontSize = cappedSp(NOTIFICATION_CLOCK_SMALL_SP), fontWeight = FontWeight.Bold, lineHeight = 42.sp, maxLines = 1)
                 Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = Color.White.copy(alpha = .9f), fontSize = FolioType.FOOTNOTE.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -2294,13 +2294,14 @@ private fun PanelPill(label: String, onClick: () -> Unit) {
     }
 }
 
+/** The Notification Center's clock sizes in sp; the system font size grows them only up to the chrome cap (A11Y-13), and they stay on one line. */
+internal const val NOTIFICATION_CLOCK_SP = 76
+internal const val NOTIFICATION_CLOCK_SMALL_SP = 38
+
 @Composable
 private fun EmptyNote(text: String, action: String?, onAction: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(NotifGlass).padding(FolioSpace.XL.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
-        Text(text, color = Color.White.copy(alpha = .85f), fontSize = FolioType.COMPACT.sp)
-        if (action != null) PanelPill(action, onAction)
-    }
+    FolioEmptyState(text, Modifier.clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(NotifGlass).padding(FolioSpace.XL.dp),
+        secondary = Color.White.copy(alpha = .85f), action = if (action != null) {{ PanelPill(action, onAction) }} else null)
 }
 
 private val NotifGlass = FolioGlass.card

@@ -809,7 +809,6 @@
     <string name="news_refresh">Refresh stories</string>
     <string name="news_empty_title">No stories right now</string>
     <string name="news_empty_failed_body">Check your connection, then try again.</string>
-    <string name="news_try_again">Try again</string>
     <string name="news_loading">Loading stories</string>
     <string name="news_all_hidden_title">Nothing to show</string>
     <string name="news_all_hidden_body">You hid every source in this section.</string>
@@ -3072,7 +3071,7 @@
     <string name="fit_more_dock_apps">Fit more dock apps</string>
     <string name="fit_more_dock_apps_note">Dock places and icons shrink so more apps fit on a short screen. Places get smaller than the 48 dp touch size Android recommends, so they can be harder to tap.</string>
     <string name="rollback_lookup_failed">Couldn\'t look for older versions. Check your connection.</string>
-    <string name="rollback_try_again">Try again</string>
+    <string name="rollback_try_again">Retry</string>
     <string name="cc_move_left">Move left</string>
     <string name="cc_move_right">Move right</string>
     <string name="cc_move_up">Move up</string>
@@ -3340,4 +3339,5 @@
         <item quantity="one">%d second</item>
         <item quantity="other">%d seconds</item>
     </plurals>
+    <string name="no_app_can_open_this_link">No app can open this link.</string>
 </resources>

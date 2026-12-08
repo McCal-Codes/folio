@@ -815,7 +815,6 @@
     <string name="news_refresh">刷新报道</string>
     <string name="news_empty_title">暂时没有报道</string>
     <string name="news_empty_failed_body">请检查网络连接后重试。</string>
-    <string name="news_try_again">重试</string>
     <string name="news_loading">正在加载报道</string>
     <string name="news_all_hidden_title">没有可显示的内容</string>
     <string name="news_all_hidden_body">你已隐藏此栏目的所有来源。</string>
@@ -3248,4 +3247,5 @@
     <plurals name="clock_seconds">
         <item quantity="other">%d 秒</item>
     </plurals>
+    <string name="no_app_can_open_this_link">没有可打开此链接的 App。</string>
 </resources>

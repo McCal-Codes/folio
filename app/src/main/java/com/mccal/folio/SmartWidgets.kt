@@ -79,7 +79,7 @@ internal fun UpNextCard(onClick: () -> Unit) {
     val ink = LocalHomeInk.current
     val tick by rememberMinuteTick()
     var allowed by remember { mutableStateOf(UpNext.hasCalendar(context)) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    val ask = rememberPermissionAsker(android.Manifest.permission.READ_CALENDAR) { allowed = it }
     val events by produceState(emptyList<UpNextEvent>(), tick, allowed) { value = withContext(Dispatchers.IO) { UpNext.events(context) } }
     val alarm = remember(tick) { UpNext.nextAlarm(context) }
     val today = remember(tick) { LocalDate.now() }
@@ -93,7 +93,7 @@ internal fun UpNextCard(onClick: () -> Unit) {
             Text(today.dayOfMonth.toString(), color = ink.primary, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, lineHeight = 32.sp)
         }
         when {
-            !allowed -> Column(Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable { ask.launch(Manifest.permission.READ_CALENDAR) }) {
+            !allowed -> Column(Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable { ask() }) {
                 Icon(Icons.Rounded.CalendarToday, null, tint = ink.secondary, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.show_up_next), color = ink.primary, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.allow_calendar_access), color = LocalAccent.current.ink, fontSize = FolioType.GROUP_LABEL.sp)

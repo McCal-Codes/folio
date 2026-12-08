@@ -814,7 +814,6 @@
     <string name="news_refresh">기사 새로고침</string>
     <string name="news_empty_title">지금은 기사가 없습니다</string>
     <string name="news_empty_failed_body">연결을 확인한 다음 다시 시도하세요.</string>
-    <string name="news_try_again">다시 시도</string>
     <string name="news_loading">기사 불러오는 중</string>
     <string name="news_all_hidden_title">표시할 항목 없음</string>
     <string name="news_all_hidden_body">이 섹션의 모든 출처를 숨겼습니다.</string>
@@ -3270,4 +3269,5 @@
     <plurals name="clock_seconds">
         <item quantity="other">%d초</item>
     </plurals>
+    <string name="no_app_can_open_this_link">이 링크를 열 수 있는 앱이 없습니다.</string>
 </resources>
