@@ -338,7 +338,7 @@ private fun ShareSlider(@androidx.annotation.StringRes label: Int, value: Float,
     val name = stringResource(label)
     val text = "${(value * 100).roundToInt()}%"
     val slider = @Composable { modifier: Modifier ->
-        IosSlider(value.coerceIn(0f, max), onChange, 0f..max, modifier.heightIn(min = FolioTouch.MIN.dp).semantics { contentDescription = name }.testTag(tag))
+        IosSlider(value.coerceIn(0f, max), onChange, 0f..max, name, modifier.heightIn(min = FolioTouch.MIN.dp).testTag(tag))
     }
     if (LocalDensity.current.fontScale > LARGE_TEXT) Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {

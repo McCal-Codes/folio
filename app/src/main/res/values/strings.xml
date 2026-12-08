@@ -1153,6 +1153,8 @@
     <string name="what_s_new_in_folio">What\'s New in Folio</string>
     <string name="version_1">Version %1$s</string>
     <string name="continue_choice">Continue</string>
+    <string name="vitals_cellular">Cellular</string>
+    <string name="vitals_not_connected">Not connected</string>
     <string name="connected">Connected</string>
     <string name="finish_setting_up_folio">Finish Setting Up Folio</string>
     <string name="search_1_with">Search “%1$s” with</string>
@@ -1547,7 +1549,14 @@
     <string name="like_ipad_today_view_stays_on_the_left_o">Like iPad: Today View stays on the left of the open screen, next to your first Home page. It takes the place of the unfolded-only page.</string>
     <string name="icon_packs_and_themes_are_made_by_indepe">Icon packs and themes are made by independent designers. If you use one, please support them by buying it from them on Google Play. Much love.</string>
     <string name="wallpaper_color">Wallpaper color</string>
-    <string name="tint_color">Tint color</string>
+    <string name="tint_amber">Amber</string>
+    <string name="tint_red">Red</string>
+    <string name="tint_pink">Pink</string>
+    <string name="tint_purple">Purple</string>
+    <string name="tint_blue">Blue</string>
+    <string name="tint_teal">Teal</string>
+    <string name="tint_green">Green</string>
+    <string name="tint_gray">Gray</string>
     <string name="wide">Wide</string>
     <string name="order">Order</string>
     <string name="look">Look</string>

@@ -623,8 +623,8 @@ internal fun ExpandedWidgetPreview(
                             Surface(color = Color.White.copy(alpha = 0.08f), shape = RoundedCornerShape(FolioRadius.CONTROL.dp), modifier = Modifier.weight(1f)) {
                                 Column(Modifier.padding(FolioSpace.MEDIUM.dp)) {
                                     Text(stringResource(R.string.wi_fi), color = Color.White.copy(alpha = 0.6f), fontSize = FolioType.CAPTION.sp)
-                                    Text(if (status.wifiConnected) "Wi-Fi" else if (status.airplane) stringResource(R.string.status_airplane) else "Cellular", color = Color.White, fontSize = timeSize, fontWeight = FontWeight.Bold) // english-only
-                                    Text(if (status.wifiConnected) stringResource(R.string.connected) else stringResource(R.string.connected), color = Color.White.copy(alpha = 0.5f), fontSize = FolioType.GROUP_LABEL.sp)
+                                    Text(stringResource(if (status.wifiConnected) R.string.wi_fi else if (status.airplane) R.string.status_airplane else R.string.vitals_cellular), color = Color.White, fontSize = timeSize, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(if (status.wifiConnected || (!status.airplane && status.cellularLevel != null)) R.string.connected else R.string.vitals_not_connected), color = Color.White.copy(alpha = 0.5f), fontSize = FolioType.GROUP_LABEL.sp)
                                 }
                             }
                         }

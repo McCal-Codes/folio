@@ -1157,6 +1157,8 @@
     <string name="what_s_new_in_folio">Folio 的新功能</string>
     <string name="version_1">版本 %1$s</string>
     <string name="continue_choice">继续</string>
+    <string name="vitals_cellular">蜂窝网络</string>
+    <string name="vitals_not_connected">未连接</string>
     <string name="connected">已连接</string>
     <string name="finish_setting_up_folio">完成 Folio 设置</string>
     <string name="search_1_with">用以下方式搜索“%1$s”</string>
@@ -1483,7 +1485,14 @@
     <string name="like_ipad_today_view_stays_on_the_left_o">像 iPad 一样：“今天”视图保持在展开屏幕的左侧，紧挨你的第一个主屏幕页面。它会取代仅展开时显示的页面。</string>
     <string name="icon_packs_and_themes_are_made_by_indepe">图标包和主题由独立设计师制作。如果你使用了某一款，请在 Google Play 上购买来支持他们。非常感谢。</string>
     <string name="wallpaper_color">墙纸颜色</string>
-    <string name="tint_color">着色颜色</string>
+    <string name="tint_amber">琥珀色</string>
+    <string name="tint_red">红色</string>
+    <string name="tint_pink">粉色</string>
+    <string name="tint_purple">紫色</string>
+    <string name="tint_blue">蓝色</string>
+    <string name="tint_teal">青色</string>
+    <string name="tint_green">绿色</string>
+    <string name="tint_gray">灰色</string>
     <string name="wide">宽</string>
     <string name="order">顺序</string>
     <string name="look">外观</string>

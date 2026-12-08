@@ -1156,6 +1156,8 @@
     <string name="what_s_new_in_folio">Folio의 새로운 기능</string>
     <string name="version_1">버전 %1$s</string>
     <string name="continue_choice">계속</string>
+    <string name="vitals_cellular">셀룰러</string>
+    <string name="vitals_not_connected">연결 안 됨</string>
     <string name="connected">연결됨</string>
     <string name="finish_setting_up_folio">Folio 설정 마무리</string>
     <string name="search_1_with">“%1$s” 검색에 사용할 앱</string>
@@ -1530,7 +1532,14 @@
     <string name="like_ipad_today_view_stays_on_the_left_o">iPad처럼 펼친 화면의 왼쪽, 첫 홈 페이지 옆에 오늘 보기를 고정합니다. 펼쳤을 때만 보이는 페이지를 대신합니다.</string>
     <string name="icon_packs_and_themes_are_made_by_indepe">아이콘 팩과 테마는 독립 디자이너들이 제작합니다. 사용 중인 팩이나 테마가 있다면 Google Play에서 구매하여 제작자를 응원해 주세요. 감사합니다.</string>
     <string name="wallpaper_color">배경화면 색상</string>
-    <string name="tint_color">색조</string>
+    <string name="tint_amber">호박색</string>
+    <string name="tint_red">빨간색</string>
+    <string name="tint_pink">분홍색</string>
+    <string name="tint_purple">보라색</string>
+    <string name="tint_blue">파란색</string>
+    <string name="tint_teal">청록색</string>
+    <string name="tint_green">초록색</string>
+    <string name="tint_gray">회색</string>
     <string name="wide">넓게</string>
     <string name="order">순서</string>
     <string name="look">모양</string>

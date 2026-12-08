@@ -122,10 +122,11 @@ internal fun IconTintSwatches(fromWallpaper: Boolean, tint: Long, onWallpaper: (
                 Icon(Icons.Rounded.Wallpaper, null, tint = Color.Black.copy(alpha = .6f), modifier = Modifier.size(18.dp))
             }
         }
-        listOf(FolioColors.Value.Warning, FolioColors.Value.RedSoft, 0xFFFF7EB6, 0xFFBF8CFF, 0xFF64B5FF, 0xFF5EE0C4, 0xFF9BE15D, 0xFFE8E8E8).forEach { c ->
+        listOf(FolioColors.Value.Warning to R.string.tint_amber, FolioColors.Value.RedSoft to R.string.tint_red, 0xFFFF7EB6 to R.string.tint_pink, 0xFFBF8CFF to R.string.tint_purple,
+            0xFF64B5FF to R.string.tint_blue, 0xFF5EE0C4 to R.string.tint_teal, 0xFF9BE15D to R.string.tint_green, 0xFFE8E8E8 to R.string.tint_gray).forEach { (c, colorName) ->
             Box(Modifier.size(FolioTouch.MIN.dp).clip(CircleShape)
                 .clickable(role = Role.RadioButton) { onColor(c) }
-                .description(R.string.tint_color).semantics { selected = !fromWallpaper && tint == c },
+                .description(colorName).semantics { selected = !fromWallpaper && tint == c },
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.size(40.dp).clip(CircleShape).background(Color(c))
                     .then(if (!fromWallpaper && tint == c) Modifier.border(3.dp, ring, CircleShape) else Modifier))
