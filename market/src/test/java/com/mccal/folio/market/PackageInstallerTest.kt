@@ -239,12 +239,17 @@ class PackageInstallerTest {
         installer = PackageInstaller(store, host, clock = { now })
     }
 
+    /** The bundled package moves on with folio-tweaks; these tests start from 1.0.0 whatever it says. */
+    private fun atFirstVersion(manifest: String) =
+        manifest.replace(Regex("\"version\": \"[0-9.]+\""), "\"version\": \"1.0.0\"")
+
     /** Packs files into a `.foliopkg`, starting from the real Cabinet package. */
     private fun pack(extra: Map<String, ByteArray> = emptyMap(), replace: Map<String, String> = emptyMap(), omit: Set<String> = emptySet()): ByteArray {
         val files = LinkedHashMap<String, ByteArray>()
         for (name in listOf("manifest.json", "depiction.json", "tweaks.json")) {
             if (name in omit) continue
             var text = File(cabinetDir, name).readText()
+            if (name == "manifest.json") text = atFirstVersion(text)
             replace.forEach { (from, to) -> text = text.replace(from, to) }
             files[name] = text.toByteArray()
         }

@@ -14,7 +14,7 @@
     {
       "type": "featureList",
       "items": [
-        "Twelve clock looks and seven clock colors",
+        "Twelve clock looks and six clock colors",
         "Now Playing as a card or a compact row",
         "Up Next, timers and notification glow and dots",
         "Night mode by schedule or room light, with Sunrise before alarm",
@@ -32,6 +32,11 @@
     {
       "type": "changelog",
       "entries": [
+        {
+          "version": "1.0.1",
+          "date": "2026-12-04",
+          "notes": "StandBy 2 joins Folio Community Tweaks, so it can be updated between Folio releases. The page now counts six clock colors."
+        },
         {
           "version": "1.0.0",
           "date": "2026-11-22",
