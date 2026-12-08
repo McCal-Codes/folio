@@ -50,7 +50,7 @@ class PowerLookTest {
         val off = saved.copy(followBatterySaver = false)
         assertSame(off, PowerLook.effective(off, true))
         assertSame(off, PowerLook.effective(off, 1f))
-        assertFalse(PowerLook.solid(off, 1f))
+        assertFalse(PowerLook.solid(off, true))
     }
 
     @Test fun `Settings shows the saved Reduce Motion, blur, Liquid Glass and glass while the look is active`() {
@@ -78,17 +78,38 @@ class PowerLookTest {
 
     @Test fun `the setting is on by default`() = assertTrue(LauncherState().followBatterySaver)
 
-    @Test fun `the fade eases the values and switches the on-off ones at the middle`() {
+    @Test fun `the fade eases the values and flips the on-off ones only at the ends`() {
         val quarter = PowerLook.effective(saved, .25f)
         assertEquals(.6f, quarter.panelBlur, 1e-4f)
         assertTrue(quarter.liquidGlass.on)
+        // Glass moves toward solid across the whole fade, not in one jump.
+        val glass = listOf(0f, .25f, .5f, .75f, 1f).map { PowerLook.effective(saved, it).widgetGlass }
+        assertEquals(glass.sorted(), glass)
+        assertTrue(glass.zipWithNext().all { (a, b) -> b - a < .2f })
         val half = PowerLook.effective(saved, .5f)
-        assertFalse(half.liquidGlass.on)
-        assertTrue(PowerLook.stills(saved, .5f))
-        assertFalse(PowerLook.stills(saved, .25f))
-        assertFalse(PowerLook.stills(saved.copy(followBatterySaver = false), 1f))
-        assertTrue(PowerLook.solid(saved, .5f))
-        assertFalse(PowerLook.solid(saved, .25f))
+        assertTrue(half.liquidGlass.on)
+        assertTrue(PowerLook.effective(saved, .75f).liquidGlass.on)
+        assertFalse(PowerLook.effective(saved, 1f).liquidGlass.on)
+        // Leaving: Liquid Glass stays off until fully out.
+        assertFalse(PowerLook.effective(saved, .5f, flagsOn = true).liquidGlass.on)
+        assertFalse(PowerLook.latch(.5f, false))
+        assertTrue(PowerLook.latch(.5f, true))
+        assertTrue(PowerLook.latch(1f, false))
+        assertFalse(PowerLook.latch(0f, true))
+        assertTrue(PowerLook.stills(saved, true))
+        assertFalse(PowerLook.stills(saved, false))
+        assertFalse(PowerLook.stills(saved.copy(followBatterySaver = false), true))
+        assertTrue(PowerLook.solid(saved, true))
+        assertFalse(PowerLook.solid(saved, false))
+    }
+
+    @Test fun `saving a color under Battery Saver keeps the saved Liquid Glass on`() {
+        val drawn = PowerLook.effective(saved, 1f)
+        assertFalse(drawn.liquidGlass.on)
+        // The editors build from the model's saved state, never the drawn one.
+        assertTrue(saved.liquidGlass.saving(0xFF112233L).on)
+        assertTrue(saved.liquidGlass.remembering(0xFF112233L).on)
+        assertFalse(drawn.liquidGlass.saving(0xFF112233L).on)
     }
 
     @Test fun `the fade is read in four steps`() {

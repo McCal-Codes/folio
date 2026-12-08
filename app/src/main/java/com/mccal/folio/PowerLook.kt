@@ -40,8 +40,12 @@ internal object PowerLook {
     /** [effective] with Battery Saver fully on or fully off. */
     fun effective(state: LauncherState, active: Boolean): LauncherState = effective(state, if (active) 1f else 0f)
 
-    /** [state] as drawn at [factor]: 0 is the saved look, 1 is the Battery Saver look. Does nothing while the setting is off. */
-    fun effective(state: LauncherState, factor: Float): LauncherState {
+    /**
+     * [state] as drawn at [factor]: 0 is the saved look, 1 is the Battery Saver look. Does nothing while the setting is off.
+     * The values (blur, glass) ease across the whole fade; the on-off ones (Liquid Glass) follow [flagsOn], which [latch] sets
+     * only when the fade is fully in and clears only when it is fully out, so nothing swaps at the middle.
+     */
+    fun effective(state: LauncherState, factor: Float, flagsOn: Boolean = factor >= 1f): LauncherState {
         val f = factor.coerceIn(0f, 1f)
         if (!state.followBatterySaver || f <= 0f) return state
         val solid = state.withSolidGlass()
@@ -50,13 +54,19 @@ internal object PowerLook {
             widgetGlass = lerp(state.widgetGlass, solid.widgetGlass, f),
             glassOutline = lerp(state.glassOutline, solid.glassOutline, f),
             statusStyle = state.statusStyle.copy(railGlass = lerp(state.statusStyle.railGlass, solid.statusStyle.railGlass, f)),
-            // Liquid Glass cannot be half on: it switches at the middle of the fade.
-            liquidGlass = if (f >= .5f) state.liquidGlass.copy(on = false) else state.liquidGlass,
+            // Liquid Glass cannot be half on: it switches only once the fade is fully in (and back on when fully out).
+            liquidGlass = if (flagsOn) state.liquidGlass.copy(on = false) else state.liquidGlass,
         )
     }
 
-    /** Looping motion stands still from the middle of the fade. It is OR-ed into Reduce Motion where that is provided, never put in the state Settings reads. */
-    fun stills(state: LauncherState, factor: Float): Boolean = state.followBatterySaver && factor >= .5f
+    /**
+     * The on-off parts of the look (Liquid Glass, Reduce Motion, solid glass flag) flip only at the ends of the fade: on once it
+     * is fully in ([factor] 1), off once it is fully out (0); in between they keep what they were ([previous]).
+     */
+    fun latch(factor: Float, previous: Boolean): Boolean = if (factor >= 1f) true else if (factor <= 0f) false else previous
+
+    /** Looping motion stands still while the look's flags are on ([latch]). It is OR-ed into Reduce Motion where that is provided, never put in the state Settings reads. */
+    fun stills(state: LauncherState, flagsOn: Boolean): Boolean = state.followBatterySaver && flagsOn
 
     /**
      * What Settings shows while the Battery Saver look is on: the person's own blur, Liquid Glass, glass and Reduce Motion, so
@@ -71,8 +81,8 @@ internal object PowerLook {
             statusStyle = own.statusStyle.copy(railGlass = before.statusStyle.railGlass))
     }
 
-    /** Glass controls show as solid (the shared flag every glass surface reads) once the fade is half done. */
-    fun solid(state: LauncherState, factor: Float): Boolean = state.followBatterySaver && factor >= .5f
+    /** Glass controls show as solid (the shared flag every glass surface reads) while the look's flags are on ([latch]). */
+    fun solid(state: LauncherState, flagsOn: Boolean): Boolean = state.followBatterySaver && flagsOn
 
     /** The raw fade value snapped to [STEPS] steps. */
     fun quantize(raw: Float): Float = (raw.coerceIn(0f, 1f) * STEPS).roundToInt() / STEPS.toFloat()
