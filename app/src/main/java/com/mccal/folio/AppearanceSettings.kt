@@ -122,7 +122,7 @@ private fun InlineField(label: String, value: String, onValue: (String) -> Unit,
         Text(label, color = Color.White, fontSize = FolioType.BODY.sp)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (value.isEmpty()) Text(hint, color = Color.White.copy(alpha = .3f), fontSize = FolioType.BODY.sp)
+            if (value.isEmpty()) Text(hint, color = FolioColors.PlaceholderLabel, fontSize = FolioType.BODY.sp)
             BasicTextField(value, onValue, Modifier.fillMaxWidth().testTag(tag), singleLine = true,
                 textStyle = TextStyle(color = Color.White.copy(alpha = .6f), fontSize = FolioType.BODY.sp, textAlign = TextAlign.End),
                 cursorBrush = SolidColor(LocalAccent.current.ink),

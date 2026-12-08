@@ -38,6 +38,7 @@ internal data class HomeInk(val dark: Boolean, /** Chosen from the wallpaper (Au
     val strongLabels: Boolean = false) {
     val primary get() = lerp(Color.White, FolioColors.SecondaryBackground, blend)
     val secondary get() = primary.copy(alpha = .75f + (.65f - .75f) * blend)
+    /** Decoration only (page dots, ticks, dividers): at .4 and .3 it can never reach 4.5:1, so words use [secondary]. */
     val faint get() = primary.copy(alpha = .4f + (.3f - .4f) * blend)
     /** Soft shadow for labels: dark under white text, light under dark text, stronger and wider when [halo] asks for it. */
     val labelShadow get() = labelHaloStrength(halo).let { t ->

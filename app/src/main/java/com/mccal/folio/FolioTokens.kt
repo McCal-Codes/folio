@@ -134,7 +134,7 @@ internal object FolioColors {
     /** The container glass cards are built on ([FolioGlass.card]), and the sheet scheme's `surfaceContainer`. */
     val SurfaceCard = Color(0xFF242428)
     /** Caption and helper text in the sheet scheme (Material's `onSurfaceVariant`). */
-    val LabelVariant = Color(0xFFA1A1A6)
+    val LabelVariant = Color(0xFFA4A4A8)
     /** The sheet scheme's strong outline. */
     val Outline = Color(0xFF545458)
     /** Hairline dividers in the sheet scheme. */
@@ -153,11 +153,13 @@ internal object FolioColors {
     /** The bezel drawn around a phone in the Customization previews. */
     val PreviewBezel = Color(0xFF0B0B0C)
     /** Supporting text on [SecondaryBackground]-style cards in dark appearance (iOS secondaryLabel). */
-    val SecondaryLabelOnDark = Color(0xFF98989F)
+    val SecondaryLabelOnDark = Color(0xFFA4A4AA)
     /** Supporting text on [LightBackground]-style cards in light appearance (iOS secondaryLabel). */
     val SecondaryLabelOnLight = Color(0xFF6C6C70)
     /** Supporting text on dark glass and sheets. */
     val SecondaryLabel = Color.White.copy(alpha = .62f)
+    /** Hint text in an empty field: white at .55 is 4.67:1 or better on the sheet, menu and popover surfaces (WCAG 1.4.3). */
+    val PlaceholderLabel = Color.White.copy(alpha = .55f)
 }
 
 /**

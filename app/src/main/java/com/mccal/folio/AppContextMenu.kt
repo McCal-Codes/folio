@@ -410,7 +410,7 @@ internal fun RenameAppAlert(app: AppEntry, onDismiss: () -> Unit, onRename: (Str
                     decorationBox = { field ->
                         Box {
                             // The app's own name as a hint, so an empty field doesn't look like a blank row.
-                            if (name.isEmpty()) Text(app.systemLabel, color = ink.copy(alpha = .4f), fontSize = FolioType.BODY.sp)
+                            if (name.isEmpty()) Text(app.systemLabel, color = FolioColors.PlaceholderLabel, fontSize = FolioType.BODY.sp)
                             field()
                         }
                     },

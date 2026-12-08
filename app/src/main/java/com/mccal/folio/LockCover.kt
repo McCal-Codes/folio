@@ -139,7 +139,7 @@ internal fun LockCover(visible: Boolean, onDismiss: () -> Unit) {
         } else Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 44.dp, vertical = 36.dp),
             horizontalArrangement = Arrangement.SpaceBetween) { flashlight(); camera() }
         Column(Modifier.align(Alignment.BottomCenter).padding(bottom = FolioSpace.COMPACT.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(R.string.swipe_up_to_open), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp)
+            Text(stringResource(R.string.swipe_up_to_open), color = Color.White, fontSize = FolioType.FOOTNOTE.sp)
             Box(Modifier.padding(top = FolioSpace.SNUG.dp).size(width = 134.dp, height = 5.dp).clip(CircleShape).background(Color.White))
         }
       }
