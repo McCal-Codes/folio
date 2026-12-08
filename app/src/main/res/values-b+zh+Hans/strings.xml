@@ -418,6 +418,15 @@
     <string name="name_size">名称大小</string>
     <string name="frost_and_outline_are_in_wallpaper_appea">磨砂和描边位于“墙纸与外观 › 玻璃”中。</string>
     <string name="status_spacing">状态间距</string>
+    <string name="status_circle_size">状态圆圈大小</string>
+    <string name="show_network_type">显示网络类型</string>
+    <string name="show_network_type_note">运营商提供时，在信号下方显示 5G、LTE 或 3G。</string>
+    <string name="network_type_5g">5G</string>
+    <string name="network_type_5g_plus">5G+</string>
+    <string name="network_type_lte">LTE</string>
+    <string name="network_type_3g">3G</string>
+    <string name="network_type_2g">2G</string>
+    <string name="network_type_named">网络类型 %1$s</string>
     <string name="compact">紧凑</string>
     <string name="standard">标准</string>
     <string name="silent_mode_icon">静音模式图标</string>
@@ -1578,6 +1587,8 @@
     <string name="settings_keywords_widget_size">小组件 大小 缩放 高度 widget size scale taller shorter height</string>
     <string name="settings_keywords_space_between_dock_apps">程序坞 间距 侧边栏 底部 dock spacing gap apart side bar bottom</string>
     <string name="settings_keywords_status_spacing">状态 间距 紧凑 时间 日期 侧边栏 status spacing compact time date side bar</string>
+    <string name="settings_keywords_status_circle_size">状态 圆圈 大小 仪表 环 更大 更小 电池 信号 侧边栏 status circle size</string>
+    <string name="settings_keywords_show_network_type">网络类型 5g lte 4g 3g 2g 蜂窝 移动数据 信号 状态 侧边栏 network type</string>
     <string name="settings_keywords_widgets">小组件 叠放 智能 widget stack smart</string>
     <string name="settings_today_view_left_of_home">“今天”视图 / 主屏幕左侧</string>
     <string name="settings_keywords_today_view_left_of_home">今天 小组件 页面 旁边 建议 today discover google widgets page beside suggestions</string>

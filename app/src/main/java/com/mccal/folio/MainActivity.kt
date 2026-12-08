@@ -231,6 +231,8 @@ class MainActivity : ComponentActivity() {
                 dismissButton = { androidx.compose.material3.TextButton(onClick = {
                     unreported.value?.let { Diagnostics.markAsked(this@MainActivity, it) }; unreported.value = null
                 }) { androidx.compose.material3.Text(stringResource(R.string.not_now)) } })
+            val wantsNetworkType = state.verticalStatus && state.statusStyle.showNetworkType
+            androidx.compose.runtime.LaunchedEffect(wantsNetworkType) { status.setNetworkTypeWanted(wantsNetworkType) }
             val deviceStatus = ScreenshotMode.status(status.state.collectAsStateWithLifecycle().value, ScreenshotMode.on.collectAsStateWithLifecycle().value)
             // Folio shows its own status in the rail, so hide Android's status bar on Home (it
             // stays in apps, and a swipe from the very top edge reveals it briefly).

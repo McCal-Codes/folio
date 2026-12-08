@@ -14,6 +14,7 @@ import android.os.BatteryManager
 import android.provider.Settings
 import android.telephony.SignalStrength
 import android.telephony.TelephonyCallback
+import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -36,6 +37,8 @@ data class DeviceStatus(
     /** The network the phone is on (its carrier), when there is service; null otherwise. Needs no permission. */
     val carrierName: String? = null,
     val airplane: Boolean = false,
+    /** 5G, LTE and so on, only while the status asks for it (Settings › Status); null otherwise or when unknown. */
+    val network: CellularNetwork? = null,
     /** Ringer on silent or vibrate. */
     val silent: Boolean = false,
 )
@@ -113,6 +116,34 @@ class DeviceStatusMonitor(private val context: Context) : DefaultLifecycleObserv
             mutable.update { it.copy(cellularLevel = signalStrength.level.coerceIn(0, 4), carrierName = carrierOrNull()) }
         }
     }
+    // A callback of its own, registered only while the status shows the network type: DisplayInfoListener asks for no permission from
+    // Android 12 on (Folio's minimum), but nothing listens at all unless the switch is on.
+    private val displayCallback = object : TelephonyCallback(), TelephonyCallback.DisplayInfoListener {
+        override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
+            mutable.update { it.copy(network = cellularNetworkOf(telephonyDisplayInfo.networkType, telephonyDisplayInfo.overrideNetworkType)) }
+        }
+    }
+    private var displayRegistered = false
+    private var started = false
+    private var wantsNetworkType = false
+
+    /** Turn the network type on or off. It listens only while this is on and the monitor is started (between onStart and onStop). */
+    fun setNetworkTypeWanted(wanted: Boolean) {
+        wantsNetworkType = wanted
+        syncDisplayCallback()
+    }
+
+    private fun syncDisplayCallback() {
+        val shouldListen = started && wantsNetworkType
+        if (shouldListen && !displayRegistered) {
+            displayRegistered = runCatching { phone.registerTelephonyCallback(context.mainExecutor, displayCallback); true }.getOrDefault(false)
+        } else if (!shouldListen) {
+            if (displayRegistered) runCatching { phone.unregisterTelephonyCallback(displayCallback) }
+            displayRegistered = false
+            mutable.update { it.copy(network = null) }
+        }
+    }
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_BATTERY_CHANGED) {
@@ -152,6 +183,8 @@ class DeviceStatusMonitor(private val context: Context) : DefaultLifecycleObserv
         phoneRegistered = runCatching { phone.registerTelephonyCallback(context.mainExecutor, phoneCallback); true }.getOrDefault(false)
         mutable.update { it.copy(cellularLevel = runCatching { phone.signalStrength?.level }.getOrNull(), carrierName = carrierOrNull()) }
         updateConnection()
+        started = true
+        syncDisplayCallback()
     }
 
     @Suppress("DEPRECATION")
@@ -170,6 +203,8 @@ class DeviceStatusMonitor(private val context: Context) : DefaultLifecycleObserv
         if (networkRegistered) runCatching { connection.unregisterNetworkCallback(networkCallback) }
         forgetWifiName()
         if (phoneRegistered) runCatching { phone.unregisterTelephonyCallback(phoneCallback) }
+        started = false
+        syncDisplayCallback()
         if (receiverRegistered) runCatching { context.unregisterReceiver(receiver) }
         networkRegistered = false; phoneRegistered = false; receiverRegistered = false
     }

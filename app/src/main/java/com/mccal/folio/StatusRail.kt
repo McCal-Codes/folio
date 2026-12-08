@@ -73,6 +73,10 @@ data class StatusStyle(
     val spacing: Float = STANDARD_SPACING,
     /** Thicker rings with a clearer track (also on while Android's Bold text is on, see [RingLook]). */
     val strongRings: Boolean = false,
+    /** The status circle's size as a multiple of its usual one; 1 is the size before there was a slider. */
+    val glyphScale: Float = 1f,
+    /** The network type (5G, LTE) under the cellular signal. Off until asked for, and nothing listens for it while off. */
+    val showNetworkType: Boolean = false,
 ) {
     /** At or near Compact, text lines pack tight too, as the old Compact choice did. */
     val tight get() = spacing < (COMPACT_SPACING + STANDARD_SPACING) / 2f
@@ -80,6 +84,7 @@ data class StatusStyle(
         .put("showBatteryPercent", showBatteryPercent).put("glyph", glyph.name).put("colorfulBattery", colorfulBattery).put("chargingBolt", chargingBolt)
         .put("railGlass", railGlass.toDouble()).put("showSilent", showSilent)
         .put("background", background).put("spacing", spacing.toDouble()).put("strongRings", strongRings)
+        .put("glyphScale", glyphScale.toDouble()).put("showNetworkType", showNetworkType)
 
     companion object {
         const val STANDARD_SPACING = 4f
@@ -94,6 +99,8 @@ data class StatusStyle(
             showSilent = j.optBoolean("showSilent", true),
             background = j.optBoolean("background", true),
             strongRings = j.optBoolean("strongRings", false),
+            glyphScale = j.optDouble("glyphScale", 1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(STATUS_GLYPH_SCALE_MIN, STATUS_GLYPH_SCALE_MAX) ?: 1f,
+            showNetworkType = j.optBoolean("showNetworkType", false),
             // Before the slider, spacing was Standard or Compact.
             spacing = if (j.has("spacing")) j.optDouble("spacing", STANDARD_SPACING.toDouble()).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 16f) ?: STANDARD_SPACING
                 else if (j.optBoolean("compactSpacing", false)) COMPACT_SPACING else STANDARD_SPACING)
@@ -218,6 +225,7 @@ fun StatusRail(
     val dateFormatter = remember(shortDate) { DateTimeFormatter.ofPattern(shortDate) }
     val longDate = stringResource(R.string.eeee_mmmm_d)
     val longDateFormatter = remember(longDate) { DateTimeFormatter.ofPattern(longDate) }
+    val networkLabel = status.network?.takeIf { style.showNetworkType && !status.airplane && style.glyph != StatusGlyph.NONE }?.let { stringResource(it.label) }
     val description = listOfNotNull(
         if (locationInUse) stringResource(R.string.location_in_use) else null,
         focus?.let { stringResource(R.string.text_1_s_is_on, it.name) },
@@ -229,6 +237,7 @@ fun StatusRail(
         else status.wifiLevel?.let { stringResource(R.string.wi_fi_connected_signal_1_d_of_4, it) } ?: stringResource(R.string.wi_fi_connected),
         if (status.airplane) stringResource(R.string.airplane_mode)
         else status.cellularLevel?.let { stringResource(R.string.cellular_signal_1_d_of_4, it) } ?: stringResource(R.string.cellular_signal_unavailable),
+        networkLabel?.let { stringResource(R.string.network_type_named, it) },
     ).joinToString(". ")
     val fontScale = LocalDensity.current.fontScale
     val wifiVisual = wifiSignalVisual(status.wifiConnected, status.wifiLevel)
@@ -292,7 +301,8 @@ fun StatusRail(
         val availableWidth = (maxWidth - 16.dp).coerceAtLeast(28.dp)
         // The gauge is a glanceable readout (battery number, signal rings, dots inside it), so it follows the rail's width and keeps a floor
         // of its own instead of shrinking with a small Home icon: a flip's cover had a 26 dp gauge with a reading too small to read.
-        val visualSize = minOf(maxOf(iconSize * .9f, if (compact) STATUS_GLYPH_MIN_COMPACT else STATUS_GLYPH_MIN), availableWidth, if (compact) STATUS_GLYPH_MAX_COMPACT else 44.dp)
+        val visualSize = statusGlyphSize(minOf(maxOf(iconSize * .9f, if (compact) STATUS_GLYPH_MIN_COMPACT else STATUS_GLYPH_MIN), if (compact) STATUS_GLYPH_MAX_COMPACT else 44.dp),
+            style.glyphScale, availableWidth)
         val timeSize = minOf(17f, availableWidth.value / (2.5f * fontScale)).sp
         val detailSize = minOf(11f, availableWidth.value / (3.3f * fontScale)).sp
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
@@ -606,6 +616,8 @@ fun StatusRail(
                     }
                     StatusGlyph.NONE -> Unit
                 }
+                if (networkLabel != null) Text(networkLabel, color = ink.copy(alpha = if (onLight) .85f else .7f), fontSize = detailSize, fontWeight = FontWeight.Medium,
+                    maxLines = 1, softWrap = false, modifier = Modifier.testTag("status-network"))
                 // The percentage is already inside the ring in that style.
                 // Glyphs that carry the number themselves don't need it repeated underneath.
                 if (!compact && style.showBatteryPercent && style.glyph != StatusGlyph.PERCENT && style.glyph != StatusGlyph.STACK && style.glyph != StatusGlyph.GAUGE) {

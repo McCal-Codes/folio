@@ -417,6 +417,15 @@
     <string name="name_size">이름 크기</string>
     <string name="frost_and_outline_are_in_wallpaper_appea">반투명 효과와 윤곽선은 배경화면 및 외관 › 글래스에서 설정할 수 있습니다.</string>
     <string name="status_spacing">상태 표시 간격</string>
+    <string name="status_circle_size">상태 원 크기</string>
+    <string name="show_network_type">네트워크 유형 표시</string>
+    <string name="show_network_type_note">통신사가 알려 주면 신호 아래에 5G, LTE, 3G를 표시합니다.</string>
+    <string name="network_type_5g">5G</string>
+    <string name="network_type_5g_plus">5G+</string>
+    <string name="network_type_lte">LTE</string>
+    <string name="network_type_3g">3G</string>
+    <string name="network_type_2g">2G</string>
+    <string name="network_type_named">네트워크 유형 %1$s</string>
     <string name="compact">좁게</string>
     <string name="standard">표준</string>
     <string name="silent_mode_icon">무음 모드 아이콘</string>
@@ -1624,6 +1633,8 @@
     <string name="settings_keywords_widget_size">위젯 크기 배율 높게 낮게 높이</string>
     <string name="settings_keywords_space_between_dock_apps">Dock 간격 여백 사이드바 하단</string>
     <string name="settings_keywords_status_spacing">상태 간격 좁게 시간 날짜 사이드바</string>
+    <string name="settings_keywords_status_circle_size">상태 원 크기 게이지 링 크게 작게 배터리 신호 사이드바</string>
+    <string name="settings_keywords_show_network_type">네트워크 유형 5g lte 4g 3g 2g 셀룰러 모바일 데이터 신호 상태 사이드바</string>
     <string name="settings_keywords_widgets">위젯 스택 스마트</string>
     <string name="settings_today_view_left_of_home">오늘 보기 / 홈 화면 왼쪽</string>
     <string name="settings_keywords_today_view_left_of_home">오늘 Discover 디스커버 Google 구글 위젯 페이지 옆 제안 추천</string>
