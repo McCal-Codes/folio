@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -685,7 +686,7 @@ fun LauncherScreen(
     LaunchedEffect(blockedDock) {
         if (!blockedDock) return@LaunchedEffect
         haptic.perform(FolioHaptic.Refuse)
-        if (!dockReduceMotion) listOf(-8f, 8f, -5f, 5f, 0f).forEach { dockShake.animateTo(it, tween(55)) }
+        if (!dockReduceMotion) DOCK_SHAKE_STEPS.forEach { dockShake.animateTo(it, tween(DOCK_SHAKE_STEP_MS, easing = FastOutSlowInEasing)) }
     }
     val widgetRawTarget = widgetSession?.let { session -> drag.regions.values.firstOrNull {
         it.target is DropTarget.Home && it.page in eligibleDragPages && it.bounds.contains(session.pointer)
@@ -2808,3 +2809,10 @@ internal fun DamagedLayoutDialog(newerFolio: Boolean, onRestore: () -> Unit, onN
             if (!newerFolio) TextButton(onClick = onStartFresh) { Text(stringResource(R.string.start_fresh), color = FolioColors.Red) }
         } })
 }
+
+/**
+ * The full dock's refusal: two slow swings, left then right, then rest. Slow on purpose (WCAG 2.3.1): the old five
+ * steps of 55 ms turned about nine times a second, which is too close to a flicker for people prone to seizures.
+ */
+internal val DOCK_SHAKE_STEPS = listOf(-6f, 6f, 0f)
+internal const val DOCK_SHAKE_STEP_MS = 120

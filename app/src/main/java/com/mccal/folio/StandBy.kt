@@ -66,6 +66,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -435,6 +436,13 @@ internal fun standByWaysOffered(hinge: Boolean, chargingOpen: Boolean): List<Sta
 
 /** Red and dim from 10 PM to 6 AM. */
 internal fun isStandByNight(now: LocalDateTime): Boolean = now.hour >= 22 || now.hour < 6
+
+/**
+ * How strong the secondary night text is drawn. At night the soft ink dimmed to .5 to .7 fell to about 2.3:1 on black;
+ * at this strength every night palette reaches 4.5:1 on black and on its card (WCAG 1.4.3). By day the dim stays as asked.
+ */
+internal const val STANDBY_NIGHT_SOFT_TEXT_ALPHA = .98f
+internal fun standByNightTextAlpha(night: Boolean, day: Float): Float = if (night) STANDBY_NIGHT_SOFT_TEXT_ALPHA else day
 
 internal data class StandByNightPalette(
     val clock: Color,
@@ -1294,7 +1302,7 @@ private fun BigClock(
 
                     Text(
                         stringResource(R.string.standby2_swipe_to_change),
-                        color = soft.copy(alpha = 0.7f),
+                        color = soft.copy(alpha = standByNightTextAlpha(night, 0.7f)),
                         fontSize = FolioType.GROUP_LABEL.sp,
                         fontWeight = FontWeight.Normal
                     )
@@ -2456,7 +2464,7 @@ private fun StandByMonthWidget(
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
             dayNames.forEach { name ->
-                Text(name, color = soft.copy(alpha = 0.6f), fontSize = dayHeaderSize, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(20.dp), textAlign = TextAlign.Center)
+                Text(name, color = soft.copy(alpha = standByNightTextAlpha(night, 0.6f)), fontSize = dayHeaderSize, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(20.dp), textAlign = TextAlign.Center)
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -2478,7 +2486,7 @@ private fun StandByMonthWidget(
                             if (isValid) {
                                 Text(
                                     dayNum.toString(),
-                                    color = if (isToday) (if (night) Color.Black else Color.White) else (if (col == 0 || col == 6) soft.copy(alpha = 0.5f) else ink),
+                                    color = if (isToday) (if (night) Color.Black else Color.White) else (if (col == 0 || col == 6) soft.copy(alpha = standByNightTextAlpha(night, 0.5f)) else ink),
                                     fontSize = dayGridSize,
                                     fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                                     textAlign = TextAlign.Center
@@ -2522,8 +2530,9 @@ private fun StandByVitalsWidget(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        val chargingState = stringResource(R.string.charging)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { if (status.charging) stateDescription = chargingState },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

@@ -3395,7 +3395,7 @@ internal fun unlockHiddenApps(context: android.content.Context, onUnlocked: () -
     }
     Column(Modifier.settingsFocus(label).padding(top = FolioSpace.COMPACT.dp, bottom = FolioSpace.HAIR.dp).onGloballyPositioned { bounds = it.boundsInWindow() }) {
         Row { Text(label, Modifier.weight(1f), fontSize = FolioType.BODY.sp); Text(valueLabel, fontSize = FolioType.BODY.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .6f)) }
-        IosSlider(value, change, valueRange = range, modifier = Modifier.semantics { contentDescription = label }, interactionSource = interaction) }
+        IosSlider(value, change, valueRange = range, label = label, interactionSource = interaction) }
 }
 
 /** [title] is left out when the page already says it, so a page with one group doesn't repeat its own name. */

@@ -144,7 +144,7 @@ internal fun presetRowFits(dotsWidth: Int, resetWidth: Int, gap: Int, maxWidth: 
 private fun TweakSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, unit: String, tag: String, onValue: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Color.White.copy(alpha = .85f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, modifier = Modifier.width(88.dp))
-        IosSlider(value, { onValue(it.roundToInt().toFloat()) }, range, Modifier.weight(1f).testTag("wallpaper-tweak-$tag"))
+        IosSlider(value, { onValue(it.roundToInt().toFloat()) }, range, label, Modifier.weight(1f).testTag("wallpaper-tweak-$tag"))
         // A fixed width and even-width digits, so the slider does not move as the number grows or loses its minus sign.
         Text("${value.roundToInt()}$unit", color = Color.White.copy(alpha = .85f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, softWrap = false,
             textAlign = TextAlign.End, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"), modifier = Modifier.width(48.dp))
