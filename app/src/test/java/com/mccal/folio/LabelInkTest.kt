@@ -146,4 +146,30 @@ class LabelInkTest {
         assertTrue(boxes.all { it.left in 0f..1f && it.right in 0f..1f && it.top in 0f..1f && it.bottom in 0f..1f && it.right > it.left && it.bottom > it.top })
         assertEquals(emptyList<Rect>(), labelBoxes(4, 2, { c, _ -> c * 80f }, { r -> r * 100f }, 80f, 0f, 0f, 60f, 14f, 0f, 800f))
     }
+
+    @Test fun statsForAnOldGridAreNeverUsedForANewOne() {
+        val boxes = listOf(Rect(0f, .1f, .25f, .12f))
+        val old = labelGridKey("a#1", .46f, boxes)
+        val folded = labelGridKey("a#1", .75f, boxes)
+        val result = LabelRegionResult(old, boxes, listOf(flat(.5f)))
+        assertEquals(result, matchingLabelRegions(result, old))
+        assertEquals(null, matchingLabelRegions(result, folded))
+        assertEquals(null, matchingLabelRegions(result, null))
+        assertEquals(null, matchingLabelRegions(null, old))
+    }
+
+    @Test fun theGridTopIsTakenInTheSameStepsAsTheBoxes() {
+        // Under a 200th of the window is the same grid, so a slow drift does not start the work again each frame.
+        assertEquals(quantizedGridTop(100f, 800f), quantizedGridTop(101f, 800f))
+        assertNotEquals(quantizedGridTop(100f, 800f), quantizedGridTop(108f, 800f))
+        assertEquals(0, quantizedGridTop(100f, 0f))
+    }
+
+    @Test fun theDimFadingInGivesFewRegionsNotOnePerFrame() {
+        val frames = (0..18).map { quantizedShade(.3f * it / 18f) }.distinct()
+        assertTrue(frames.size <= 7)
+        assertEquals(0f, quantizedShade(0f))
+        assertEquals(.3f, quantizedShade(.3f), .0001f)
+        assertEquals(1f, quantizedShade(1.4f))
+    }
 }

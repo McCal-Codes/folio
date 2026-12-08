@@ -498,17 +498,22 @@ internal fun SharedHomeGrid(
     val windowConfig = androidx.compose.ui.platform.LocalConfiguration.current
     val windowWidthDp = windowConfig.screenWidthDp.toFloat(); val windowHeightDp = windowConfig.screenHeightDp.toFloat()
     val labelLineDp = LocalLabelSize.current.lineSp
-    val labelCells = remember(cells, shownRows, geometry, gridTopDp, windowWidthDp, windowHeightDp, labelLineDp) {
+    // The grid's top moves every frame while the edit bar's room animates or the page scrolls, so it is read through a lambda
+    // inside the label work, never here in composition.
+    val labelBoxesAt = remember(cells, shownRows, geometry, windowWidthDp, windowHeightDp, labelLineDp) {
         val left = if (geometry.expanded) expandedLeftPaneOrigin(windowWidthDp, geometry.homeWidth, geometry.gridWidth) else (windowWidthDp - geometry.gridWidth) / 2f
-        labelBoxes(GRID_COLUMNS, shownRows, { column, row -> cells.x(column, row) }, { row -> cells.y(row) }, cells.cellWidth, left, gridTopDp,
-            geometry.iconSize, labelLineDp, windowWidthDp, windowHeightDp)
+        { top: Float -> labelBoxes(GRID_COLUMNS, shownRows, { column, row -> cells.x(column, row) },
+            { row -> cells.y(row) }, cells.cellWidth, left, top, geometry.iconSize, labelLineDp, windowWidthDp, windowHeightDp) }
     }
-    val labelRegions = rememberLabelRegions(labelCells, windowWidthDp / windowHeightDp.coerceAtLeast(1f), !LocalWallpaperTone.current.fromAndroid)
+    val labelRegions = if (labels) rememberLabelRegions(labelBoxesAt, { gridTopDp }, windowWidthDp / windowHeightDp.coerceAtLeast(1f), windowHeightDp,
+        !LocalWallpaperTone.current.fromAndroid) else null
     val darkening = LocalHomeDarkening.current
+    // Null while pending; the dim is taken in 20ths so its fade does not hand every label a new region each frame.
     fun labelRegionAt(column: Int, row: Int): RegionStats? {
         val index = row * GRID_COLUMNS + column
-        val region = labelRegions?.getOrNull(index) ?: return null
-        return region.shaded(darkening.alphaOver(labelCells.getOrNull(index) ?: return null))
+        val regions = labelRegions ?: return null
+        val region = regions.stats?.getOrNull(index) ?: return null
+        return region.shaded(quantizedShade(darkening.alphaOver(regions.boxes.getOrNull(index) ?: return null)))
     }
     val fold = hinge?.let { h -> with(density) {
         foldDisplacement(cells, renderedRows, gridTopDp, h.startPx.toDp().value, h.endPx.toDp().value, widgetRows)
@@ -580,7 +585,8 @@ internal fun SharedHomeGrid(
                     label = "home insertion visibility $id", // english-only
                 )
                 val plateOn = drag.mergePreview == id
-                val labelInk = rememberLabelInk(labelRegionAt(localIndex % GRID_COLUMNS, row))
+                // Only labels that are shown over Folio's own photo follow it; the rest keep Home's ink without the work.
+                val labelInk = if (visible && labelRegions != null) rememberLabelInk(labelRegionAt(localIndex % GRID_COLUMNS, row)) else null
                 val plateGrowth by animateFloatAsState(if (plateOn) 1f else 0f,
                     FolioMotion.spring(if (plateOn) FolioMotion.Quick else FolioMotion.Firm), label = "folderPlate $id")
                 Box(Modifier.offset { animatedOffset }.width(cellWidth).height(rowHeight.dp)
@@ -607,8 +613,9 @@ internal fun SharedHomeGrid(
                     animationSpec = if (slides) FolioMotion.spring<IntOffset>(FolioMotion.Snap) else androidx.compose.animation.core.snap(),
                     label = "folderSlide ${folder.id}")
                 // As for apps: a folder the edit sends to another page (a resize or a drop pushing it along) is not drawn on this one.
-                val labelInk = rememberLabelInk(labelRegionAt(localIndex % GRID_COLUMNS, row))
-                if (drawnOnPage(previewIndex, pageRange)) CompositionLocalProvider(LocalLabelInk provides labelInk) { FolderTile(folder, appsById, iconSize, labels, drag, page,
+                val drawn = drawnOnPage(previewIndex, pageRange)
+                val labelInk = if (drawn && labelRegions != null) rememberLabelInk(labelRegionAt(localIndex % GRID_COLUMNS, row)) else null
+                if (drawn) CompositionLocalProvider(LocalLabelInk provides labelInk) { FolderTile(folder, appsById, iconSize, labels, drag, page,
                     Modifier.offset { placed }.width(cellWidth).height(rowHeight.dp)
                         .moveActions(folder.id, page, onMove).testTag("home-folder-${folder.id}"),
                     onLaunchApp = { onLaunch(it, null) },

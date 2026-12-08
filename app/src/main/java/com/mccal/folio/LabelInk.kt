@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -168,29 +170,70 @@ internal val LocalHomeSwiping = staticCompositionLocalOf<() -> Boolean> { { fals
 /** The ink of the label in the cell being drawn, null to use Home's ([LocalHomeInk]). */
 internal val LocalLabelInk = compositionLocalOf<HomeInk?> { null }
 
+/** The stats behind a grid's labels, with the [key] and [boxes] they were worked out for. */
+internal data class LabelRegionResult(val key: LabelGridKey, val boxes: List<Rect>, val stats: List<RegionStats>)
+
 /**
- * The stats of the picture behind each of [boxes], for Folio's own photo only ([enabled]); null while they are worked out and
- * for Android's wallpaper. Worked out off the main thread once per photo revision and grid ([LabelRegionCache]), never per frame.
+ * What a page's labels have to go on: [stats] for the grid as it sits now, or null while that is pending (just moved, or still being
+ * worked out; [boxes] then empty). A pending label keeps the ink it has instead of falling back to Home's and then flipping again.
+ */
+internal class LabelRegions(val stats: List<RegionStats>?, val boxes: List<Rect>)
+
+/** [result] when it was worked out for [wanted], else null: stats for an old grid (before a fold, a row change) are never used. */
+internal fun matchingLabelRegions(result: LabelRegionResult?, wanted: LabelGridKey?): LabelRegionResult? =
+    result?.takeIf { wanted != null && it.key == wanted }
+
+/** The grid's top as a step of [BOX_STEPS] of the window height, so motion under a step is not a new grid. */
+internal fun quantizedGridTop(topDp: Float, windowHeightDp: Float): Int =
+    if (windowHeightDp <= 0f) 0 else kotlin.math.round(topDp / windowHeightDp * BOX_STEPS).toInt()
+
+/**
+ * The stats of the picture behind each label of a grid, for Folio's own photo only ([enabled]); null for Android's wallpaper.
+ * [boxesAt] gives the labels' boxes for a grid top (dp), [gridTop] reads that top without composition observing it, so a grid that
+ * moves every frame (the edit bar's room, scrolling, the folder step-back) does not recompose the page. The stats are worked out
+ * off the main thread once per photo revision and grid ([LabelRegionCache]), after the grid has stopped moving; never per frame.
  */
 @Composable
-internal fun rememberLabelRegions(boxes: List<Rect>, windowAspect: Float, enabled: Boolean): List<RegionStats>? {
+internal fun rememberLabelRegions(boxesAt: (Float) -> List<Rect>, gridTop: () -> Float, windowAspect: Float, windowHeightDp: Float,
+    enabled: Boolean): LabelRegions? {
     val context = LocalContext.current
     val revision = LauncherBackgroundCache.revision.intValue
-    val key = remember(revision, windowAspect, boxes, enabled) {
-        if (!enabled || boxes.isEmpty()) null else launcherBackgroundIdentity(context)?.let { labelGridKey("$it#$revision", windowAspect, boxes) }
-    }
-    val regions by produceState<List<RegionStats>?>(null, key) {
-        if (key == null) { value = null; return@produceState }
-        LabelRegionCache.get(key)?.let { value = it; return@produceState }
-        // Not cached: let a fold or page transition settle first. Labels keep Home's ink while the value is null.
-        delay(LABEL_REGION_SETTLE_MS)
-        value = withContext(Dispatchers.Default) {
-            val photo = loadLauncherBackground(context)?.takeUnless { it.isRecycled } ?: return@withContext null
-            runCatching { labelRegionStats(photo, boxes, windowAspect) }.getOrNull()?.also { LabelRegionCache.put(key, it) }
+    val wanted = remember { mutableStateOf<LabelGridKey?>(null) }
+    val result = remember { mutableStateOf<LabelRegionResult?>(null) }
+    // Read in composition only when the matching result changes, not each time the wanted key moves with the grid.
+    val current by remember { derivedStateOf { matchingLabelRegions(result.value, wanted.value) } }
+    LaunchedEffect(revision, windowAspect, windowHeightDp, boxesAt, enabled) {
+        wanted.value = null
+        if (!enabled) return@LaunchedEffect
+        // SharedPreferences and a file's date: once per revision, off the main thread.
+        val identity = withContext(Dispatchers.IO) { launcherBackgroundIdentity(context) } ?: return@LaunchedEffect
+        val photo = "$identity#$revision"
+        var first = true
+        snapshotFlow { quantizedGridTop(gridTop(), windowHeightDp) }.distinctUntilChanged().collectLatest {
+            val boxes = boxesAt(gridTop())
+            val key = labelGridKey(photo, windowAspect, boxes)
+            wanted.value = if (boxes.isEmpty()) null else key
+            if (boxes.isEmpty()) return@collectLatest
+            val settled = first
+            first = false
+            // A grid that just moved waits for it to stop; a new page or photo uses a cached grid at once.
+            if (!settled) delay(LABEL_REGION_SETTLE_MS)
+            LabelRegionCache.get(key)?.let { result.value = LabelRegionResult(key, boxes, it); return@collectLatest }
+            // Not cached: let a fold or page transition settle first. Labels keep the ink they have meanwhile.
+            if (settled) delay(LABEL_REGION_SETTLE_MS)
+            val stats = withContext(Dispatchers.Default) {
+                val bitmap = loadLauncherBackground(context)?.takeUnless { it.isRecycled } ?: return@withContext null
+                runCatching { labelRegionStats(bitmap, boxes, windowAspect) }.getOrNull()?.also { LabelRegionCache.put(key, it) }
+            } ?: return@collectLatest
+            result.value = LabelRegionResult(key, boxes, stats)
         }
     }
-    return if (key == null) null else regions
+    if (!enabled) return null
+    return current?.let { LabelRegions(it.stats, it.boxes) } ?: LabelRegions(null, emptyList())
 }
+
+/** The dark-mode dim and scrims over a label, in 20ths, so the dim fading in does not give every label a new region each frame. */
+internal fun quantizedShade(alpha: Float): Float = kotlin.math.round(alpha.coerceIn(0f, 1f) * 20f) / 20f
 
 /**
  * The ink for the label over [region] ([HomeDarkening] already applied), or null to use Home's. It starts from Home's ink and
@@ -204,7 +247,8 @@ internal fun rememberLabelInk(region: RegionStats?): HomeInk? {
     var choice by remember { mutableStateOf<LabelInkChoice?>(null) }
     val shown = choice ?: region?.let { nextLabelInk(null, home.dark, home.automatic, it, 0L) }
     LaunchedEffect(region, home.dark, home.automatic) {
-        if (region == null) { choice = null; return@LaunchedEffect }
+        // Pending (the grid moved, or its stats are still being worked out): keep the ink it has rather than flip twice.
+        if (region == null) return@LaunchedEffect
         snapshotFlow { swiping() }.first { !it }
         choice = nextLabelInk(choice, home.dark, home.automatic, region, SystemClock.elapsedRealtime())
     }
