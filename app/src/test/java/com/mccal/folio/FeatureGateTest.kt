@@ -121,9 +121,10 @@ class FeatureGateTest {
         assertFalse("nobody", FeatureGate.opensFor(open = false, devBuild = false, devOnly = false, supporter = no))
     }
 
-    @Test fun `no gate is held to Folio Dev today, and Dual-screen fold is still not open to everyone`() {
+    @Test fun `only the Weather widget is held to Folio Dev today, and Dual-screen fold is still not open to everyone`() {
         // Dual-screen fold was Folio Dev only on 1 Dec 2026; with Home moved to the cover first, supporters on the beta may turn it on.
-        assertEquals(emptyList<FeatureGate>(), FeatureGate.entries.filter { it.devOnly })
+        // Weather is free and open source: Folio Dev only until the owner has tried it, then opened to everyone with OPEN_IN_0_7_0.
+        assertEquals(listOf(FeatureGate.WEATHER_WIDGET), FeatureGate.entries.filter { it.devOnly })
         assertFalse(FeatureGate.DUAL_SCREEN_FOLD.open)
     }
 }

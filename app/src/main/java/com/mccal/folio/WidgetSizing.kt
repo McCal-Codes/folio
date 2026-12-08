@@ -167,6 +167,10 @@ fun builtinWidgetConstraints(id: Int): WidgetSpanConstraints? = when (id) {
     DISCOVER_WIDGET -> WidgetSpanConstraints(
         preferred = WidgetSpan(GRID_COLUMNS, 2), minimum = WidgetSpan(2, 1), maximum = WidgetSpan(GRID_COLUMNS, 4),
         canResizeHorizontally = true, canResizeVertically = true)
+    // Weather: a 2 x 2 card with today; from 2 x 1 (the temperature and its condition) to the page width, where the next three days join it.
+    WEATHER_WIDGET -> WidgetSpanConstraints(
+        preferred = WidgetSpan(2, 2), minimum = WidgetSpan(2, 1), maximum = WidgetSpan(GRID_COLUMNS, 2),
+        canResizeHorizontally = true, canResizeVertically = true)
     else -> null
 }
 

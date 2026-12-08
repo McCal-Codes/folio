@@ -179,6 +179,14 @@ internal enum class FeatureGate(
     DISCOVER_WIDGET("discoverWidget", closedSince = "2026-11-24", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
 
     /**
+     * The Weather widget (today's forecast and the next three days, from Open-Meteo, for the phone's approximate location) in the
+     * widget gallery. Weather is free and open source: it is never behind a supporter code. It is [devOnly] only until the owner has
+     * tried it on his phones in Folio Dev; then everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it (that opens it for
+     * everyone, supporters included, since an open gate needs no code). One already on Home (from a layout backup) keeps drawing either way.
+     */
+    WEATHER_WIDGET("weatherWidget", closedSince = "2026-12-07", opensIn = "0.7.0", { OPEN_IN_0_7_0 }, devOnly = true),
+
+    /**
      * Adjust island: pull a handle to make the island wider, nudge it, or fit it to the camera Android reports. A supporter on a
      * smaller minimum width found the pill narrower than the camera area; the automatic fit stays the default.
      */

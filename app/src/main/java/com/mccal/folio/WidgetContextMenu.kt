@@ -1,6 +1,8 @@
 package com.mccal.folio
 
+import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -74,14 +76,15 @@ internal fun widgetMenuActions(canEdit: Boolean): List<WidgetMenuAction> = build
 }
 
 /** What sits behind More: the options a widget menu keeps off its first level, shown only where they apply. */
-internal enum class WidgetMoreEntry { CUSTOM_SIZE, MOVE_TO_PAGE, PLACE_FREELY, EXPAND, REMOVE_PHOTO, EDIT_STACK }
+internal enum class WidgetMoreEntry { CUSTOM_SIZE, MOVE_TO_PAGE, PLACE_FREELY, EXPAND, REMOVE_PHOTO, WEATHER_REFRESH, WEATHER_CREDIT, EDIT_STACK }
 
-internal fun widgetMoreEntries(homePages: Int, canPlace: Boolean, canExpand: Boolean, canRemovePhoto: Boolean, stacked: Boolean): List<WidgetMoreEntry> = buildList {
+internal fun widgetMoreEntries(homePages: Int, canPlace: Boolean, canExpand: Boolean, canRemovePhoto: Boolean, stacked: Boolean, weather: Boolean = false): List<WidgetMoreEntry> = buildList {
     add(WidgetMoreEntry.CUSTOM_SIZE)
     if (homePages > 1) add(WidgetMoreEntry.MOVE_TO_PAGE)
     if (canPlace) add(WidgetMoreEntry.PLACE_FREELY)
     if (canExpand) add(WidgetMoreEntry.EXPAND)
     if (canRemovePhoto) add(WidgetMoreEntry.REMOVE_PHOTO)
+    if (weather) { add(WidgetMoreEntry.WEATHER_REFRESH); add(WidgetMoreEntry.WEATHER_CREDIT) }
     if (stacked) add(WidgetMoreEntry.EDIT_STACK)
 }
 
@@ -141,6 +144,8 @@ internal fun WidgetContextMenu(
     onCustomize: (() -> Unit)? = null,
     /** Photos widget only: takes the photo showing out of the widget. */
     onRemovePhoto: (() -> Unit)? = null,
+    /** Weather widget only: asks for a new forecast now. With it the menu also credits Open-Meteo. */
+    onWeatherRefresh: (() -> Unit)? = null,
     onPlace: (() -> Unit)? = null,
     onExpand: (() -> Unit)? = null,
     stackCards: List<Int> = emptyList(),
@@ -154,6 +159,7 @@ internal fun WidgetContextMenu(
     rows: Int = GRID_ROWS,
 ) {
     val density = LocalDensity.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val still = LocalReduceMotion.current
     val appear = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -314,7 +320,7 @@ internal fun WidgetContextMenu(
                                 }
                                 WidgetMenuLevel.MORE -> {
                                     WidgetMenuHeader(stringResource(R.string.more)) { level = WidgetMenuLevel.MAIN }
-                                    val entries = widgetMoreEntries(homePages, onPlace != null, onExpand != null, onRemovePhoto != null, stacked)
+                                    val entries = widgetMoreEntries(homePages, onPlace != null, onExpand != null, onRemovePhoto != null, stacked, weather = onWeatherRefresh != null)
                                     entries.forEachIndexed { index, entry ->
                                         if (index > 0) MenuDivider()
                                         when (entry) {
@@ -325,6 +331,11 @@ internal fun WidgetContextMenu(
                                             WidgetMoreEntry.PLACE_FREELY -> MenuRow(stringResource(R.string.place_freely), Icons.Rounded.OpenWith, maxLines = Int.MAX_VALUE) { onPlace?.invoke() }
                                             WidgetMoreEntry.EXPAND -> MenuRow(stringResource(R.string.expand_widget_temporarily), Icons.Rounded.OpenInFull, maxLines = Int.MAX_VALUE) { onExpand?.invoke() }
                                             WidgetMoreEntry.REMOVE_PHOTO -> MenuRow(stringResource(R.string.remove_this_photo), Icons.Rounded.HideImage, maxLines = Int.MAX_VALUE) { onRemovePhoto?.invoke() }
+                                            WidgetMoreEntry.WEATHER_REFRESH -> MenuRow(stringResource(R.string.weather_refresh), Icons.Rounded.Refresh, maxLines = Int.MAX_VALUE, tag = "widget-menu-weather-refresh") { onWeatherRefresh?.invoke() }
+                                            WidgetMoreEntry.WEATHER_CREDIT -> MenuRow(stringResource(R.string.weather_credit), Icons.Rounded.OpenInBrowser, maxLines = Int.MAX_VALUE, tag = "widget-menu-weather-credit") {
+                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                                onClose()
+                                            }
                                             WidgetMoreEntry.EDIT_STACK -> MenuRow(stringResource(R.string.edit_stack), Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                                 maxLines = Int.MAX_VALUE, tag = "widget-menu-edit-stack") { level = WidgetMenuLevel.STACK }
                                         }
