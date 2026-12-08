@@ -1551,6 +1551,7 @@
     <string name="settings_animation_speed">动画速度</string>
     <string name="settings_keywords_animation_speed">动画 动效 速度 快 慢 animation motion speed fast slow snappy relaxed</string>
     <string name="settings_keywords_reduce_motion">减弱动态效果 动画 辅助功能 淡入 抖动 头晕 reduce motion animation accessibility fade</string>
+    <string name="settings_keywords_follow_battery_saver">省电模式 低电量 电池 玻璃 模糊 动画 辅助功能 battery saver</string>
     <string name="settings_app_name_size">App 名称大小</string>
     <string name="settings_keywords_app_name_size">标签 名称 文字 大小 label name text size small large</string>
     <string name="settings_keywords_tint_glass_with_wallpaper_color">玻璃 着色 磨砂 模糊 glass tint frost blur</string>
@@ -2689,6 +2690,8 @@
         <item quantity="other">%d 行</item>
     </plurals>
     <string name="reduce_transparency_note">小组件、侧边栏和程序坞几乎不透明，边缘也更清晰，关闭此项前会隐藏玻璃设置。Android 的高对比度也有同样效果。</string>
+    <string name="follow_battery_saver">跟随省电模式</string>
+    <string name="follow_battery_saver_note">Android 省电模式开启期间，主屏幕会让玻璃变为不透明、关闭模糊并停止循环动画。你的设置保持不变。</string>
     <string name="glass_is_nearly_solid_turn_off_reduce_transparency">“降低透明度”已开启，因此玻璃几乎不透明。在“辅助功能”中关闭它即可恢复这些设置。</string>
     <plurals name="backup_widgets_left_out">
         <item quantity="other">有 %d 个小组件因其应用缺失而未包含。</item>

@@ -182,8 +182,12 @@ class MainActivity : ComponentActivity() {
             // Home is fully drawn once its own apps are in; at a start they come ahead of the rest.
             androidx.activity.compose.ReportDrawnWhen { savedState.homeReady }
             val safeMode = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(SafeMode.active) }
-            val solidGlass = savedState.reduceTransparency || rememberSystemHighContrast()
-            val state = rememberDisguised(FocusPages.effective(if (safeMode.value) SafeMode.effective(savedState) else savedState)
+            // Battery Saver (Follow Battery Saver): drawn state only, eased in and out, never saved. Under Reduce Motion it is at once.
+            val batterySaver = rememberBatterySaverOn()
+            val powerStill = savedState.reduceMotion || androidx.compose.runtime.remember { reduceMotionEnabled(this@MainActivity) }
+            val powerFactor by rememberPowerFactor(batterySaver && savedState.followBatterySaver, powerStill)
+            val solidGlass = savedState.reduceTransparency || rememberSystemHighContrast() || PowerLook.solid(savedState, powerFactor)
+            val state = rememberDisguised(PowerLook.effective(FocusPages.effective(if (safeMode.value) SafeMode.effective(savedState) else savedState), powerFactor)
                 .let { if (solidGlass) it.withSolidGlass() else it })
             androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(31_000); SafeMode.markStable(this@MainActivity) }
             // A restored backup (or its Undo) rewrote the saved look: Home reads it again, so a later change in Settings

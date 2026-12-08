@@ -1599,6 +1599,7 @@
     <string name="settings_animation_speed">애니메이션 속도</string>
     <string name="settings_keywords_animation_speed">애니메이션 동작 속도 빠르게 느리게 느긋하게</string>
     <string name="settings_keywords_reduce_motion">동작 줄이기 애니메이션 접근성 페이드 흔들림 어지러움</string>
+    <string name="settings_keywords_follow_battery_saver">절전 모드 배터리 세이버 저전력 글래스 흐림 애니메이션 접근성 battery saver</string>
     <string name="settings_app_name_size">앱 이름 크기</string>
     <string name="settings_keywords_app_name_size">이름 텍스트 글자 크기 작게 크게</string>
     <string name="settings_keywords_tint_glass_with_wallpaper_color">글래스 색조 반투명 흐림</string>
@@ -2711,6 +2712,8 @@
         <item quantity="other">%d줄</item>
     </plurals>
     <string name="reduce_transparency_note">위젯, 사이드바 및 Dock이 거의 불투명해지고 테두리가 더 선명해지며, 이 항목을 끌 때까지 글래스 설정이 숨겨집니다. Android의 고대비도 같은 효과를 냅니다.</string>
+    <string name="follow_battery_saver">절전 모드 따르기</string>
+    <string name="follow_battery_saver_note">Android의 절전 모드가 켜져 있는 동안 홈은 글래스를 불투명하게 하고, 흐림을 끄고, 반복되는 애니메이션을 멈춥니다. 설정은 그대로 유지됩니다.</string>
     <string name="glass_is_nearly_solid_turn_off_reduce_transparency">투명도 줄이기가 켜져 있어 글래스가 거의 불투명합니다. 접근성에서 끄면 이 설정이 다시 나타납니다.</string>
     <plurals name="backup_widgets_left_out">
         <item quantity="other">앱이 없어 위젯 %d개를 제외했습니다.</item>
