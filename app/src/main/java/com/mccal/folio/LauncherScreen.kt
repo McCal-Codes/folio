@@ -1152,6 +1152,14 @@ fun LauncherScreen(
             var scrubberBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
             // The edit-mode dock grabber, so a downward drag on it moves the dock instead of opening Spotlight or the shade (#326).
             var grabberBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            // Unfolded with Today beside Home, Today stands next to the current Home page, so the page number alone
+            // let a pull down on Today open Spotlight. Its bounds keep it as still as the Today page is.
+            val todayBeside = todayMode && state.todayUnfolded == "BESIDE"
+            var todayBesideBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            val todayBesideContent: @Composable (Modifier) -> Unit = { pageModifier ->
+                DisposableEffect(Unit) { onDispose { todayBesideBounds = androidx.compose.ui.geometry.Rect.Zero } }
+                todayContent(pageModifier.onGloballyPositioned { todayBesideBounds = it.boundsInRoot() })
+            }
             val pagerInputEnabled = pager.currentPage in -firstHome..visibleHomePages && !drag.active &&
                 widgetSession == null && !resize.active && sheet.isEmpty() && !showFirstRun && overlays.menu == null &&
                 overlays.folder == null && overlays.emptyCell == null && overlays.newFolder == null &&
@@ -1175,6 +1183,7 @@ fun LauncherScreen(
                     // down, a downward drag scrolls the library.
                     if (pager.currentPage == visibleHomePages) point.y < libraryPullZone
                     else if (pager.currentPage !in 0 until visibleHomePages) false
+                    else if (todayBeside && todayBesideBounds.contains(point + gestureOriginInRoot)) false
                     // Home's page gestures see a touch before the grabber does, so a pull down on it opened Spotlight and only
                     // drags upward reached it: "the dock handle rarely works" (#326).
                     else if (homeEdit.active && grabberBounds.contains(point + gestureOriginInRoot)) false else {
@@ -1260,7 +1269,7 @@ fun LauncherScreen(
                         onProblem = onProblem,
                         libraryBack = { libraryBack }, libraryPlace = libraryPlace,
                         leftPageContent = leftPageContent,
-                        besideContent = if (todayMode && state.todayUnfolded == "BESIDE") todayContent else null,
+                        besideContent = if (todayBeside) todayBesideContent else null,
                     )
                 }
             } else {
