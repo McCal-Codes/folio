@@ -280,6 +280,11 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
     val folioHits = remember(q, settingsVisible, configuration) { if (settingsVisible && q.isNotEmpty()) folioSettingHits(context, q) else emptyList() }
     val metricDefault = isMetricLocale(configuration.locales[0])
     val math = remember(q, metricDefault) { evaluateMath(q) ?: convertUnits(q, metricDefault) }
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+    // A timer or alarm row, only when a duration or time is typed and a clock app answers the hand-off.
+    val clock = remember(q, is24Hour, configuration) {
+        parseClockQuery(q, is24Hour, clockKeywords(context))?.let { request -> clockIntent(request).takeIf { clockAppAnswers(context, it) }?.let { request to it } }
+    }
     var contactsGranted by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsGranted = it }
     val contacts by produceState(emptyList<ContactHit>(), q, contactsGranted) {
@@ -370,6 +375,18 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                             }
                         }
                     } }
+                    clock?.takeIf { shows(SpotlightSection.CALCULATOR) }?.let { (request, intent) -> item("clock") {
+                        Section(stringResource(R.string.calculator)) {
+                            val title = when (request) {
+                                is ClockRequest.Timer -> stringResource(R.string.clock_set_timer, clockDurationText(context, request.seconds))
+                                is ClockRequest.Alarm -> stringResource(R.string.clock_set_alarm, remember(request, is24Hour) {
+                                    val at = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, request.hour); set(java.util.Calendar.MINUTE, request.minute) }
+                                    android.text.format.DateFormat.getTimeFormat(context).format(at.time)
+                                })
+                            }
+                            ResultRow(if (request is ClockRequest.Timer) Icons.Rounded.Timer else Icons.Rounded.Alarm, title, q) { start(intent) }
+                        }
+                    } }
                     appHits.firstOrNull()?.let { top -> item("top") {
                         Section(if (tight) null else stringResource(R.string.top_hit)) {
                             TopHit(top, homeOffer(state.layout, top.id), compact = tight, onAdd = { onAddToHome(top) }) { launch(top) }
@@ -412,7 +429,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                             WebSearchChips(WebSearchTarget.chips(state.searchEngine)) { target -> onClose(); openWebSearch(context, target, q) }
                         }
                     }
-                    if (math == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty()) item("none") {
+                    if (math == null && clock == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty()) item("none") {
                         // Two sentences, each whole in strings.xml, so each translates on its own.
                         Column(Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.no_results_on_this_phone), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,

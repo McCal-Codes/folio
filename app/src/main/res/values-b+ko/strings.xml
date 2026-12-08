@@ -3248,4 +3248,23 @@
     <string name="weather_credit">날씨 데이터 제공: Open-Meteo.com</string>
     <string name="weather_summary">날씨: %1$s, %2$s도. 최고 %3$s, 최저 %4$s.</string>
     <string name="weather_day_summary">%1$s: %2$s, 최고 %3$s, 최저 %4$s.</string>
+    <!-- Spotlight timers and alarms: each clock_keywords_* is words people might type, separated by spaces. Translate them, and keep English words people may still type (timer, alarm). -->
+    <string name="clock_keywords_timer">타이머 timer</string>
+    <string name="clock_keywords_alarm">알람 alarm</string>
+    <string name="clock_keywords_hour">시간 h hr hour hours</string>
+    <string name="clock_keywords_minute">분 m min minute minutes</string>
+    <string name="clock_keywords_second">초 s sec second seconds</string>
+    <string name="clock_keywords_am">오전 am</string>
+    <string name="clock_keywords_pm">오후 pm</string>
+    <string name="clock_set_timer">%1$s 타이머 설정</string>
+    <string name="clock_set_alarm">%1$s에 알람 설정</string>
+    <plurals name="clock_hours">
+        <item quantity="other">%d시간</item>
+    </plurals>
+    <plurals name="clock_minutes">
+        <item quantity="other">%d분</item>
+    </plurals>
+    <plurals name="clock_seconds">
+        <item quantity="other">%d초</item>
+    </plurals>
 </resources>

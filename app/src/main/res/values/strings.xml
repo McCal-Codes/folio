@@ -3315,4 +3315,26 @@
     <string name="weather_credit">Weather data by Open-Meteo.com</string>
     <string name="weather_summary">Weather: %1$s, %2$s degrees. High %3$s, low %4$s.</string>
     <string name="weather_day_summary">%1$s: %2$s, high %3$s, low %4$s.</string>
+    <!-- Spotlight timers and alarms: each clock_keywords_* is words people might type, separated by spaces. Translate them, and keep English words people may still type (timer, alarm). -->
+    <string name="clock_keywords_timer">timer timers</string>
+    <string name="clock_keywords_alarm">alarm alarms</string>
+    <string name="clock_keywords_hour">h hr hrs hour hours</string>
+    <string name="clock_keywords_minute">m min mins minute minutes</string>
+    <string name="clock_keywords_second">s sec secs second seconds</string>
+    <string name="clock_keywords_am">am a.m.</string>
+    <string name="clock_keywords_pm">pm p.m.</string>
+    <string name="clock_set_timer">Set a %1$s timer</string>
+    <string name="clock_set_alarm">Set an alarm for %1$s</string>
+    <plurals name="clock_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="clock_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="clock_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
 </resources>
