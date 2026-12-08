@@ -35,6 +35,15 @@ class StartupProfile {
         device.waitForIdle()
         device.pressBack()
         device.waitForIdle()
+
+        // Down from the middle of Home opens Spotlight (well clear of the top edge, which pulls the shade). Its first
+        // frame composes the field and the suggestions; Back drops the keyboard, which closes it.
+        device.swipe(device.displayWidth / 2, device.displayHeight / 3, device.displayWidth / 2, device.displayHeight * 2 / 3, 12)
+        device.waitForIdle()
+        device.pressBack()
+        device.waitForIdle()
+        device.pressBack()
+        device.waitForIdle()
     }
 
     private val targetPackage: String
