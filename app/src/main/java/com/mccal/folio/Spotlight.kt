@@ -282,8 +282,14 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
     val math = remember(q, metricDefault) { evaluateMath(q) ?: convertUnits(q, metricDefault) }
     val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
     // A timer or alarm row, only when a duration or time is typed and a clock app answers the hand-off.
-    val clock = remember(q, is24Hour, configuration) {
-        parseClockQuery(q, is24Hour, clockKeywords(context))?.let { request -> clockIntent(request).takeIf { clockAppAnswers(context, it) }?.let { request to it } }
+    // Which hand-offs a clock app answers, asked once per open and off the main thread, not on every keystroke.
+    val clockAnswers by produceState(emptyMap<String?, Boolean>(), context) {
+        value = withContext(Dispatchers.IO) {
+            listOf(ClockRequest.Timer(60), ClockRequest.Alarm(7, 0)).map { clockIntent(it) }.associate { it.action to clockAppAnswers(context, it) }
+        }
+    }
+    val clock = remember(q, is24Hour, configuration, clockAnswers) {
+        parseClockQuery(q, is24Hour, clockKeywords(context))?.let { request -> clockIntent(request).takeIf { clockAnswers[it.action] == true }?.let { request to it } }
     }
     var contactsGranted by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
     val contactsPermission = rememberPermissionAsker(Manifest.permission.READ_CONTACTS) { contactsGranted = it }

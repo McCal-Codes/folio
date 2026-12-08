@@ -92,15 +92,23 @@ internal object SettingsMemory {
 internal class SettingsScroll(private var page: CustomizationPage, offset: Int) {
     var state = ScrollState(offset)
         private set
+    private val states = mutableMapOf(page to state)
 
     /** The scroll for [next], as it opens. */
     fun show(next: CustomizationPage): ScrollState {
         if (next == page) return state
         SettingsMemory.pageScroll[page] = state.value
+        val leaving = page
         state = ScrollState(if (next == page.parent) SettingsMemory.pageScroll[next] ?: 0 else 0)
         page = next
+        // Only the page leaving (still fading out, keeping its own offset) and the one arriving are kept.
+        states.keys.retainAll(setOf(leaving))
+        states[next] = state
         return state
     }
+
+    /** The scroll a page draws with: the one made for it as it opened, so a page on its way out never takes the new page's. */
+    fun stateFor(shown: CustomizationPage): ScrollState = states.getOrPut(shown) { ScrollState(0) }
 }
 
 internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS, GESTURES, FOLD, BACKUP, HELP, SIDE_KEY, LOCK, CREDITS, TWEAKS, TWEAK, MARKET, ADVANCED, NOTIFICATIONS, SEARCH, TODAY, ISLAND, PERMISSIONS, FOCUS, FOCUS_MODE, THEMES, COMING_SOON, TWEAK_LIBRARY, SOFTWARE_UPDATE, LIBRARY_TWEAK, ISLAND_APPS, ISLAND_ADVANCED, SUPPORTER, SUPPORTERS, GENERAL, SUPPORT, FOLD_TWEAK, ACCESSIBILITY, SYSTEM_BRIDGE, WHAT_TO_TEST, DEVELOPER, SCREENSHOT_SWAP, STORAGE, ICON_ACTIONS, TIPS, LIBRARY_CATEGORIES;
@@ -234,7 +242,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
     // Reopening Settings lands where it was, scrolled the same. Back lands where the page it returns to was left;
     // any other page opens at its top.
     val scroll = remember { SettingsScroll(page, SettingsMemory.bodyScroll) }
-    val bodyScroll = remember(page) { scroll.show(page) }
+    remember(page) { scroll.show(page) }
     val sidebarScroll = rememberScrollState(SettingsMemory.sidebarScroll)
     DisposableEffect(Unit) { onDispose { SettingsMemory.bodyScroll = scroll.state.value; SettingsMemory.sidebarScroll = sidebarScroll.value } }
     val setupSteps = rememberSetupSteps(isDefaultHome, onMakeDefault, onShadeSetup, state.messagesApp, model::setMessagesApp, state.systemWallpaper, model::setSystemWallpaper)
@@ -1182,10 +1190,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
     if (!split) Column(Modifier.fillMaxSize().padding(horizontal = FolioSpace.LARGE.dp)) {
         SettingsNavBar(settingsBackLabel(page, columns = 1)?.let { stringResource(it) }, onBack, onClose)
         if (page != CustomizationPage.OVERVIEW) SettingsLargeTitle(title)
-        Column(Modifier.weight(1f).edgeFade(bodyScroll).verticalScroll(bodyScroll).padding(bottom = FolioSpace.XL.dp),
-            verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
-            SettingsPageTransition(page, slide = true, Modifier.fillMaxWidth()) { pageContent(it) }
-        }
+        SettingsPageTransition(page, slide = true, scroll::stateFor, Modifier.weight(1f).fillMaxWidth()) { pageContent(it) }
     } else {
         // Half folded with the fold running down the screen, the divider goes on the fold, so no row sits on the
         // crease (iPhone Duo: controls move away from the fold). Flat, it's a share of the width.
@@ -1253,16 +1258,15 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 SettingsNavBar(settingsBackLabel(page, columns)?.let { stringResource(it) }, onBack, onClose,
                     leading = if (tiled) null else ({ SidebarButton { sidebarOpen = !sidebarOpen } }))
                 if (page != CustomizationPage.OVERVIEW) SettingsLargeTitle(title)
-                Column(Modifier.weight(1f).edgeFade(bodyScroll).verticalScroll(bodyScroll).padding(bottom = FolioSpace.XL.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
-                        // The space beside the list shows what the page changes, drawn from your real Home.
-                        if (page == CustomizationPage.HOME && wide) UnfoldedHomePreview(backgrounds.previewBitmap, state, 200.dp,
-                            // The sliders edit the upright layout when it is separate and chosen, so the preview shows that one.
-                            state.presetFor(if (upright && state.portrait != null) LayoutScreen.INNER_UPRIGHT else LayoutScreen.INNER))
-                        else if (page == CustomizationPage.HOME || page == CustomizationPage.STATUS)
-                            MiniHomePreview(backgrounds.previewBitmap, state, 240.dp)
-                        SettingsPageTransition(page, slide = !threeColumns, Modifier.fillMaxWidth()) { pageContent(it) }
-                    }
+                SettingsPageTransition(page, slide = !threeColumns, scroll::stateFor, Modifier.weight(1f).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally, contentModifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()) { shown ->
+                    // The space beside the list shows what the page changes, drawn from your real Home.
+                    if (shown == CustomizationPage.HOME && wide) UnfoldedHomePreview(backgrounds.previewBitmap, state, 200.dp,
+                        // The sliders edit the upright layout when it is separate and chosen, so the preview shows that one.
+                        state.presetFor(if (upright && state.portrait != null) LayoutScreen.INNER_UPRIGHT else LayoutScreen.INNER))
+                    else if (shown == CustomizationPage.HOME || shown == CustomizationPage.STATUS)
+                        MiniHomePreview(backgrounds.previewBitmap, state, 240.dp)
+                    pageContent(shown)
                 }
             }
         }
