@@ -41,6 +41,13 @@ internal object FolioColors {
         const val Teal = 0xFF30B0C7L
         const val Gray = 0xFF8E8E93L
         const val Warning = 0xFFFFB340L
+        /** The Home tint swatches after Warning and RedSoft. */
+        const val TintPink = 0xFFFF7EB6L
+        const val TintPurple = 0xFFBF8CFFL
+        const val TintBlue = 0xFF64B5FFL
+        const val TintTeal = 0xFF5EE0C4L
+        const val TintGreen = 0xFF9BE15DL
+        const val TintGray = 0xFFE8E8E8L
         const val SecondaryBackground = 0xFF1C1C1EL
         /** Black and white as numbers. Black is also the alpha bits of any opaque color, and White keeps a color's 32 bits when it is held in a Long. */
         const val Black = 0xFF000000L
