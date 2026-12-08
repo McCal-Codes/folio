@@ -413,8 +413,13 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                         }
                     }
                     if (math == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty()) item("none") {
-                        Text(stringResource(R.string.no_results_on_this_phone) + "\n" + stringResource(if (shows(SpotlightSection.WEB)) R.string.no_results_try_web else R.string.no_results_check_spelling), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,
-                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        // Two sentences, each whole in strings.xml, so each translates on its own.
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.no_results_on_this_phone), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,
+                                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                            Text(stringResource(if (shows(SpotlightSection.WEB)) R.string.no_results_try_web else R.string.no_results_check_spelling),
+                                color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
