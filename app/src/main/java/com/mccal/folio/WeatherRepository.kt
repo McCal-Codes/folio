@@ -110,7 +110,7 @@ internal object WeatherRepository {
         }
     }
 
-    @SuppressLint("MissingPermission")
+    @SuppressLint("MissingPermission") // lint check name, not text // english-only
     private fun lastKnown(context: Context): Location? {
         val manager = context.getSystemService(LocationManager::class.java) ?: return null
         return listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
@@ -118,7 +118,7 @@ internal object WeatherRepository {
     }
 
     /** One fix from the network provider, when the phone has none stored and the person is on Android 11 or later. */
-    @SuppressLint("MissingPermission")
+    @SuppressLint("MissingPermission") // lint check name, not text // english-only
     private suspend fun current(context: Context): Location? {
         val manager = context.getSystemService(LocationManager::class.java) ?: return null
         return withTimeoutOrNull(LOCATION_TIMEOUT_MS) {
