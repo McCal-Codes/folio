@@ -1262,7 +1262,7 @@ fun LauncherScreen(
                         widgets = widgets, drag = drag, target = target, insertionTarget = insertionTarget,
                         libraryQuery = libraryQuery, onLibraryQuery = { libraryQuery = it },
                         onLaunch = onLaunch, onLaunchFrom = onLaunchFrom, onPinned = model::setPinned,
-                        onTurnOnWork = { model.turnOnWork(it) },
+                        onTurnOnWork = { model.turnOnWork(it) }, onRetryApps = { model.refresh() },
                         onActions = { overlays.menu = it.id }, onWidget = { if (focusLock != null) lockNotice++ else { picker.slot = it; sheet = "widgetActions" } },
                         onLibraryActions = { overlays.menu = it.id; overlays.libraryMenu = it.id },
                         onFolder = { overlays.folder = it },
@@ -1300,7 +1300,7 @@ fun LauncherScreen(
                                 .padding(top = FolioSpace.LARGE.dp, bottom = bottomSpace)
                                 .padding(libraryEdges(geometry.horizontalDock && !geometry.dockBesideRail && state.verticalStatus, preset.dockWidth, state.leftHanded,
                                     spansWindow = geometry.horizontalDock && !geometry.dockBesideRail)).testTag("library-page"),
-                            drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = { model.turnOnWork(it) }, place = libraryPlace)
+                            drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = { model.turnOnWork(it) }, onRetryApps = { model.refresh() }, place = libraryPlace)
                     } else {
                         // Centered beside the rail when the grid is narrower than the space (short, wide windows).
                         // Page Effects turn the page as it goes by, and only here, where one page fills the window.

@@ -3248,4 +3248,10 @@
         <item quantity="other">%d 秒</item>
     </plurals>
     <string name="no_app_can_open_this_link">没有可打开此链接的 App。</string>
+    <string name="install_list_too_old">该来源的列表太旧，无法安装，请先刷新</string>
+    <string name="install_nowhere_to_download">该软件包没有可下载的位置</string>
+    <string name="install_size_unknown">该软件包没有说明大小</string>
+    <string name="install_bigger_than_said">该下载内容比来源声明的更大</string>
+    <string name="install_source_answered_oddly">来源的响应不正常</string>
+    <string name="market_sources_unreachable">无法连接到你的任何来源。</string>
 </resources>

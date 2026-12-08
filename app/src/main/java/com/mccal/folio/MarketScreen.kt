@@ -429,6 +429,9 @@ internal fun MarketScreen(
         }
     }
 
+    /** Reads every source again by hand, for the Retry shown when none could be reached. */
+    fun retrySources() { statuses.forEach { refreshSource(it.source) } }
+
     /** Forgets a source: its list, its cache and its pinned key. What it installed stays. */
     fun forgetSource(source: Source) {
         scope.launch {
@@ -657,6 +660,7 @@ internal fun MarketScreen(
                             onStyle = { chosen -> style = chosen; session.prefs.featuredStyle = chosen },
                             onIntroduce = { session.prefs.introductionSeen = false; guide = MarketGuideMode.FULL },
                             onGuide = { guide = MarketGuideMode.REOPENED },
+                            onRetrySources = ::retrySources,
                             onOpen = { openId = it },
                             onGet = { onExternalOrConfirm(it) },
                             onRemove = { id, name -> remove(id, name) },
@@ -1322,6 +1326,8 @@ private fun MarketList(
     onRemove: (String, String) -> Unit,
     onTryAgain: (String, String) -> Unit,
     onChanged: () -> Unit = {},
+    /** Reads every source again, for the Retry when none of them could be reached. */
+    onRetrySources: () -> Unit = {},
     /** What is typed in the Packages search. Held by the screen: this list leaves the composition while a package is open. */
     query: String = "",
     onQuery: (String) -> Unit = {},
@@ -1360,6 +1366,10 @@ private fun MarketList(
         }
         if (tab == MarketTab.PACKAGES) item(key = "search") {
             MarketSearchField(query, onQuery, Modifier.padding(bottom = FolioSpace.COMPACT.dp))
+        }
+        if (marketAllUnreachable(statuses) && tab != MarketTab.SOURCES && tab != MarketTab.SETTINGS) item(key = "all-unreachable") {
+            FolioEmptyState(stringResource(R.string.market_sources_unreachable), Modifier.padding(vertical = FolioSpace.LARGE.dp), primary = Color.White, secondary = FolioGlass.secondary,
+                action = { FolioButton(stringResource(R.string.retry), onRetrySources, tag = "market-retry") })
         }
         if (tab == MarketTab.PACKAGES && shown.isEmpty() && entries.isNotEmpty()) item(key = "no-match") {
             Text(stringResource(R.string.market_no_packages_match), color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp,
@@ -1726,13 +1736,7 @@ private fun MarketOwnSettings(style: FeaturedStyle, onStyle: (FeaturedStyle) -> 
         val context = androidx.compose.ui.platform.LocalContext.current
         SheetGroup(Modifier.padding(bottom = FolioSpace.LARGE.dp)) {
             IosActionRow(stringResource(R.string.open_folio_settings)) {
-                runCatching {
-                    context.startActivity(
-                        android.content.Intent(android.content.Intent.ACTION_APPLICATION_PREFERENCES)
-                            .setPackage(context.packageName)
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
+                startOrExplain(context, android.content.Intent(android.content.Intent.ACTION_APPLICATION_PREFERENCES).setPackage(context.packageName))
             }
         }
     }
@@ -2535,15 +2539,14 @@ private fun SadFolio(size: androidx.compose.ui.unit.Dp) {
 /** Shares a `folio://package/<id>` link, which opens the package on another phone that has Folio. */
 private fun share(context: android.content.Context, entry: IndexPackage) {
     val name = entry.manifest?.name?.english ?: entry.id
-    runCatching {
-        context.startActivity(
-            android.content.Intent.createChooser(
-                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(android.content.Intent.EXTRA_TEXT, context.getString(R.string.text_1_s_for_folio_folio_package_2_s, name, entry.id)),
-                context.getString(R.string.share_1_s, name),
-            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
+    startOrExplain(
+        context,
+        android.content.Intent.createChooser(
+            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, context.getString(R.string.text_1_s_for_folio_folio_package_2_s, name, entry.id)),
+            context.getString(R.string.share_1_s, name),
+        ),
+    )
 }
 
 /**
@@ -2562,12 +2565,7 @@ private fun report(context: android.content.Context, issuesUrl: String?, entry: 
     }
     val full = url + (if ('?' in url) "&" else "?") +
         "title=" + android.net.Uri.encode("Report: $name") + "&body=" + android.net.Uri.encode(body)
-    runCatching {
-        context.startActivity(
-            android.content.Intent(android.content.Intent.ACTION_VIEW, full.toUri())
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
+    startOrExplain(context, android.content.Intent(android.content.Intent.ACTION_VIEW, full.toUri()))
 }
 
 /** A `folio://` link someone shared. Anything else is ignored rather than guessed at. */

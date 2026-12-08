@@ -3340,4 +3340,10 @@
         <item quantity="other">%d seconds</item>
     </plurals>
     <string name="no_app_can_open_this_link">No app can open this link.</string>
+    <string name="install_list_too_old">that source\'s list is too old to install from, so refresh it first</string>
+    <string name="install_nowhere_to_download">that package has nowhere to download from</string>
+    <string name="install_size_unknown">that package didn\'t say how big it is</string>
+    <string name="install_bigger_than_said">that download is bigger than the source said</string>
+    <string name="install_source_answered_oddly">the source answered oddly</string>
+    <string name="market_sources_unreachable">None of your sources could be reached.</string>
 </resources>

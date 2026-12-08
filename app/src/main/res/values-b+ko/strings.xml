@@ -3270,4 +3270,10 @@
         <item quantity="other">%d초</item>
     </plurals>
     <string name="no_app_can_open_this_link">이 링크를 열 수 있는 앱이 없습니다.</string>
+    <string name="install_list_too_old">해당 소스의 목록이 너무 오래되어 설치할 수 없습니다. 먼저 새로 고침하세요</string>
+    <string name="install_nowhere_to_download">해당 패키지에는 내려받을 곳이 없습니다</string>
+    <string name="install_size_unknown">해당 패키지에 크기 정보가 없습니다</string>
+    <string name="install_bigger_than_said">내려받은 파일이 소스가 알린 크기보다 큽니다</string>
+    <string name="install_source_answered_oddly">소스가 예상과 다르게 응답했습니다</string>
+    <string name="market_sources_unreachable">어떤 소스에도 연결할 수 없습니다.</string>
 </resources>
