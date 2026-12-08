@@ -137,6 +137,13 @@ fun DuoTheme(dark: Boolean = false, accent: AccentChoice = DuoAppearanceRuntime.
 }
 
 
+/** The full-dock refusal tick, read inside the Dock's haptic host so the Dock switch governs it, not Home's. */
+@Composable
+private fun DockRefuseTick(blocked: Boolean) {
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(blocked) { if (blocked) haptic.perform(FolioHaptic.Refuse) }
+}
+
 @Composable
 fun LauncherScreen(
     state: LauncherState, model: LauncherModel, widgets: WidgetController, homeRequests: Int,
@@ -272,6 +279,10 @@ fun LauncherScreen(
         onDispose { if (folderOwnsInput) LiveDiscover.setExternalResultPending(launcherActivity, "main", "folder-panel", false) }
     }
     val haptic = LocalHapticFeedback.current
+    // The Dock's own haptics (its switch, not Home's): the master choice, or nothing when the Dock is switched off.
+    val dockHaptic = hapticsFor(LocalSurfaceHaptics.current ?: haptic, HapticSurface.DOCK, state.hapticOff)
+    // The saved Liquid Glass (never the drawn one, which Battery Saver forces off): what the editors start from and write back.
+    val savedGlass = model.state.collectAsStateWithLifecycle().value.liquidGlass
     val homeEdit = remember { HomeEditMode() }
     homeEdit.onRemove = { target -> if (target is DropTarget.Widget) widgets.remove(target.index) else model.removePlacement(target) }
     // While a Focus limits Home's pages, editing is locked; trying explains why instead. Pages the person hid are not a lock:
@@ -680,12 +691,11 @@ fun LauncherScreen(
     }
     // A light tick each time the dragged item snaps to a new spot.
     LaunchedEffect(insertionTarget) { if (insertionTarget != null && drag.moved) haptic.perform(FolioHaptic.Step) }
-    // A full dock turns an app away out loud: a refusal tick, and the dock shakes its head. Reduce Motion keeps the tick.
+    // A full dock turns an app away out loud: a refusal tick (in the Dock's own haptics, see DockRefuseTick), and the dock shakes its head.
     val dockShake = remember { Animatable(0f) }
     val dockReduceMotion = LocalReduceMotion.current
     LaunchedEffect(blockedDock) {
         if (!blockedDock) return@LaunchedEffect
-        haptic.perform(FolioHaptic.Refuse)
         if (!dockReduceMotion) DOCK_SHAKE_STEPS.forEach { dockShake.animateTo(it, tween(DOCK_SHAKE_STEP_MS, easing = FastOutSlowInEasing)) }
     }
     val widgetRawTarget = widgetSession?.let { session -> drag.regions.values.firstOrNull {
@@ -895,7 +905,9 @@ fun LauncherScreen(
     }.onSizeChanged { LiveDiscover.fullSize = androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }.testTag("launcher-root").onGloballyPositioned { drag.landing.rootInWindow = it.boundsInWindow().topLeft }.homeDragInput(drag,
         enabled = sheet.isEmpty() && !showFirstRun && overlays.menu == null && !resize.active && pager.currentPage >= 0,
         page = pager.currentPage, eligiblePages = eligibleDragPages, onStart = {
-            focus.clearFocus(); keyboard?.hide(); haptic.perform(FolioHaptic.PickedUp)
+            focus.clearFocus(); keyboard?.hide()
+            // An icon carried from the dock buzzes by the Dock switch, anything else by Home's.
+            (if (drag.source?.target is DropTarget.Dock) dockHaptic else haptic).perform(FolioHaptic.PickedUp)
             // The 0.6.9 motion pass: an app carried from Home or the dock lifts where it is and later lands (DragLanding).
             val carried = drag.source?.takeIf { (it.target is DropTarget.Home || it.target is DropTarget.Dock) && it.folderId == null }
                 ?.appId?.takeUnless(::isFolderId)
@@ -1440,7 +1452,7 @@ fun LauncherScreen(
                 .liquidGlassRim(LiquidSurface.DOCK, FolioRadius.RAIL * androidx.compose.ui.platform.LocalDensity.current.density)
                 .border(1.dp, LocalGlassLook.current.outlineColor, RoundedCornerShape(FolioRadius.RAIL.dp)).testTag("dock")) {
                 Column(if (geometry.horizontalDock) (if (dockBarScrolls) Modifier.fillMaxHeight().horizontalEdgeFade(dockBarScroll).horizontalScroll(dockBarScroll) else Modifier.fillMaxSize()).padding(horizontal = FolioSpace.SMALL.dp) else Modifier.padding(vertical = FolioSpace.SMALL.dp).edgeFade(dockScroll).verticalScroll(dockScroll)) {
-                    HapticSurfaceHost(HapticSurface.DOCK, state.hapticOff) { DockAppColumn(if (geometry.horizontalDock) shownDock else shownDock.take(geometry.dockShownSlots), if (geometry.horizontalDock) previewLayout.dock else previewLayout.dock.take(geometry.dockShownSlots), appsById, dockPitchShown,
+                    HapticSurfaceHost(HapticSurface.DOCK, state.hapticOff) { DockRefuseTick(blockedDock); DockAppColumn(if (geometry.horizontalDock) shownDock else shownDock.take(geometry.dockShownSlots), if (geometry.horizontalDock) previewLayout.dock else previewLayout.dock.take(geometry.dockShownSlots), appsById, dockPitchShown,
                         geometry.dockIcon, drag, insertionTarget,
                         onLaunch = onLaunchFrom, onChoose = { dockSlot = it; sheet = "dock" },
                         magnify = FeatureScopes.on(state.featureScopes, "dockMagnify", state.dockMagnify, screenFor(wide)) &&
@@ -2334,9 +2346,10 @@ fun LauncherScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = if (clockLow) Alignment.TopCenter else Alignment.BottomCenter) {
                     ClockEditBar(slot, state.bigClockStyles[slot], { model.setBigClockStyle(slot, it) },
                         onDone = { clockEditSlot = null }, enterFromTop = clockLow,
-                        saved = state.liquidGlass.saved.map { it.toInt() }, recent = state.liquidGlass.recent.map { it.toInt() },
-                        onSave = { model.setLiquidGlass(state.liquidGlass.saving(colorLong(it))) },
-                        onRecent = { model.setLiquidGlass(state.liquidGlass.remembering(colorLong(it))) },
+                        // Built from the saved Liquid Glass: the drawn one is forced off under Battery Saver and must never be saved.
+                        saved = savedGlass.saved.map { it.toInt() }, recent = savedGlass.recent.map { it.toInt() },
+                        onSave = { model.setLiquidGlass(model.state.value.liquidGlass.saving(colorLong(it))) },
+                        onRecent = { model.setLiquidGlass(model.state.value.liquidGlass.remembering(colorLong(it))) },
                         modifier = if (clockLow) Modifier.windowInsetsPadding(WindowInsets.folioSafeTop).padding(top = FolioSpace.SMALL.dp)
                             else Modifier.navigationBarsPadding().padding(bottom = FolioSpace.LARGE.dp))
                 }
@@ -2562,7 +2575,7 @@ fun LauncherScreen(
             onTint = { model.setIconTintFromWallpaper(false); model.setIconStyle(IconStyle.TINTED, it) },
             onDone = { customizeHome = false })
         // Liquid Glass is edited on Home, like the icon looks above: Settings closes and this short sheet opens over Home.
-        if (liquidGlassSheet) LiquidGlassSheet(state.liquidGlass, model::setLiquidGlass, dark = palette.dark, inkDark = homeInk.dark, dim = dim,
+        if (liquidGlassSheet) LiquidGlassSheet(savedGlass, model::setLiquidGlass, dark = palette.dark, inkDark = homeInk.dark, dim = dim,
             onDone = { liquidGlassSheet = false })
         overlays.emptyCell?.let { index ->
             HomeEditMenu(anchor = editPillBounds.takeIf { homeEdit.active }, onDismiss = { overlays.emptyCell = null }, openRequests = editMenuOpens,

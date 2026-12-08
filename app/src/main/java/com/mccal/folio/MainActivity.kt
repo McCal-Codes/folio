@@ -187,11 +187,15 @@ class MainActivity : ComponentActivity() {
             val powerStill = savedState.reduceMotion || androidx.compose.runtime.remember { reduceMotionEnabled(this@MainActivity) }
             val powerFactor by rememberPowerFactor(batterySaver && savedState.followBatterySaver, powerStill)
             val highContrast = rememberSystemHighContrast()
-            val solidGlass = savedState.reduceTransparency || highContrast || PowerLook.solid(savedState, powerFactor)
+            // The on-off parts flip only when the fade is fully in or fully out; the glass values ease in between (PowerLook.effective).
+            val powerFlags = androidx.compose.runtime.remember { booleanArrayOf(false) }
+            powerFlags[0] = PowerLook.latch(powerFactor, powerFlags[0])
+            val powerFlagsOn = powerFlags[0]
+            val solidGlass = savedState.reduceTransparency || highContrast || PowerLook.solid(savedState, powerFlagsOn)
             val beforePower = FocusPages.effective(if (safeMode.value) SafeMode.effective(savedState) else savedState)
-            val state = rememberDisguised(PowerLook.effective(beforePower, powerFactor)
-                .let { if (solidGlass) it.withSolidGlass() else it })
-            val settingsLook = if (PowerLook.stills(savedState, powerFactor)) PowerLook.forSettings(state, beforePower, powerFactor, savedState.reduceTransparency || highContrast) else null
+            val state = rememberDisguised(PowerLook.effective(beforePower, powerFactor, powerFlagsOn)
+                .let { if (savedState.reduceTransparency || highContrast) it.withSolidGlass() else it })
+            val settingsLook = if (PowerLook.stills(savedState, powerFlagsOn)) PowerLook.forSettings(state, beforePower, powerFactor, savedState.reduceTransparency || highContrast) else null
             androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(31_000); SafeMode.markStable(this@MainActivity) }
             // A restored backup (or its Undo) rewrote the saved look: Home reads it again, so a later change in Settings
             // doesn't save the old mode and accent back over it.
@@ -388,7 +392,7 @@ class MainActivity : ComponentActivity() {
             val reduceMotionState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(reduceMotionEnabled(this@MainActivity)) }
             androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { reduceMotionState.value = reduceMotionEnabled(this@MainActivity); onPauseOrDispose { } }
             // Folio's own Reduce Motion, or Android's Remove animations: the same flag to every screen.
-            val reduceMotion = reduceMotionState.value || state.reduceMotion || PowerLook.stills(savedState, powerFactor)
+            val reduceMotion = reduceMotionState.value || state.reduceMotion || PowerLook.stills(savedState, powerFlagsOn)
             // While Duo Fold Live's animation is on, Folio's own fold effect and stay-awake helper step aside (DuoFoldLiveLink).
             val duoFoldLive by DuoFoldLiveLink.rememberActive()
             val iconTint = if (state.iconTintFromWallpaper) wallpaperIconTint(wallpaperTone)?.toLong()?.and(0xFFFFFFFFL) ?: state.iconTint else state.iconTint
