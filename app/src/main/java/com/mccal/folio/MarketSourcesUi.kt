@@ -175,6 +175,8 @@ internal fun MarketSourcePage(
     source: Source,
     status: SourceStatus?,
     packageCount: Int,
+    /** Packages in this source's list that the page doesn't show because Folio lists its own copy (see mergeEntries). */
+    listedUnderFolio: Int = 0,
     showBack: Boolean,
     backTitle: String? = null,
     onBack: () -> Unit,
@@ -235,7 +237,9 @@ internal fun MarketSourcePage(
         SheetGroupLabel(stringResource(R.string.information))
         SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp)) {
             Column(Modifier.padding(FolioSpace.COMFY.dp)) {
-                Text(pluralStringResource(R.plurals.n_packages, packageCount, packageCount), color = Color.White.copy(alpha = .85f), fontSize = FolioType.COMPACT.sp)
+                // The same total the Sources list shows for this source.
+                val total = packageCount + listedUnderFolio
+                Text(pluralStringResource(R.plurals.n_packages, total, total), color = Color.White.copy(alpha = .85f), fontSize = FolioType.COMPACT.sp)
                 Text(
                     when {
                         builtIn -> stringResource(R.string.it_updates_with_folio_and_uses_no)
@@ -265,14 +269,21 @@ internal fun MarketSourcePage(
             }
         }
         SheetGroupLabel(stringResource(R.string.from_this_source))
-        if (packageCount == 0) {
+        if (packageCount == 0 && listedUnderFolio == 0) {
             Text(
                 stringResource(R.string.nothing_from_this_source_yet),
                 color = Color.White.copy(alpha = .55f), fontSize = FolioType.COMPACT.sp,
                 modifier = Modifier.padding(vertical = FolioSpace.LARGE.dp),
             )
-        } else {
+        } else if (packageCount > 0) {
             rows()
+        }
+        if (listedUnderFolio > 0) {
+            Text(
+                pluralStringResource(R.plurals.n_more_listed_under_folio, listedUnderFolio, listedUnderFolio),
+                color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+                modifier = Modifier.padding(top = FolioSpace.SMALL.dp).testTag("source-listed-under-folio"),
+            )
         }
         Spacer(Modifier.height(24.dp))
     }

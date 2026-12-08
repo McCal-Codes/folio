@@ -647,13 +647,20 @@ fun LauncherScreen(
             setOfNotNull((dragWindowPage - 1).takeIf { it >= -1 }, dragWindowPage)
         } else setOf(dragWindowPage)
     }
-    val rawTarget = if (drag.active) drag.destination(drag.pointer, eligibleDragPages)?.target else null
-    val target = if (rawTarget is DropTarget.Home && drag.source?.target is DropTarget.Widget) {
-        val slot = (drag.source!!.target as DropTarget.Widget).index
-        model.placement(slot)?.let {
-            DropTarget.Home(adjustedWidgetDropIndex(rawTarget.index, it, drag.source!!.bounds, drag.origin))
-        } ?: rawTarget
-    } else rawTarget
+    // Derived, so the finger moving inside the same cell does not recompose the whole screen: the pointer is read here,
+    // and the screen only reads the answer, which changes when the finger crosses into another target. Keyed on what
+    // the answer also depends on that is not snapshot state.
+    val target by remember(eligibleDragPages, state.layout) {
+        derivedStateOf {
+            val rawTarget = if (drag.active) drag.destination(drag.pointer, eligibleDragPages)?.target else null
+            if (rawTarget is DropTarget.Home && drag.source?.target is DropTarget.Widget) {
+                val slot = (drag.source!!.target as DropTarget.Widget).index
+                model.placement(slot)?.let {
+                    DropTarget.Home(adjustedWidgetDropIndex(rawTarget.index, it, drag.source!!.bounds, drag.origin))
+                } ?: rawTarget
+            } else rawTarget
+        }
+    }
     val blockedDock = drag.moved && target is DropTarget.Dock &&
         if (drag.source?.folderId != null) state.dock.none { it == null }
         else drag.source?.appId?.let { !canPlaceInDock(state.layout, it, model.dockCapacity) } == true
@@ -727,14 +734,19 @@ fun LauncherScreen(
     // held a moment, makes room; passing over an app does nothing. The gesture is the same with or without the motion pass and with
     // Reduce Motion: only how the plate and the room appear differs.
     val folderOrRoom = FolderOrRoom.rulesApply(folderEditing)
-    val heldCenter = if (!folderOrRoom || !drag.active || !drag.moved) null
-        else if (drag.landing.lifted) drag.landing.heldAt(drag.pointer - drag.rootOrigin) + Offset(drag.landing.size / 2f, drag.landing.size / 2f)
-        else drag.pointer - drag.rootOrigin
     val hoverIndex = (insertionTarget as? DropTarget.Home)?.index
     val hoverApp = if (folderOrRoom && hoverIndex != null) folderMergeTarget(drag.source?.appId, hoverIndex) else null
-    val heldOverMiddle = hoverApp != null && FolderOrRoom.inMiddle(heldCenter, IconBounds.of(hoverApp)?.let {
-        androidx.compose.ui.geometry.Rect(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()).translate(-drag.landing.rootInWindow)
-    })
+    // The held position is read inside the derivation, so only the yes/no reaches composition, not every pointer move.
+    val heldOverMiddle by remember(hoverApp, folderOrRoom) {
+        derivedStateOf {
+            val heldCenter = if (!folderOrRoom || !drag.active || !drag.moved) null
+                else if (drag.landing.lifted) drag.landing.heldAt(drag.pointer - drag.rootOrigin) + Offset(drag.landing.size / 2f, drag.landing.size / 2f)
+                else drag.pointer - drag.rootOrigin
+            hoverApp != null && FolderOrRoom.inMiddle(heldCenter, IconBounds.of(hoverApp)?.let {
+                androidx.compose.ui.geometry.Rect(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()).translate(-drag.landing.rootInWindow)
+            })
+        }
+    }
     val middleIndex = hoverIndex.takeIf { heldOverMiddle }
     var armedMerge by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(middleIndex, folderOrRoom) {
@@ -777,9 +789,14 @@ fun LauncherScreen(
         }
     }
     val edgeWidth = with(LocalDensity.current) { 30.dp.toPx() }
-    val edgePointer = widgetSession?.takeIf { it.dragging }?.pointer ?: drag.pointer
     val edgeActive = (drag.active && drag.moved) || widgetSession?.dragging == true
-    val edge = if (!edgeActive) 0 else dragEdgeDirection(edgePointer, drag.rootBounds, edgeWidth)
+    // Derived: composition only sees -1, 0 or 1, not the finger's every position.
+    val edge by remember(widgetSession, edgeActive, edgeWidth) {
+        derivedStateOf {
+            if (!edgeActive) 0
+            else dragEdgeDirection(widgetSession?.takeIf { it.dragging }?.pointer ?: drag.pointer, drag.rootBounds, edgeWidth)
+        }
+    }
     LaunchedEffect(edgeActive, edge) {
         if (edge != 0) while (drag.active || widgetSession?.dragging == true) {
             delay(650)

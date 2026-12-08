@@ -306,8 +306,13 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
         val tint = LocalFolderColors.current[folder.id]?.let { Color(it) }
         val bounds = remember { android.graphics.Rect() }
         // An app held over this folder says so before you let go: the folder lifts a little, and the drop is what adds it.
-        val hovered = drag.moved && drag.source?.appId?.let { !isFolderId(it) } == true &&
-            drag.destination(drag.pointer, setOf(page))?.target == DropTarget.Folder(folder.id)
+        // Derived, so every folder tile does not recompose on each finger move: only the one whose answer flips does.
+        val hovered by remember(page, folder.id) {
+            derivedStateOf {
+                drag.moved && drag.source?.appId?.let { !isFolderId(it) } == true &&
+                    drag.destination(drag.pointer, setOf(page))?.target == DropTarget.Folder(folder.id)
+            }
+        }
         val lift by animateFloatAsState(if (hovered) 1.12f else 1f, FolioMotion.spring(FolioMotion.Quick), label = "folder hover")
         // With the motion pass, the tile hands over to the open folder's panel (FolderOpening).
         Box(Modifier.size(size.dp).graphicsLayer { scaleX = lift; scaleY = lift

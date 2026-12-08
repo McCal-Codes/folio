@@ -52,7 +52,8 @@ class DamagedLayoutTest {
 
     @After fun clear() { store.clear(); FolioSettingsBridge.liveModel = null }
 
-    private fun saved() = JSONObject(prefs.getString(SettingKeys.STATE, "{}")!!)
+    // Flushed first: saves now happen in the background, and Home flushes when it stops.
+    private fun saved() = JSONObject(run { model.flushPending(); prefs.getString(SettingKeys.STATE, "{}")!! })
 
     /** Lets the first refresh finish listing this phone's apps, as it does a moment after Home starts. */
     private fun listApps() {
@@ -77,7 +78,8 @@ class DamagedLayoutTest {
         // Read against no apps, every app in it would count as missing, and leaving the damaged state would save that.
         assertFalse(model.appsListed)
         assertFalse(model.applyImportedLayout(backup))
-        assertTrue(model.layoutDamaged)
+        model.setLabels(true); model.flushPending() // a damaged layout still blocks the (now background) save
+        assertEquals(damaged, prefs.getString(SettingKeys.STATE, null))
         assertEquals(damaged, prefs.getString(SettingKeys.STATE, null))
         assertNull(prefs.getString("state_damaged_backup", null))
     }

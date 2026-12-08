@@ -413,7 +413,12 @@ internal fun MarketScreen(
 
     /** Reads a source again now, whatever its refresh schedule says. A key change comes back as a sheet. */
     fun refreshSource(source: Source) {
+        // Says Refreshing on the source's row and its page until the answer is in: a slow network made a tap look
+        // ignored, with the old list and signing date still showing. A second tap while it runs does nothing.
+        if (statuses.any { it.source.url == source.url && it.refreshing }) return
+        statuses = statuses.map { if (it.source.url == source.url) it.copy(refreshing = true) else it }
         scope.launch {
+            // Failures come back as a result, and the statuses read back below have refreshing off again.
             val result = session.sources.refresh(source.url, force = true)
             if (result is RefreshResult.NeedsTrust) trusting = result
             statuses = withContext(session.io) { session.sources.cached() }
@@ -693,6 +698,10 @@ internal fun MarketScreen(
                 if (openSource != null) {
                     val (sourceOpen, statusOpen) = openSource
                     val fromSource = entries.filter { it.source.url == sourceOpen.url }
+                    // Folio's own source offers copies of the packages built into Folio; one that isn't newer is listed
+                    // under Folio instead (see mergeEntries). The Sources row counts the whole list, so the page does too.
+                    val shownIds = fromSource.map { it.id }.toSet()
+                    val listedUnderFolio = statusOpen?.packages.orEmpty().count { it.id !in shownIds }
                     Box(Modifier.weight(1f).fillMaxHeight().then(pagePreview)) {
                         MarketSourcePage(
                             name = if (sourceOpen.kind == Source.Kind.BUILT_IN) {
@@ -703,6 +712,7 @@ internal fun MarketScreen(
                             source = sourceOpen,
                             status = statusOpen,
                             packageCount = fromSource.size,
+                            listedUnderFolio = listedUnderFolio,
                             showBack = !beside,
                             backTitle = stringResource(tab.label),
                             onBack = { openSourceUrl = null },

@@ -1050,11 +1050,14 @@ internal fun Chronometer(base: Long, countDown: Boolean, color: Color, fontSize:
 internal fun Bars(playing: Boolean, color: Color = IslandGreen) {
     // No infinite animation while paused, or with Reduce Motion on: then the bars stand still (I-9).
     val still = LocalReduceMotion.current
-    val phase = if (playing && !still) {
+    // Kept as State and read only inside the Canvas draw block: reading .value here would recompose Bars every frame
+    // while music plays, when only the drawing needs to change.
+    val phaseState = if (playing && !still) {
         val transition = rememberInfiniteTransition(label = "island-bars")
-        transition.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "phase").value
-    } else 0f
+        transition.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "phase")
+    } else null
     Canvas(Modifier.size(width = 20.dp, height = 14.dp)) {
+        val phase = phaseState?.value ?: 0f
         val w = size.width / 7
         for (i in 0 until 4) {
             val wave = if (playing) (kotlin.math.sin(phase * 2 * Math.PI + i * 1.3).toFloat() + 1f) / 2f else .15f
