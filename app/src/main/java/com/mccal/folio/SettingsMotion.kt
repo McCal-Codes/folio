@@ -13,7 +13,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
@@ -49,7 +55,8 @@ internal fun settingsPageDirection(from: CustomizationPage, to: CustomizationPag
  * it came from) it only fades. Under Reduce Motion the page just swaps, as before. One-shot and started by the person.
  */
 @Composable
-internal fun SettingsPageTransition(page: CustomizationPage, slide: Boolean, modifier: Modifier = Modifier,
+internal fun SettingsPageTransition(page: CustomizationPage, slide: Boolean, scrollFor: (CustomizationPage) -> ScrollState,
+    modifier: Modifier = Modifier, horizontalAlignment: Alignment.Horizontal = Alignment.Start, contentModifier: Modifier = Modifier,
     content: @Composable ColumnScope.(CustomizationPage) -> Unit) {
     val reduce = LocalReduceMotion.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -65,7 +72,11 @@ internal fun SettingsPageTransition(page: CustomizationPage, slide: Boolean, mod
             enter togetherWith exit using SizeTransform(clip = false) { _, _ -> snap() }
         }
     }, label = "settings page") { shown ->
-        Column(Modifier, verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) { content(shown) }
+        // Each page scrolls inside its own child, so the page fading out keeps its offset while the new one opens at its own.
+        val scroll = remember { scrollFor(shown) }
+        Column(Modifier.fillMaxSize().edgeFade(scroll).verticalScroll(scroll).padding(bottom = FolioSpace.XL.dp), horizontalAlignment = horizontalAlignment) {
+            Column(contentModifier, verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) { content(shown) }
+        }
     }
 }
 
