@@ -671,6 +671,10 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             CustomizationSlider(stringResource(R.string.status_spacing), when (st.spacing.roundToInt()) {
                                 StatusStyle.COMPACT_SPACING.roundToInt() -> stringResource(R.string.compact); StatusStyle.STANDARD_SPACING.roundToInt() -> stringResource(R.string.standard)
                                 else -> stringResource(R.string.dp_value, st.spacing.roundToInt()) }, st.spacing, 0f..16f, StatusStyle.STANDARD_SPACING, peek = true) { model.setStatusStyle(st.copy(spacing = it)) }
+                            CustomizationSlider(stringResource(R.string.status_circle_size), "${(st.glyphScale * 100).roundToInt()}%", st.glyphScale,
+                                STATUS_GLYPH_SCALE_MIN..STATUS_GLYPH_SCALE_MAX, 1f, peek = true) { model.setStatusStyle(st.copy(glyphScale = it)) }
+                            SettingsSwitch(stringResource(R.string.show_network_type), st.showNetworkType, { model.setStatusStyle(st.copy(showNetworkType = it)) }, "status-network-switch")
+                            CardNote(stringResource(R.string.show_network_type_note))
                             SettingsSwitch(stringResource(R.string.status_bar_background), st.background, { model.setStatusStyle(st.copy(background = it)) }, "status-background")
                             SettingsSwitch(stringResource(R.string.silent_mode_icon), st.showSilent, { model.setStatusStyle(st.copy(showSilent = it)) }, "status-silent")
                             SettingsSwitch(stringResource(R.string.color_battery_when_charging_or_low), st.colorfulBattery, { model.setStatusStyle(st.copy(colorfulBattery = it)) }, "status-color")
@@ -1561,6 +1565,8 @@ internal val SettingsIndex: List<Triple<Int, Int, CustomizationPage>> = listOf(
     Triple(R.string.widget_size, R.string.settings_keywords_widget_size, CustomizationPage.HOME),
     Triple(R.string.space_between_dock_apps, R.string.settings_keywords_space_between_dock_apps, CustomizationPage.HOME),
     Triple(R.string.status_spacing, R.string.settings_keywords_status_spacing, CustomizationPage.STATUS),
+    Triple(R.string.status_circle_size, R.string.settings_keywords_status_circle_size, CustomizationPage.STATUS),
+    Triple(R.string.show_network_type, R.string.settings_keywords_show_network_type, CustomizationPage.STATUS),
     Triple(R.string.widgets, R.string.settings_keywords_widgets, CustomizationPage.HOME),
     Triple(R.string.settings_today_view_left_of_home, R.string.settings_keywords_today_view_left_of_home, CustomizationPage.TODAY),
     Triple(R.string.settings_icon_pack_shape_style, R.string.settings_keywords_icon_pack_shape_style, CustomizationPage.STATUS),
