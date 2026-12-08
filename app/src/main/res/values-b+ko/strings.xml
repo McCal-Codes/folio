@@ -1620,6 +1620,7 @@
     <string name="settings_keywords_animation_speed">애니메이션 동작 속도 빠르게 느리게 느긋하게</string>
     <string name="settings_keywords_reduce_motion">동작 줄이기 애니메이션 접근성 페이드 흔들림 어지러움</string>
     <string name="settings_keywords_follow_battery_saver">절전 모드 배터리 세이버 저전력 글래스 흐림 애니메이션 접근성 battery saver</string>
+    <string name="settings_keywords_stronger_label_contrast">이름 레이블 대비 가독성 밝은 배경화면 알약 굵게 접근성 text labels contrast</string>
     <string name="settings_app_name_size">앱 이름 크기</string>
     <string name="settings_keywords_app_name_size">이름 텍스트 글자 크기 작게 크게</string>
     <string name="settings_keywords_tint_glass_with_wallpaper_color">글래스 색조 반투명 흐림</string>
@@ -2735,6 +2736,8 @@
     </plurals>
     <string name="reduce_transparency_note">위젯, 사이드바 및 Dock이 거의 불투명해지고 테두리가 더 선명해지며, 이 항목을 끌 때까지 글래스 설정이 숨겨집니다. Android의 고대비도 같은 효과를 냅니다.</string>
     <string name="follow_battery_saver">절전 모드 따르기</string>
+    <string name="stronger_label_contrast">레이블 대비 강화</string>
+    <string name="stronger_label_contrast_note">홈의 앱 및 폴더 이름 뒤에 부드러운 알약 모양 배경이 깔리고 글자가 중간 굵기로 바뀝니다. Folio가 사진에 맞춰 고르는 색 위에 더해집니다.</string>
     <string name="follow_battery_saver_note">Android의 절전 모드가 켜져 있는 동안 홈은 글래스를 불투명하게 하고, 흐림을 끄고, 반복되는 애니메이션을 멈춥니다. 설정은 그대로 유지됩니다.</string>
     <string name="follow_battery_saver_active">절전 모드가 켜져 있어 흐림, 리퀴드 글래스, 모션이 일시 중지됩니다. 위의 설정은 그대로입니다.</string>
     <string name="glass_is_nearly_solid_turn_off_reduce_transparency">투명도 줄이기가 켜져 있어 글래스가 거의 불투명합니다. 접근성에서 끄면 이 설정이 다시 나타납니다.</string>

@@ -1,0 +1,193 @@
+package com.mccal.folio
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+
+/**
+ * Readable app and folder names on any picture. Home has one ink for the whole screen ([HomeInk]); over Folio's own photo each
+ * label also looks at the patch of the picture behind it and may use the other ink, or a stronger halo, so white names on a pale
+ * sky over dark ground stay readable. Android's own wallpaper has pixels no app can read, so its labels keep Home's ink.
+ */
+
+/** WCAG contrast a label should reach against what is behind it, as the Discover card's headlines ([NEWS_INK_MIN_CONTRAST]). */
+internal const val LABEL_INK_MIN_CONTRAST = 4.5f
+
+/** A label with an automatic ink changes it only when the one it has falls under this: between this and 4.5:1 it stays put. */
+internal const val LABEL_INK_FLIP_BELOW = 3f
+
+/** The strongest halo a label gets, below the Big Clock's [CLOCK_SHADE_MAX]: a name is small, and a heavy halo would smudge it. */
+internal const val LABEL_SHADE_MAX = .55f
+
+/** The strongest a label's shadow gets (its normal one is .55 for white ink), and how wide it blurs. */
+internal const val LABEL_HALO_ALPHA_MAX = .85f
+internal const val LABEL_HALO_BLUR_MAX = 6f
+
+/** How opaque the soft pill of Stronger label contrast is. */
+internal const val LABEL_PILL_ALPHA = .35f
+
+/** How far a [HomeInk.halo] takes the label's shadow from its normal one (0) to its strongest (1). */
+internal fun labelHaloStrength(halo: Float): Float = if (halo <= 0f) 0f else (halo / LABEL_SHADE_MAX).coerceIn(0f, 1f)
+
+internal fun labelInkLuminance(dark: Boolean): Float = (if (dark) FolioColors.SecondaryBackground else Color.White).luminance()
+
+/**
+ * The ink for a label over [region] when Home's ink is dark or white ([homeDark]): Home's own if its worst case reaches 4.5:1,
+ * else the other one if that is better, else Home's.
+ */
+internal fun preferredLabelDark(homeDark: Boolean, region: RegionStats): Boolean {
+    val own = worstCase(labelInkLuminance(homeDark), region)
+    if (own >= LABEL_INK_MIN_CONTRAST) return homeDark
+    return if (worstCase(labelInkLuminance(!homeDark), region) > own) !homeDark else homeDark
+}
+
+/**
+ * How strong a halo a label in [dark] or white ink needs over [region], 0 when its worst case already reaches 4.5:1. White
+ * ink dims the brightest 15% by [clockShade]'s math; dark ink lights the darkest 15% the same way. Never softer than
+ * [CLOCK_SHADE_MIN] or stronger than [LABEL_SHADE_MAX].
+ */
+internal fun labelHalo(dark: Boolean, region: RegionStats): Float {
+    val ink = labelInkLuminance(dark)
+    if (worstCase(ink, region) >= LABEL_INK_MIN_CONTRAST) return 0f
+    val wanted = if (dark) {
+        // Light the darkest 15% until it holds 4.5:1 with the dark ink.
+        val needed = LABEL_INK_MIN_CONTRAST * (ink + .05f) - .05f
+        ((needed - region.p15) / (1f - region.p15).coerceAtLeast(.0001f)).coerceIn(0f, 1f)
+    } else clockShade(region.p85).alpha
+    return wanted.coerceIn(CLOCK_SHADE_MIN, LABEL_SHADE_MAX)
+}
+
+/** What a label draws with: [dark] ink, a [halo] (0 for none), and when [dark] last changed (null: not since it was first chosen). */
+internal data class LabelInkChoice(val dark: Boolean, val halo: Float, val changedAt: Long? = null)
+
+/**
+ * The next choice for a label over [region], given the one it has ([current], null at first). With [automatic] ink the first
+ * choice is [preferredLabelDark] and after that the label flips only when its ink has fallen under [LABEL_INK_FLIP_BELOW] and the
+ * other is better, and not within [HOME_INK_HOLD_MS] of its last flip: a label never goes back and forth (WCAG 2.3.1). A hand-picked
+ * Light or Dark ink never flips; it only gains the halo.
+ */
+internal fun nextLabelInk(current: LabelInkChoice?, homeDark: Boolean, automatic: Boolean, region: RegionStats, now: Long): LabelInkChoice {
+    if (!automatic) return LabelInkChoice(homeDark, labelHalo(homeDark, region), current?.changedAt)
+    if (current == null) return preferredLabelDark(homeDark, region).let { LabelInkChoice(it, labelHalo(it, region)) }
+    val keeps = worstCase(labelInkLuminance(current.dark), region) >= LABEL_INK_FLIP_BELOW
+    val wanted = if (keeps) current.dark else preferredLabelDark(homeDark, region)
+    val held = current.changedAt?.let { now - it < HOME_INK_HOLD_MS } ?: false
+    if (wanted == current.dark || held) return current.copy(halo = labelHalo(current.dark, region))
+    return LabelInkChoice(wanted, labelHalo(wanted, region), changedAt = now)
+}
+
+/** What the picture behind every label cell was worked out for: the photo, the window's shape and where the labels sit. */
+internal data class LabelGridKey(val photo: String, val aspectPermille: Int, val boxes: List<Int>)
+
+private const val BOX_STEPS = 200f
+
+/** [photo] is its identity and revision; [boxes] are fractions of the window, kept to a 200th so a nudge of a pixel is the same grid. */
+internal fun labelGridKey(photo: String, windowAspect: Float, boxes: List<Rect>) = LabelGridKey(photo, (windowAspect * 1000f).toInt(),
+    boxes.flatMap { listOf((it.left * BOX_STEPS).toInt(), (it.top * BOX_STEPS).toInt(), (it.right * BOX_STEPS).toInt(), (it.bottom * BOX_STEPS).toInt()) })
+
+/** The last few grids worked out, so folding, a new page or coming back to Home does not read the photo again. */
+internal object LabelRegionCache {
+    private val entries = object : LinkedHashMap<LabelGridKey, List<RegionStats>>(8, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<LabelGridKey, List<RegionStats>>?) = size > 4
+    }
+    @Synchronized fun get(key: LabelGridKey): List<RegionStats>? = entries[key]
+    @Synchronized fun put(key: LabelGridKey, value: List<RegionStats>) { entries[key] = value }
+    @Synchronized fun clear() = entries.clear()
+}
+
+/**
+ * Where each label of a [columns] by [rows] page sits, as fractions of the window, row by row (index = row * columns + column).
+ * [cellX] and [rowTop] are in dp from the grid's corner, which is at [gridLeft], [gridTop] in the window ([windowWidth] by
+ * [windowHeight] dp). A label starts [iconSize] plus a small gap under the top of its row and is [labelHeight] tall.
+ */
+internal fun labelBoxes(columns: Int, rows: Int, cellX: (Int, Int) -> Float, rowTop: (Int) -> Float, cellWidth: Float, gridLeft: Float, gridTop: Float,
+    iconSize: Float, labelHeight: Float, windowWidth: Float, windowHeight: Float): List<Rect> {
+    if (windowWidth <= 0f || windowHeight <= 0f) return emptyList()
+    return (0 until rows).flatMap { row -> (0 until columns).map { column ->
+        val left = gridLeft + cellX(column, row)
+        val top = gridTop + rowTop(row) + iconSize + FolioSpace.TINY
+        Rect((left / windowWidth).coerceIn(0f, 1f), (top / windowHeight).coerceIn(0f, 1f),
+            ((left + cellWidth) / windowWidth).coerceIn(0f, 1f), ((top + labelHeight) / windowHeight).coerceIn(0f, 1f))
+    } }
+}
+
+/**
+ * Stats for the picture behind each of [boxes] (fractions of the window), from one small copy of [bitmap]. Home draws the picture
+ * center-cropped to the window ([windowAspect], width over height), so the same crop is taken first. Off the main thread only.
+ */
+internal fun labelRegionStats(bitmap: Bitmap, boxes: List<Rect>, windowAspect: Float): List<RegionStats> {
+    val cw = 144; val ch = 256
+    val crop = centerCropRect(bitmap.width, bitmap.height, windowAspect)
+    val visible = if (crop.width == bitmap.width && crop.height == bitmap.height) bitmap
+        else Bitmap.createBitmap(bitmap, crop.left, crop.top, crop.width, crop.height)
+    val small = Bitmap.createScaledBitmap(visible, cw, ch, true)
+    val pixels = IntArray(cw * ch)
+    small.getPixels(pixels, 0, cw, 0, 0, cw, ch)
+    if (small !== visible) small.recycle()
+    if (visible !== bitmap) visible.recycle()
+    return boxes.map { box ->
+        val x0 = (box.left * cw).toInt().coerceIn(0, cw - 1); val x1 = (box.right * cw).toInt().coerceIn(x0 + 1, cw)
+        val y0 = (box.top * ch).toInt().coerceIn(0, ch - 1); val y1 = (box.bottom * ch).toInt().coerceIn(y0 + 1, ch)
+        pixelRegionStats(pixels, cw, x0, y0, x1, y1)
+    }
+}
+
+/** Whether a page is being swiped right now: a label never changes ink during a swipe. */
+internal val LocalHomeSwiping = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/** The ink of the label in the cell being drawn, null to use Home's ([LocalHomeInk]). */
+internal val LocalLabelInk = compositionLocalOf<HomeInk?> { null }
+
+/**
+ * The stats of the picture behind each of [boxes], for Folio's own photo only ([enabled]); null while they are worked out and
+ * for Android's wallpaper. Worked out off the main thread once per photo revision and grid ([LabelRegionCache]), never per frame.
+ */
+@Composable
+internal fun rememberLabelRegions(boxes: List<Rect>, windowAspect: Float, enabled: Boolean): List<RegionStats>? {
+    val context = LocalContext.current
+    val revision = LauncherBackgroundCache.revision.intValue
+    val key = remember(revision, windowAspect, boxes, enabled) {
+        if (!enabled || boxes.isEmpty()) null else launcherBackgroundIdentity(context)?.let { labelGridKey("$it#$revision", windowAspect, boxes) }
+    }
+    val regions by produceState<List<RegionStats>?>(null, key) {
+        if (key == null) { value = null; return@produceState }
+        LabelRegionCache.get(key)?.let { value = it; return@produceState }
+        value = withContext(Dispatchers.Default) {
+            val photo = loadLauncherBackground(context)?.takeUnless { it.isRecycled } ?: return@withContext null
+            runCatching { labelRegionStats(photo, boxes, windowAspect) }.getOrNull()?.also { LabelRegionCache.put(key, it) }
+        }
+    }
+    return if (key == null) null else regions
+}
+
+/**
+ * The ink for the label over [region] ([HomeDarkening] already applied), or null to use Home's. It starts from Home's ink and
+ * follows [nextLabelInk]; the choice is only updated while no page is being swiped, and the change fades through the same stepped
+ * blend as Home's ink (a snap under Reduce Motion).
+ */
+@Composable
+internal fun rememberLabelInk(region: RegionStats?): HomeInk? {
+    val home = LocalHomeInk.current
+    val swiping = LocalHomeSwiping.current
+    var choice by remember { mutableStateOf<LabelInkChoice?>(null) }
+    val shown = choice ?: region?.let { nextLabelInk(null, home.dark, home.automatic, it, 0L) }
+    LaunchedEffect(region, home.dark, home.automatic) {
+        if (region == null) { choice = null; return@LaunchedEffect }
+        snapshotFlow { swiping() }.first { !it }
+        choice = nextLabelInk(choice, home.dark, home.automatic, region, SystemClock.elapsedRealtime())
+    }
+    val fade = animateFloatAsState(if ((shown?.dark ?: home.dark)) 1f else 0f,
+        if (LocalReduceMotion.current) snap() else tween(HOME_INK_FADE_MS), label = "label ink")
+    val blend by remember(fade) { derivedStateOf { steppedBlend(fade.value) } }
+    return shown?.let { home.copy(dark = it.dark, blend = blend, halo = it.halo) }
+}

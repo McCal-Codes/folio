@@ -28,12 +28,24 @@ internal data class HomeInk(val dark: Boolean, /** Chosen from the wallpaper (Au
      * How far the colors are from white ink (0) to dark ink (1). It matches [dark] except during the gentle fade when the ink
      * changes ([rememberHomeInk]); [dark] itself switches at the start of the fade, for what can only be one or the other.
      */
-    val blend: Float = if (dark) 1f else 0f) {
+    val blend: Float = if (dark) 1f else 0f,
+    /**
+     * A stronger halo behind this ink's labels, 0 for none: the shade a label's patch of the picture needs ([labelHalo]), from
+     * [CLOCK_SHADE_MIN] up to [LABEL_SHADE_MAX]. Only labels read it.
+     */
+    val halo: Float = 0f,
+    /** Accessibility > Stronger label contrast: labels get a soft pill behind them and Medium weight. */
+    val strongLabels: Boolean = false) {
     val primary get() = lerp(Color.White, FolioColors.SecondaryBackground, blend)
     val secondary get() = primary.copy(alpha = .75f + (.65f - .75f) * blend)
     val faint get() = primary.copy(alpha = .4f + (.3f - .4f) * blend)
-    /** Soft shadow for labels: dark under white text, light under dark text. */
-    val labelShadow get() = Shadow(lerp(Color.Black.copy(alpha = .55f), Color.White.copy(alpha = .45f), blend), Offset(0f, 1f), 3f)
+    /** Soft shadow for labels: dark under white text, light under dark text, stronger and wider when [halo] asks for it. */
+    val labelShadow get() = labelHaloStrength(halo).let { t ->
+        Shadow(lerp(Color.Black.copy(alpha = .55f + (LABEL_HALO_ALPHA_MAX - .55f) * t), Color.White.copy(alpha = .45f + (LABEL_HALO_ALPHA_MAX - .45f) * t), blend),
+            Offset(0f, 1f), 3f + (LABEL_HALO_BLUR_MAX - 3f) * t)
+    }
+    /** The soft pill behind a label with Stronger label contrast: dark behind white text, light behind dark text. */
+    val labelPill get() = lerp(Color.Black.copy(alpha = LABEL_PILL_ALPHA), Color.White.copy(alpha = LABEL_PILL_ALPHA), blend)
 }
 
 internal val LocalHomeInk = staticCompositionLocalOf { HomeInk(dark = false) }

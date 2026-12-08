@@ -350,11 +350,23 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
         // The same line height as an app's label (AppTile), cap and all (A11Y-13): left to the theme's, the folder's name sat lower in its
         // cell the larger the font, under the Search pill at 200%.
         val labelFactor = glanceFontFactor(LocalDensity.current.fontScale)
-        if (labels) Text(folder.title, color = LocalHomeInk.current.primary, fontSize = (LocalLabelSize.current.sp * labelFactor).sp,
-            lineHeight = (LocalLabelSize.current.lineSp * labelFactor).sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = FolioSpace.TINY.dp),
-            style = TextStyle(shadow = LocalHomeInk.current.labelShadow))
+        if (labels) HomeLabel(folder.title, LocalLabelInk.current ?: LocalHomeInk.current, labelFactor,
+            Modifier.padding(top = FolioSpace.TINY.dp), TextAlign.Unspecified)
     }
+}
+
+/**
+ * The name under an app or folder on Home, in [ink]'s color and shadow. With Stronger label contrast ([HomeInk.strongLabels]) it is
+ * Medium weight on a soft pill.
+ */
+@Composable
+internal fun HomeLabel(text: String, ink: HomeInk, labelFactor: Float, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Center) {
+    val strong = ink.strongLabels
+    Text(text, color = ink.primary, fontSize = (LocalLabelSize.current.sp * labelFactor).sp,
+        lineHeight = (LocalLabelSize.current.lineSp * labelFactor).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
+        fontWeight = if (strong) FontWeight.Medium else null,
+        modifier = if (strong) modifier.background(ink.labelPill, CircleShape).padding(horizontal = FolioSpace.TINY.dp) else modifier,
+        style = TextStyle(shadow = ink.labelShadow))
 }
 
 /** How faint the icon of an app that is turned off or unavailable is drawn, the same .4 as other disabled controls. */
@@ -430,8 +442,7 @@ internal fun AppTile(app: AppEntry, size: Float, labels: Boolean, modifier: Modi
             if (app.iconFrom == null) NewAppDot(app.packageName)
             // A11Y-13: an icon's label is glanceable chrome in a cell that cannot grow, as on iOS; it follows the font scale to 130%.
             val labelFactor = glanceFontFactor(LocalDensity.current.fontScale)
-            Text(app.label, color = ink.primary, fontSize = (LocalLabelSize.current.sp * labelFactor).sp, lineHeight = (LocalLabelSize.current.lineSp * labelFactor).sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = TextStyle(shadow = ink.labelShadow))
+            HomeLabel(app.label, LocalLabelInk.current ?: ink, labelFactor)
         }
     }
 }

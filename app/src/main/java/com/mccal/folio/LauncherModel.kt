@@ -258,6 +258,8 @@ data class LauncherState(
     val glassTint: Float = .5f,
     /** Accessibility › Reduce Transparency: glass becomes nearly solid (also follows Android's high contrast). */
     val reduceTransparency: Boolean = false,
+    /** Accessibility › Stronger label contrast: Home's app and folder names get a soft pill behind them and Medium weight. */
+    val strongerLabels: Boolean = false,
     /** Accessibility › Follow Battery Saver: while Android's Battery Saver is on, Home draws without its costly looks. Never changes the settings below. */
     val followBatterySaver: Boolean = true,
     /** Black rounded corners over Home, like the iPhone Duo concept (issue #8). */
@@ -1391,6 +1393,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     /** One slider for both: all the way to Clear turns tinting off. */
     fun setGlassTint(value: Float) = updateSettings(soon = true) { it.copy(tintedGlass = value > .01f, glassTint = if (value > .01f) value.coerceIn(0f, 1f) else it.glassTint) }
     fun setReduceTransparency(value: Boolean) = updateSettings(soon = false) { it.copy(reduceTransparency = value) }
+    fun setStrongerLabels(value: Boolean) = updateSettings(soon = false) { it.copy(strongerLabels = value) }
     fun setFollowBatterySaver(value: Boolean) = updateSettings(soon = false) { it.copy(followBatterySaver = value) }
     fun setRoundedCorners(value: Boolean) = updateSettings(soon = false) { it.copy(roundedCorners = value) }
     fun setCornerRadius(value: Float) = updateSettings(soon = true) { it.copy(cornerRadius = value.coerceIn(16f, 72f)) }
@@ -2055,7 +2058,7 @@ internal fun encodeLauncherState(s: LauncherState): JSONObject {
         .put("packagedEffectId", s.packagedEffectId ?: JSONObject.NULL)
         .put("widgetGlass", s.widgetGlass.toDouble()).put("glassOutline", s.glassOutline.toDouble())
         .put("focusModes", focusModesToJson(s.focusModes))
-        .put("activeFocus", s.activeFocus ?: "").put("leftPage", s.leftPage).put("todayUnfolded", s.todayUnfolded).put("unfoldedSeamlessGap", s.unfoldedSeamlessGap).put("todaySuggestions", s.todaySuggestions).put("systemWallpaper", s.systemWallpaper).put("homeInk", s.homeInk).put("tintedGlass", s.tintedGlass).put("glassTint", s.glassTint.toDouble()).put("reduceTransparency", s.reduceTransparency).put("followBatterySaver", s.followBatterySaver)
+        .put("activeFocus", s.activeFocus ?: "").put("leftPage", s.leftPage).put("todayUnfolded", s.todayUnfolded).put("unfoldedSeamlessGap", s.unfoldedSeamlessGap).put("todaySuggestions", s.todaySuggestions).put("systemWallpaper", s.systemWallpaper).put("homeInk", s.homeInk).put("tintedGlass", s.tintedGlass).put("glassTint", s.glassTint.toDouble()).put("reduceTransparency", s.reduceTransparency).put("strongerLabels", s.strongerLabels).put("followBatterySaver", s.followBatterySaver)
         .put("roundedCorners", s.roundedCorners).put("cornerRadius", s.cornerRadius.toDouble())
         .put("dimWallpaperDark", s.dimWallpaperDark).put("homeScrim", s.homeScrim).put("liquidGlass", s.liquidGlass.toJson()).put("iconTintFromWallpaper", s.iconTintFromWallpaper)
         .put("tintNotifications", s.tintNotifications).put("tintMedia", s.tintMedia).put("dockMagnify", s.dockMagnify).put("appPanels", s.appPanels).put("haptics", s.haptics).put("lockCover", s.lockCover)
@@ -2316,6 +2319,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         tintedGlass = j.optBoolean("tintedGlass", true),
         glassTint = j.optDouble("glassTint", .5).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: .5f,
         reduceTransparency = j.optBoolean("reduceTransparency", false),
+        strongerLabels = j.optBoolean("strongerLabels", false),
         followBatterySaver = j.optBoolean("followBatterySaver", true),
         roundedCorners = j.optBoolean("roundedCorners", false), cornerRadius = j.optDouble("cornerRadius", 40.0).toFloat().coerceIn(16f, 72f), dimWallpaperDark = j.optBoolean("dimWallpaperDark", true),
         homeScrim = j.optBoolean("homeScrim", true),

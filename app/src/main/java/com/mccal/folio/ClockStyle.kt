@@ -236,7 +236,7 @@ internal fun sampleFromWallpaperColors(primary: Int, others: List<Int>): ClockIn
 }
 
 /** The worst case for an ink: a light ink fights the brightest 15% behind it, a dark one the darkest 15%. */
-private fun worstCase(inkLuminance: Float, region: RegionStats) =
+internal fun worstCase(inkLuminance: Float, region: RegionStats) =
     min(contrastRatio(inkLuminance, if (inkLuminance > .18f) region.p85 else region.p15), contrastRatio(inkLuminance, region.mean))
 
 /** White or dark, whichever holds more contrast against the sampled region: (dark?, its ratio). */
@@ -256,6 +256,21 @@ internal fun centerCropRect(width: Int, height: Int, windowAspect: Float): CropR
     if (sourceAspect > windowAspect) { h = height; w = (h * windowAspect).toInt().coerceIn(1, width) }
     else { w = width; h = (w / windowAspect).toInt().coerceIn(1, height) }
     return CropRect((width - w) / 2, (height - h) / 2, w, h)
+}
+
+/** Mean, 15th and 85th percentile luminance and mean color of the pixels in [x0, x1) by [y0, y1) of a picture [width] pixels wide. */
+internal fun pixelRegionStats(pixels: IntArray, width: Int, x0: Int, y0: Int, x1: Int, y1: Int): RegionStats {
+    var sumR = 0f; var sumG = 0f; var sumB = 0f; var n = 0
+    val lums = ArrayList<Float>((x1 - x0).coerceAtLeast(1) * (y1 - y0).coerceAtLeast(1))
+    for (y in y0 until y1) for (x in x0 until x1) {
+        val p = pixels[y * width + x]
+        val r = (p shr 16 and 0xFF).toFloat(); val g = (p shr 8 and 0xFF).toFloat(); val b = (p and 0xFF).toFloat()
+        sumR += r; sumG += g; sumB += b; n++
+        lums += luminance(r, g, b)
+    }
+    if (n == 0) return RegionStats(0f, 0f, 0f, 255f, 255f, 255f)
+    lums.sort()
+    return RegionStats(lums.sum() / n, lums[(n * .15f).toInt().coerceIn(0, n - 1)], lums[(n * .85f).toInt().coerceIn(0, n - 1)], sumR / n, sumG / n, sumB / n)
 }
 
 /**
@@ -278,19 +293,7 @@ internal fun sampleClockRegion(bitmap: Bitmap, box: Rect, windowAspect: Float = 
     if (small !== visible) small.recycle()
     if (visible !== bitmap) visible.recycle()
 
-    fun stats(x0: Int, y0: Int, x1: Int, y1: Int): RegionStats {
-        var sumR = 0f; var sumG = 0f; var sumB = 0f; var n = 0
-        val lums = ArrayList<Float>((x1 - x0).coerceAtLeast(1) * (y1 - y0).coerceAtLeast(1))
-        for (y in y0 until y1) for (x in x0 until x1) {
-            val p = pixels[y * cw + x]
-            val r = (p shr 16 and 0xFF).toFloat(); val g = (p shr 8 and 0xFF).toFloat(); val b = (p and 0xFF).toFloat()
-            sumR += r; sumG += g; sumB += b; n++
-            lums += luminance(r, g, b)
-        }
-        if (n == 0) return RegionStats(0f, 0f, 0f, 255f, 255f, 255f)
-        lums.sort()
-        return RegionStats(lums.sum() / n, lums[(n * .15f).toInt().coerceIn(0, n - 1)], lums[(n * .85f).toInt().coerceIn(0, n - 1)], sumR / n, sumG / n, sumB / n)
-    }
+    fun stats(x0: Int, y0: Int, x1: Int, y1: Int) = pixelRegionStats(pixels, cw, x0, y0, x1, y1)
     val bx0 = (box.left * cw).toInt().coerceIn(0, cw - 1); val bx1 = (box.right * cw).toInt().coerceIn(bx0 + 1, cw)
     val by0 = (box.top * ch).toInt().coerceIn(0, ch - 1); val by1 = (box.bottom * ch).toInt().coerceIn(by0 + 1, ch)
     val under = stats(bx0, by0, bx1, by1)
@@ -383,7 +386,7 @@ private val DarkInk = FolioColors.SecondaryBackground
 private fun isLightInk(inkLuminance: Float) = contrastRatio(inkLuminance, 0f) > contrastRatio(inkLuminance, 1f)
 
 /** A region as it looks with [alpha] black over it: the one dimming both [darkenedBy] and the clock's halo use. */
-private fun RegionStats.shaded(alpha: Float): RegionStats {
+internal fun RegionStats.shaded(alpha: Float): RegionStats {
     val keep = 1f - alpha.coerceIn(0f, 1f)
     val light = keep.toDouble().pow(2.2).toFloat()
     return RegionStats(mean * light, p15 * light, p85 * light, r * keep, g * keep, b * keep)
