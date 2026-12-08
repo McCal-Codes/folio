@@ -219,6 +219,8 @@ internal class MarketSources(
      * the only way to disown a source that has been taken over between releases.
      */
     private val knownRevocations: () -> RevocationList? = { null },
+    /** The words for an install that cannot start (a string resource), so they follow the phone's language. */
+    private val text: (Int) -> String = { "" },
 ) {
     fun sources(): List<Source> = list.added()
 
@@ -341,10 +343,10 @@ internal class MarketSources(
         onApplying: () -> Unit = {},
     ): InstallResult = withContext(io) {
         if (stale(source)) {
-            return@withContext InstallResult.Failed(InstallResult.Reason.ARCHIVE, "that source's list is too old to install from, so refresh it first")
+            return@withContext InstallResult.Failed(InstallResult.Reason.ARCHIVE, text(R.string.install_list_too_old))
         }
-        val url = entry.url ?: return@withContext InstallResult.Failed(InstallResult.Reason.ARCHIVE, "that package has nowhere to download from")
-        val size = entry.size ?: return@withContext InstallResult.Failed(InstallResult.Reason.SIZE, "that package didn't say how big it is")
+        val url = entry.url ?: return@withContext InstallResult.Failed(InstallResult.Reason.ARCHIVE, text(R.string.install_nowhere_to_download))
+        val size = entry.size ?: return@withContext InstallResult.Failed(InstallResult.Reason.SIZE, text(R.string.install_size_unknown))
         val full = if (url.startsWith("https://")) url else source.url + url
         when (val result = http.get(full, size, onProgress)) {
             is HttpResult.Body -> {
@@ -356,8 +358,8 @@ internal class MarketSources(
                     sourceUrl = source.url,
                 )
             }
-            is HttpResult.TooLarge -> InstallResult.Failed(InstallResult.Reason.SIZE, "that download is bigger than the source said")
-            is HttpResult.NotModified -> InstallResult.Failed(InstallResult.Reason.ARCHIVE, "the source answered oddly")
+            is HttpResult.TooLarge -> InstallResult.Failed(InstallResult.Reason.SIZE, text(R.string.install_bigger_than_said))
+            is HttpResult.NotModified -> InstallResult.Failed(InstallResult.Reason.ARCHIVE, text(R.string.install_source_answered_oddly))
             is HttpResult.Failed -> InstallResult.Failed(InstallResult.Reason.ARCHIVE, result.message)
         }
     }

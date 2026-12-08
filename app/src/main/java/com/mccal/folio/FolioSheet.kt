@@ -254,6 +254,9 @@ private fun FullScreenPage(onDismissRequest: () -> Unit, content: @Composable Co
     }
 }
 
+/** The side margin of the peek capsule: wide beside the Side Bar on a big screen, small on a narrow one (a cover screen is about 360 dp). */
+internal fun peekSideMargin(screenWidthDp: Int): androidx.compose.ui.unit.Dp = if (screenWidthDp < 600) 16.dp else 96.dp
+
 /** The dragged slider over the faded Settings page: its name, live value and track, where the slider is. */
 @Composable
 private fun PeekCapsule(peek: PeekSlider) {
@@ -261,12 +264,13 @@ private fun PeekCapsule(peek: PeekSlider) {
     val height = with(density) { peek.bounds.height.toDp() }
     // Along the bottom of the Home area, clear of the Side Bar and dock, so the whole page stays in view.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()
-        .padding(horizontal = 96.dp).padding(bottom = 64.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+        .padding(horizontal = peekSideMargin(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)).padding(bottom = 64.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
     androidx.compose.foundation.layout.Column(Modifier
         .size(minOf(maxWidth, 440.dp), height).clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(FolioColors.SecondaryBackground.copy(alpha = .94f))
         .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SMALL.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
         androidx.compose.foundation.layout.Row {
-            androidx.compose.material3.Text(peek.label, Modifier.weight(1f), color = Color.White, fontSize = FolioType.BODY.sp, maxLines = 1)
+            androidx.compose.material3.Text(peek.label, Modifier.weight(1f), color = Color.White, fontSize = FolioType.BODY.sp, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             androidx.compose.material3.Text(peek.valueLabel, color = Color.White.copy(alpha = .6f), fontSize = FolioType.BODY.sp, maxLines = 1)
         }
         Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {

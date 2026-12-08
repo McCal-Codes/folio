@@ -891,7 +891,7 @@ class DiscoverWidgetTest {
         waitForText(app.getString(R.string.news_empty_title))
         assertTrue(asked >= 1)
         compose.onNodeWithText(app.getString(R.string.news_empty_failed_body)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.news_try_again)).performClick()
+        compose.onNodeWithText(app.getString(R.string.retry)).performClick()
         compose.waitUntil(5_000) { asked >= 2 }
         assertEquals("Try again did not open Discover", 0, chosen)
     }
@@ -900,7 +900,7 @@ class DiscoverWidgetTest {
         DiscoverNews.setTopic(app, NewsTopic.TOP)
         showSized(330, 150)
         waitForText(app.getString(R.string.news_failed))
-        compose.onNodeWithText(app.getString(R.string.news_try_again)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
     }
 
     @Test fun `while the first fetch runs the gray bars are named for a screen reader`() {

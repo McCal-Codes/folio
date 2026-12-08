@@ -98,6 +98,7 @@ internal class MarketSession(
         http = UrlHttpClient(allowLocalhost = localDevAllowed),
         io = io,
         knownRevocations = { source.revocations() },
+        text = appContext::getString,
     )
 
     private companion object {

@@ -178,7 +178,7 @@ internal fun JigglePill(label: String, icon: ImageVector? = null, description: S
             .padding(horizontal = if (label.isEmpty()) 7.dp else FolioSpace.LARGE.dp), verticalAlignment = Alignment.CenterVertically) {
             val ink = if (emphasized) (if (homeInk.dark) Color.White else Color.Black) else homeInk.primary
             icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(20.dp)) }
-            if (label.isNotEmpty()) Text(label, color = ink, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold)
+            if (label.isNotEmpty()) Text(label, color = ink, fontSize = cappedSp(FolioType.SUBHEAD), fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }

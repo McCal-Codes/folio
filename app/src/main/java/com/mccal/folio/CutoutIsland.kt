@@ -731,24 +731,24 @@ internal fun LeadingGlyph(content: IslandContent, size: Dp) {
         is IslandContent.Event -> when (val e = content.event) {
             is IslandEvent.Charging -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Bolt, null, tint = IslandGreen, modifier = Modifier.size(size * .8f))
-                Text(stringResource(R.string.charging), color = IslandInk, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.charging), color = IslandInk, fontSize = cappedSp(FolioType.FOOTNOTE), fontWeight = FontWeight.SemiBold)
             }
             is IslandEvent.Silent -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (e.on) Icons.Rounded.NotificationsOff else Icons.Rounded.NotificationsActive, null,
                     tint = if (e.on) Red else IslandInk, modifier = Modifier.size(size * .75f))
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.silent), color = IslandInk, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.silent), color = IslandInk, fontSize = cappedSp(FolioType.FOOTNOTE), fontWeight = FontWeight.SemiBold)
             }
             is IslandEvent.Focus -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.DarkMode, null, tint = Purple, modifier = Modifier.size(size * .75f))
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.focus), color = IslandInk, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.focus), color = IslandInk, fontSize = cappedSp(FolioType.FOOTNOTE), fontWeight = FontWeight.SemiBold)
             }
             is IslandEvent.Torch -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (e.on) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff, null,
                     tint = if (e.on) IslandOrange else IslandInk, modifier = Modifier.size(size * .75f))
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.flashlight), color = IslandInk, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.flashlight), color = IslandInk, fontSize = cappedSp(FolioType.FOOTNOTE), fontWeight = FontWeight.SemiBold)
             }
             is IslandEvent.Bluetooth -> Icon(if (e.speaker) Icons.Rounded.Speaker else Icons.Rounded.Headphones, null, tint = IslandBlue, modifier = Modifier.size(size * .8f))
             is IslandEvent.Message -> MessageAvatar(e, size)
@@ -773,11 +773,11 @@ internal fun LeadingGlyph(content: IslandContent, size: Dp) {
 internal fun TrailingGlyph(content: IslandContent, size: Dp) {
     when (content) {
         is IslandContent.Event -> when (val e = content.event) {
-            is IslandEvent.Charging -> Text("${e.level ?: ""}%", color = IslandGreen, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
-            is IslandEvent.Silent -> Text(stringResource(if (e.on) R.string.state_on else R.string.state_off), color = if (e.on) Red else IslandInk.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
-            is IslandEvent.Focus -> Text(stringResource(if (e.on) R.string.state_on else R.string.state_off), color = if (e.on) Purple else IslandInk.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
-            is IslandEvent.Torch -> Text(stringResource(if (e.on) R.string.state_on else R.string.state_off), color = if (e.on) IslandOrange else IslandInk.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
-            is IslandEvent.Bluetooth -> Text(e.name ?: stringResource(R.string.connected), color = IslandInk, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            is IslandEvent.Charging -> Text("${e.level ?: ""}%", color = IslandGreen, fontSize = cappedSp(FolioType.FOOTNOTE), fontWeight = FontWeight.SemiBold)
+            is IslandEvent.Silent -> Text(stringResource(if (e.on) R.string.state_on else R.string.state_off), color = if (e.on) Red else IslandInk.copy(alpha = .7f), fontSize = cappedSp(FolioType.FOOTNOTE), fontWeight = FontWeight.SemiBold)
+            is IslandEvent.Focus -> Text(stringResource(if (e.on) R.string.state_on else R.string.state_off), color = if (e.on) Purple else IslandInk.copy(alpha = .7f), fontSize = cappedSp(FolioType.FOOTNOTE), fontWeight = FontWeight.SemiBold)
+            is IslandEvent.Torch -> Text(stringResource(if (e.on) R.string.state_on else R.string.state_off), color = if (e.on) IslandOrange else IslandInk.copy(alpha = .7f), fontSize = cappedSp(FolioType.FOOTNOTE), fontWeight = FontWeight.SemiBold)
+            is IslandEvent.Bluetooth -> Text(e.name ?: stringResource(R.string.connected), color = IslandInk, fontSize = cappedSp(FolioType.GROUP_LABEL), maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The app's icon beside the sender's photo; without a photo the icon is already on the left.
             is IslandEvent.Message -> e.appIcon?.takeIf { e.avatar != null }?.let { Image(it.asImageBitmap(), null, Modifier.size(size * .8f).clip(RoundedCornerShape(size * .22f))) }
             is IslandEvent.Notice -> Unit
@@ -787,7 +787,7 @@ internal fun TrailingGlyph(content: IslandContent, size: Dp) {
             is IslandActivity.Progress -> Ring(a.fraction, size)
             is IslandActivity.Call -> Bars(playing = !a.incoming)
             is IslandActivity.Timer -> Chronometer(a.base, a.countDown, IslandOrange)
-            is IslandActivity.Navigation -> Text(a.subtitle ?: a.title, color = IslandInk, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            is IslandActivity.Navigation -> Text(a.subtitle ?: a.title, color = IslandInk, fontSize = cappedSp(FolioType.GROUP_LABEL), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

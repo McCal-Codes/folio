@@ -66,6 +66,8 @@ internal fun AppLibrary(
     drag: HomeDragState? = null, page: Int? = null,
     onLaunchFrom: (AppEntry, android.graphics.Rect?) -> Unit = { app, _ -> onLaunch(app) },
     onTurnOnWork: (Long) -> Unit = {},
+    /** Lists the phone's apps again, for the Retry under "Apps could not be loaded". */
+    onRetryApps: () -> Unit = {},
     /** Held by Home so a fold or an unfold, which builds this again for the other layout, keeps the place (LibraryPlace). */
     place: LibraryPlace? = null,
 ) {
@@ -325,7 +327,10 @@ internal fun AppLibrary(
             val offerWork = workSwitch && !showWork && state.profiles.firstOrNull { it.isWork }?.available == true
             val empty: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
                 item {
-                    if (state.loading || query.isBlank())
+                    if (libraryEmptyKind(state.loading, state.error, state.apps.size) == LibraryEmpty.FAILED)
+                        FolioEmptyState(stringResource(R.string.apps_could_not_be_loaded), Modifier.padding(vertical = FolioSpace.XL.dp), primary = ink, secondary = ink.copy(alpha = .75f),
+                            action = { FolioButton(stringResource(R.string.retry), onRetryApps, tag = "library-retry") })
+                    else if (state.loading || query.isBlank())
                         Text(if (state.loading) stringResource(R.string.loading_apps) else stringResource(R.string.no_apps_found), Modifier.padding(vertical = FolioSpace.XL.dp))
                     else Column(Modifier.fillMaxWidth().padding(vertical = FolioSpace.XL.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {

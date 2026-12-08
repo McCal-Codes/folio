@@ -89,12 +89,12 @@ internal fun WhatToTestPage(onOpenSetup: () -> Unit) {
             text = { Column { Text(stringResource(R.string.email_needs_no_account)); ReportAttach(attachments) { attachments = it } } },
             confirmButton = { TextButton(onClick = { reporting = null
                 val picked = attachments; attachments = emptyList()
-                reportScope.launch { runCatching { context.startActivity(Diagnostics.reportIntent(context, email = true, note = note, attachments = picked)) } } },
+                reportScope.launch { startOrExplain(context, Diagnostics.reportIntent(context, email = true, note = note, attachments = picked)) } },
                 modifier = Modifier.testTag("what-to-test-report-email")) { Text(stringResource(R.string.email_a_report)) } },
             dismissButton = { TextButton(onClick = { reporting = null
                 reportScope.launch {
                     Diagnostics.copy(context)
-                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(BugReport.urlWithDigest(context, note)))) }
+                    startOrExplain(context, android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(BugReport.urlWithDigest(context, note))))
                 } },
                 modifier = Modifier.testTag("what-to-test-report-github")) { Text(stringResource(R.string.use_github_instead)) } })
     }
