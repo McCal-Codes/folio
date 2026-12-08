@@ -305,6 +305,8 @@
     <string name="folio_dunes">Folio 배경</string>
     <string name="all_set">준비 완료</string>
     <string name="no_results_on_this_phone">이 휴대전화에 검색 결과가 없습니다</string>
+    <string name="no_results_try_web">아래의 웹 검색을 사용해 보세요.</string>
+    <string name="no_results_check_spelling">철자를 확인하고 다시 시도해 보세요.</string>
     <string name="add_widgets_for_the_things_you_check_mos">자주 확인하는 항목의 위젯을 추가하세요.</string>
     <string name="add_widget_2">위젯 추가</string>
     <string name="suggestions">제안</string>
