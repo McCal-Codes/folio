@@ -105,6 +105,21 @@ internal fun suggestionsShape(aboveKeyboardDp: Float): SuggestionsShape = when {
     else -> SuggestionsShape.NONE
 }
 
+/**
+ * What fits above the keyboard, in the three steps Spotlight changes at: [tight] chrome, the top hit riding in the field
+ * ([inlineHit], when there is a hit) and the suggestions' [suggestions] shape. Spotlight reads only this, through a derived state,
+ * so the keyboard arriving recomposes it only when one of these steps changes, not for every new keyboard height.
+ */
+internal data class SpotlightRoom(val tight: Boolean, val inlineHit: Boolean, val suggestions: SuggestionsShape)
+
+internal fun spotlightRoom(aboveKeyboardDp: Float): SpotlightRoom {
+    val tight = aboveKeyboardDp < SPOTLIGHT_TIGHT_ABOVE_KEYBOARD.value
+    return SpotlightRoom(tight, tight && aboveKeyboardDp < SPOTLIGHT_INLINE_HIT_ABOVE_KEYBOARD.value, suggestionsShape(aboveKeyboardDp))
+}
+
+/** Which clock hand-offs a clock app answered last time, so a later open starts with them and does not recompose when they come back the same. */
+@Volatile private var lastClockAnswers: Map<String?, Boolean> = emptyMap()
+
 /** Remembers the last apps launched from Folio, for Spotlight suggestions. Stays on the device. */
 internal object RecentApps {
     private const val KEY = "recent_apps"
@@ -173,6 +188,48 @@ internal fun SpotlightOverlay(visible: Boolean, progress: () -> Float, state: La
     }) { SpotlightContent(state, active = visible, onClose, onLaunch, onAddToHome, onOpenFolioSetting) }
 }
 
+/**
+ * Spotlight's keyboard upkeep: it comes back when Spotlight does, and hiding it closes Spotlight. Its own composable, so the
+ * keyboard's visibility and target height are read here and their changes recompose only this, not Spotlight's results.
+ */
+@Composable
+private fun SpotlightKeyboardWatch(active: Boolean, fieldFocused: () -> Boolean, raiseKeyboard: suspend () -> Unit, onClose: () -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+    val imeVisible = WindowInsets.isImeVisible
+    // Coming back to Spotlight (permission prompt, shade, app switch) brings the keyboard back.
+    LaunchedEffect(active, windowInfo.isWindowFocused) {
+        if (active && windowInfo.isWindowFocused && !imeVisible) {
+            kotlinx.coroutines.delay(150)
+            // If focus never landed (the window lost focus while Spotlight opened), try again from the start.
+            if (fieldFocused()) keyboard?.show() else raiseKeyboard()
+        }
+    }
+    // Hiding the keyboard (Back, or the keyboard's own hide button) dismisses Spotlight too, like iOS: the keyboard is
+    // Spotlight's input, so once it's gone the search is over. Only while Folio has window focus, so a permission
+    // prompt or the notification shade doesn't close it.
+    // isImeVisible alone can lag on some keyboards; the keyboard's target height is updated as soon as it starts moving.
+    val imeTarget = WindowInsets.imeAnimationTarget.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    val imeState = androidx.compose.runtime.rememberUpdatedState(imeVisible || imeTarget)
+    val configState = androidx.compose.runtime.rememberUpdatedState(LocalConfiguration.current.let { Triple(it.orientation, it.screenWidthDp, it.screenHeightDp) })
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        var wasUp = false
+        snapshotFlow { imeState.value }.collectLatest { up ->
+            if (up) { wasUp = true; return@collectLatest }
+            if (!wasUp) return@collectLatest
+            // The keyboard also drops for a moment when folding, rotating or switching to voice typing; only a
+            // keyboard that stays down (and a window that kept focus and size) means the user dismissed it.
+            val config = configState.value
+            kotlinx.coroutines.delay(450)
+            if (!imeState.value && windowInfo.isWindowFocused && configState.value == config) {
+                wasUp = false; focusManager.clearFocus(force = true); onClose()
+            }
+        }
+    }
+}
+
 @Composable
 private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () -> Unit, onLaunch: (AppEntry) -> Unit, onAddToHome: (AppEntry) -> Unit,
     onOpenFolioSetting: (CustomizationPage, String?) -> Unit) {
@@ -184,7 +241,6 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
     val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
     val view = androidx.compose.ui.platform.LocalView.current
     var fieldFocused by remember { mutableStateOf(false) }
-    val imeVisible = WindowInsets.isImeVisible
     /** Focus the field and raise the keyboard, falling back to the window's IME controller. */
     suspend fun raiseKeyboard() {
         // Android ignores keyboard requests from a window without focus (e.g. right after the side-key
@@ -212,36 +268,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
         // (idea credited to QuickLaunch).
         if (active) raiseKeyboard() else { query = ""; focusManager.clearFocus(force = true) }
     }
-    // Coming back to Spotlight (permission prompt, shade, app switch) brings the keyboard back.
-    LaunchedEffect(active, windowInfo.isWindowFocused) {
-        if (active && windowInfo.isWindowFocused && !imeVisible) {
-            kotlinx.coroutines.delay(150)
-            // If focus never landed (the window lost focus while Spotlight opened), try again from the start.
-            if (fieldFocused) keyboard?.show() else raiseKeyboard()
-        }
-    }
-    // Hiding the keyboard (Back, or the keyboard's own hide button) dismisses Spotlight too, like iOS: the keyboard is
-    // Spotlight's input, so once it's gone the search is over. Only while Folio has window focus, so a permission
-    // prompt or the notification shade doesn't close it.
-    // isImeVisible alone can lag on some keyboards; the keyboard's target height is updated as soon as it starts moving.
-    val imeTarget = WindowInsets.imeAnimationTarget.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    val imeState = androidx.compose.runtime.rememberUpdatedState(imeVisible || imeTarget)
-    val configState = androidx.compose.runtime.rememberUpdatedState(LocalConfiguration.current.let { Triple(it.orientation, it.screenWidthDp, it.screenHeightDp) })
-    LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
-        var wasUp = false
-        snapshotFlow { imeState.value }.collectLatest { up ->
-            if (up) { wasUp = true; return@collectLatest }
-            if (!wasUp) return@collectLatest
-            // The keyboard also drops for a moment when folding, rotating or switching to voice typing; only a
-            // keyboard that stays down (and a window that kept focus and size) means the user dismissed it.
-            val config = configState.value
-            kotlinx.coroutines.delay(450)
-            if (!imeState.value && windowInfo.isWindowFocused && configState.value == config) {
-                wasUp = false; focusManager.clearFocus(force = true); onClose()
-            }
-        }
-    }
+    SpotlightKeyboardWatch(active, { fieldFocused }, { raiseKeyboard() }, onClose)
     var frecency by remember { mutableStateOf(emptyMap<String, Double>()) }
     LaunchedEffect(active) { if (active) frecency = withContext(Dispatchers.IO) { RecentApps.frecency(context) } }
     val wide = LocalConfiguration.current.fitsRegularHomeLayout()
@@ -264,11 +291,18 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
     val configuration = LocalConfiguration.current
     // The room above the keyboard. A flip's cover screen or a phone on its side leaves little more than the field and half a
     // result, so below this the chrome shrinks (less padding, no Top Hit heading, a smaller icon) and a hit shows whole.
-    val aboveKeyboard = configuration.screenHeightDp.dp -
-        with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.imeAnimationTarget.getBottom(this).toDp() }
-    val tight = aboveKeyboard < SPOTLIGHT_TIGHT_ABOVE_KEYBOARD
+    // Read through a derived state: the keyboard's arrival recomposes Spotlight only when it changes one of those steps.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
+    val screenHeightDp = configuration.screenHeightDp
+    val room by remember(imeTargetInsets, density, screenHeightDp) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            spotlightRoom((screenHeightDp.dp - with(density) { imeTargetInsets.getBottom(this).toDp() }).value)
+        }
+    }
+    val tight = room.tight
     // Not even one compact row fits: the top hit rides in the field (below) and no row is drawn for the keyboard to cut in half.
-    val inlineHit = tight && aboveKeyboard < SPOTLIGHT_INLINE_HIT_ABOVE_KEYBOARD && appHits.isNotEmpty()
+    val inlineHit = room.inlineHit && appHits.isNotEmpty()
     // The phone's settings index (about 30 strings, each normalized) is only searched once something is typed, so it is built
     // off the main thread after Spotlight opens instead of in its first frame. Typing before that waits for the same build.
     val shortcuts = remember(context, configuration) { lazy { systemSettingShortcuts(context) } }
@@ -288,10 +322,11 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
     val clockWords = remember(configuration) { clockKeywords(context) }
     // A timer or alarm row, only when a duration or time is typed and a clock app answers the hand-off.
     // Which hand-offs a clock app answers, asked once per open and off the main thread, not on every keystroke.
-    val clockAnswers by produceState(emptyMap<String?, Boolean>(), context) {
+    // Starts from the last open's answers: the same answers coming back change nothing, so they don't recompose Spotlight mid-spring.
+    val clockAnswers by produceState(lastClockAnswers, context) {
         value = withContext(Dispatchers.IO) {
             listOf(ClockRequest.Timer(60), ClockRequest.Alarm(7, 0)).map { clockIntent(it) }.associate { it.action to clockAppAnswers(context, it) }
-        }
+        }.also { lastClockAnswers = it }
     }
     val clock = remember(q, is24Hour, configuration, clockAnswers) {
         parseClockQuery(q, is24Hour, clockWords)?.let { request -> clockIntent(request).takeIf { clockAnswers[it.action] == true }?.let { request to it } }
@@ -370,7 +405,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
             if (!inlineHit) LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).edgeFade(resultsState), state = resultsState, verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (q.isEmpty()) {
-                    if (shows(SpotlightSection.SUGGESTIONS) && recent.isNotEmpty()) when (suggestionsShape(aboveKeyboard.value)) {
+                    if (shows(SpotlightSection.SUGGESTIONS) && recent.isNotEmpty()) when (room.suggestions) {
                         SuggestionsShape.FULL -> item("suggestions") {
                             Section(stringResource(R.string.suggestions)) { AppGrid(recent, launch, fullRows = true) }
                         }
