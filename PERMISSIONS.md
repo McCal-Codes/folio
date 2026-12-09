@@ -71,6 +71,15 @@ any accessibility service is on, whichever app it belongs to. That is the bank's
 service that reads nothing from one that reads everything. If a bank app does it, turning Folio's service off in
 Android Settings › Accessibility is safe: Folio keeps working, and you can turn it back on afterwards.
 
+## What Folio shares with Fold Live
+
+Fold Live is a separate fold-animation app. Folio defines one permission of its own,
+`com.mccal.folio.permission.HOME_SNAPSHOT` (signature level), which guards a read-only provider
+(`HomeSnapshotProvider.kt`). Through it Fold Live reads a picture of the settled Home, Folio's own background and the
+rounded-corner setting. Pictures are kept in Folio's cache, only while Fold Live's animation is on, and are deleted
+when it is off. Android grants a signature permission only to an app signed with the same key as Folio, so no other app
+can read them.
+
 ## What Folio never does
 
 - **No ads, no analytics, no tracking, no accounts.** Nothing about you leaves the phone.
