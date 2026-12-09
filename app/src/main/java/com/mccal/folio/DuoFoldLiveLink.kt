@@ -45,6 +45,18 @@ object DuoFoldLiveLink {
         }.getOrDefault(false)
     }
 
+    /** How well Folio and Fold Live are joined: installed, allowed to read Folio's Home pictures, and its animation turned on. */
+    enum class Sync { NOT_INSTALLED, NO_ACCESS, OFF, SYNCED }
+
+    /** Blocking (a cross-app query): call it off the main thread. */
+    fun sync(context: Context): Sync {
+        val pkg = PACKAGES.firstOrNull { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess } ?: return Sync.NOT_INSTALLED
+        // The pictures are guarded by a signature permission: an app signed with another key never holds it.
+        val allowed = context.packageManager.checkPermission("com.mccal.folio.permission.HOME_SNAPSHOT", pkg) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!allowed) return Sync.NO_ACCESS
+        return if (active(context)) Sync.SYNCED else Sync.OFF
+    }
+
     /** Whether Duo Fold Live's animation is on: read on every resume and whenever Duo Fold Live reports a change. */
     @Composable
     fun rememberActive(): State<Boolean> {

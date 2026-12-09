@@ -779,12 +779,25 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     }
                     // Duo Fold Live on: Folio's fold effect and stay-awake helper are paused (DuoFoldLiveLink); say so here.
                     val duoFoldLive = DuoFoldLiveLink.rememberActive().value
-                    // The fold animation is the Duet tweak now; its styles and sliders live on its own page.
+                    // The fold animation is Off, the Duet tweak (its styles and sliders live on its own page) or the separate Fold Live app.
                     SettingsCard(stringResource(R.string.fold_animation)) {
                         val duetOn = DUET_ID in state.installedTweaks && state.foldEffect
-                        IosNavRow("Duet", if (duetOn) stringResource(state.duet.look.name) else stringResource(R.string.off), // english-only
-                            { tweakId = DUET_ID; onPage(CustomizationPage.FOLD_TWEAK) }, "fold-duet")
-                        CardNote(stringResource(R.string.duet_moved_note))
+                        var liveChosen by remember { mutableStateOf(FoldEnginePrefs.liveChosen(sheetContext)) }
+                        val engine = if (duetOn) FoldEngine.DUET else if (liveChosen) FoldEngine.FOLD_LIVE else FoldEngine.OFF
+                        FoldEngineChoice(engine) { pick ->
+                            liveChosen = pick == FoldEngine.FOLD_LIVE
+                            FoldEnginePrefs.setLiveChosen(sheetContext, liveChosen)
+                            if (pick == FoldEngine.DUET) {
+                                val duet = TweakFeatures.first { it.id == DUET_ID }
+                                if (DUET_ID in state.installedTweaks) model.setFoldEffect(true) else model.installTweak(duet)
+                            } else model.setFoldEffect(false)
+                        }
+                        if (engine == FoldEngine.DUET) {
+                            IosNavRow("Duet", stringResource(state.duet.look.name), // english-only
+                                { tweakId = DUET_ID; onPage(CustomizationPage.FOLD_TWEAK) }, "fold-duet")
+                            CardNote(stringResource(R.string.duet_moved_note))
+                        }
+                        if (engine == FoldEngine.FOLD_LIVE) FoldLiveInfo()
                         if (duoFoldLive) CardNote(stringResource(R.string.duo_fold_live_handles_folds))
                     }
                     val standByMoreOpen = rememberGateOpen(FeatureGate.STANDBY_CHARGING)
