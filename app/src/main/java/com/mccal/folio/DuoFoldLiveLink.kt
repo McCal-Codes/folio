@@ -30,7 +30,8 @@ import kotlinx.coroutines.withContext
  * The user's own settings are not changed: they apply again as soon as Duo Fold Live is turned off.
  */
 object DuoFoldLiveLink {
-    private val PACKAGES = listOf("org.duofold.live", "org.duofold.live.test")
+    // Fold Live is the renamed Duo Fold Live (new package); the old packages may still be installed.
+    private val PACKAGES = listOf("org.foldlive", "org.foldlive.test", "org.duofold.live", "org.duofold.live.test")
 
     private fun uri(pkg: String): Uri = Uri.parse("content://$pkg.state/state")
 

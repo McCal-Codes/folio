@@ -34,6 +34,9 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <!-- Spotlight timers and alarms: hands a timer or alarm to the clock app, which shows it for you to confirm. A normal permission: no prompt. See PERMISSIONS.md. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Pictures of Folio's settled Home (HomeSnapshotProvider) are readable only by apps signed with Folio's own key (Fold Live). -->
+    <permission android:name="com.mccal.folio.permission.HOME_SNAPSHOT" android:protectionLevel="signature"
+        android:label="@string/home_snapshot_permission_label" android:description="@string/home_snapshot_permission_description" />
     <queries>
         <!-- Whether a clock app answers a timer or an alarm, so Spotlight shows its row only when it can do something. -->
         <intent>
@@ -63,6 +66,9 @@
              (content://<package>.state/state) and, while it is on, pauses its own fold effect and stay-awake helper. -->
         <package android:name="org.duofold.live" />
         <package android:name="org.duofold.live.test" />
+        <!-- Fold Live, the renamed Duo Fold Live (release and local test build): same flag. -->
+        <package android:name="org.foldlive" />
+        <package android:name="org.foldlive.test" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -97,6 +103,9 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:enableOnBackInvokedCallback="true">
         <property android:name="android.window.PROPERTY_ACTIVITY_EMBEDDING_SPLITS_ENABLED" android:value="true" />
+        <!-- Fold Live reads the picture of the settled Home for the incoming screen of its fold animation (FolioHomeSnapshots). -->
+        <provider android:name=".HomeSnapshotProvider" android:authorities="${applicationId}.homesnapshot"
+            android:exported="true" android:permission="com.mccal.folio.permission.HOME_SNAPSHOT" />
         <property android:name="android.window.PROPERTY_ACTIVITY_EMBEDDING_ALLOW_SYSTEM_OVERRIDE" android:value="false" />
         <activity android:name=".DiscoverActivity" android:exported="false"
             android:theme="@style/Theme.Duo.Discover"

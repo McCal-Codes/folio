@@ -483,7 +483,9 @@
     <string name="color_saturation">Saturation</string>
     <string name="color_lightness">Lightness</string>
     <string name="color_hex">Hex color</string>
-    <string name="duo_fold_live_handles_folds">Duo Fold Live is on and handles folding, so Folio\'s fold animation and Stay Awake are paused. They come back when you turn Duo Fold Live off.</string>
+    <string name="duo_fold_live_handles_folds">Fold Live is on and handles folding, so Folio\'s fold animation and Stay Awake are paused. They come back when you turn Fold Live off.</string>
+    <string name="home_snapshot_permission_label">Read Folio Home pictures</string>
+    <string name="home_snapshot_permission_description">Lets Fold Live show your Folio Home in its fold animation.</string>
     <string name="save_backup">Save Backup…</string>
     <string name="save_backup_to_files">Save Backup to Files…</string>
     <string name="restore_from_backup">Restore from Backup…</string>

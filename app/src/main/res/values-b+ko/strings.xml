@@ -488,7 +488,9 @@
     <string name="color_saturation">채도</string>
     <string name="color_lightness">명도</string>
     <string name="color_hex">16진수 색상</string>
-    <string name="duo_fold_live_handles_folds">Duo Fold Live가 켜져 있어 접기 동작을 맡고 있으므로 Folio의 접기 애니메이션과 화면 켜짐 유지가 일시 중지됩니다. Duo Fold Live를 끄면 다시 켜집니다.</string>
+    <string name="duo_fold_live_handles_folds">Fold Live가 켜져 있어 접기 동작을 맡고 있으므로 Folio의 접기 애니메이션과 화면 켜짐 유지가 일시 중지됩니다. Fold Live를 끄면 다시 켜집니다.</string>
+    <string name="home_snapshot_permission_label">Folio 홈 화면 이미지 읽기</string>
+    <string name="home_snapshot_permission_description">Fold Live가 접기 애니메이션에서 Folio 홈 화면을 보여 줄 수 있게 합니다.</string>
     <string name="save_backup">백업 저장…</string>
     <string name="save_backup_to_files">파일에 백업 저장…</string>
     <string name="restore_from_backup">백업에서 복원…</string>
