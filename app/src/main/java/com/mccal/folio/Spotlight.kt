@@ -254,11 +254,10 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
         Suggestions.cachedForNow(context, apps)?.let { value = it }
         value = withContext(Dispatchers.IO) { Suggestions.forNow(context, apps) }
     }
-    val recent = remember(apps, frecency, timely) {
-        val byId = apps.associateBy { it.id }
-        (timely + frecency.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] } +
-            RecentApps.load(context).mapNotNull(byId::get) + state.dock.mapNotNull { it?.let(byId::get) }).distinctBy { it.id }.take(8)
-    }
+    // Built once per app list and read once per open, not again each time the frecency and the full ranking arrive.
+    val byId = remember(apps) { apps.associateBy { it.id } }
+    val recentIds = remember(active) { RecentApps.load(context) }
+    val recent = remember(byId, frecency, timely, recentIds, state.dock) { suggestedApps(timely, frecency, recentIds, state.dock, byId) }
     val q = query.trim()
     fun shows(section: SpotlightSection) = section.name !in state.spotlightHidden
     val appHits = remember(q, apps, frecency) { if (q.isEmpty()) emptyList() else rankApps(apps, q, frecency) }
@@ -270,17 +269,23 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
     val tight = aboveKeyboard < SPOTLIGHT_TIGHT_ABOVE_KEYBOARD
     // Not even one compact row fits: the top hit rides in the field (below) and no row is drawn for the keyboard to cut in half.
     val inlineHit = tight && aboveKeyboard < SPOTLIGHT_INLINE_HIT_ABOVE_KEYBOARD && appHits.isNotEmpty()
-    val shortcuts = remember(context, configuration) { systemSettingShortcuts(context) }
+    // The phone's settings index (about 30 strings, each normalized) is only searched once something is typed, so it is built
+    // off the main thread after Spotlight opens instead of in its first frame. Typing before that waits for the same build.
+    val shortcuts = remember(context, configuration) { lazy { systemSettingShortcuts(context) } }
+    LaunchedEffect(shortcuts) { withContext(Dispatchers.Default) { shortcuts.value } }
     val settingsLabel = stringResource(R.string.settings)
     val settingsVisible = shows(SpotlightSection.SETTINGS)
     val settingHits = remember(q, shortcuts, settingsLabel, settingsVisible) {
-        if (settingsVisible) searchSystemSettings(shortcuts, q, settingsLabel) else emptyList()
+        // An empty query finds nothing (searchSystemSettings needs two letters), so it skips the index altogether.
+        if (settingsVisible && q.isNotEmpty()) searchSystemSettings(shortcuts.value, q, settingsLabel) else emptyList()
     }
     // Folio's own settings and pages, found the way Settings search finds them (the same index and gates), under the same Settings switch as the phone's.
     val folioHits = remember(q, settingsVisible, configuration) { if (settingsVisible && q.isNotEmpty()) folioSettingHits(context, q) else emptyList() }
     val metricDefault = isMetricLocale(configuration.locales[0])
     val math = remember(q, metricDefault) { evaluateMath(q) ?: convertUnits(q, metricDefault) }
-    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+    // Read once per open and configuration, not on every keystroke.
+    val is24Hour = remember(active, configuration) { android.text.format.DateFormat.is24HourFormat(context) }
+    val clockWords = remember(configuration) { clockKeywords(context) }
     // A timer or alarm row, only when a duration or time is typed and a clock app answers the hand-off.
     // Which hand-offs a clock app answers, asked once per open and off the main thread, not on every keystroke.
     val clockAnswers by produceState(emptyMap<String?, Boolean>(), context) {
@@ -289,7 +294,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
         }
     }
     val clock = remember(q, is24Hour, configuration, clockAnswers) {
-        parseClockQuery(q, is24Hour, clockKeywords(context))?.let { request -> clockIntent(request).takeIf { clockAnswers[it.action] == true }?.let { request to it } }
+        parseClockQuery(q, is24Hour, clockWords)?.let { request -> clockIntent(request).takeIf { clockAnswers[it.action] == true }?.let { request to it } }
     }
     var contactsGranted by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
     val contactsPermission = rememberPermissionAsker(Manifest.permission.READ_CONTACTS) { contactsGranted = it }
@@ -595,6 +600,15 @@ private fun SpotlightRoundAction(icon: ImageVector, label: String, onClick: () -
 
 // ---------------------------------------------------------------------------------------------
 // Search logic
+
+/**
+ * Spotlight's suggestions while nothing is typed: the ranking for right now, then the most used apps, the recent ones and the
+ * dock, each app once, at most [limit]. Ids that are not in [byId] (hidden or uninstalled apps) are left out.
+ */
+internal fun suggestedApps(timely: List<AppEntry>, frecency: Map<String, Double>, recentIds: List<String>, dock: List<String?>,
+    byId: Map<String, AppEntry>, limit: Int = 8): List<AppEntry> =
+    (timely + frecency.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] } +
+        recentIds.mapNotNull(byId::get) + dock.mapNotNull { it?.let(byId::get) }).distinctBy { it.id }.take(limit)
 
 /**
  * Whether an app answers to [query] in a plain A–Z list (the App Library, the dock's and an icon stack's choosers):
