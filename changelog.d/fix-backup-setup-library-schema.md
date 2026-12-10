@@ -1,2 +1,2 @@
 ### Fixed
-- **Backups keep their settings:** A backup made after rearranging the App Library now restores its settings on an older Folio too, instead of only its layout. <!-- beta 9 -->
+- **Backups keep their settings:** A backup with a rearranged App Library restores its settings on older Folio too. Before, only its layout came back. <!-- beta 9 -->
