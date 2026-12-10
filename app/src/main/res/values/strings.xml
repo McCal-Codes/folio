@@ -487,7 +487,7 @@
     <string name="fold_live_battery_note">Fold Live is a separate app that draws the fold animation itself. It keeps working in the background and uses more battery than Duet.</string>
     <string name="fold_live_synced">Folio is synced with Fold Live</string>
     <string name="fold_live_not_installed">Fold Live is not installed</string>
-    <string name="fold_live_no_access">Fold Live can\'t read Folio\'s Home: it must be signed with the same key as this Folio</string>
+    <string name="fold_live_no_access">Fold Live is set up, but can\'t use pictures of your Folio Home yet, so the fold may not show your Home</string>
     <string name="fold_live_turned_off">Fold Live is installed, but its animation is off: turn it on in Fold Live</string>
     <string name="home_snapshot_permission_label">Read Folio Home pictures</string>
     <string name="home_snapshot_permission_description">Lets Fold Live show your Folio Home in its fold animation.</string>
