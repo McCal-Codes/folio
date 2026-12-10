@@ -48,6 +48,7 @@ class SetupBackupTest {
         portrait = LayoutPreset(),
         fullWidthRestore = mapOf("status" to "true"),
         iconActions = mapOf(mail.id to IconActions(up = ActionRef("TORCH"))),
+        libraryOrganization = LibraryOrganization(overrides = mapOf(mail.packageName to LibraryCategory.UTILITIES)),
         loading = false,
     )
 
@@ -91,6 +92,41 @@ class SetupBackupTest {
         assertEquals(other.badgesSeen, restored.badgesSeen)
         assertNull(restored.simple)
         assertFalse(restored.loading)
+    }
+
+    @Test fun `a whole backup keeps the App Library, icon actions, hidden pages and the Discover card`() {
+        val arranged = LibraryOrganization(
+            overrides = mapOf(mail.packageName to LibraryCategory.UTILITIES),
+            categories = mapOf(LibraryCategory.GAMES to LibraryCategoryPrefs(name = "Play", hidden = true)),
+            sort = LibrarySort.A_TO_Z)
+        val discover = WidgetPlacement(7, DISCOVER_WIDGET, 0, 0, 2, 4, 2)
+        val saved = configured.copy(widgetPlacements = listOf(discover), widgetStacks = emptyMap(), bigClockStyles = emptyMap(),
+            libraryOrganization = arranged)
+        val raw = encodeLayoutBackup(saved, emptyList(), "this-phone", setup = encodeSetup(saved, emptyMap(), null, null, emptyList()))
+        val preview = decodeLayoutBackup(raw, saved.apps, emptyList(), "this-phone")
+
+        // The layout part: the card in its place, the library arrangement and the icon action.
+        val card = preview.layout.widgetPlacements.single()
+        assertEquals(DISCOVER_WIDGET, card.id)
+        assertEquals(listOf(0, 0, 2, 4, 2), listOf(card.page, card.column, card.row, card.spanX, card.spanY))
+        assertEquals(0, preview.skippedWidgets)
+        assertEquals(arranged, preview.libraryOrganization)
+        assertEquals(saved.iconActions, preview.iconActions)
+
+        // The restore: Home takes the layout part's arrangement, then the setup section goes on top and must not drop it.
+        val before = LauncherState(apps = saved.apps, loading = false)
+        val next = before.copy(libraryOrganization = preview.libraryOrganization ?: before.libraryOrganization,
+            iconActions = before.iconActions + preview.iconActions, widgetPlacements = preview.layout.widgetPlacements)
+        val restored = withRestoredSettings(next, preview.setup!!.state, mapOf(discover.slot to card.slot))
+        assertEquals(arranged, restored.libraryOrganization)
+        assertEquals(saved.iconActions, restored.iconActions)
+        assertEquals(setOf(1), restored.hiddenPages)
+        assertEquals(listOf(card), restored.widgetPlacements)
+
+        // Undo of the settings puts this phone's own arrangement back.
+        val undone = withSettingsOf(restored, before)
+        assertTrue(undone.libraryOrganization.isDefault)
+        assertTrue(undone.hiddenPages.isEmpty())
     }
 
     @Test fun `a planted private key is ignored on the way in`() {
