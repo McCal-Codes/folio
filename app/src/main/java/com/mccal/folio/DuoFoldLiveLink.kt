@@ -48,12 +48,23 @@ object DuoFoldLiveLink {
     /** How well Folio and Fold Live are joined: installed, allowed to read Folio's Home pictures, and its animation turned on. */
     enum class Sync { NOT_INSTALLED, NO_ACCESS, OFF, SYNCED }
 
+    private const val HOME_SNAPSHOT = "com.mccal.folio.permission.HOME_SNAPSHOT"
+
+    private fun installed(context: Context): List<String> =
+        PACKAGES.filter { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess }
+
+    // The pictures are guarded by a signature permission: an app signed with another key never holds it.
+    private fun mayRead(context: Context, pkg: String): Boolean =
+        context.packageManager.checkPermission(HOME_SNAPSHOT, pkg) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Whether an installed Fold Live may read Folio's Home pictures; if none may, Folio takes none. Blocking: call it off the main thread. */
+    fun canReadHome(context: Context): Boolean = installed(context).any { mayRead(context, it) }
+
     /** Blocking (a cross-app query): call it off the main thread. */
     fun sync(context: Context): Sync {
-        val pkg = PACKAGES.firstOrNull { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess } ?: return Sync.NOT_INSTALLED
-        // The pictures are guarded by a signature permission: an app signed with another key never holds it.
-        val allowed = context.packageManager.checkPermission("com.mccal.folio.permission.HOME_SNAPSHOT", pkg) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!allowed) return Sync.NO_ACCESS
+        val found = installed(context)
+        if (found.isEmpty()) return Sync.NOT_INSTALLED
+        if (found.none { mayRead(context, it) }) return Sync.NO_ACCESS
         return if (active(context)) Sync.SYNCED else Sync.OFF
     }
 
