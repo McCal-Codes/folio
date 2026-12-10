@@ -365,6 +365,10 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 CustomizationPage.WHAT_TO_TEST -> WhatToTestPage(onOpenSetup = { onClose(); onShowWelcome() })
                 CustomizationPage.WALLPAPER -> {
                     val wallpaperContext = androidx.compose.ui.platform.LocalContext.current
+                    // A tap on a piece of art only stages it; Set is under the preview at the top. The grid is far down the page, so
+                    // staging takes you back up to the preview and Set (30 Oct 2026: a person tapped three times and thought it had failed).
+                    val staged = backgrounds.pendingArt
+                    androidx.compose.runtime.LaunchedEffect(staged) { if (staged != null) scroll.state.animateScrollTo(0) }
                     // The order is the one every well-regarded product uses, sourced in docs/mockups/wallpaper-page.html:
                     // the preview first because it is what the rest edits, then the picture, then the mode that dims it,
                     // then the colors, then the things drawn over it. App Icon lives on the Icons page. That is the
