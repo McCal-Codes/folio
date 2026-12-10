@@ -48,7 +48,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -189,6 +191,7 @@ internal fun FolioColorPicker(
     /** False when the color shown is not the one in use (Liquid Glass on Clear or Tinted), so no swatch is ringed as chosen. */
     showsSelection: Boolean = true,
 ) {
+    val haptic = LocalHapticFeedback.current
     // Hue and saturation are kept beside the color: a gray, black or white has neither, and the sliders must not jump to 0
     // the moment lightness or saturation reaches an end.
     val held = remember { mutableStateOf(rgbToHsl(color)) }
@@ -215,7 +218,7 @@ internal fun FolioColorPicker(
             (kept.map { it to R.string.color_saved_named } + recent.filter { !isNear(it, suggestions) && !isNear(it, kept) }.map { it to R.string.color_recent_named }).forEach { (c, name) ->
                 ColorDot(c, showsSelection && c == color, stringResource(name, hexOf(c)), false) { onColor(c); onSettled(c) }
             }
-            ToolDot(Icons.Rounded.Add, stringResource(R.string.color_save_this), "color-save") { onSave(color) }
+            ToolDot(Icons.Rounded.Add, stringResource(R.string.color_save_this), "color-save") { haptic.performHapticFeedback(HapticFeedbackType.Confirm); onSave(color) }
         }
         val hues = remember { listOf(0f, 60f, 120f, 180f, 240f, 300f, 360f).map { Color(hslToRgb(it, 1f, .5f)) } }
         GradientSlider(stringResource(R.string.color_hue), "${hsl[0].roundToInt()}°", hsl[0] / 360f, hues,
