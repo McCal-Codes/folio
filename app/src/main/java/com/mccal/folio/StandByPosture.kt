@@ -299,6 +299,27 @@ internal class RoomLightTracker(
 }
 
 /**
+ * Where a [StandByNightMode.ROOM_LIGHT] StandBy starts, so its first frame already has the right look rather than the
+ * schedule's look changing a few seconds later (a bright face dimming in a dark room). [lastLux] is the last light
+ * reading Folio heard, [ageMs] how long ago it was still current. A reading too old to trust, or none, or one in the
+ * deadband between [RoomLightTracker.ENTER_DARK_LUX] and [RoomLightTracker.EXIT_DARK_LUX], keeps the schedule.
+ */
+internal fun roomLightStartsNight(
+    lastLux: Float?,
+    ageMs: Long,
+    scheduleNight: Boolean,
+    maxAgeMs: Long = ROOM_LIGHT_START_MAX_AGE_MS,
+): Boolean = when {
+    lastLux == null || lastLux.isNaN() || ageMs < 0L || ageMs > maxAgeMs -> scheduleNight
+    lastLux <= RoomLightTracker.ENTER_DARK_LUX -> true
+    lastLux >= RoomLightTracker.EXIT_DARK_LUX -> false
+    else -> scheduleNight
+}
+
+/** How long a light reading stays good enough to start StandBy by, counted from when it was last known to be current. */
+internal const val ROOM_LIGHT_START_MAX_AGE_MS = 10 * 60_000L
+
+/**
  * Pure night-mode resolver combining [StandByNightMode], the schedule rule (`22:00..06:00`), and the optional
  * [RoomLightTracker] reading ([roomDark], or `null` when no light sensor is present).
  */
