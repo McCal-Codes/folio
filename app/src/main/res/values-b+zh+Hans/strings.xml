@@ -489,7 +489,14 @@
     <string name="color_saturation">饱和度</string>
     <string name="color_lightness">亮度</string>
     <string name="color_hex">十六进制颜色</string>
-    <string name="duo_fold_live_handles_folds">Duo Fold Live 已开启并负责折叠动画，因此 Folio 的折叠动画和保持亮屏已暂停。关闭 Duo Fold Live 后会恢复。</string>
+    <string name="duo_fold_live_handles_folds">Fold Live 已开启并负责折叠动画，因此 Folio 的折叠动画和保持亮屏已暂停。关闭 Fold Live 后会恢复。</string>
+    <string name="fold_live_battery_note">Fold Live 是单独的应用，自己绘制折叠动画。它会在后台持续运行，比 Duet 更耗电。</string>
+    <string name="fold_live_synced">Folio 已与 Fold Live 同步</string>
+    <string name="fold_live_not_installed">未安装 Fold Live</string>
+    <string name="fold_live_no_access">Fold Live 无法读取 Folio 的主屏幕：它必须与此 Folio 使用相同的密钥签名</string>
+    <string name="fold_live_turned_off">已安装 Fold Live，但其动画已关闭：请在 Fold Live 中开启</string>
+    <string name="home_snapshot_permission_label">读取 Folio 主屏幕图片</string>
+    <string name="home_snapshot_permission_description">让 Fold Live 在折叠动画中显示你的 Folio 主屏幕。</string>
     <string name="save_backup">保存备份…</string>
     <string name="save_backup_to_files">将备份保存到文件…</string>
     <string name="restore_from_backup">从备份恢复…</string>

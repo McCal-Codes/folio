@@ -395,6 +395,21 @@ class MainActivity : ComponentActivity() {
             val reduceMotion = reduceMotionState.value || state.reduceMotion || PowerLook.stills(savedState, powerFlagsOn)
             // While Duo Fold Live's animation is on, Folio's own fold effect and stay-awake helper step aside (DuoFoldLiveLink).
             val duoFoldLive by DuoFoldLiveLink.rememberActive()
+            // Fold Live shows the incoming Home from a picture Folio keeps of its settled Home on each screen (FolioHomeSnapshots):
+            // taken about a second after Home settles (a resume, a fold, a closed overlay) and refreshed every half minute while shown.
+            val snapshotConfiguration = androidx.compose.ui.platform.LocalConfiguration.current
+            val snapshotResumes = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { snapshotResumes.intValue++; onPauseOrDispose { } }
+            androidx.compose.runtime.LaunchedEffect(duoFoldLive, snapshotConfiguration.screenWidthDp, snapshotConfiguration.screenHeightDp,
+                homeCovered, snapshotResumes.intValue, state.systemWallpaper) {
+                if (!duoFoldLive || (state.systemWallpaper && this@MainActivity.showsWallpaper)) { FolioHomeSnapshots.clear(this@MainActivity); return@LaunchedEffect }
+                if (homeCovered || SafeMode.active) return@LaunchedEffect
+                kotlinx.coroutines.delay(900)
+                while (true) {
+                    if (!homeCovered && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) FolioHomeSnapshots.capture(this@MainActivity)
+                    kotlinx.coroutines.delay(30_000)
+                }
+            }
             val iconTint = if (state.iconTintFromWallpaper) wallpaperIconTint(wallpaperTone)?.toLong()?.and(0xFFFFFFFFL) ?: state.iconTint else state.iconTint
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalWallpaperTone provides wallpaperTone,

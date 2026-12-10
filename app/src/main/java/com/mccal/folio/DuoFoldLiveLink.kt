@@ -30,7 +30,8 @@ import kotlinx.coroutines.withContext
  * The user's own settings are not changed: they apply again as soon as Duo Fold Live is turned off.
  */
 object DuoFoldLiveLink {
-    private val PACKAGES = listOf("org.duofold.live", "org.duofold.live.test")
+    // Fold Live is the renamed Duo Fold Live (new package); the old packages may still be installed.
+    private val PACKAGES = listOf("org.foldlive", "org.foldlive.test", "org.duofold.live", "org.duofold.live.test")
 
     private fun uri(pkg: String): Uri = Uri.parse("content://$pkg.state/state")
 
@@ -42,6 +43,18 @@ object DuoFoldLiveLink {
                 c.moveToFirst() && c.getInt(c.getColumnIndexOrThrow("enabled")) == 1
             } ?: false
         }.getOrDefault(false)
+    }
+
+    /** How well Folio and Fold Live are joined: installed, allowed to read Folio's Home pictures, and its animation turned on. */
+    enum class Sync { NOT_INSTALLED, NO_ACCESS, OFF, SYNCED }
+
+    /** Blocking (a cross-app query): call it off the main thread. */
+    fun sync(context: Context): Sync {
+        val pkg = PACKAGES.firstOrNull { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess } ?: return Sync.NOT_INSTALLED
+        // The pictures are guarded by a signature permission: an app signed with another key never holds it.
+        val allowed = context.packageManager.checkPermission("com.mccal.folio.permission.HOME_SNAPSHOT", pkg) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!allowed) return Sync.NO_ACCESS
+        return if (active(context)) Sync.SYNCED else Sync.OFF
     }
 
     /** Whether Duo Fold Live's animation is on: read on every resume and whenever Duo Fold Live reports a change. */
