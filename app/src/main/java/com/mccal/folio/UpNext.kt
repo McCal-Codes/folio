@@ -49,4 +49,8 @@ internal object UpNext {
 
     /** The next alarm the Clock app has set, if any. */
     fun nextAlarm(context: Context): Long? = if (ScreenshotMode.on.value) null else context.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.triggerTime
+
+    /** The same alarm with the Clock app's own screen for it, so a tap can open that alarm and not just the alarm list. */
+    fun nextAlarmInfo(context: Context): AlarmManager.AlarmClockInfo? =
+        if (ScreenshotMode.on.value) null else context.getSystemService(AlarmManager::class.java)?.nextAlarmClock
 }
