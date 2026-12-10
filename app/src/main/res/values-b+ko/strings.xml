@@ -874,6 +874,7 @@
     <string name="widget_map_page">%1$d페이지</string>
     <string name="widget_map_leading_page">왼쪽 페이지</string>
     <string name="widget_map_hint">끌어서 이동하고, 모서리를 끌어 크기를 바꿉니다</string>
+    <string name="widget_map_hint_fixed">끌어서 이동합니다</string>
     <string name="widget_map_fits">%1$s에 들어갑니다</string>
     <string name="widget_map_started_elsewhere">%1$s에는 이 크기가 들어갈 자리가 없어 %2$s에서 시작합니다.</string>
     <string name="widget_map_state">%1$d열, %2$d행, 너비 %3$d칸, 높이 %4$d칸</string>

@@ -875,6 +875,7 @@
     <string name="widget_map_page">第 %1$d 页</string>
     <string name="widget_map_leading_page">左侧页面</string>
     <string name="widget_map_hint">拖动可移动，拖动角可调整大小</string>
+    <string name="widget_map_hint_fixed">拖动可移动</string>
     <string name="widget_map_fits">可放入%1$s</string>
     <string name="widget_map_started_elsewhere">%1$s放不下这个尺寸，因此从%2$s开始。</string>
     <string name="widget_map_state">第%1$d列，第%2$d行，宽%3$d格，高%4$d格</string>

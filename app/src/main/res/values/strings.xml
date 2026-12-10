@@ -869,6 +869,7 @@
     <string name="widget_map_page">Page %1$d</string>
     <string name="widget_map_leading_page">Left page</string>
     <string name="widget_map_hint">Drag to move, drag the corner to resize</string>
+    <string name="widget_map_hint_fixed">Drag to move</string>
     <string name="widget_map_fits">Fits on %1$s</string>
     <string name="widget_map_started_elsewhere">%1$s has no room at this size, so this starts on %2$s.</string>
     <string name="widget_map_state">Column %1$d, row %2$d, %3$d wide, %4$d tall</string>
