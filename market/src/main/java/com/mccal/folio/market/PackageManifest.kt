@@ -338,6 +338,12 @@ enum class Capability(val id: String, val needs: PackageAccess, val betterWith: 
     FOLD_TRANSITION("tweaks.foldTransition", PackageAccess.STANDARD),
     /** StandBy 2: the clock, views and night mode work as they are; Now Playing and the notification glow and dots need notification access (StandBy.kt). */
     STANDBY_2("tweaks.standby2", PackageAccess.STANDARD, betterWith = PackageAccess.NOTIFICATIONS),
+    /**
+     * The Home picture link (0.7.0 beta 9): HomeSnapshotProvider at `<app id>.homesnapshot`, which hands an app signed
+     * with Folio's key pictures of the settled Home and its wallpaper (Fold Live). An `externalApp` listing that hooks in
+     * there requires it, so an older Folio says "Needs a newer Folio" instead of installing an app with nothing to read.
+     */
+    LINK_HOME_SNAPSHOT("link.homeSnapshot", PackageAccess.STANDARD),
     /** On Home without accessibility, over other apps with it. Nothing consumes it yet, so this is the plan, not a fact. */
     ISLAND_MESSAGES("island.messages", PackageAccess.STANDARD, betterWith = PackageAccess.ACCESSIBILITY),
     /** Silencing needs Do Not Disturb access, a Folio permission prompt rather than a tier, so it isn't counted here. */

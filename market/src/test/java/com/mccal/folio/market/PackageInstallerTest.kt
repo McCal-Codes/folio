@@ -157,6 +157,17 @@ class PackageInstallerTest {
         assertTrue(installer.install(effectPackage(curved), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
     }
 
+    // Folio as a package (beta 9): a `depends` on com.mccal.folio is met by this build's version or refused as needing
+    // a newer Folio, before anything is applied, and never as "install it first".
+    @Test fun `a package that depends on a newer Folio is refused as needing one, and this one installs it`() {
+        val needsBeta9 = mapOf("\"requires\": {" to "\"depends\": [\"com.mccal.folio (>= 0.7.0~beta.9)\"],\n  \"requires\": {")
+        val beta8 = PackageInstaller(store, FakeHost(), clock = { now }, folioPackage = FolioCore.version("0.7.0-beta.8"))
+        assertEquals(InstallResult.NeedsNewerFolio(listOf("Folio 0.7.0 beta 9")), beta8.install(pack(replace = needsBeta9), origin = InstalledPackage.Origin.FILE))
+        assertTrue(store.installed().isEmpty())
+        val beta9 = PackageInstaller(store, FakeHost(), clock = { now }, folioPackage = FolioCore.version("0.7.0-beta.9"))
+        assertTrue(beta9.install(pack(replace = needsBeta9), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+    }
+
     @Test fun `an effect that breaks the format is refused, and reserved icons need a newer Folio`() {
         val broken = installer.read(effectPackage("""{"maxRotation":0,"pivot":"center","shrink":0.1,"cameraWidths":3,
             "channels":{"scale":{"keys":[{"at":0.8,"value":0.9},{"at":0.4,"value":0.8}]}}}"""))
