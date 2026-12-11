@@ -41,9 +41,10 @@ class LauncherIntegrationTest {
         before.forEach { old -> org.junit.Assert.assertSame(old.icon, model().state.value.apps.first { it.id == old.id }.icon) }
         val target = before.first()
         val pkg = android.content.ComponentName.unflattenFromString(target.id)!!.packageName
-        revision = model().completedRefreshes
         compose.runOnIdle { model().refresh(pkg) }
-        compose.waitUntil(15000) { model().completedRefreshes > revision }
+        // A refresh already running when this one is asked for finishes first, and this one runs after it, so a count
+        // of finished refreshes can pass too early: wait for the package's own icon to be reloaded.
+        compose.waitUntil(15000) { model().state.value.apps.first { it.id == target.id }.icon !== target.icon }
         org.junit.Assert.assertNotSame(target.icon, model().state.value.apps.first { it.id == target.id }.icon)
         val other = before.first { !it.id.startsWith("$pkg/") }
         org.junit.Assert.assertSame(other.icon, model().state.value.apps.first { it.id == other.id }.icon)
