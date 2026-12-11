@@ -361,6 +361,7 @@
               "tweaks.foldTransition",
               "tweaks.standby2",
               "tweaks.standby2.quietStart",
+              "link.homeSnapshot",
               "island.messages",
               "focus.modes",
               "settings.pages",

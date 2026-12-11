@@ -65,6 +65,14 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
         is CompatCheck.Replaces -> check.installed?.let {
             CompatLine(CompatState.BLOCKED, R.string.compat_replaces, R.string.compat_replaces_detail, listOf(it.name))
         }
+        // Folio itself: "Needs Folio 0.7.0 beta 9 or later", never "install it first".
+        is CompatCheck.FolioNeeds -> if (check.state == CompatState.BLOCKED) {
+            val floor = com.mccal.folio.market.FolioCore.floor(check.missing)
+            val have = check.have?.let(com.mccal.folio.market.FolioCore::display).orEmpty()
+            if (floor != null) CompatLine(CompatState.BLOCKED, R.string.compat_needs_folio_or_later, R.string.compat_needs_folio_detail,
+                listOf(com.mccal.folio.market.FolioCore.display(floor)), listOf("", have))
+            else CompatLine(CompatState.BLOCKED, R.string.needs_a_newer_folio, R.string.compat_features_detail)
+        } else null
         is CompatCheck.Needs -> check.required.map { need ->
             if (need in check.missing) CompatLine(CompatState.BLOCKED, R.string.compat_needs_package, R.string.compat_needs_package_detail, listOf(need.id))
             else CompatLine(CompatState.OK, R.string.compat_needs_package, R.string.compat_have_package_detail, listOf(need.id))
@@ -266,7 +274,7 @@ internal fun updateOffer(installed: com.mccal.folio.market.DebVersion?, listing:
     if (!com.mccal.folio.market.PackageCompatibility.verdict(checks).stopsGet) return UpdateOffer.UPDATE
     val blocked = checks.filter { it.state == CompatState.BLOCKED }
     val needsFolio = blocked.any {
-        it is CompatCheck.Release || it is CompatCheck.Features ||
+        it is CompatCheck.Release || it is CompatCheck.Features || it is CompatCheck.FolioNeeds ||
             (it is CompatCheck.Kinds && com.mccal.folio.market.PackageKind.SCRIPT !in it.unsupported)
     }
     return if (needsFolio) UpdateOffer.NEEDS_NEWER_FOLIO else UpdateOffer.CANNOT

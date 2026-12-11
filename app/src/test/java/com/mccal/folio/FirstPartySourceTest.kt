@@ -15,6 +15,7 @@ import com.mccal.folio.market.Source
 import com.mccal.folio.market.SourceEntry
 import com.mccal.folio.market.SourceKey
 import com.mccal.folio.market.SourceSnapshot
+import com.mccal.folio.market.stopsGet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -199,6 +200,41 @@ class FirstPartySourceTest {
         // A manifest this Folio can't read at all is the same as needing a newer one.
         val unreadable = listed("1.0.1").copy(manifest = null, needs = listOf("a newer Folio"))
         assertEquals(folio, cabinets(merge(tweaks to snapshot(tweaks, unreadable))).single().source)
+    }
+
+    /** What the Market checks with on a phone: this build's capabilities and its version as the package com.mccal.folio. */
+    private fun worksOn(folioName: String, capabilities: Set<com.mccal.folio.market.Capability> = com.mccal.folio.market.Capability.entries.toSet()): (com.mccal.folio.market.PackageManifest) -> Boolean = { manifest ->
+        val context = com.mccal.folio.market.CompatContext(capabilities, on069, emptyList(), { true }, folioPackage = com.mccal.folio.market.FolioCore.version(folioName))
+        !com.mccal.folio.market.PackageCompatibility.verdict(manifest, context).stopsGet
+    }
+
+    private fun mergeOn(folioName: String, vararg from: Pair<Source, SourceSnapshot>, capabilities: Set<com.mccal.folio.market.Capability> = com.mccal.folio.market.Capability.entries.toSet()) =
+        mergeEntries(builtIn, folio, null, from.toList(), folio = on069, worksHere = worksOn(folioName, capabilities),
+            isFirstParty = { source, snapshot -> isFirstParty(source.url, firstPartyKey, snapshot.entry.keyId) })
+
+    // Beta 9: the stand-in check read only minFolio, so a copy needing a newer Folio another way hid the working
+    // built-in package behind one that can't install.
+    @Test fun `a copy that depends on a newer Folio leaves the built-in package in place`() {
+        val needsBeta9 = listed("1.0.1").let { it.copy(manifest = it.manifest!!.copy(depends = listOf(com.mccal.folio.market.PackageRelation.parse("com.mccal.folio (>= 0.7.0~beta.9)")!!))) }
+        assertEquals(folio, cabinets(mergeOn("0.7.0-beta.8", tweaks to snapshot(tweaks, needsBeta9))).single().source)
+        assertEquals(tweaks, cabinets(mergeOn("0.7.0-beta.9", tweaks to snapshot(tweaks, needsBeta9))).single().source)
+    }
+
+    @Test fun `a copy needing a capability this build lacks leaves the built-in package in place`() {
+        val needsMore = listed("1.0.1").let { it.copy(manifest = it.manifest!!.copy(requiredFeatures = it.manifest!!.requiredFeatures + com.mccal.folio.market.Capability.LINK_HOME_SNAPSHOT)) }
+        val without = com.mccal.folio.market.Capability.entries.toSet() - com.mccal.folio.market.Capability.LINK_HOME_SNAPSHOT
+        assertEquals(folio, cabinets(mergeOn("0.7.0-beta.9", tweaks to snapshot(tweaks, needsMore), capabilities = without)).single().source)
+        assertEquals(tweaks, cabinets(mergeOn("0.7.0-beta.9", tweaks to snapshot(tweaks, needsMore))).single().source)
+    }
+
+    @Test fun `no source can list a package as Folio itself`() {
+        for (id in com.mccal.folio.market.FolioCore.RESERVED) {
+            val claim = listed("9.0.0").let { it.copy(id = id, manifest = it.manifest?.copy(id = id)) }
+            val row = merge(someone to snapshot(someone, claim)).single { it.id == id }
+            assertEquals(id, MarketEntry.Impostor.BUILT_IN, row.clash)
+            // Folio's own tweaks source doesn't get to either: its copy is dropped, not listed.
+            assertTrue(id, merge(tweaks to snapshot(tweaks, claim)).none { it.id == id })
+        }
     }
 
     @Test fun `a copy that can't be downloaded leaves the built-in package in place`() {

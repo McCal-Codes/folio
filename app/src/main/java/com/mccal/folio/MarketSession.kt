@@ -23,6 +23,7 @@ import com.mccal.folio.market.SourceList
 import com.mccal.folio.market.SourceStore
 import com.mccal.folio.market.UrlHttpClient
 import com.mccal.folio.market.normalizeSourceUrl
+import com.mccal.folio.market.stopsGet
 import com.mccal.folio.market.AuthorTrust
 import com.mccal.folio.market.MarketPrefs
 import com.mccal.folio.market.PackageInstaller
@@ -64,7 +65,9 @@ internal class MarketSession(
     /** What the installer asks about the launcher; the screen asks the same thing before Get. */
     private val host = MarketHost(launcher) { gate -> gate.isOpen(appContext) }
     private val folioVersion = FolioVersion.fromAppVersion(WhatsNew.currentVersion(context))
-    private val installer = PackageInstaller(store, host, safeMode, folioVersion = folioVersion, androidSdk = android.os.Build.VERSION.SDK_INT)
+    /** This build as the package `com.mccal.folio`, prerelease included, for a `depends` on Folio ([com.mccal.folio.market.FolioCore]). */
+    private val folioPackage = com.mccal.folio.market.FolioCore.version(WhatsNew.currentVersion(context))
+    private val installer = PackageInstaller(store, host, safeMode, folioVersion = folioVersion, androidSdk = android.os.Build.VERSION.SDK_INT, folioPackage = folioPackage)
 
     /** The screens this phone has: both on a foldable, and unknown otherwise, when a package says nothing about them. */
     private val deviceScreens: Set<com.mccal.folio.market.Screen>? =
@@ -79,6 +82,7 @@ internal class MarketSession(
         com.mccal.folio.market.PackageCompatibility.check(
             manifest, com.mccal.folio.market.CompatContext(
                 host.capabilities, folioVersion, store.installed(), host::hasTweak, deviceScreens, androidSdk = android.os.Build.VERSION.SDK_INT,
+                folioPackage = folioPackage,
             ),
             changes,
         )
@@ -133,6 +137,9 @@ internal class MarketSession(
         // The key the source is trusted with now AND the key that signed the copy Folio has: a snapshot accepted under
         // another key stays someone else's even after the source is re-pinned to Folio's key.
         isFirstParty = { source, snapshot -> isFirstParty(source.url, sourceKeys.state(source.url).pinnedKey, snapshot.entry.keyId) },
+        // The whole compatibility answer, not only minFolio: a copy needing a capability, a Folio beta (`depends` on
+        // Folio) or anything else this phone lacks leaves the working built-in package listed.
+        worksHere = { manifest -> !com.mccal.folio.market.PackageCompatibility.verdict(compatibility(manifest)).stopsGet },
     )
 
     /**
@@ -467,6 +474,7 @@ internal class MarketSession(
 
     private fun planContext() = com.mccal.folio.market.CompatContext(
         host.capabilities, folioVersion, store.installed(), host::hasTweak, deviceScreens, androidSdk = android.os.Build.VERSION.SDK_INT,
+        folioPackage = folioPackage,
     )
 
     /** The manifest of an installed version, from a list Folio trusts, so what is already on can say what it conflicts with. */

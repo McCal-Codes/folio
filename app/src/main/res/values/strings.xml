@@ -2241,6 +2241,7 @@
     <string name="compat_works">Works with your Folio</string>
     <string name="compat_works_detail">Folio %1$s has everything it asks for.</string>
     <string name="compat_needs_folio">Needs Folio %1$s</string>
+    <string name="compat_needs_folio_or_later">Needs Folio %1$s or later</string>
     <string name="compat_needs_folio_detail">This phone has Folio %2$s. Update Folio, then it can be installed.</string>
     <string name="compat_kind_detail">It is a kind of package this version of Folio can\'t use yet.</string>
     <string name="compat_features_detail">It uses something this version of Folio doesn\'t have yet.</string>

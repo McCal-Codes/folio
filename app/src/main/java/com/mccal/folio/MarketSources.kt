@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import com.mccal.folio.market.FolioCore
 import com.mccal.folio.market.FolioVersion
 import com.mccal.folio.market.HttpClient
 import com.mccal.folio.market.HttpResult
@@ -7,6 +8,7 @@ import com.mccal.folio.market.IndexPackage
 import com.mccal.folio.market.InstallResult
 import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.PackageInstaller
+import com.mccal.folio.market.PackageManifest
 import com.mccal.folio.market.RefreshResult
 import com.mccal.folio.market.RepoClient
 import com.mccal.folio.market.RevocationList
@@ -75,6 +77,7 @@ private fun firstPartyUpdates(
     fromSources: List<Pair<Source, SourceSnapshot>>,
     folio: FolioVersion?,
     isFirstParty: (Source, SourceSnapshot) -> Boolean,
+    worksHere: ((PackageManifest) -> Boolean)?,
 ): Map<String, Pair<Source, IndexPackage>> {
     val versions = builtIn.associate { it.id to it.version }
     return fromSources.filter { (source, snapshot) -> isFirstParty(source, snapshot) }.flatMap { (source, snapshot) ->
@@ -84,7 +87,7 @@ private fun firstPartyUpdates(
                 snapshot.revokedReason(entry) == null && revocations?.reasonFor(entry.id, entry.version) == null &&
                 (folio == null || snapshot.revocation?.incompatibleReason(entry.id, entry.version, folio) == null) &&
                 entry.installable &&
-                entry.manifest.let { it != null && (folio == null || it.minFolio <= folio) }
+                entry.manifest.let { it != null && (folio == null || it.minFolio <= folio) && (worksHere == null || worksHere(it)) }
         }.map { entry -> entry.id to (source to entry) }
     }.groupBy({ it.first }, { it.second }).mapValues { (_, offers) -> offers.maxBy { it.second.version } }
 }
@@ -114,8 +117,14 @@ internal fun mergeEntries(
      * signed with that key ([isFirstParty]).
      */
     isFirstParty: (Source, SourceSnapshot) -> Boolean = { _, _ -> false },
+    /**
+     * Whether a first-party copy works on this phone, by the same compatibility answer Get reads (capabilities,
+     * `depends` on Folio, Android, conflicts). Null checks only `minFolio`, which only a test does.
+     */
+    worksHere: ((PackageManifest) -> Boolean)? = null,
 ): List<MarketEntry> = buildList {
-    val builtInIds = builtIn.map { it.id }.toSet()
+    // Folio's own ids are reserved like a built-in package's: a source listing `com.mccal.folio` is claiming to be Folio.
+    val builtInIds = builtIn.map { it.id }.toSet() + FolioCore.RESERVED
     // A source Folio's own list has pulled as a whole speaks for nothing: none of its packages can be installed, and it
     // can never stand in for a built-in package, whatever key it was signed with.
     fun pulledSource(source: Source) = revocations?.reasonForSource(source.url)
@@ -124,7 +133,7 @@ internal fun mergeEntries(
     }
     // A source speaks only for its own packages here (ADR 0013): Folio's list for Folio's, each source's for its own.
     fun incompatible(list: RevocationList?, entry: IndexPackage) = folio?.let { list?.incompatibleReason(entry.id, entry.version, it) }
-    val updates = firstPartyUpdates(builtIn, revocations, fromSources, folio, firstParty)
+    val updates = firstPartyUpdates(builtIn, revocations, fromSources, folio, firstParty, worksHere)
     builtIn.forEach {
         val update = updates[it.id]
         if (update != null) {

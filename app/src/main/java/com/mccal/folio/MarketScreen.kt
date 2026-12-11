@@ -400,6 +400,13 @@ internal fun MarketScreen(
     fun onExternalOrConfirm(entry: MarketEntry) {
         val manifest = entry.entry.manifest
         if (!MarketExternalApp.isExternal(manifest)) { confirming = entry.listingKey; return }
+        // An app of its own is checked like any package before Folio installs or updates it: one that needs a newer
+        // Folio (a capability, a `depends` on Folio) is not handed to Android. If it is already on the phone, it opens.
+        if (manifest != null && com.mccal.folio.market.PackageCompatibility.verdict(session.listingCompatibility(manifest)).stopsGet) {
+            MarketExternalApp.installedAppId(appContext, manifest)?.let { MarketExternalApp.open(context, it, returns) }
+                ?: say(context.getString(R.string.text_1_s_needs_a_newer_folio, entry.name))
+            return
+        }
         // A newer version than the one on the phone: Folio installs it over the old one when it may, and otherwise
         // the sheet offers the places it installs from, the same as Get.
         MarketAppUpdate.offered(appContext, entry)?.let { onPhone ->
@@ -1964,8 +1971,9 @@ private fun MarketPackagePage(
             }
             MarketWork.busyId == entry.id -> InstallProgress(MarketWork.progress, words = true, name = name)
             justInstalled -> InstallDonePop()
-            appUpdate != null -> MarketActionButton(R.string.update, name, onGet)
-            external -> MarketActionButton(if (onPhone != null) R.string.open else R.string.get, name, onGet)
+            // An app needing a newer Folio offers neither Get nor Update; one already on the phone still opens.
+            appUpdate != null && !verdict.stopsGet -> MarketActionButton(R.string.update, name, onGet)
+            external && (onPhone != null || !verdict.stopsGet) -> MarketActionButton(if (onPhone != null) R.string.open else R.string.get, name, onGet)
             // A listing this Folio could not read has no page of its own to install from: it says so, as its row does.
             entry.needs.isNotEmpty() && installed == null ->
                 Text(stringResource(R.string.needs_a_newer_folio), color = Color.White.copy(alpha = .55f), fontSize = FolioType.SUBHEAD.sp)
