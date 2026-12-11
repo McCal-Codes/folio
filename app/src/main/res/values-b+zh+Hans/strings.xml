@@ -495,8 +495,6 @@
     <string name="fold_live_not_installed">未安装 Fold Live</string>
     <string name="fold_live_no_access">Fold Live 已就绪，但暂时无法使用 Folio 主屏幕的图片，因此折叠时可能不会显示你的主屏幕</string>
     <string name="fold_live_turned_off">已安装 Fold Live，但其动画已关闭：请在 Fold Live 中开启</string>
-    <string name="home_snapshot_permission_label">读取 Folio 主屏幕图片</string>
-    <string name="home_snapshot_permission_description">让 Fold Live 在折叠动画中显示你的 Folio 主屏幕。</string>
     <string name="save_backup">保存备份…</string>
     <string name="save_backup_to_files">将备份保存到文件…</string>
     <string name="restore_from_backup">从备份恢复…</string>

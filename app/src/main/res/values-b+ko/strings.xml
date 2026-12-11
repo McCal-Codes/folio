@@ -494,8 +494,6 @@
     <string name="fold_live_not_installed">Fold Live가 설치되어 있지 않습니다</string>
     <string name="fold_live_no_access">Fold Live는 준비되었지만 아직 Folio 홈 화면 이미지를 사용할 수 없어, 접을 때 홈 화면이 보이지 않을 수 있습니다</string>
     <string name="fold_live_turned_off">Fold Live가 설치되어 있지만 애니메이션이 꺼져 있습니다. Fold Live에서 켜 주세요</string>
-    <string name="home_snapshot_permission_label">Folio 홈 화면 이미지 읽기</string>
-    <string name="home_snapshot_permission_description">Fold Live가 접기 애니메이션에서 Folio 홈 화면을 보여 줄 수 있게 합니다.</string>
     <string name="save_backup">백업 저장…</string>
     <string name="save_backup_to_files">파일에 백업 저장…</string>
     <string name="restore_from_backup">백업에서 복원…</string>
