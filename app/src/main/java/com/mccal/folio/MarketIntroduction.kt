@@ -150,8 +150,8 @@ internal fun MarketIntroduction(mode: MarketGuideMode, style: FeaturedStyle, onS
             }) { shown ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = FolioSpace.LARGE.dp)) {
-                    if (mode.asksStyle && shown == MarketGuideMode.CARDS_COUNT) StyleStep(style, onStyle)
-                    else Card(GUIDE_CARDS[shown], shown)
+                    if (mode.asksStyle && shown == MarketGuideMode.CARDS_COUNT) StyleStep(style, onStyle, shown, mode.steps)
+                    else Card(GUIDE_CARDS[shown], shown, mode.steps)
                 }
             }
         }
@@ -163,7 +163,7 @@ internal fun MarketIntroduction(mode: MarketGuideMode, style: FeaturedStyle, onS
             }
             FolioButton(stringResource(label), onClick = { if (last) onDone() else step++ }, modifier = Modifier.fillMaxWidth(),
                 tag = "market-introduction-next")
-            // The dots repeat the "n of 4" line, so TalkBack skips them.
+            // The dots repeat the "n of m" line, so TalkBack skips them. Both count every step, the style choice too.
             Row(Modifier.padding(top = FolioSpace.MEDIUM.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                 repeat(mode.steps) { index ->
                     Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White.copy(alpha = if (index == step) 1f else .3f)))
@@ -184,11 +184,8 @@ private fun LinkButton(text: String, tag: String, clickLabel: String? = null, on
 }
 
 @Composable
-private fun Card(card: GuideCard, index: Int) {
-    // Read out as the card changes, so TalkBack hears where it is without moving focus.
-    Text(stringResource(R.string.count_of_total, index + 1, MarketGuideMode.CARDS_COUNT).uppercase(),
-        color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp, letterSpacing = .5.sp,
-        modifier = Modifier.padding(bottom = FolioSpace.TINY.dp).semantics { liveRegion = LiveRegionMode.Polite })
+private fun Card(card: GuideCard, index: Int, total: Int) {
+    StepCount(index, total)
     Title(stringResource(card.title))
     card.lead?.let {
         Text(stringResource(it), color = Color.White.copy(alpha = .75f), fontSize = FolioType.BODY.sp,
@@ -228,9 +225,18 @@ private fun FeatureRow(row: GuideRow) {
     }
 }
 
+/** "2 OF 5" above a step's title: the same count as the dots, read out as the step changes, without moving focus. */
+@Composable
+private fun StepCount(index: Int, total: Int) {
+    Text(stringResource(R.string.count_of_total, index + 1, total).uppercase(),
+        color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp, letterSpacing = .5.sp,
+        modifier = Modifier.padding(bottom = FolioSpace.TINY.dp).semantics { liveRegion = LiveRegionMode.Polite })
+}
+
 /** The first open's last step, the welcome's old second one: how Featured should look. */
 @Composable
-private fun StyleStep(style: FeaturedStyle, onStyle: (FeaturedStyle) -> Unit) {
+private fun StyleStep(style: FeaturedStyle, onStyle: (FeaturedStyle) -> Unit, index: Int, total: Int) {
+    StepCount(index, total)
     Title(stringResource(R.string.choose_how_featured_looks))
     Text(stringResource(R.string.you_can_change_this_any_time_in_the), color = Color.White.copy(alpha = .75f), fontSize = FolioType.CALLOUT.sp)
     Spacer(Modifier.height(FolioSpace.LARGE.dp))
