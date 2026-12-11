@@ -16,6 +16,25 @@ enum class FeaturedStyle(val id: String) {
 }
 
 /**
+ * How the whole Market is drawn (0.7.0 beta 9). One set of screens over one set of data, styled four ways: [CLASSIC] is
+ * the Market as it was before the choice existed, and stays the default; the others change shapes, type, spacing and a few
+ * layouts (cards or rows, the banner carousel, the package page's header), never what a screen offers or does.
+ *
+ * Like [FeaturedStyle], this is the choice, not its words: those live with the screens, where they can be translated.
+ */
+enum class MarketLook(val id: String) {
+    CLASSIC("classic"),
+    SILEO("sileo"),
+    IOS("ios"),
+    MATERIAL("material");
+
+    companion object {
+        /** Anything unknown, including a look from a newer Folio, reads as [CLASSIC]: the Market as it always was. */
+        fun from(id: String?) = entries.firstOrNull { it.id == id } ?: CLASSIC
+    }
+}
+
+/**
  * The Market's own settings, kept with the rest of its data rather than in the launcher's state: they only matter
  * inside the store, and they shouldn't travel in a Home layout backup.
  */
@@ -23,6 +42,14 @@ class MarketPrefs(private val store: KeyValueStore) {
     var featuredStyle: FeaturedStyle
         get() = FeaturedStyle.from(store.get(FEATURED_STYLE))
         set(value) { store.set(FEATURED_STYLE, value.id) }
+
+    /**
+     * How the Market looks ([MarketLook]). Classic is stored as nothing at all, so a phone that never chose has exactly
+     * the store it had, and choosing Classic again leaves no trace. Kept on this phone only, like the other Market settings.
+     */
+    var look: MarketLook
+        get() = MarketLook.from(store.get(LOOK))
+        set(value) { store.set(LOOK, value.id.takeUnless { value == MarketLook.CLASSIC }) }
 
     /**
      * Whether Folio checks the sources you added in the background. Off until someone turns it on, by the switch or by
@@ -151,6 +178,7 @@ class MarketPrefs(private val store: KeyValueStore) {
         const val KEYD_OFFERED = "market:keyd-source-offered"
         const val FIRST_PARTY_OFFERED = "market:first-party-source-offered"
         const val FEATURED_STYLE = "market:featured-style"
+        const val LOOK = "market:look"
         const val INTRO_SEEN = "market:intro-seen"
         const val PACKAGE_GUIDE_SEEN = "market:package-guide-seen"
         const val BACKGROUND_REFRESH = "market:background-refresh"

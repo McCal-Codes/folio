@@ -29,6 +29,27 @@ class MarketPrefsTest {
         assertTrue("the choice is written to a file", dir.isDirectory && dir.list()!!.isNotEmpty())
     }
 
+    @Test fun `the Market looks as it always did until someone picks another look, and the pick sticks`() {
+        val store = MemoryStore()
+        val prefs = MarketPrefs(store)
+        assertEquals(MarketLook.CLASSIC, prefs.look)
+        prefs.look = MarketLook.SILEO
+        assertEquals(MarketLook.SILEO, MarketPrefs(store).look)
+        // Classic is stored as nothing, so going back to it leaves the phone exactly as one that never chose.
+        prefs.look = MarketLook.CLASSIC
+        assertEquals(null, store.get("market:look"))
+        val dir = java.nio.file.Files.createTempDirectory("folio-look").toFile().also { it.deleteOnExit() }
+        MarketPrefs(FileStore(dir)).look = MarketLook.MATERIAL
+        assertEquals("the look survives a restart", MarketLook.MATERIAL, MarketPrefs(FileStore(dir)).look)
+    }
+
+    @Test fun `a look this Folio doesn't know reads as Classic`() {
+        val store = MemoryStore()
+        store.set("market:look", "hologram")
+        assertEquals(MarketLook.CLASSIC, MarketPrefs(store).look)
+        assertEquals(listOf("classic", "sileo", "ios", "material"), MarketLook.entries.map { it.id })
+    }
+
     @Test fun `nothing goes online by itself until someone says so`() {
         val prefs = MarketPrefs(MemoryStore())
         assertTrue("background refresh starts off", !prefs.backgroundRefresh)

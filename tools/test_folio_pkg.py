@@ -127,5 +127,44 @@ class FolioCoreTest(unittest.TestCase):
         self.assertEqual(self.check(man), [])
 
 
+class BannersTest(unittest.TestCase):
+    """The index's banner carousel (0.7.0 beta 9): its shape is the schema's, and it points at things that are there."""
+
+    def check(self, change):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = pathlib.Path(tmp) / "source"
+            shutil.copytree(SOURCE, copy)
+            index = json.loads((copy / "index.json").read_text(encoding="utf-8"))
+            change(index)
+            (copy / "index.json").write_text(json.dumps(index), encoding="utf-8")
+            report = pkg.Report()
+            pkg.check_source(copy, pkg.SchemaSet(pkg.SCHEMA_DIR), report)
+            return [e for e in report.errors if "banners" in e]
+
+    def test_folios_own_banners_pass(self):
+        self.assertEqual(self.check(lambda index: None), [])
+
+    def test_a_banner_for_a_package_not_listed_is_an_error(self):
+        def change(index):
+            index["banners"]["items"][0]["package"] = "dev.example.missing"
+        self.assertEqual(len(self.check(change)), 1)
+
+    def test_a_banner_needs_a_package_or_a_link_and_not_both(self):
+        def both(index):
+            index["banners"]["items"][0]["url"] = "https://example.com"
+        def neither(index):
+            del index["banners"]["items"][0]["package"]
+        self.assertNotEqual(self.check(both), [])
+        self.assertNotEqual(self.check(neither), [])
+
+    def test_a_link_banner_and_a_missing_picture(self):
+        def link(index):
+            index["banners"]["items"][0] = {"image": "assets/heroes/cabinet.webp", "title": "Read more", "url": "https://example.com"}
+        def missing(index):
+            index["banners"]["items"][0]["image"] = "assets/heroes/nothing.webp"
+        self.assertEqual(self.check(link), [])
+        self.assertEqual(len(self.check(missing)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

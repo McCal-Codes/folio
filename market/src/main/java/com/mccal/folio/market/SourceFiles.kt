@@ -52,6 +52,8 @@ data class RepoIndex(
     val issuesUrl: String?,
     val featured: List<FeaturedItem>,
     val packages: List<IndexPackage>,
+    /** The source's banner carousel (0.7.0 beta 9), or null when it has none or the one it has can't be read. */
+    val banners: SourceBanners? = null,
 ) {
     companion object {
         const val MAX_CHARS = 8 * 1024 * 1024
@@ -61,7 +63,7 @@ data class RepoIndex(
         fun parse(text: String): ParseResult<RepoIndex> {
             val p = Problems()
             val json = parseStrictObject(text, MAX_CHARS, p) ?: return p.result { error("unreachable") }
-            val f = Fields(json, "", p, setOf("\$schema", "format", "name", "description", "icon", "issuesUrl", "featured", "packages"))
+            val f = Fields(json, "", p, setOf("\$schema", "format", "name", "description", "icon", "issuesUrl", "featured", "packages", "banners"))
             f.anyString("\$schema")
             f.formatOne()
             val name = f.text("name", true)
@@ -79,8 +81,9 @@ data class RepoIndex(
             val packages = f.objects("packages", true, maxItems = MAX_PACKAGES)?.mapNotNull { (i, item) ->
                 IndexPackage.read(f, i, item)
             }
+            val banners = if (json.has("banners")) SourceBanners.read(json.opt("banners"), p.ignored) else null
             return p.result {
-                RepoIndex(name!!, description, icon, issuesUrl, featured.orEmpty().map { it.copy(packageId = it.packageId!!) }, packages!!)
+                RepoIndex(name!!, description, icon, issuesUrl, featured.orEmpty().map { it.copy(packageId = it.packageId!!) }, packages!!, banners)
             }
         }
     }
@@ -88,6 +91,75 @@ data class RepoIndex(
 
 /** A banner on Featured. [packageId] is null only while a broken entry is being reported. */
 data class FeaturedItem(val packageId: String?, val label: LocalizedText?, val image: String?)
+
+/**
+ * A source's banner carousel: the index's optional `banners` (format-v1.md, "Banners"), modeled on Sileo's
+ * `sileo-featured.json`. It rides in the index rather than a file of its own because the index is what the signed entry
+ * pins by hash, so the banners are signed, fetched and cached with the list and follow its freshness rules, and an older
+ * Folio skips the field as one it doesn't know.
+ *
+ * Read leniently: a banner that can't be read is left out, and a carousel that can't be read at all is null. Either way
+ * the problem is reported as skipped, never as an error, so a broken banner can't take the source's packages down with it.
+ */
+data class SourceBanners(
+    /** The size the author drew the banners at, in dp. Folio keeps its shape and fits it to the window. */
+    val itemWidth: Int?,
+    val itemHeight: Int?,
+    /** The corner radius the author wants, in dp; null leaves it to the Market's look. */
+    val cornerRadius: Int?,
+    val items: List<SourceBanner>,
+) {
+    /** Width over height, when the author gave a size. */
+    val aspect: Float? get() = if (itemWidth != null && itemHeight != null) itemWidth.toFloat() / itemHeight else null
+
+    companion object {
+        const val MAX_ITEMS = 12
+        val WIDTHS = 100L..1200L
+        val HEIGHTS = 50L..800L
+        val RADII = 0L..48L
+
+        /** Reads [value]; anything it can't use goes to [skipped] with where it was. */
+        internal fun read(value: Any?, skipped: MutableList<String>): SourceBanners? {
+            if (value !is org.json.JSONObject) { skipped += "banners: must be an object"; return null }
+            val p = Problems()
+            val f = Fields(value, "banners", p, setOf("itemSize", "cornerRadius", "items"))
+            val size = f.obj("itemSize", false, setOf("width", "height"))
+            val width = size?.long("width", true, WIDTHS)?.toInt()
+            val height = size?.long("height", true, HEIGHTS)?.toInt()
+            val radius = f.long("cornerRadius", false, RADII)?.toInt()
+            val raw = f.objects("items", true, minItems = 1, maxItems = MAX_ITEMS)
+            // The carousel's own fields have to be right before any banner is; a broken one is skipped whole.
+            if (p.errors.isNotEmpty() || raw == null) {
+                skipped += p.ignored + p.errors
+                return null
+            }
+            skipped += p.ignored
+            val items = raw.mapNotNull { (i, item) -> SourceBanner.read(item, "banners.items[$i]", skipped) }
+            return SourceBanners(width, height, radius, items).takeIf { items.isNotEmpty() }
+        }
+    }
+}
+
+/**
+ * One banner: a picture on the source, the words for it, and where it goes, either a package this source lists or an
+ * https link. [image] is a path on the source like every other picture (format-v1.md, "Pictures"), so a banner can't
+ * make the phone call anyone but the source.
+ */
+data class SourceBanner(val image: String, val title: LocalizedText, val packageId: String?, val url: String?) {
+    companion object {
+        internal fun read(json: org.json.JSONObject, at: String, skipped: MutableList<String>): SourceBanner? {
+            val p = Problems()
+            val f = Fields(json, at, p, setOf("image", "title", "package", "url"))
+            val image = f.string("image", true, SAFE_PATH, MAX_PATH, "must be a relative path inside the source")
+            val title = f.text("title", true)
+            val packageId = f.string("package", false, PackageManifest.ID, PackageManifest.MAX_ID, "must be a package id")
+            val url = f.string("url", false, HTTPS_URL, MAX_URL, "must be an https:// link")
+            if (f.has("package") == f.has("url")) p.errors += "$at needs a package or a url, and only one"
+            skipped += p.ignored + p.errors
+            return if (p.errors.isEmpty() && image != null && title != null) SourceBanner(image, title, packageId, url) else null
+        }
+    }
+}
 
 /** Where a package was built from, so its page can show "Built from repo @ commit". */
 data class Provenance(val repo: String, val commit: String, val workflow: String?)

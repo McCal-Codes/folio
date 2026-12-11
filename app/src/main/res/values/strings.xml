@@ -1317,6 +1317,15 @@
     <string name="refused">Refused</string>
     <string name="needs_a_newer_folio">Needs a newer Folio</string>
     <string name="featured_style">Featured style</string>
+    <string name="market_look">Look</string>
+    <string name="market_look_classic">Classic</string>
+    <string name="market_look_sileo">Sileo-style</string>
+    <string name="market_look_ios">iOS-style</string>
+    <string name="market_look_material">Material</string>
+    <string name="market_look_classic_detail">The Market as it has always looked.</string>
+    <string name="market_look_sileo_detail">Banners you swipe through, large package cards, and pages that open on a wide picture in the package\'s color.</string>
+    <string name="market_look_ios_detail">Grouped lists, large titles and rounded buttons, in Folio\'s own fonts and icons.</string>
+    <string name="market_look_material_detail">Material cards, tonal buttons and banners, in Folio\'s own colors.</string>
     <string name="show_the_introduction_again">Show the introduction again</string>
     <string name="open_folio_settings">Open Folio Settings</string>
     <string name="your_settings_are_kept">Your settings are kept.</string>
