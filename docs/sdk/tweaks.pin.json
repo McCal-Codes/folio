@@ -1,6 +1,6 @@
 {
   "repository": "McCal-Codes/folio-tweaks",
-  "commit": "3ef88093a9ac9c769ee91f329924b8945bd18e83",
+  "commit": "399465c22adda1dfbd9557a9a902d300be84aa01",
   "packages": {
     "com.mccal.folio.cabinet": "1.0.2",
     "com.mccal.folio.harborline": "1.0.2",
@@ -13,7 +13,7 @@
   },
   "files": {
     "assets/heroes/cabinet.webp": "c1ddbcac43755bbb421b9eba95faae440855ec1aab4114af89c9c83374bd742a",
-    "assets/heroes/colored-albums.webp": "055706cf1e1845fc76f2b489ef536024ab24e952918511a4d04f8a179a33ac67",
+    "assets/heroes/colored-albums.webp": "8078b4c799024bd785fc2a2259654d8ad0a004970bbd27c3657351d6fefcfa3f",
     "assets/heroes/duet.webp": "91c7ef34d92b0a3b8d693a4add2304444c5862e3c297d6452983dd3028770e1d",
     "assets/heroes/flipbook.webp": "25ff705b2283f4241d979575675b93ebcd7caa33efc1edb3bde134b9ba1697ce",
     "assets/heroes/harborline.webp": "821a8e34166fdfb441ebc8d113be3d9e19bb61a2798708073fded1c97a3215c2",
