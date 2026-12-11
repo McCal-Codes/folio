@@ -3358,4 +3358,14 @@
     <string name="install_bigger_than_said">that download is bigger than the source said</string>
     <string name="install_source_answered_oddly">the source answered oddly</string>
     <string name="market_sources_unreachable">None of your sources could be reached.</string>
+    <string name="update_all_n">Update All (%1$d)</string>
+    <plurals name="update_all_description">
+        <item quantity="one">Update All: puts %1$d update in the queue to review</item>
+        <item quantity="other">Update All: puts %1$d updates in the queue to review</item>
+    </plurals>
+    <string name="update_row_description">%1$s, %2$s to %3$s</string>
+    <string name="update_row_description_changes">%1$s, %2$s to %3$s. %4$s</string>
+    <string name="ignore_updates">Ignore updates</string>
+    <string name="ignore_updates_detail">Its updates stay out of Updates, Update All and automatic updates.</string>
+    <string name="updates_ignored">Updates ignored</string>
 </resources>

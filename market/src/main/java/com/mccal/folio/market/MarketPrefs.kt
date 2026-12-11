@@ -93,6 +93,25 @@ class MarketPrefs(private val store: KeyValueStore) {
         get() = store.get(SKIPPED_UPDATES)?.split('\n')?.filter { it.isNotEmpty() }?.toSet().orEmpty()
         set(value) { store.set(SKIPPED_UPDATES, value.takeIf { it.isNotEmpty() }?.joinToString("\n")) }
 
+    /**
+     * Packages whose updates the person ignores, as `apt-mark hold` does: never listed under Updates, queued by Update
+     * All, announced or put on by themselves, until the switch on the package's page is turned off again. Removing the
+     * package forgets its hold. Kept on this phone only: a layout backup doesn't carry it.
+     */
+    var heldUpdates: Set<String>
+        get() = store.get(HELD_UPDATES)?.split('\n')?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+        private set(value) { store.set(HELD_UPDATES, value.takeIf { it.isNotEmpty() }?.sorted()?.joinToString("\n")) }
+
+    fun isHeld(id: String): Boolean = id in heldUpdates
+
+    fun setHeld(id: String, held: Boolean) { heldUpdates = if (held) heldUpdates + id else heldUpdates - id }
+
+    /** Forgets the hold on every package not in [installedIds]: a package removed and got again starts without one. */
+    fun dropHoldsExcept(installedIds: Set<String>) {
+        val held = heldUpdates
+        if (held.any { it !in installedIds }) heldUpdates = held intersect installedIds
+    }
+
     /** What the last update notice listed, so the same updates are never announced twice. */
     var lastNotifiedUpdates: String?
         get() = store.get(LAST_NOTIFIED)
@@ -137,6 +156,7 @@ class MarketPrefs(private val store: KeyValueStore) {
         const val BACKGROUND_REFRESH = "market:background-refresh"
         const val NOTIFY_UPDATES = "market:notify-updates"
         const val SKIPPED_UPDATES = "market:skipped-updates"
+        const val HELD_UPDATES = "market:held-updates"
         const val AUTO_UPDATE_PACKAGES = "market:auto-update-packages"
         const val AUTO_UPDATE_OFF = "market:auto-update-off"
         const val UPDATES_QUESTION_SEEN = "market:updates-question-seen"

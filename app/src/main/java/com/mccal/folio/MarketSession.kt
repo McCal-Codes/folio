@@ -265,7 +265,11 @@ internal class MarketSession(
     fun remove(id: String): Boolean = installer.remove(id).also {
         Diagnostics.marketRemoved(id, it)
         if (it) pruneArt()
+        forgetRemovedHolds()
     }
+
+    /** A removed package's Ignore Updates goes with it: got again, it starts without one. */
+    private fun forgetRemovedHolds() = prefs.dropHoldsExcept(installed().map { it.id }.toSet())
 
     /**
      * Remove that Undo can take back: the record and what it changed are kept, and a removed wallpaper keeps its
@@ -281,6 +285,7 @@ internal class MarketSession(
         Diagnostics.marketRemoved(id, true)
         artKept = artKept + id
         pruneArt()
+        forgetRemovedHolds()
         return removed
     }
 
@@ -533,6 +538,10 @@ internal class MarketSession(
     /** Whether [entry] is an update to [installed] the person can put on ([isUpdate]): the Updates list and the notice both ask this. */
     fun isUpdate(entry: MarketEntry, installed: InstalledPackage?): Boolean = isUpdate(entry, updateOffer(entry, installed))
 
+    /** The updates on offer ([offeredUpdates]): the Updates list, Update All and the notice, less the ignored packages. */
+    fun offeredUpdates(entries: List<MarketEntry>, installed: Map<String, InstalledPackage>): List<MarketEntry> =
+        offeredUpdates(entries, prefs.heldUpdates) { updateOffer(it, installed[it.id]) }
+
     /** How a batch ended, in words ready for the banner. */
     sealed interface BatchEnd {
         /** Everything went on. [undo] takes all of it back. */
@@ -596,6 +605,7 @@ internal class MarketSession(
         val steps = plan.removing.map { com.mccal.folio.market.PackageBatch.Step.Remove(it.id, it.name) } +
             staged.map { com.mccal.folio.market.PackageBatch.Step.Install(it) }
         val outcome = com.mccal.folio.market.PackageBatch(installer).run(steps) { event -> put(logged(console, event)) }
+        if (plan.removing.isNotEmpty()) forgetRemovedHolds()
         // A finished batch offers Undo, and putting a removed wallpaper back needs its picture: keep those until the
         // Undo is used or gone ([releaseKeptArt]). A batch that was put back has nothing to keep.
         artKept = if (outcome is com.mccal.folio.market.PackageBatch.Outcome.Finished) plan.removing.map { it.id }.toSet() else emptySet()

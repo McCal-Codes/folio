@@ -55,7 +55,9 @@ internal object MarketAutoUpdate {
     fun candidates(session: MarketSession, skipped: Set<String> = emptySet()): List<Pair<InstalledPackage, MarketEntry>> {
         val entries = session.entries()
         val builtInIds = session.index()?.packages.orEmpty().map { it.id }.toSet()
-        return session.installed().mapNotNull { installed ->
+        // Ignore Updates: a held package is never fetched, staged or announced by itself.
+        val held = session.prefs.heldUpdates
+        return session.installed().filter { it.id !in held }.mapNotNull { installed ->
             entries.filter { it.id == installed.id && "${it.id}@${it.entry.version}" !in skipped }.filter { e ->
                 isCandidate(installed.origin, installed.enabled, installed.sourceUrl, installed.version, e.source.url, e.entry.version,
                     e.unavailable, e.clash != null, e.entry.needs.isNotEmpty(), e.entry.installable, standsInForBuiltIn(e, builtInIds)) &&
