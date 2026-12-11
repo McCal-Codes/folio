@@ -1392,7 +1392,8 @@ private fun MarketList(
     val offers = remember(entries, installed) { entries.associateWith { session.updateOffer(it, installed[it.id]) } }
     // The same list the update notice reads and Update All queues ([offeredUpdates]): a pulled or impostor listing is
     // never shown as an Update, and neither is one whose updates the person ignores.
-    val packageUpdates = offeredUpdates(entries, held) { offers[it] }
+    val builtInIds = remember(index) { index?.packages.orEmpty().map { it.id }.toSet() }
+    val packageUpdates = offeredUpdates(entries, installed, held, builtInIds) { offers[it] }
     val updates = packageUpdates + appUpdates
     // An app of its own opens its store instead, so Update All counts and queues the packages.
     val updateAll = remember(packageUpdates) { updateAllChanges(packageUpdates) }

@@ -164,8 +164,8 @@ class FirstPartySourceTest {
         // The list and the notice both ask it, rather than each keeping its own copy of the rule.
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
         val app = File(root, "app/src/main/java/com/mccal/folio")
-        assertTrue(File(app, "MarketCompat.kt").readText().contains("entries.filter { it.id !in held && isUpdate(it, offerOf(it)) }"))
-        assertTrue(File(app, "MarketScreen.kt").readText().contains("offeredUpdates(entries, held) { offers[it] }"))
+        assertTrue(File(app, "MarketCompat.kt").readText().contains("fromInstalledSource(entry, from, builtInIds) && isUpdate(entry, offerOf(entry))"))
+        assertTrue(File(app, "MarketScreen.kt").readText().contains("offeredUpdates(entries, installed, held, builtInIds) { offers[it] }"))
         assertTrue(File(app, "MarketUpdateNotice.kt").readText().contains("session.offeredUpdates(entries, installed)"))
     }
 

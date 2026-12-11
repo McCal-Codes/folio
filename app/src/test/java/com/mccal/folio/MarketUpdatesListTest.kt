@@ -5,6 +5,7 @@ import com.mccal.folio.market.Depiction
 import com.mccal.folio.market.DepictionBlock
 import com.mccal.folio.market.ChangelogEntry
 import com.mccal.folio.market.IndexPackage
+import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.LocalizedText
 import com.mccal.folio.market.MarketQueue
 import com.mccal.folio.market.Source
@@ -37,28 +38,66 @@ class MarketUpdatesListTest {
         later to UpdateOffer.NEEDS_NEWER_FOLIO, pulled to UpdateOffer.UPDATE,
     )
 
+    private fun installedFrom(id: String, sourceUrl: String? = source.url, origin: InstalledPackage.Origin = InstalledPackage.Origin.FOLIO_SOURCE) =
+        InstalledPackage(id, v("1.0.0"), id.substringAfterLast('.'), origin, sourceUrl, 0, emptyList())
+    private val installedAll = entries.associate { it.id to installedFrom(it.id) }
+    private fun offered(list: List<MarketEntry> = entries, held: Set<String> = emptySet(), installed: Map<String, InstalledPackage> = installedAll, builtInIds: Set<String> = emptySet()) =
+        offeredUpdates(list, installed, held, builtInIds) { offers[it] ?: UpdateOffer.UPDATE }
+
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
     private fun app(name: String) = File(root, "app/src/main/java/com/mccal/folio/$name").readText()
 
     @Test fun `Update All counts the list, and leaves out held, refused and needs-newer-Folio updates`() {
-        val offered = offeredUpdates(entries, held = setOf("dev.a.tilt")) { offers[it] }
+        val offered = offered(held = setOf("dev.a.tilt"))
         assertEquals(listOf(cabinet, duet), offered)
         val changes = updateAllChanges(offered)
         assertEquals("the button's count is the list's", offered.size, changes.size)
         assertEquals(listOf("dev.a.cabinet", "dev.a.duet"), changes.map { it.id })
         assertTrue(changes.all { it.op == MarketQueue.Op.UPDATE })
         assertEquals(listOf(cabinet.listingKey, duet.listingKey), changes.map { it.listingKey })
-        assertTrue("nothing offered, no button", updateAllChanges(offeredUpdates(listOf(later, pulled), emptySet()) { offers[it] }).isEmpty())
+        assertTrue("nothing offered, no button", updateAllChanges(offered(listOf(later, pulled))).isEmpty())
     }
 
-    @Test fun `two sources offering one package queue it once, at the newer version`() {
+    // Security review: Update All took the highest version of an id across every source, so a package from one source
+    // could be "updated" to another source's package that only shares its id. An update now comes only from the
+    // source the package was installed from, by the rule automatic updates use.
+    @Test fun `an update is offered from the source the package came from`() {
+        assertTrue(cabinet in offered())
+        assertEquals(listOf(cabinet.listingKey), updateAllChanges(offered(listOf(cabinet))).map { it.listingKey })
+        // Its address as recorded, in any case, still names the same source.
+        assertTrue(cabinet in offered(installed = mapOf(cabinet.id to installedFrom(cabinet.id, source.url.uppercase()))))
+    }
+
+    @Test fun `a higher version of the same id from another source is neither offered nor queued`() {
         val elsewhere = Source("https://other.example/", name = "Other")
-        val newer = MarketEntry(IndexPackage("dev.a.cabinet", v("1.2.0"), "p/c.foliopkg", "b".repeat(64), 1024, null, null), elsewhere)
-        assertEquals(listOf(newer.listingKey), updateAllChanges(listOf(cabinet, newer)).map { it.listingKey })
+        val other = MarketEntry(IndexPackage("dev.a.cabinet", v("9.0.0"), "p/c.foliopkg", "b".repeat(64), 1024, null, null), elsewhere)
+        assertEquals(listOf(cabinet), offered(listOf(cabinet, other)).filter { it.id == "dev.a.cabinet" })
+        assertEquals(listOf(cabinet.listingKey), updateAllChanges(offered(listOf(cabinet, other))).map { it.listingKey })
+        assertTrue("alone, it is no update at all", offered(listOf(other)).isEmpty())
+        // A listing whose id another source also uses is left out, even from the installing source.
+        assertTrue(offered(listOf(cabinet.copy(clash = MarketEntry.Impostor.ANOTHER_SOURCE))).isEmpty())
+        // A package opened from a file came from no source, so none offers it one.
+        assertTrue(offered(listOf(cabinet), installed = mapOf(cabinet.id to installedFrom(cabinet.id, null, InstalledPackage.Origin.FILE))).isEmpty())
+        // Not installed, nothing to update.
+        assertTrue(offered(listOf(cabinet), installed = emptyMap()).isEmpty())
+    }
+
+    @Test fun `a built-in tweak is still offered from Folio's tweaks source, and only from there`() {
+        val id = "com.mccal.folio.cabinet"
+        val builtIn = setOf(id)
+        val bundled = installedFrom(id, sourceUrl = null)
+        fun at(where: Source) = MarketEntry(IndexPackage(id, v("1.0.1"), "p/c.foliopkg", "c".repeat(64), 1024, null, null), where)
+        val tweaks = at(Source(FIRST_PARTY_SOURCE, name = "Folio Community Tweaks"))
+        val folio = at(Source(BUILT_IN_SOURCE_URL, name = "Folio", kind = Source.Kind.BUILT_IN))
+        for (record in listOf(bundled, installedFrom(id, BUILT_IN_SOURCE_URL))) {
+            assertEquals(listOf(tweaks), offered(listOf(tweaks), installed = mapOf(id to record), builtInIds = builtIn))
+            assertEquals("a newer Folio's own copy", listOf(folio), offered(listOf(folio), installed = mapOf(id to record), builtInIds = builtIn))
+            assertTrue("anyone else's listing of it", offered(listOf(at(source)), installed = mapOf(id to record), builtInIds = builtIn).isEmpty())
+        }
     }
 
     @Test fun `tapping Update All fills the queue with exactly those updates`() {
-        val changes = updateAllChanges(offeredUpdates(entries, emptySet()) { offers[it] })
+        val changes = updateAllChanges(offered())
         val queue = queueUpdateAll(MarketQueue(), changes)
         assertEquals(changes, queue.changes)
         // Something already queued for one of them is replaced, not doubled; anything else queued stays.
@@ -72,13 +111,13 @@ class MarketUpdatesListTest {
     }
 
     @Test fun `a held package is out of the list, Update All, the notice and automatic updates, and back when unheld`() {
-        assertFalse(cabinet in offeredUpdates(entries, setOf("dev.a.cabinet")) { offers[it] })
-        assertTrue("turning the switch off brings it straight back", cabinet in offeredUpdates(entries, emptySet()) { offers[it] })
+        assertFalse(cabinet in offered(held = setOf("dev.a.cabinet")))
+        assertTrue("turning the switch off brings it straight back", cabinet in offered())
         // Each of them reads the one function, with the person's holds.
         val screen = app("MarketScreen.kt")
-        assertTrue(screen.contains("val packageUpdates = offeredUpdates(entries, held) { offers[it] }"))
+        assertTrue(screen.contains("val packageUpdates = offeredUpdates(entries, installed, held, builtInIds) { offers[it] }"))
         assertTrue(screen.contains("val updateAll = remember(packageUpdates) { updateAllChanges(packageUpdates) }"))
-        assertTrue(app("MarketSession.kt").contains("offeredUpdates(entries, prefs.heldUpdates) { updateOffer(it, installed[it.id]) }"))
+        assertTrue(app("MarketSession.kt").contains("offeredUpdates(entries, installed, prefs.heldUpdates, index()?.packages.orEmpty().map { it.id }.toSet()) { updateOffer(it, installed[it.id]) }"))
         assertTrue(app("MarketUpdateNotice.kt").contains("val packages = session.offeredUpdates(entries, installed)"))
         val auto = app("MarketAutoUpdate.kt")
         assertTrue(auto.contains("val held = session.prefs.heldUpdates"))

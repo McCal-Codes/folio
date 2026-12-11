@@ -174,11 +174,40 @@ internal fun isUpdate(entry: MarketEntry, offer: UpdateOffer?): Boolean =
 
 /**
  * The updates on offer: what the Updates list shows, what Update All queues and what the update notice announces, from
- * one function so the three can't disagree. [isUpdate] for each listing, less the packages whose updates the person
- * ignores ([held], the switch on a package's page).
+ * one function so the three can't disagree. [isUpdate] for each listing, only from the source the package was
+ * installed from ([fromInstalledSource]) and never from a listing whose id another source also uses, less the packages
+ * whose updates the person ignores ([held], the switch on a package's page).
+ *
+ * A package from source A is never offered source B's listing of the same id, however much newer: that is another
+ * author's package under the same name, and putting it on is a choice made on its own page, not an update.
  */
-internal fun offeredUpdates(entries: List<MarketEntry>, held: Set<String>, offerOf: (MarketEntry) -> UpdateOffer?): List<MarketEntry> =
-    entries.filter { it.id !in held && isUpdate(it, offerOf(it)) }
+internal fun offeredUpdates(
+    entries: List<MarketEntry>,
+    installed: Map<String, InstalledPackage>,
+    held: Set<String>,
+    builtInIds: Set<String>,
+    offerOf: (MarketEntry) -> UpdateOffer?,
+): List<MarketEntry> = entries.filter { entry ->
+    val from = installed[entry.id] ?: return@filter false
+    entry.id !in held && entry.clash != MarketEntry.Impostor.ANOTHER_SOURCE &&
+        fromInstalledSource(entry, from, builtInIds) && isUpdate(entry, offerOf(entry))
+}
+
+/**
+ * Whether [entry] comes from the source [installed] was installed from, by the rule automatic updates use
+ * ([MarketAutoUpdate.isCandidate]): the same source address, or, for a package built into Folio (which records no
+ * source), Folio's own listing or Folio's tweaks source's copy standing in for it ([MarketAutoUpdate.standsInForBuiltIn]).
+ * A package opened from a file came from no source, so no source offers it an update.
+ */
+internal fun fromInstalledSource(entry: MarketEntry, installed: InstalledPackage, builtInIds: Set<String>): Boolean {
+    if (installed.origin != InstalledPackage.Origin.FOLIO_SOURCE) return false
+    val from = installed.sourceUrl
+    if (from == null || from == BUILT_IN_SOURCE_URL) {
+        return entry.source.kind == com.mccal.folio.market.Source.Kind.BUILT_IN || MarketAutoUpdate.standsInForBuiltIn(entry, builtInIds)
+    }
+    return entry.source.kind != com.mccal.folio.market.Source.Kind.BUILT_IN &&
+        com.mccal.folio.market.normalizeSourceUrl(from).equals(com.mccal.folio.market.normalizeSourceUrl(entry.source.url), ignoreCase = true)
+}
 
 /**
  * What Update All puts in the Review queue: an update for each package in [offered], the newest one when two sources

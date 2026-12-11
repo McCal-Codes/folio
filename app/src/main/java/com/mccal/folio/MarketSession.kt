@@ -540,7 +540,7 @@ internal class MarketSession(
 
     /** The updates on offer ([offeredUpdates]): the Updates list, Update All and the notice, less the ignored packages. */
     fun offeredUpdates(entries: List<MarketEntry>, installed: Map<String, InstalledPackage>): List<MarketEntry> =
-        offeredUpdates(entries, prefs.heldUpdates) { updateOffer(it, installed[it.id]) }
+        offeredUpdates(entries, installed, prefs.heldUpdates, index()?.packages.orEmpty().map { it.id }.toSet()) { updateOffer(it, installed[it.id]) }
 
     /** How a batch ended, in words ready for the banner. */
     sealed interface BatchEnd {
