@@ -35,6 +35,15 @@ sealed interface CompatCheck {
         override val state get() = if (installed == null) CompatState.OK else CompatState.BLOCKED
     }
 
+    /**
+     * `depends` on Folio itself ([FolioCore.ID]): the relations, the ones this build doesn't meet, and this build's
+     * version ([have], null when it couldn't be read, which meets nothing). Not a package to install first but a newer
+     * Folio, so it is said as that.
+     */
+    data class FolioNeeds(val required: List<PackageRelation>, val missing: List<PackageRelation>, val have: DebVersion?) : CompatCheck {
+        override val state get() = if (missing.isEmpty()) CompatState.OK else CompatState.BLOCKED
+    }
+
     /** Packages this one needs first, and the ones that are not yet installed and on. */
     data class Needs(val required: List<PackageRelation>, val missing: List<PackageRelation>) : CompatCheck {
         override val state get() = if (missing.isEmpty()) CompatState.OK else CompatState.BLOCKED
@@ -96,6 +105,8 @@ class CompatContext(
     val screens: Set<Screen>? = null,
     /** This phone's Android API level. Null skips `minSdk`/`maxSdk`, which only a test does. */
     val androidSdk: Int? = null,
+    /** This build as a package ([FolioCore.version]); null meets no `depends` on Folio. */
+    val folioPackage: DebVersion? = null,
 )
 
 /**
@@ -140,8 +151,14 @@ object PackageCompatibility {
                 other.id != manifest.id && manifest.breaks.any { it.id == other.id && it.matches(other.version) }
             }))
         }
-        if (manifest.depends.isNotEmpty()) {
-            add(CompatCheck.Needs(manifest.depends, manifest.depends.filterNot { needed ->
+        // Folio itself is provided, never installed: a `depends` on it is met by this build's version or not at all.
+        // A package built into Folio ships with the build it runs on, as for minFolio.
+        val (onFolio, onPackages) = manifest.depends.partition { it.id == FolioCore.ID }
+        if (onFolio.isNotEmpty() && !builtIn) {
+            add(CompatCheck.FolioNeeds(onFolio, onFolio.filterNot { needed -> context.folioPackage?.let(needed::matches) == true }, context.folioPackage))
+        }
+        if (onPackages.isNotEmpty()) {
+            add(CompatCheck.Needs(onPackages, onPackages.filterNot { needed ->
                 context.installed.any { it.id == needed.id && it.enabled && needed.matches(it.version) }
             }))
         }
@@ -207,7 +224,7 @@ private fun CompatCheck.reason(): CompatReason = when (this) {
     is CompatCheck.Breaks -> CompatReason.BREAKS_INSTALLED
     is CompatCheck.Kinds -> CompatReason.UNSUPPORTED_KIND
     is CompatCheck.Features -> CompatReason.MISSING_CAPABILITY
-    is CompatCheck.Release -> CompatReason.NEEDS_NEWER_FOLIO
+    is CompatCheck.Release, is CompatCheck.FolioNeeds -> CompatReason.NEEDS_NEWER_FOLIO
     is CompatCheck.Hosts -> CompatReason.NEEDS_HOST_TWEAK
     is CompatCheck.Replaces -> CompatReason.REPLACES_INSTALLED
     is CompatCheck.Needs -> CompatReason.NEEDS_PACKAGE

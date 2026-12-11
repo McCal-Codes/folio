@@ -2207,6 +2207,7 @@
     <string name="compat_works">내 Folio에서 사용 가능</string>
     <string name="compat_works_detail">Folio %1$s에 필요한 기능이 모두 있습니다.</string>
     <string name="compat_needs_folio">Folio %1$s 필요</string>
+    <string name="compat_needs_folio_or_later">Folio %1$s 이상 필요</string>
     <string name="compat_needs_folio_detail">이 휴대전화의 Folio는 %2$s입니다. Folio를 업데이트하면 설치할 수 있습니다.</string>
     <string name="compat_kind_detail">이 버전의 Folio에서 아직 사용할 수 없는 종류의 패키지입니다.</string>
     <string name="compat_features_detail">이 버전의 Folio에 아직 없는 기능을 사용합니다.</string>

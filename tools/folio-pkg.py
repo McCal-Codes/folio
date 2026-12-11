@@ -441,6 +441,38 @@ def check_reserved_kinds(kinds, where: str, report: Report):
             report.error(f"{where}: kind {kind} is reserved; Folio refuses a package of it and won't install it")
 
 
+FOLIO_ID = "com.mccal.folio"
+# Folio's own app ids. No package may use one: a source listing one is claiming to be Folio (format-v1.md, Folio as a package).
+FOLIO_RESERVED_IDS = {FOLIO_ID, FOLIO_ID + ".dev", FOLIO_ID + ".profile"}
+# Capabilities that Folio 0.7.0 beta 8 and older don't know. A package that depends on com.mccal.folio requires one, so
+# those builds read the manifest as needing a newer Folio rather than as needing a package called com.mccal.folio.
+SINCE_BETA_9 = {"tweaks.standby2.quietStart", "link.homeSnapshot"}
+FOLIO_BETA_RE = re.compile(r"~beta(?!\.\d+(?:$|[^0-9]))")
+
+
+def check_folio_core(manifest: dict, where: str, report: Report):
+    """Folio as a package (0.7.0 beta 9): its ids are reserved, a beta is spelled ~beta.N, and a package that depends on
+    Folio also requires a capability beta 8 doesn't know, until beta 8 no longer matters."""
+    if manifest.get("id") in FOLIO_RESERVED_IDS:
+        report.error(f"{where}: {manifest['id']} is Folio's own id, so no package can use it")
+    on_folio = []
+    for field in ("depends", "conflicts", "breaks"):
+        for relation in manifest.get(field) or []:
+            if not isinstance(relation, str) or relation.split(" ")[0] != FOLIO_ID:
+                continue
+            if field == "depends":
+                on_folio.append(relation)
+            if FOLIO_BETA_RE.search(relation):
+                report.error(f"{where}: {field} {relation!r}: write a Folio beta as ~beta.N, like 0.7.0~beta.9")
+    if not on_folio:
+        return
+    requires = manifest.get("requires")
+    features = requires.get("features") if isinstance(requires, dict) else None
+    if not isinstance(features, list) or not SINCE_BETA_9.intersection(features):
+        report.error(f"{where}: depends on {FOLIO_ID}, so it also needs one of {', '.join(sorted(SINCE_BETA_9))} in "
+                     f"requires.features, or Folio 0.7.0 beta 8 and older would look for a package called {FOLIO_ID}")
+
+
 LIMIT_FIELDS = ("minSdk", "maxSdk", "maxFolio", "slot", "breaks")
 LIMITS_SINCE = (0, 7, 0)
 
@@ -449,6 +481,7 @@ def check_limits(manifest: dict, where: str, report: Report):
     """ADR 0013's fields, the rules a schema can't state. An older Folio skips a field it doesn't know, so a package
     that uses one of these must need a Folio that reads them, or an older one would install it while ignoring its
     limits. Shapes are the schema's to report; this only looks at values that are already the right type."""
+    check_folio_core(manifest, where, report)
     used = [field for field in LIMIT_FIELDS if field in manifest]
     version = manifest.get("minFolio")
     if used and isinstance(version, str) and VERSION_RE.match(version):

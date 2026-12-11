@@ -131,6 +131,8 @@ class PackageInstaller(
     private val folioVersion: FolioVersion? = null,
     /** This phone's Android API level, for `minSdk`/`maxSdk`. Null skips that check, which only a test does. */
     private val androidSdk: Int? = null,
+    /** This build as a package ([FolioCore.version]), for a `depends` on Folio. Null meets none. */
+    private val folioPackage: DebVersion? = null,
 ) {
     private val journal = ApplyJournal(store)
     private val batchJournal = BatchJournal(store)
@@ -374,7 +376,7 @@ class PackageInstaller(
         // One answer for the page and for the installer (PackageCompatibility): what stops an install here is what the
         // page would have said before the person tapped Get, in the same order.
         val already = store.installed()
-        val context = CompatContext(host.capabilities, folioVersion, already, host::hasTweak, androidSdk = androidSdk)
+        val context = CompatContext(host.capabilities, folioVersion, already, host::hasTweak, androidSdk = androidSdk, folioPackage = folioPackage)
         // No `else`: a new kind of check that can block must be given its result here, or this stops compiling. One
         // that fell through to `else -> null` would install.
         return when (val stop = (PackageCompatibility.verdict(manifest, context, changes, builtIn) as? CompatVerdict.CannotInstall)?.cause) {
@@ -389,6 +391,8 @@ class PackageInstaller(
             // Capabilities catch a package that names something this build hasn't got; `minFolio` catches one that
             // needs a later Folio's behaviour without naming anything. Both mean the same thing to the user.
             is CompatCheck.Release -> InstallResult.NeedsNewerFolio(listOf("Folio ${stop.needs}"))
+            // The same for a `depends` on Folio itself: a newer Folio, never "install it first".
+            is CompatCheck.FolioNeeds -> InstallResult.NeedsNewerFolio(listOf("Folio " + (FolioCore.floor(stop.missing)?.let(FolioCore::display) ?: "newer")))
             // An add-on without its host would sit on the phone doing nothing, so the host comes first.
             is CompatCheck.Hosts -> InstallResult.NeedsHost(stop.missing)
             is CompatCheck.Replaces -> InstallResult.Failed(InstallResult.Reason.CONFLICT, "that package replaces ${stop.installed?.name}")

@@ -188,6 +188,8 @@ private class Resolver(
         visiting += id
         val name = listing.name
         for (relation in manifest.depends) {
+            // Folio itself is provided, never a listing to pick: whether this build meets it is checkPlan's to say.
+            if (relation.id == FolioCore.ID) continue
             // A version the plan puts on wins over the one on the phone now: that one is being replaced.
             val already = planned[relation.id]
             if (already != null) {
@@ -280,7 +282,7 @@ private class Resolver(
     private fun checkPlan() {
         for (step in planned.values) {
             val manifest = step.listing.listing.manifest ?: continue
-            val ctx = CompatContext(context.capabilities, context.folioVersion, after(step.id), context.hasTweak, context.screens, context.androidSdk)
+            val ctx = CompatContext(context.capabilities, context.folioVersion, after(step.id), context.hasTweak, context.screens, context.androidSdk, context.folioPackage)
             val checks = PackageCompatibility.check(manifest, ctx, builtIn = step.listing.sourceKind == Source.Kind.BUILT_IN)
                 .filter { it !is CompatCheck.Needs }
             for (check in checks.filter { it.state == CompatState.BLOCKED }) {

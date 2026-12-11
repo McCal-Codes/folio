@@ -44,7 +44,7 @@ Limits:
 | `kind` | array of enum | One or more of the kinds below. |
 | `permissions` | array of enum | See [Permissions](#permissions). Empty means "appearance only". |
 | `screens` | array of enum | `cover`, `inner`. Both if omitted. |
-| `depends` | array of string | Package ids, optionally `id (>= 1.2)`. |
+| `depends` | array of string | Package ids, optionally `id (>= 1.2)`. `com.mccal.folio` names Folio itself (0.7.0 beta 9): see [Folio as a package](#folio-as-a-package). |
 | `conflicts` | array of string | Same syntax. |
 | `icon` | path | `assets/icons/cabinet.png`, square, at least 180 px. Resolved against the **source**, not the package (see Pictures). |
 | `depiction` | path | Usually `depiction.json`. |
@@ -52,7 +52,7 @@ Limits:
 | `description` | text | One or two sentences, shown under the name. |
 | `aiAssisted` | object | Set when something helped make the package: `{ "tools": [1 to 5 tool names, 60 characters each], "note"?: text }`. The note says what it did. Folio 0.6.6 skips it; 0.6.7 shows it on the package page and the install sheet. |
 | `provides` *(later)* | array of enum | `iconPack`, `wallpapers`, `widgets`, `folioTheme`: what an external app brings. |
-| `via` *(later)* | array of object | Required with kind `externalApp`: `{ "store": "playStore"\|"fdroid", "id": … }` or `{ "store": "obtainium", "repoUrl": … }`. |
+| `via` *(0.6.6)* | array of object | Required with kind `externalApp`: `{ "store": "playStore"\|"fdroid", "id": … }` or `{ "store": "obtainium", "repoUrl": … }`. |
 | `requires` | object | `{ "features": [capability ids] }`: the Folio capabilities this package configures. See [Capabilities](#capabilities). |
 | `minSdk`, `maxSdk` *(0.7.0)* | integer | Android API levels it works on, 31 to 99. A hard limit. See [Limits and advice](#limits-and-advice). |
 | `maxFolio` *(0.7.0)* | string | The newest Folio release line its author tried, like `0.7`. Advice, never a block. |
@@ -89,6 +89,50 @@ the source speaks for what is found later.
   `folio-pkg validate` refuses one that doesn't.
 - **The access a package needs is never declared.** Folio works it out from `requires.features`.
 
+### Folio as a package
+
+From 0.7.0 beta 9. Folio itself is the package `com.mccal.folio`, so a manifest can name the Folio it needs, betas
+included, which `minFolio` (three numbers) can't:
+
+```json
+"depends": ["com.mccal.folio (>= 0.7.0~beta.9)"]
+```
+
+- **It is provided, not installed.** The running Folio declares it, the way dpkg declares `firmware`. It is never
+  downloaded, listed, stored or removed, and the dependency planner never looks for a listing of it.
+- **Its version is Folio's own in Debian order.** The first `-` becomes `~`, so a prerelease sorts below its release:
+  `0.7.0-beta.9` is `0.7.0~beta.9`, which is below `0.7.0`; `0.6.9-rollback.1` is `0.6.9~rollback.1`; a development
+  build `0.7.0-dev` is `0.7.0~dev`; a hotfix `0.6.9.2` stays as it is. Write betas as `~beta.N`; `folio-pkg` refuses
+  other spellings. Digits compare as numbers, so `~beta.10` is above `~beta.9`.
+- **The id is reserved.** A source that lists a package as `com.mccal.folio`, `com.mccal.folio.dev` or
+  `com.mccal.folio.profile` is claiming to be Folio: the Market refuses it, as it does a claim on a built-in package's id.
+- **What the person sees:** "Needs Folio 0.7.0 beta 9 or later", and Get is off. It is never "install it first".
+- **It works on every kind,** including `externalApp`: an app that hooks into Folio says which Folio it needs, and an older
+  Folio doesn't hand it to Android.
+- **Keep `minFolio`, and while Folio 0.7.0 beta 8 or older matters, also require a capability it doesn't know.** Before
+  beta 9 Folio reads `com.mccal.folio` as a package to install first: it refuses the package safely, but it would let a
+  copy from Folio's tweaks source stand in for a built-in tweak it then can't install. A capability that older Folio
+  doesn't know makes it read the whole manifest as needing a newer Folio instead. `folio-pkg validate` asks for one.
+
+An `externalApp` listing that reads Folio's Home picture link (the `link.homeSnapshot` capability) and needs beta 9:
+
+```json
+{
+  "format": 1,
+  "id": "dev.example.foldlive",
+  "name": "Example Fold Live",
+  "version": "1.0.0",
+  "author": { "name": "Example" },
+  "minFolio": "0.7.0",
+  "section": "apps",
+  "kind": ["externalApp"],
+  "permissions": [],
+  "via": [{ "store": "obtainium", "repoUrl": "https://github.com/example/foldlive" }],
+  "requires": { "features": ["link.homeSnapshot"] },
+  "depends": ["com.mccal.folio (>= 0.7.0~beta.9)"]
+}
+```
+
 **Kinds:**
 
 | Kind | Payload | Applied through |
@@ -100,7 +144,7 @@ the source speaks for what is found later.
 | `tweakBundle` | `tweaks.json`: built-in tweak ids and their options | `installTweak` and feature scopes |
 | `settingsSchema` *(reserved)* | `settings.json` (see its schema) | none yet: refused |
 | `script` *(reserved)* | `script.js` | none: refused (see Declarative first) |
-| `externalApp` *(later)* | a `via` list: `playStore`, `fdroid`, `obtainium` | Get opens the store, then Apply |
+| `externalApp` *(0.6.6)* | a `via` list: `playStore`, `fdroid`, `obtainium`, and optionally a downloadable APK in the index | Get opens the store, or with Installing apps on, Folio hands the checked APK to Android |
 | `pageEffect` *(0.6.8)* | `effect.json`: how Home's pages turn as you swipe (see Page effects) | Folio's page-effect engine |
 
 #### Page effects
@@ -553,6 +597,7 @@ A package never adds behavior Folio doesn't already have. When you remove a pack
 | `tweaks.pageEffects.channels` | Page effect channels: curves, drops, turns in the page's plane and outer-edge hinges in `effect.json` | 0.7.0 |
 | `tweaks.foldTransition` | Duet, the fold animation, and its `options` in `tweaks.json` | 0.6.8 |
 | `tweaks.standby2` | StandBy 2: clock looks, Now Playing, Up Next, notification glow and dots, and night mode on top of StandBy | 0.7.0 |
+| `link.homeSnapshot` | The Home picture link: pictures of the settled Home and its wallpaper for an app signed with Folio's key (Fold Live), at `<app id>.homesnapshot` | 0.7.0 beta 9 |
 | `island.messages` | Messages in the Dynamic Island | 0.7.x |
 | `focus.modes` | Switching Home Modes / Focus | 0.7.x |
 | `settings.pages` | Settings pages drawn from `settings.json` | 0.7.x |

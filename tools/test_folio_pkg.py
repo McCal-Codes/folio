@@ -87,5 +87,45 @@ class FallbackTest(unittest.TestCase):
             self.assertIn("needs notifications access", report.errors[0])
 
 
+class FolioCoreTest(unittest.TestCase):
+    """Folio as a package (0.7.0 beta 9): `depends: com.mccal.folio (>= 0.7.0~beta.9)`."""
+
+    def check(self, man):
+        report = pkg.Report()
+        pkg.check_folio_core(man, "x/manifest.json", report)
+        return report.errors
+
+    def test_a_folio_dependency_with_a_beta_9_capability_passes(self):
+        for feature in ("link.homeSnapshot", "tweaks.standby2.quietStart"):
+            man = {"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.0~beta.9)"], "requires": {"features": [feature]}}
+            self.assertEqual(self.check(man), [])
+        self.assertEqual(self.check({"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.1)"],
+                                     "requires": {"features": ["link.homeSnapshot"]}}), [])
+
+    def test_without_one_beta_8_would_look_for_a_package(self):
+        self.assertEqual(len(self.check({"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.0~beta.9)"]})), 1)
+        self.assertEqual(len(self.check({"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.0~beta.9)"],
+                                         "requires": {"features": ["tweaks.standby2"]}})), 1)
+
+    def test_a_beta_is_spelled_one_way(self):
+        man = {"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.0~beta9)"], "requires": {"features": ["link.homeSnapshot"]}}
+        self.assertEqual(len(self.check(man)), 1)
+        man["depends"] = ["com.mccal.folio (>= 0.7.0~beta.10)"]
+        self.assertEqual(self.check(man), [])
+
+    def test_folios_own_ids_are_reserved(self):
+        for reserved in ("com.mccal.folio", "com.mccal.folio.dev", "com.mccal.folio.profile"):
+            self.assertEqual(len(self.check({"id": reserved})), 1, reserved)
+        self.assertEqual(self.check({"id": "com.mccal.folio.cabinet"}), [])
+
+    def test_the_schema_accepts_a_folio_dependency(self):
+        schemas = pkg.SchemaSet(pkg.SCHEMA_DIR)
+        man = json.loads((SOURCE / "packages/cabinet/manifest.json").read_text(encoding="utf-8"))
+        man["depends"] = ["com.mccal.folio (>= 0.7.0~beta.9)"]
+        man["requires"]["features"].append("link.homeSnapshot")
+        self.assertEqual(schemas.validate(man, schemas.get("manifest.schema.json"), "x"), [])
+        self.assertEqual(self.check(man), [])
+
+
 if __name__ == "__main__":
     unittest.main()
