@@ -54,6 +54,17 @@ class SettingsSearchCoverageTest {
         assertTrue("Settings search can't find: ${missing.sorted()}", missing.isEmpty())
     }
 
+    /** The Market's look picker is a list of its own (MarketLookPicker), not one of the rows above, so it is named here. */
+    @Test fun `the Market's look and Featured style can be found`() {
+        for (query in listOf("Look", "Sileo", "iOS-style", "Material", "Featured style")) {
+            val page = SettingsEntries.firstOrNull { (title, keywords) ->
+                settingsMatches(query, english(title), keywords?.let(::english).orEmpty())
+            }
+            assertTrue("Settings search can't find \"$query\"", page != null)
+        }
+        assertTrue(SettingsRows.any { (title, page) -> title == R.string.market_look && page == CustomizationPage.MARKET })
+    }
+
     @Test fun `a lone symbol in a query doesn't stop a page's own name from matching`() {
         assertTrue(settingsMatches("Fold & Displays", "Fold & Displays", ""))
         assertTrue(settingsMatches("fold - displays", "Fold & Displays", ""))

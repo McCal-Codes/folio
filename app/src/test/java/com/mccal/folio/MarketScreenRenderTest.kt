@@ -252,7 +252,8 @@ class MarketScreenRenderTest {
         session.prefs.introductionSeen = false
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithText("What's a package?").assertIsDisplayed()
-        compose.onNodeWithText("1 OF 4").assertIsDisplayed()
+        // The first open has five steps (four cards and the Featured choice), so the count says 5, as the dots do.
+        compose.onNodeWithText("1 OF 5").assertIsDisplayed()
         // "I know this, skip" is a 48 dp button, and skipping is remembered like finishing.
         compose.onNodeWithTag("market-guide-skip").assertHeightIsAtLeast(48.dp).performClick()
         awaitCabinet()
@@ -266,6 +267,7 @@ class MarketScreenRenderTest {
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         repeat(4) { compose.onNodeWithTag("market-introduction-next").performClick() }
         compose.onNodeWithText("Choose how Featured looks").assertIsDisplayed()
+        compose.onNodeWithText("5 OF 5").assertIsDisplayed()
         compose.onAllNodesWithTag("market-guide-skip").assertCountEquals(0)
         // Back steps to the iOS card, which says plainly what Folio does not need.
         compose.onNodeWithTag("market-guide-back").performClick()
@@ -392,6 +394,23 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("Add a source").performClick()
         // Adding one starts by asking for the address; nothing is trusted yet.
         compose.onNodeWithTag("market-add-source", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun `a link to a new source fills in Add a source, and the updates question waits for it`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.prefs.updatesQuestionSeen = false
+        MarketLink.pending = MarketLink.Source("https://maya.example/folio/")
+        try {
+            compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("market-add-source", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithText("Keep your packages up to date?").assertCountEquals(0)
+        } finally {
+            MarketLink.pending = null
+        }
     }
 
     @Test fun `the Settings tab shows Folio's own settings when the launcher gives them`() {
