@@ -288,6 +288,15 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         if (turn) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose { if (turn && before != null) activity.requestedOrientation = before }
     }
+    // Black behind StandBy while it is up. Home's window is Folio's blue-gray (#567587) when no system wallpaper shows,
+    // and any frame where StandBy's own black isn't drawn yet (a turn, a relayout as the charger goes in) showed it
+    // sweeping in behind the night face (beta 9 QA; WCAG 2.3.1).
+    DisposableEffect(active, activity) {
+        val window = activity?.window
+        val before = window?.decorView?.background
+        if (active) window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+        onDispose { if (active) window?.setBackgroundDrawable(before) }
+    }
     BackHandler(active) { active = false; dismissed = true }
     // Home keeps everything else off StandBy while it's up (MainActivity: the island, the headphones card, the setup reminder).
     DisposableEffect(active) { onShowing(active); onDispose { if (active) onShowing(false) } }
@@ -2551,6 +2560,17 @@ private fun StandByMonthWidget(
     }
 }
 
+/**
+ * The vitals card's charge color. By day a charger turns it green; at night it stays the night palette's [accent]
+ * whatever the charger does, so plugging in changes the icon's shape and nothing gets brighter on a dim red face
+ * (WCAG 2.3.1, beta 9 QA).
+ */
+internal fun standByVitalsTint(charging: Boolean, night: Boolean, accent: Color, idle: Color): Color = when {
+    night -> accent
+    charging -> FolioColors.GreenLight
+    else -> idle
+}
+
 @Composable
 private fun StandByVitalsWidget(
     status: DeviceStatus,
@@ -2591,7 +2611,7 @@ private fun StandByVitalsWidget(
             Icon(
                 imageVector = if (status.charging) Icons.Rounded.Bolt else Icons.Rounded.Favorite,
                 contentDescription = null,
-                tint = if (status.charging) FolioColors.GreenLight else FolioColors.RedLight,
+                tint = standByVitalsTint(status.charging, night, accentColor, idle = FolioColors.RedLight),
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -2614,7 +2634,7 @@ private fun StandByVitalsWidget(
                         topLeft = Offset(pad, pad)
                     )
                     drawArc(
-                        color = if (status.charging) FolioColors.GreenLight else accentColor,
+                        color = standByVitalsTint(status.charging, night, accentColor, idle = accentColor),
                         startAngle = -90f,
                         sweepAngle = 360f * (batteryPct / 100f),
                         useCenter = false,
