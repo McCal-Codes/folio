@@ -28,6 +28,7 @@ import com.mccal.folio.market.AndroidRelease
 import com.mccal.folio.market.CompatCheck
 import com.mccal.folio.market.CompatState
 import com.mccal.folio.market.FolioMinor
+import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.Screen
 import com.mccal.folio.market.stopsGet
 
