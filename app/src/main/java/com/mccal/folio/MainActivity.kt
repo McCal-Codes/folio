@@ -401,9 +401,10 @@ class MainActivity : ComponentActivity() {
             val snapshotResumes = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
             androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { snapshotResumes.intValue++; onPauseOrDispose { } }
             androidx.compose.runtime.LaunchedEffect(duoFoldLive, snapshotConfiguration.screenWidthDp, snapshotConfiguration.screenHeightDp,
-                homeCovered, snapshotResumes.intValue, state.systemWallpaper) {
-                // No pictures unless Fold Live is on and allowed to read them (a Fold Live signed with another key never is).
-                val wanted = duoFoldLive && !(state.systemWallpaper && this@MainActivity.showsWallpaper) &&
+                homeCovered, snapshotResumes.intValue, state.systemWallpaper, state.foldEffect) {
+                // No pictures unless Fold Live is chosen, on, and an app Folio lets read them (FoldLiveAccess).
+                val chosen = FoldLiveAccess.shares(FoldEnginePrefs.liveChosen(this@MainActivity), DUET_ID in state.installedTweaks && state.foldEffect)
+                val wanted = chosen && duoFoldLive && !(state.systemWallpaper && this@MainActivity.showsWallpaper) &&
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DuoFoldLiveLink.canReadHome(this@MainActivity) }
                 if (!wanted) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { FolioHomeSnapshots.clear(this@MainActivity) }; return@LaunchedEffect }
                 if (homeCovered || SafeMode.active) return@LaunchedEffect

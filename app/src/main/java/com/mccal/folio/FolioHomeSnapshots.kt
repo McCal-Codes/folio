@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
  *
  * Right after a fold Android is still fading the launcher in, so Fold Live could not capture the incoming Home and that half
  * of its animation stayed black. Folio keeps a picture of its own Home taken while that screen was last in use; Fold Live reads
- * it through [HomeSnapshotProvider] (signature permission: only apps signed with Folio's key). Taken only while Fold Live's
+ * it through [HomeSnapshotProvider] (which lets in only the apps in [FoldLiveAccess]). Taken only while Fold Live is chosen, its
  * animation is on and only when Folio draws its own background (with Android's wallpaper behind, the picture would be
  * see-through and is not kept). Nothing leaves the phone; the pictures live in Folio's cache and are cleared when not wanted.
  */

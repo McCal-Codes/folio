@@ -73,12 +73,14 @@ Android Settings › Accessibility is safe: Folio keeps working, and you can tur
 
 ## What Folio shares with Fold Live
 
-Fold Live is a separate fold-animation app. Folio defines one permission of its own,
-`com.mccal.folio.permission.HOME_SNAPSHOT` (signature level), which guards a read-only provider
-(`HomeSnapshotProvider.kt`). Through it Fold Live reads a picture of the settled Home, Folio's own background and the
-rounded-corner setting. Pictures are kept in Folio's cache, only while Fold Live's animation is on, and are deleted
-when it is off. Android grants a signature permission only to an app signed with the same key as Folio, so no other app
-can read them.
+Fold Live is a separate fold-animation app. Through a read-only provider (`HomeSnapshotProvider.kt`) it reads a picture
+of the settled Home, Folio's own background and the rounded-corner setting. Pictures are kept in Folio's cache, only
+while Fold Live is the chosen fold animation and is on, and are deleted when it is not.
+
+Fold Live is signed with its own key, so the provider has no manifest permission: on every request it asks Android which
+app is calling and lets in only a short list of package name and signing certificate SHA-256 (`FoldLiveAccess.kt`), or a
+Fold Live build signed with the same key as this Folio. Any other app is refused, and so is everyone while Fold Live is
+not chosen.
 
 ## What Folio never does
 

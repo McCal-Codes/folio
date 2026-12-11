@@ -17,17 +17,33 @@ import java.io.FileNotFoundException
  *   when there is none), so Fold Live knows when to ask for the picture again.
  * - a query on `corner`: one row, columns `enabled` (1 when Home's rounded screen corners are on) and `radius_dp`, so Fold Live
  *   rounds its animated windows the same way.
- * Guarded in the manifest by the signature permission com.mccal.folio.permission.HOME_SNAPSHOT, so only an app signed with
- * Folio's own key can open it. Files opened read-only; no writes.
+ * Exported with no permission: every request checks the calling app itself ([FoldLiveAccess], package name and signing
+ * certificate), and is refused unless Fold Live is the chosen fold animation. Files opened read-only; no writes.
  */
 class HomeSnapshotProvider : ContentProvider() {
     override fun onCreate() = true
+
+    /** Throws unless Fold Live is chosen and the app behind this call is on the list. */
+    private fun checkCaller(context: android.content.Context) {
+        val uid = android.os.Binder.getCallingUid()
+        if (uid == android.os.Process.myUid()) return
+        val state = savedState(context)
+        val installed = state.optJSONArray("installedTweaks")
+        val duetInstalled = installed != null && (0 until installed.length()).any { installed.optString(it) == DUET_ID }
+        val shared = FoldLiveAccess.shares(FoldEnginePrefs.liveChosen(context), duetInstalled && state.optBoolean("foldEffect", true))
+        if (!shared || !FoldLiveAccess.callerAllowed(context, uid)) throw SecurityException("Not shared with this app")
+    }
+
+    private fun savedState(context: android.content.Context): org.json.JSONObject = runCatching {
+        org.json.JSONObject(context.getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}")
+    }.getOrDefault(org.json.JSONObject())
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw SecurityException("Read only")
         val segments = uri.pathSegments
         if (segments.size != 2) throw FileNotFoundException("Unknown picture")
         val context = context ?: throw FileNotFoundException("Unavailable")
+        checkCaller(context)
         val file = when (segments[0]) {
             "home" -> FolioHomeSnapshots.file(context, segments[1])
             "wallpaper" -> FolioHomeSnapshots.wallpaperFile(context, segments[1])
@@ -40,17 +56,15 @@ class HomeSnapshotProvider : ContentProvider() {
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? {
         val segments = uri.pathSegments
+        val context = context ?: return null
+        checkCaller(context)
         if (segments.size == 1 && segments[0] == "corner") {
-            val context = context ?: return null
-            val state = runCatching {
-                org.json.JSONObject(context.getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}")
-            }.getOrDefault(org.json.JSONObject())
+            val state = savedState(context)
             val on = state.optBoolean("roundedCorners", false)
             val dp = state.optDouble("cornerRadius", 40.0).toFloat().takeIf { it.isFinite() } ?: 40f
             return MatrixCursor(arrayOf("enabled", "radius_dp")).apply { addRow(arrayOf<Any>(if (on) 1 else 0, dp)) }
         }
         if (segments.size != 2 || segments[0] != "wallpaper" || segments[1] != "identity") return null
-        val context = context ?: return null
         return MatrixCursor(arrayOf("identity")).apply { addRow(arrayOf(FolioHomeSnapshots.wallpaperIdentity(context).orEmpty())) }
     }
 
