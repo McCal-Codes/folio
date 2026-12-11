@@ -1,6 +1,6 @@
 {
   "repository": "McCal-Codes/folio-tweaks",
-  "commit": "81ce2e225a29a14d00d85b7e00491dd310ed78aa",
+  "commit": "3ef88093a9ac9c769ee91f329924b8945bd18e83",
   "packages": {
     "com.mccal.folio.cabinet": "1.0.2",
     "com.mccal.folio.harborline": "1.0.2",
@@ -12,14 +12,14 @@
     "com.mccal.folio.standby-2": "1.0.1"
   },
   "files": {
-    "assets/heroes/cabinet.webp": "7fd2e27384a134f0941ca7c18ef6738e23971fcf8b5ef42461a65e637e9e59d0",
-    "assets/heroes/colored-albums.webp": "afc25de14c053cc8381a1044566275f255a269e044ea12a1afde8282ef291e53",
-    "assets/heroes/duet.webp": "3e1bf6034e3bf4f9d672b2802f09fbd400afadf8e4ae1f877d1d847e3a4a4f47",
-    "assets/heroes/flipbook.webp": "e69fc927c0d714ddc50a4da502a1b3a0f8e9d1710cf329c59b71afe1011fd10a",
-    "assets/heroes/harborline.webp": "e1aa7e98dc8e59e48ca9a3d66d839317d4eb50d0b6430251d205511f136f94ee",
-    "assets/heroes/palette.webp": "b758ba430b76e8ed091d8d933569f853a3af3f50654f12d7f1f372e1e4b61c3b",
-    "assets/heroes/roll-call.webp": "7936b5d378ae305f8c22ab7e85d7b592375063b7ba0c1855db17287489270b25",
-    "assets/heroes/standby-2.webp": "3ac1273ef593eff306f16d2057601acc9bf30c30f6767ee3fad86d9eb4c3fc75",
+    "assets/heroes/cabinet.webp": "c1ddbcac43755bbb421b9eba95faae440855ec1aab4114af89c9c83374bd742a",
+    "assets/heroes/colored-albums.webp": "055706cf1e1845fc76f2b489ef536024ab24e952918511a4d04f8a179a33ac67",
+    "assets/heroes/duet.webp": "91c7ef34d92b0a3b8d693a4add2304444c5862e3c297d6452983dd3028770e1d",
+    "assets/heroes/flipbook.webp": "25ff705b2283f4241d979575675b93ebcd7caa33efc1edb3bde134b9ba1697ce",
+    "assets/heroes/harborline.webp": "821a8e34166fdfb441ebc8d113be3d9e19bb61a2798708073fded1c97a3215c2",
+    "assets/heroes/palette.webp": "32c510a3eb530c99ce9f4e8107a40da07f6924fabe13b81a1d106de98e538c3f",
+    "assets/heroes/roll-call.webp": "f4f13af88e17198dade74800d89fea119d2717bdea88b2b37824c7588df34931",
+    "assets/heroes/standby-2.webp": "7afad2a26a76f1dbffa9724f758f97a0b5140435700700eda9290f8281be4703",
     "assets/icons/cabinet.png": "9b1533419fe214338f2fed6d0ba1949aa60c9e9208b349aa9d0c532d8429b919",
     "assets/icons/colored-albums.png": "5c0f855a2e7a914a90821da7ef27ffe77e484b499ab7a712b8f3b334b676cf69",
     "assets/icons/duet.png": "edabed6b052370606c6ba902e357c05ee04f265865bec02392c684d0ddd7c156",
