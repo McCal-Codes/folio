@@ -489,8 +489,6 @@
     <string name="fold_live_not_installed">Fold Live is not installed</string>
     <string name="fold_live_no_access">Fold Live is set up, but can\'t use pictures of your Folio Home yet, so the fold may not show your Home</string>
     <string name="fold_live_turned_off">Fold Live is installed, but its animation is off: turn it on in Fold Live</string>
-    <string name="home_snapshot_permission_label">Read Folio Home pictures</string>
-    <string name="home_snapshot_permission_description">Lets Fold Live show your Folio Home in its fold animation.</string>
     <string name="save_backup">Save Backup…</string>
     <string name="save_backup_to_files">Save Backup to Files…</string>
     <string name="restore_from_backup">Restore from Backup…</string>
