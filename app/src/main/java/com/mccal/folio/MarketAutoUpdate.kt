@@ -39,7 +39,8 @@ internal object MarketAutoUpdate {
         /** The listing is Folio's own tweaks source's copy standing in for a package built into Folio ([standsInForBuiltIn]). */
         standsInForBuiltIn: Boolean = false,
     ): Boolean = origin == InstalledPackage.Origin.FOLIO_SOURCE && enabled &&
-        (installedSource == listingSource || (standsInForBuiltIn && (installedSource == null || installedSource == BUILT_IN_SOURCE_URL))) &&
+        ((installedSource != null && com.mccal.folio.market.sameSource(installedSource, listingSource)) ||
+            (standsInForBuiltIn && (installedSource == null || installedSource == BUILT_IN_SOURCE_URL))) &&
         listingVersion > installedVersion && !revoked && !impostor && !needsAnother && installable
 
     /**
@@ -49,7 +50,7 @@ internal object MarketAutoUpdate {
      */
     fun standsInForBuiltIn(entry: MarketEntry, builtInIds: Set<String>): Boolean =
         entry.id in builtInIds && entry.clash == null && entry.source.kind != com.mccal.folio.market.Source.Kind.BUILT_IN &&
-            com.mccal.folio.market.normalizeSourceUrl(entry.source.url).equals(FIRST_PARTY_SOURCE, ignoreCase = true)
+            com.mccal.folio.market.sameSource(entry.source.url, FIRST_PARTY_SOURCE)
 
     /** The newest newer listing for each installed package, from the source that installed it. */
     fun candidates(session: MarketSession, skipped: Set<String> = emptySet()): List<Pair<InstalledPackage, MarketEntry>> {

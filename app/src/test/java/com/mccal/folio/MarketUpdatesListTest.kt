@@ -64,8 +64,10 @@ class MarketUpdatesListTest {
     @Test fun `an update is offered from the source the package came from`() {
         assertTrue(cabinet in offered())
         assertEquals(listOf(cabinet.listingKey), updateAllChanges(offered(listOf(cabinet))).map { it.listingKey })
-        // Its address as recorded, in any case, still names the same source.
-        assertTrue(cabinet in offered(installed = mapOf(cabinet.id to installedFrom(cabinet.id, source.url.uppercase()))))
+        // Its address as recorded, with the host in another case or no trailing slash, still names the same source...
+        assertTrue(cabinet in offered(installed = mapOf(cabinet.id to installedFrom(cabinet.id, "https://SomeOne.Example/folio"))))
+        // ...but a path that differs only in case is another source on the same host.
+        assertFalse(cabinet in offered(installed = mapOf(cabinet.id to installedFrom(cabinet.id, "https://someone.example/Folio/"))))
     }
 
     @Test fun `a higher version of the same id from another source is neither offered nor queued`() {

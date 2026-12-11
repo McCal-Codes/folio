@@ -214,7 +214,7 @@ internal fun fromInstalledSource(entry: MarketEntry, installed: InstalledPackage
         return entry.source.kind == com.mccal.folio.market.Source.Kind.BUILT_IN || MarketAutoUpdate.standsInForBuiltIn(entry, builtInIds)
     }
     return entry.source.kind != com.mccal.folio.market.Source.Kind.BUILT_IN &&
-        com.mccal.folio.market.normalizeSourceUrl(from).equals(com.mccal.folio.market.normalizeSourceUrl(entry.source.url), ignoreCase = true)
+        com.mccal.folio.market.sameSource(from, entry.source.url)
 }
 
 /**

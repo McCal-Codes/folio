@@ -1,7 +1,9 @@
 package com.mccal.folio.market
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GithubSourceUrlTest {
@@ -31,5 +33,18 @@ class GithubSourceUrlTest {
 
     @Test fun `the same repository typed two ways is one source`() {
         assertEquals(normalizeSourceUrl("github.com/o/r"), normalizeSourceUrl("https://o.github.io/r"))
+    }
+
+    // Security review (beta 9): "the source that installed it" ignored case in the whole address, so two sources on one
+    // host whose paths differ only in case counted as one. Only the scheme and host are case-blind now.
+    @Test fun `paths differing only in case are different sources, hosts differing only in case are one`() {
+        assertTrue(sameSource("https://someone.example/folio/", "HTTPS://SomeOne.EXAMPLE/folio"))
+        assertTrue(sameSource("https://someone.example/folio", "https://someone.example/folio/"))
+        assertFalse(sameSource("https://someone.example/folio/", "https://someone.example/Folio/"))
+        assertFalse(sameSource("https://someone.example/a/folio/", "https://someone.example/A/folio/"))
+        assertFalse(sameSource("https://someone.example/folio/", "https://other.example/folio/"))
+        assertTrue(sameSource("https://someone.example", "https://SOMEONE.example/"))
+        // A GitHub repository address names its Pages site, whatever case its host was typed in.
+        assertTrue(sameSource("github.com/McCal-Codes/folio-tweaks", "https://mccal-codes.github.io/folio-tweaks/"))
     }
 }
