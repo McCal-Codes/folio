@@ -3289,4 +3289,13 @@
     <string name="install_bigger_than_said">내려받은 파일이 소스가 알린 크기보다 큽니다</string>
     <string name="install_source_answered_oddly">소스가 예상과 다르게 응답했습니다</string>
     <string name="market_sources_unreachable">어떤 소스에도 연결할 수 없습니다.</string>
+    <string name="update_all_n">모두 업데이트(%1$d)</string>
+    <plurals name="update_all_description">
+        <item quantity="other">모두 업데이트: 업데이트 %1$d개를 대기열에 넣어 검토</item>
+    </plurals>
+    <string name="update_row_description">%1$s, %2$s에서 %3$s(으)로</string>
+    <string name="update_row_description_changes">%1$s, %2$s에서 %3$s(으)로. %4$s</string>
+    <string name="ignore_updates">업데이트 무시</string>
+    <string name="ignore_updates_detail">업데이트 목록, 모두 업데이트, 자동 업데이트에서 제외됩니다.</string>
+    <string name="updates_ignored">업데이트 무시됨</string>
 </resources>

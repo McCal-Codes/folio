@@ -597,6 +597,7 @@ A package never adds behavior Folio doesn't already have. When you remove a pack
 | `tweaks.pageEffects.channels` | Page effect channels: curves, drops, turns in the page's plane and outer-edge hinges in `effect.json` | 0.7.0 |
 | `tweaks.foldTransition` | Duet, the fold animation, and its `options` in `tweaks.json` | 0.6.8 |
 | `tweaks.standby2` | StandBy 2: clock looks, Now Playing, Up Next, notification glow and dots, and night mode on top of StandBy | 0.7.0 |
+| `tweaks.standby2.quietStart` | StandBy waits while a video plays beside Home, and opens already dim in a dark room. StandBy 2 1.1.0 requires it, so a Folio from before 0.7.0 beta 9 keeps 1.0.1 | 0.7.0 beta 9 |
 | `link.homeSnapshot` | The Home picture link: pictures of the settled Home and its wallpaper for an app signed with Folio's key (Fold Live), at `<app id>.homesnapshot` | 0.7.0 beta 9 |
 | `island.messages` | Messages in the Dynamic Island | 0.7.x |
 | `focus.modes` | Switching Home Modes / Focus | 0.7.x |

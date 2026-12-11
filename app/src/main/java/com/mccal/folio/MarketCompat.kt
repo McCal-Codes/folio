@@ -28,6 +28,7 @@ import com.mccal.folio.market.AndroidRelease
 import com.mccal.folio.market.CompatCheck
 import com.mccal.folio.market.CompatState
 import com.mccal.folio.market.FolioMinor
+import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.Screen
 import com.mccal.folio.market.stopsGet
 
@@ -168,6 +169,103 @@ internal enum class UpdateOffer {
     NEEDS_NEWER_FOLIO,
     /** Newer, and stopped here for another reason: this Android, a conflict, a missing host. */
     CANNOT,
+}
+
+/**
+ * Whether [entry] is an update the person can put on, given its [offer] ([MarketSession.updateOffer]): the one rule the
+ * Installed tab's Updates and the update notice both read, so the list and the notice can't disagree. Besides
+ * [UpdateOffer.UPDATE], the listing must not be pulled or marked broken here, not claim a built-in package's id, and not
+ * need something this Folio lacks; Get refuses every one of those. Two sources listing one id still count: which one
+ * the person meant is theirs to say. Automatic updates read this and then their own, stricter rule ([MarketAutoUpdate]).
+ */
+internal fun isUpdate(entry: MarketEntry, offer: UpdateOffer?): Boolean =
+    offer == UpdateOffer.UPDATE && !entry.unavailable && entry.clash != MarketEntry.Impostor.BUILT_IN && entry.entry.needs.isEmpty()
+
+/**
+ * The updates on offer: what the Updates list shows, what Update All queues and what the update notice announces, from
+ * one function so the three can't disagree. [isUpdate] for each listing, only from the source the package was
+ * installed from ([fromInstalledSource]) and never from a listing whose id another source also uses, less the packages
+ * whose updates the person ignores ([held], the switch on a package's page).
+ *
+ * A package from source A is never offered source B's listing of the same id, however much newer: that is another
+ * author's package under the same name, and putting it on is a choice made on its own page, not an update.
+ */
+internal fun offeredUpdates(
+    entries: List<MarketEntry>,
+    installed: Map<String, InstalledPackage>,
+    held: Set<String>,
+    builtInIds: Set<String>,
+    offerOf: (MarketEntry) -> UpdateOffer?,
+): List<MarketEntry> = entries.filter { entry ->
+    val from = installed[entry.id] ?: return@filter false
+    entry.id !in held && entry.clash != MarketEntry.Impostor.ANOTHER_SOURCE &&
+        fromInstalledSource(entry, from, builtInIds) && isUpdate(entry, offerOf(entry))
+}
+
+/**
+ * Whether [entry] comes from the source [installed] was installed from, by the rule automatic updates use
+ * ([MarketAutoUpdate.isCandidate]): the same source address, or, for a package built into Folio (which records no
+ * source), Folio's own listing or Folio's tweaks source's copy standing in for it ([MarketAutoUpdate.standsInForBuiltIn]).
+ * A package opened from a file came from no source, so no source offers it an update.
+ */
+internal fun fromInstalledSource(entry: MarketEntry, installed: InstalledPackage, builtInIds: Set<String>): Boolean {
+    if (installed.origin != InstalledPackage.Origin.FOLIO_SOURCE) return false
+    val from = installed.sourceUrl
+    if (from == null || from == BUILT_IN_SOURCE_URL) {
+        return entry.source.kind == com.mccal.folio.market.Source.Kind.BUILT_IN || MarketAutoUpdate.standsInForBuiltIn(entry, builtInIds)
+    }
+    return entry.source.kind != com.mccal.folio.market.Source.Kind.BUILT_IN &&
+        com.mccal.folio.market.sameSource(from, entry.source.url)
+}
+
+/**
+ * What Update All puts in the Review queue: an update for each package in [offered], the newest one when two sources
+ * offer the same package. The queue then runs, checks and undoes them as it does any other batch.
+ */
+internal fun updateAllChanges(offered: List<MarketEntry>): List<com.mccal.folio.market.MarketQueue.QueuedChange> =
+    offered.groupBy { it.id }.values.map { same -> same.maxBy { it.entry.version } }.map {
+        com.mccal.folio.market.MarketQueue.QueuedChange(com.mccal.folio.market.MarketQueue.Op.UPDATE, it.id, it.name, it.listingKey)
+    }
+
+/** [queue] with every change in [changes] added, as Update All does; past [com.mccal.folio.market.MarketQueue.MAX] the rest wait. */
+internal fun queueUpdateAll(
+    queue: com.mccal.folio.market.MarketQueue,
+    changes: List<com.mccal.folio.market.MarketQueue.QueuedChange>,
+): com.mccal.folio.market.MarketQueue = changes.fold(queue) { q, change -> q.add(change) }
+
+/**
+ * Package pages read while Folio runs, by source, id and version, so an Updates row can quote what changed
+ * ([updateChangelogLine]) without a download of its own. Nothing is fetched for it: a page not opened yet is not here.
+ */
+internal object MarketPagesRead {
+    private const val MAX = 64
+    private val pages = java.util.concurrent.ConcurrentHashMap<String, com.mccal.folio.market.Depiction>()
+
+    private fun key(sourceUrl: String, id: String, version: com.mccal.folio.market.DebVersion) = "$sourceUrl\n$id@${version.text}"
+
+    fun put(sourceUrl: String, id: String, version: com.mccal.folio.market.DebVersion, page: com.mccal.folio.market.Depiction) {
+        if (pages.size >= MAX) pages.clear()
+        pages[key(sourceUrl, id, version)] = page
+    }
+
+    fun get(sourceUrl: String, id: String, version: com.mccal.folio.market.DebVersion): com.mccal.folio.market.Depiction? =
+        pages[key(sourceUrl, id, version)]
+
+    internal fun clear() = pages.clear()
+}
+
+/** Longest changelog line an Updates row shows; the row cuts it to two lines as well. */
+internal const val UPDATE_CHANGELOG_MAX = 160
+
+/**
+ * The first line of what the author says changed in [version], from a package page already read ([page]); null when
+ * the page has no entry for exactly that version, so the row shows nothing extra rather than an older version's notes.
+ */
+internal fun updateChangelogLine(page: com.mccal.folio.market.Depiction?, version: com.mccal.folio.market.DebVersion, languages: List<String> = emptyList()): String? {
+    val entry = page?.blocks.orEmpty().filterIsInstance<com.mccal.folio.market.DepictionBlock.Changelog>()
+        .flatMap { it.entries }.firstOrNull { it.version == version } ?: return null
+    val line = entry.notes.resolve(languages).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+    return if (line.length <= UPDATE_CHANGELOG_MAX) line else line.take(UPDATE_CHANGELOG_MAX - 1).trimEnd() + "\u2026"
 }
 
 /** [UpdateOffer] for a listing at [listing] when [installed] is on the phone, from the checks the installer refuses on. */

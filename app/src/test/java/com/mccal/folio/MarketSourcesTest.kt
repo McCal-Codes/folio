@@ -308,6 +308,49 @@ class MarketSourcesTest {
         assertTrue(sources.inspect(base) is RefreshResult.NeedsTrust)
     }
 
+    // Beta 9: opening the Market never refreshed, so updates waited for a Refresh tap on each source, and after
+    // maxAge nothing could be installed. It now runs refreshDue, under RepoClient's six-hour limit.
+    @Test fun `opening the Market refreshes each source at most every six hours, and an unreachable one keeps its list`() = runTest {
+        var clock = now
+        val opening = MarketSources(RepoClient(host, SourceStore(store)) { clock }, SourceList(store), host, kotlinx.coroutines.Dispatchers.Unconfined)
+        publish()
+        opening.trust(base, key)
+        host.requests.clear()
+        // Within six hours: nothing is asked.
+        clock += 60 * 60
+        assertTrue(opening.refreshDue().values.single() is RefreshResult.Unchanged)
+        assertTrue(host.requests.isEmpty())
+        // After six hours it is asked again, and a newer list comes in.
+        clock += com.mccal.folio.market.RepoClient.MIN_REFRESH_SECONDS
+        publish(version = "1.1.0")
+        assertTrue(opening.refreshDue().values.single() is RefreshResult.Updated)
+        assertTrue(host.requests.isNotEmpty())
+        assertEquals("1.1.0", opening.cached().single().packages.single().version.text)
+        // Offline: the refresh fails, quietly, and the list it had stays.
+        clock += com.mccal.folio.market.RepoClient.MIN_REFRESH_SECONDS + 1
+        host.files.clear()
+        val failed = opening.refreshDue().values.single()
+        assertTrue("$failed", failed is RefreshResult.Failed)
+        assertEquals("1.1.0", opening.cached().single().packages.single().version.text)
+    }
+
+    @Test fun `opening the Market leaves a source whose key isn't confirmed yet alone`() = runTest {
+        publish()
+        assertTrue(sources.addUnconfirmed(base, "Maya's packages"))
+        assertTrue(sources.refreshDue().isEmpty())
+        assertTrue(host.requests.isEmpty())
+    }
+
+    @Test fun `the Market checks its sources when it opens, but not under Battery Saver`() {
+        val screen = File(root, "app/src/main/java/com/mccal/folio/MarketScreen.kt").readText()
+        val effect = screen.substringAfter("// Opening the Market checks the sources").substringBefore("fun refreshSource(")
+        assertTrue(effect.contains("LaunchedEffect(Unit)"))
+        assertTrue(effect.contains("batterySaverOn(context)"))
+        assertTrue(effect.contains("session.sources.refreshDue()"))
+        // Never forced: the six-hour limit is what keeps it off the network on most opens.
+        assertTrue(!effect.contains("force = true"))
+    }
+
     @Test fun `an http source is refused`() = runTest {
         val result = sources.inspect("http://maya.example/folio/")
         assertEquals(RefreshResult.Reason.INSECURE, (result as RefreshResult.Failed).reason)

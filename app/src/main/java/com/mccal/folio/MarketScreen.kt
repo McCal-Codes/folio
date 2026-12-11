@@ -175,6 +175,8 @@ internal fun MarketScreen(
     var removalUndo by remember { mutableStateOf<com.mccal.folio.market.PackageInstaller.Removed?>(null) }
     /** Whether the queue's Review sheet is open. The queue itself lives in [MarketQueueHolder], past this screen. */
     var reviewing by rememberSaveable { mutableStateOf(false) }
+    // Packages whose updates the person ignores (the switch on a package's page), held here so the lists follow at once.
+    var held by remember { mutableStateOf(session.prefs.heldUpdates) }
     SaveMarketQueue()
     val marketStill = LocalReduceMotion.current
     var message by remember { mutableStateOf<String?>(null) }
@@ -318,6 +320,25 @@ internal fun MarketScreen(
         say(context.getString(if (after === before) R.string.market_queue_full else R.string.market_1_s_queued, entry.name))
     }
 
+    /**
+     * Update All: every offered update into the Review queue at once, then Review, as Sileo's Upgrade All does. It is
+     * the queue's own batch from there (checked first, one Undo for all), so there is no second way to install.
+     */
+    fun updateAll(changes: List<com.mccal.folio.market.MarketQueue.QueuedChange>) {
+        confirming = null
+        val before = MarketQueueHolder.queue
+        val after = queueUpdateAll(before, changes)
+        MarketQueueHolder.queue = after
+        changes.firstOrNull { after.forId(it.id) != it }?.let { say(context.getString(R.string.market_queue_full, it.name)) }
+        if (!after.isEmpty()) reviewing = true
+    }
+
+    /** The Ignore Updates switch: kept with the Market's settings, and read again so every list follows. */
+    fun setHeld(id: String, on: Boolean) {
+        session.prefs.setHeld(id, on)
+        held = session.prefs.heldUpdates
+    }
+
     /** Lines up removing [id], or takes it back out of the queue when it is already there. */
     fun toggleQueuedRemoval(id: String, name: String) {
         val queue = MarketQueueHolder.queue
@@ -418,6 +439,16 @@ internal fun MarketScreen(
                 else -> Unit
             }
         }
+    }
+
+    // Opening the Market checks the sources, as Sileo does on launch, so an update shows up without a trip to Sources
+    // and a list doesn't quietly age past its maxAge. Quietly: each source is still asked at most every six hours
+    // (RepoClient), one that can't be reached keeps the list it had, nothing is said, and nothing waits on it. Not while
+    // Battery Saver is on; Refresh on a source still works then.
+    LaunchedEffect(Unit) {
+        if (batterySaverOn(context)) return@LaunchedEffect
+        val results = withContext(session.io) { runCatching { session.sources.refreshDue() }.getOrDefault(emptyMap()) }
+        if (results.values.any { it is RefreshResult.Updated }) refresh()
     }
 
     /** Reads a source again now, whatever its refresh schedule says. A key change comes back as a sheet. */
@@ -677,6 +708,8 @@ internal fun MarketScreen(
                             onChanged = { refresh() },
                             query = packageQuery,
                             onQuery = { packageQuery = it },
+                            held = held,
+                            onUpdateAll = ::updateAll,
                         )
             }
         }
@@ -776,6 +809,8 @@ internal fun MarketScreen(
                             onGet = { onExternalOrConfirm(open) },
                             onRemove = { remove(open.id, open.name) },
                             onQueueRemove = { toggleQueuedRemoval(open.id, installed[open.id]?.name ?: open.name) },
+                            held = open.id in held,
+                            onHeld = { on -> setHeld(open.id, on) },
                             onTryAgain = { tryAgain(open.id, open.name) },
                             onShare = { share(context, it) },
                             onReport = { report(context, index?.issuesUrl, it) },
@@ -1345,6 +1380,10 @@ private fun MarketList(
     /** What is typed in the Packages search. Held by the screen: this list leaves the composition while a package is open. */
     query: String = "",
     onQuery: (String) -> Unit = {},
+    /** Packages whose updates the person ignores: left out of Updates and Update All, and labeled on Installed. */
+    held: Set<String> = emptySet(),
+    /** Update All: the updates to put in the Review queue. */
+    onUpdateAll: (List<com.mccal.folio.market.MarketQueue.QueuedChange>) -> Unit = {},
 ) {
     // A package is an update when a source offers a higher version than the one installed. An app of its own is
     // never in [installed] - Android has it, not Folio - so its version is asked of Android, and only for the
@@ -1358,7 +1397,13 @@ private fun MarketList(
     // Only what this Folio can put on is an update. A newer version that needs a later Folio stays with the installed
     // rows, saying so, rather than offering Update and then refusing it.
     val offers = remember(entries, installed) { entries.associateWith { session.updateOffer(it, installed[it.id]) } }
-    val updates = entries.filter { offers[it] == UpdateOffer.UPDATE } + appUpdates
+    // The same list the update notice reads and Update All queues ([offeredUpdates]): a pulled or impostor listing is
+    // never shown as an Update, and neither is one whose updates the person ignores.
+    val builtInIds = remember(index) { index?.packages.orEmpty().map { it.id }.toSet() }
+    val packageUpdates = offeredUpdates(entries, installed, held, builtInIds) { offers[it] }
+    val updates = packageUpdates + appUpdates
+    // An app of its own opens its store instead, so Update All counts and queues the packages.
+    val updateAll = remember(packageUpdates) { updateAllChanges(packageUpdates) }
     val waiting = entries.filter { offers[it] == UpdateOffer.NEEDS_NEWER_FOLIO || offers[it] == UpdateOffer.CANNOT }.toSet()
     // Browse (Packages) can be searched; the other tabs show what they always did.
     val shown = when (tab) {
@@ -1423,11 +1468,26 @@ private fun MarketList(
             item(key = "settings") { MarketOwnSettings(style = style, onStyle = onStyle, onIntroduce = onIntroduce) }
         }
         if (tab == MarketTab.INSTALLED && updates.isNotEmpty()) {
-            item(key = "updates-label") { MarketSectionLabel("Updates") }
+            item(key = "updates-label") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { MarketSectionLabel(stringResource(R.string.updates)) }
+                    if (updateAll.isNotEmpty()) {
+                        val label = stringResource(R.string.update_all_n, updateAll.size)
+                        val said = androidx.compose.ui.res.pluralStringResource(R.plurals.update_all_description, updateAll.size, updateAll.size)
+                        androidx.compose.material3.TextButton(
+                            onClick = { onUpdateAll(updateAll) },
+                            modifier = Modifier.heightIn(min = FolioTouch.MIN.dp).testTag("update-all")
+                                .semantics { contentDescription = said },
+                        ) { Text(label, fontSize = FolioType.SUBHEAD.sp) }
+                    }
+                }
+            }
             item(key = "updates") {
                 MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
                     for (entry in updates) {
                         MarketRow(
+                            changelog = MarketPagesRead.get(entry.source.url, entry.id, entry.entry.version)
+                                ?.let { updateChangelogLine(it, entry.entry.version) },
                             session = session,
                             entry = entry,
                             installed = installed[entry.id],
@@ -1495,6 +1555,7 @@ private fun MarketList(
                                         installedAll = installed,
                                         busy = entry.id == busyId,
                                         update = entry in waiting,
+                                        held = tab == MarketTab.INSTALLED && entry.id in held && installed[entry.id] != null,
                                         selected = entry.id == openId,
                                         onOpen = { onOpen(entry.id) },
                                         onGet = { onGet(entry) },
@@ -1560,6 +1621,10 @@ private fun MarketRow(
     inset: androidx.compose.ui.unit.Dp = 0.dp,
     /** Off for a card's last row, whose hairline would run into the rounded corner. */
     divider: Boolean = true,
+    /** The person ignores this package's updates: the row says so. */
+    held: Boolean = false,
+    /** On an Updates row: the first line of what changed in the offered version, from a page already read. */
+    changelog: String? = null,
 ) {
     val name = entry.name
     val author = entry.entry.manifest?.author?.name?.english.orEmpty()
@@ -1594,29 +1659,44 @@ private fun MarketRow(
             if (badge != null) MarketStateBadge(badge, Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp))
         }
         Spacer(Modifier.width(12.dp))
+        // An Updates row is read as one line: its name, from which version to which, and what changed.
+        val offered = update && !verdict.stopsGet && appUpdate == null && installed != null
+        val rowSaid = if (!offered || installed == null) null else if (changelog != null)
+            stringResource(R.string.update_row_description_changes, name, installed.version.text, entry.entry.version.text, changelog)
+            else stringResource(R.string.update_row_description, name, installed.version.text, entry.entry.version.text)
         Column(Modifier.weight(1f)) {
-            Text(name, color = Color.White, fontSize = FolioType.CALLOUT.sp)
-            Text(
-                when {
-                    installed?.enabled == false && installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> stringResource(R.string.pulled_by_its_source)
-                    installed?.enabled == false -> stringResource(R.string.turned_off_after_a_crash)
-                    entry.revokedReason != null -> entry.revokedReason
-                    entry.incompatibleReason != null -> stringResource(R.string.doesn_t_work_with_this_folio_1_s, entry.incompatibleReason)
-                    appUpdate != null -> "${appUpdate.versionName} → ${entry.entry.version}"
-                    // A newer version this Folio can't put on: what is on the phone, and the line below says what the newer one needs.
-                    update && verdict.stopsGet -> stringResource(R.string.version_1, installed?.version?.text.orEmpty())
-                    update -> "${installed?.version} → ${entry.entry.version}"
-                    // A package from somewhere other than Folio says where it came from.
-                    entry.source.kind != Source.Kind.BUILT_IN -> "$author · ${entry.source.label}"
-                    // Who made it and what kind of thing it is, as Sileo's rows read ("Folio · Themes").
-                    else -> listOfNotNull(author.takeIf { it.isNotEmpty() }, entry.entry.manifest?.section?.id?.replaceFirstChar(Char::uppercase)).joinToString(" · ")
-                },
-                color = when {
-                    installed?.enabled == false || entry.unavailable -> FolioColors.Warning
-                    else -> Color.White.copy(alpha = .55f)
-                },
-                fontSize = FolioType.FOOTNOTE.sp,
-            )
+            Column(if (rowSaid != null) Modifier.clearAndSetSemantics { contentDescription = rowSaid } else Modifier) {
+                Text(name, color = Color.White, fontSize = FolioType.CALLOUT.sp)
+                Text(
+                    when {
+                        installed?.enabled == false && installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> stringResource(R.string.pulled_by_its_source)
+                        installed?.enabled == false -> stringResource(R.string.turned_off_after_a_crash)
+                        entry.revokedReason != null -> entry.revokedReason
+                        entry.incompatibleReason != null -> stringResource(R.string.doesn_t_work_with_this_folio_1_s, entry.incompatibleReason)
+                        appUpdate != null -> "${appUpdate.versionName} → ${entry.entry.version}"
+                        // A newer version this Folio can't put on: what is on the phone, and the line below says what the newer one needs.
+                        update && verdict.stopsGet -> stringResource(R.string.version_1, installed?.version?.text.orEmpty())
+                        update -> "${installed?.version} → ${entry.entry.version}"
+                        // A package from somewhere other than Folio says where it came from.
+                        entry.source.kind != Source.Kind.BUILT_IN -> "$author · ${entry.source.label}"
+                        // Who made it and what kind of thing it is, as Sileo's rows read ("Folio · Themes").
+                        else -> listOfNotNull(author.takeIf { it.isNotEmpty() }, entry.entry.manifest?.section?.id?.replaceFirstChar(Char::uppercase)).joinToString(" · ")
+                    },
+                    color = when {
+                        installed?.enabled == false || entry.unavailable -> FolioColors.Warning
+                        else -> Color.White.copy(alpha = .55f)
+                    },
+                    fontSize = FolioType.FOOTNOTE.sp,
+                )
+                // What the author says changed, when that version's page has been read; two lines at most.
+                if (offered && changelog != null) {
+                    Text(changelog, color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp,
+                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+            if (held) {
+                Text(stringResource(R.string.updates_ignored), color = Color.White.copy(alpha = .55f), fontSize = FolioType.GROUP_LABEL.sp)
+            }
             compatSummary(compat)?.let { Text(it.rowText(), color = it.rowColor(), fontSize = FolioType.FOOTNOTE.sp) }
             if (entry.unsigned) {
                 Text(stringResource(R.string.unsigned), color = FolioColors.Warning, fontSize = FolioType.GROUP_LABEL.sp)
@@ -1827,6 +1907,9 @@ private fun MarketPackagePage(
     onRemove: () -> Unit,
     /** Lines up removing it, or takes that back out of the queue. */
     onQueueRemove: () -> Unit = {},
+    /** Whether the person ignores this package's updates (Ignore Updates), and the switch that sets it. */
+    held: Boolean = false,
+    onHeld: (Boolean) -> Unit = {},
     onTryAgain: () -> Unit,
     onShare: (IndexPackage) -> Unit,
     onReport: (IndexPackage) -> Unit,
@@ -1848,6 +1931,8 @@ private fun MarketPackagePage(
                 ?.decodeToString()
                 ?.let { (com.mccal.folio.market.Depiction.parse(it) as? com.mccal.folio.market.ParseResult.Ok)?.value }
         }
+        // Kept for this run, so its Updates row can say what changed without downloading the page again.
+        value?.let { MarketPagesRead.put(source.url, entry.id, entry.version, it) }
     }
     val name = entry.manifest?.name?.english ?: entry.id
     val backLabel = stringResource(R.string.back)
@@ -2007,6 +2092,18 @@ private fun MarketPackagePage(
                         color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp)
                 }
                 IosSwitch(on, { on = it; session.prefs.setAutoUpdateFor(installed.id, it) }, Modifier.testTag("package-auto-update"))
+            }
+        }
+        // Ignore Updates, as apt-mark hold: its updates leave the Updates list, Update All, the notice and automatic
+        // updates until this is off again. An app of its own is Android's to update, so it has no switch.
+        if (installed != null && !external) {
+            val ignoreLabel = stringResource(R.string.ignore_updates)
+            Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).padding(top = FolioSpace.SMALL.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(ignoreLabel, color = Color.White, fontSize = FolioType.BODY.sp)
+                    Text(stringResource(R.string.ignore_updates_detail), color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp)
+                }
+                IosSwitch(held, onHeld, Modifier.testTag("package-ignore-updates").semantics { contentDescription = ignoreLabel })
             }
         }
 

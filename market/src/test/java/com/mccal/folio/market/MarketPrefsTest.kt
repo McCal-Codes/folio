@@ -60,4 +60,20 @@ class SkippedUpdatesTest {
         prefs.skippedUpdates = emptySet()
         org.junit.Assert.assertTrue(prefs.skippedUpdates.isEmpty())
     }
+
+    // Ignore Updates (beta 9): a hold per package, as apt-mark hold. Off by default, and nothing else changes with it.
+    @Test fun `a hold sticks until turned off, and removing the package forgets it`() {
+        val store = MemoryStore()
+        val prefs = MarketPrefs(store)
+        assertTrue(prefs.heldUpdates.isEmpty())
+        prefs.setHeld("dev.a.cabinet", true)
+        prefs.setHeld("dev.a.duet", true)
+        assertTrue(MarketPrefs(store).isHeld("dev.a.cabinet"))
+        prefs.setHeld("dev.a.cabinet", false)
+        assertEquals(setOf("dev.a.duet"), MarketPrefs(store).heldUpdates)
+        prefs.dropHoldsExcept(setOf("dev.a.cabinet"))
+        assertTrue("dev.a.duet was removed, so its hold goes with it", prefs.heldUpdates.isEmpty())
+        assertEquals("nothing is left behind once no hold is set", null, store.get("market:held-updates"))
+        assertTrue(!prefs.autoUpdatePackages)
+    }
 }

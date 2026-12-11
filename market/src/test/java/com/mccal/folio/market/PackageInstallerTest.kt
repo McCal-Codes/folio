@@ -157,6 +157,19 @@ class PackageInstallerTest {
         assertTrue(installer.install(effectPackage(curved), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
     }
 
+    // StandBy 2 1.1.0 needs beta 9's StandBy (it waits for a video, starts dim in the dark), which `minFolio` can't
+    // name. It requires tweaks.standby2.quietStart instead: a build without it says it needs a newer Folio and keeps
+    // what it has, and a build from before the id existed can't read the manifest at all, which says the same.
+    @Test fun `a package requiring StandBy's quiet start needs a Folio that has it`() {
+        val quiet = mapOf("\"tweaks.appPanels\"" to "\"tweaks.appPanels\", \"tweaks.standby2.quietStart\"")
+        val older = PackageInstaller(store, FakeHost(capabilities = Capability.entries.toSet() - Capability.STANDBY_2_QUIET_START), clock = { now })
+        assertEquals(InstallResult.NeedsNewerFolio(listOf("tweaks.standby2.quietStart")), older.install(pack(replace = quiet), origin = InstalledPackage.Origin.FILE))
+        assertTrue(store.installed().isEmpty())
+        val unknown = mapOf("\"tweaks.appPanels\"" to "\"tweaks.appPanels\", \"tweaks.standby2.someLaterThing\"")
+        assertTrue(installer.read(pack(replace = unknown)) is PackageInstaller.ReadResult.NeedsNewerFolio)
+        assertTrue(installer.install(pack(replace = quiet), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+    }
+
     // Folio as a package (beta 9): a `depends` on com.mccal.folio is met by this build's version or refused as needing
     // a newer Folio, before anything is applied, and never as "install it first".
     @Test fun `a package that depends on a newer Folio is refused as needing one, and this one installs it`() {

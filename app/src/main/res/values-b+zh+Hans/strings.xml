@@ -3267,4 +3267,13 @@
     <string name="install_bigger_than_said">该下载内容比来源声明的更大</string>
     <string name="install_source_answered_oddly">来源的响应不正常</string>
     <string name="market_sources_unreachable">无法连接到你的任何来源。</string>
+    <string name="update_all_n">全部更新（%1$d）</string>
+    <plurals name="update_all_description">
+        <item quantity="other">全部更新：将 %1$d 个更新加入队列以供查看</item>
+    </plurals>
+    <string name="update_row_description">%1$s，%2$s 到 %3$s</string>
+    <string name="update_row_description_changes">%1$s，%2$s 到 %3$s。%4$s</string>
+    <string name="ignore_updates">忽略更新</string>
+    <string name="ignore_updates_detail">其更新不会出现在“更新”“全部更新”和自动更新中。</string>
+    <string name="updates_ignored">已忽略更新</string>
 </resources>

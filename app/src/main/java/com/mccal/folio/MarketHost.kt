@@ -390,13 +390,14 @@ internal class MarketHost(
             Capability.PAGE_EFFECT_CHANNELS,
             Capability.FOLD_TRANSITION,
             Capability.STANDBY_2,
+            Capability.STANDBY_2_QUIET_START,
             Capability.LINK_HOME_SNAPSHOT,
         )
 
         /** The gate a capability's effect is drawn behind, the same one its Tweak Library entry has ([TweakFeature.gate]). */
         fun gateFor(capability: Capability): FeatureGate? = when (capability) {
             Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS -> FeatureGate.PAGE_EFFECTS
-            Capability.STANDBY_2 -> FeatureGate.STANDBY_2
+            Capability.STANDBY_2, Capability.STANDBY_2_QUIET_START -> FeatureGate.STANDBY_2
             else -> null
         }
 

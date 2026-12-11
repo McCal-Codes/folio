@@ -339,6 +339,12 @@ enum class Capability(val id: String, val needs: PackageAccess, val betterWith: 
     /** StandBy 2: the clock, views and night mode work as they are; Now Playing and the notification glow and dots need notification access (StandBy.kt). */
     STANDBY_2("tweaks.standby2", PackageAccess.STANDARD, betterWith = PackageAccess.NOTIFICATIONS),
     /**
+     * StandBy's quiet start (0.7.0 beta 9): it waits while a video plays beside Home, and opens already dim in a dark
+     * room. Its own id so StandBy 2 1.1.0 can require it, and a Folio from before beta 9 says "Needs a newer Folio" and
+     * keeps 1.0.1 instead of offering an update whose behavior it doesn't have (`minFolio` can't name a beta).
+     */
+    STANDBY_2_QUIET_START("tweaks.standby2.quietStart", PackageAccess.STANDARD),
+    /**
      * The Home picture link (0.7.0 beta 9): HomeSnapshotProvider at `<app id>.homesnapshot`, which hands an app signed
      * with Folio's key pictures of the settled Home and its wallpaper (Fold Live). An `externalApp` listing that hooks in
      * there requires it, so an older Folio says "Needs a newer Folio" instead of installing an app with nothing to read.
