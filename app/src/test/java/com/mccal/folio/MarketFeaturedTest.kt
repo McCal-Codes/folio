@@ -56,12 +56,41 @@ class MarketFeaturedTest {
             compose.onAllNodesWithTextSafe(id).any()
 
         // Two advances, not one: the bug let the first happen and then stopped.
-        compose.mainClock.advanceTimeBy(5_000)
+        compose.mainClock.advanceTimeBy(6_000)
         compose.waitForIdle()
         assertTrue("the second banner should have come round", showing("dev.two.b"))
-        compose.mainClock.advanceTimeBy(5_000)
+        compose.mainClock.advanceTimeBy(6_000)
         compose.waitForIdle()
         assertTrue("and the third", showing("dev.three.c"))
+    }
+
+    @Test fun `it waits at least five seconds on a banner`() {
+        assertTrue(FEATURED_ADVANCE_MS >= 5_000L)
+        val one = entry("dev.one.a", "One")
+        val two = entry("dev.two.b", "Two")
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MarketFeatured(featured = listOf(one.second, two.second), packages = listOf(one.first, two.first), calm = false, onOpen = {})
+        }
+        compose.mainClock.advanceTimeBy(4_900)
+        compose.waitForIdle()
+        assertTrue("still on the first banner", compose.onAllNodesWithTextSafe("dev.one.a").isNotEmpty())
+        assertTrue("not on the second yet", compose.onAllNodesWithTextSafe("dev.two.b").isEmpty())
+    }
+
+    @Test fun `under Reduce Motion it never moves by itself`() {
+        val one = entry("dev.one.a", "One")
+        val two = entry("dev.two.b", "Two")
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalReduceMotion provides true) {
+                MarketFeatured(featured = listOf(one.second, two.second), packages = listOf(one.first, two.first), calm = false, onOpen = {})
+            }
+        }
+        compose.mainClock.advanceTimeBy(30_000)
+        compose.waitForIdle()
+        assertTrue("the first banner stays", compose.onAllNodesWithTextSafe("dev.one.a").isNotEmpty())
+        assertTrue("the second never comes round by itself", compose.onAllNodesWithTextSafe("dev.two.b").isEmpty())
     }
 }
 

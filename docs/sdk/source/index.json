@@ -20,6 +20,54 @@
       "image": "assets/performatively-banner.webp"
     }
   ],
+  "banners": {
+    "itemSize": {
+      "width": 320,
+      "height": 160
+    },
+    "items": [
+      {
+        "image": "assets/heroes/cabinet.webp",
+        "title": "Cabinet: a panel on every icon",
+        "package": "com.mccal.folio.cabinet"
+      },
+      {
+        "image": "assets/heroes/standby-2.webp",
+        "title": "StandBy 2: twelve clock looks",
+        "package": "com.mccal.folio.standby-2"
+      },
+      {
+        "image": "assets/heroes/flipbook.webp",
+        "title": "Flipbook: pages that turn",
+        "package": "com.mccal.folio.flipbook"
+      },
+      {
+        "image": "assets/heroes/duet.webp",
+        "title": "Duet: a fold that follows you",
+        "package": "com.mccal.folio.duet"
+      },
+      {
+        "image": "assets/heroes/harborline.webp",
+        "title": "Harborline: a dock that swells",
+        "package": "com.mccal.folio.harborline"
+      },
+      {
+        "image": "assets/heroes/roll-call.webp",
+        "title": "Roll Call: notifications by app",
+        "package": "com.mccal.folio.roll-call"
+      },
+      {
+        "image": "assets/heroes/palette.webp",
+        "title": "Palette: notifications in color",
+        "package": "com.mccal.folio.palette"
+      },
+      {
+        "image": "assets/heroes/colored-albums.webp",
+        "title": "Afterglow: music in its own color",
+        "package": "com.mccal.folio.colored-albums"
+      }
+    ]
+  },
   "packages": [
     {
       "id": "com.mccal.folio.cabinet",

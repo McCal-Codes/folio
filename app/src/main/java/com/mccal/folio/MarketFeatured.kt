@@ -94,7 +94,7 @@ internal fun MarketFeatured(
     if (!still && banners.size > 1) {
         LaunchedEffect(touched) {
             while (!touched) {
-                delay(4500)
+                delay(FEATURED_ADVANCE_MS)
                 if (touched) break
                 pager.animateScrollToPage((pager.currentPage + 1) % banners.size)
             }
@@ -165,3 +165,9 @@ internal fun MarketFeatured(
 /** Banner colors, from Folio's own palette, so a package without an image still looks like Folio. */
 private fun bannerColor(page: Int): Color =
     listOf(Color(0xFF0A6CCC), Color(0xFF0F6E56), FolioColors.Indigo, Color(0xFFB0194A))[page % 4]
+
+/**
+ * How long a Featured banner stays before the carousel moves on by itself. Never under 5 seconds, so nothing on the
+ * screen changes faster than a person can read it (WCAG 2.2.2), and it never moves at all under Reduce Motion.
+ */
+internal const val FEATURED_ADVANCE_MS = 5_000L

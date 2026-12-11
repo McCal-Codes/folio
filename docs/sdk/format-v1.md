@@ -306,6 +306,10 @@ Block types:
 
 Folio adds its own rows for privacy, source, "Built from" and Report.
 
+`tint` is the page's color, and `hero` its picture. In the Market's Sileo-style and Material looks (0.7.0), the page
+opens on the `hero`, wide, under a shade of `tint`, and the body leaves the hero out so it isn't shown twice; without a
+hero the header is the tint alone. In the Classic and iOS-style looks the page is drawn as before.
+
 ## Installing
 
 Folio reads a package fully before anything on the Home screen changes, and applies it in one go:
@@ -454,8 +458,8 @@ never goes in a repo.
 
 ### Pictures
 
-Every picture a package names - its `icon`, and a depiction's `hero` and `screenshots` - is a **relative path on the
-source's own host**, resolved against the source's address. `assets/icons/cabinet.png` on
+Every picture a package names - its `icon`, and a depiction's `hero` and `screenshots` - and every banner in the
+index's `banners` is a **relative path on the source's own host**, resolved against the source's address. `assets/icons/cabinet.png` on
 `https://maya.example/folio/` is fetched from `https://maya.example/folio/assets/icons/cabinet.png`.
 
 Two reasons it works that way rather than reading them out of the `.foliopkg`:
@@ -525,12 +529,46 @@ signature. Folio never calls a repository API, which is what keeps it clear of G
 - **`url`, `sha256` and `size` come together**, or not at all. A package built into Folio has none of them, because
   there's nothing to download; a hosted package needs all three, which `folio-pkg index` checks when it builds the list.
 - **Consistency:** the manifest copy must match the manifest inside the downloaded file, or the install fails.
+- **`banners`** *(0.7.0, optional)*: a carousel for the top of the source's page and Featured, as Sileo shows one. See
+  [Banners](#banners) below.
 - **An app's identity:** an `externalApp` listing that Folio may install itself names `signerSha256`, the SHA-256
   digests of the certificates its APK is signed with (lowercase hex, as `apksigner verify --print-certs` prints them),
   and may name `versionCode`, the lowest the APK may have. Before Android's install screen, Folio reads the downloaded
   APK and refuses it unless it is a package named in `via`, at least that versionCode, and signed by a listed key. An
   APK signed with a rotated key (APK Signature Scheme v3) is accepted when its current key is listed. Without
   `signerSha256` Folio doesn't install the app itself on first install, and offers the stores in `via` instead.
+
+### Banners
+
+```json
+"banners": {
+  "itemSize": { "width": 320, "height": 160 },
+  "cornerRadius": 14,
+  "items": [
+    { "image": "assets/banners/cabinet.webp", "title": "Cabinet: a panel on every icon", "package": "com.mccal.folio.cabinet" },
+    { "image": "assets/banners/guide.webp", "title": "How to write a tweak", "url": "https://example.com/guide" }
+  ]
+}
+```
+
+A field of `index.json` rather than a file of its own, so it is covered by the source's signature: `entry.json` pins the
+index by hash and size, and the banners are fetched, cached and kept fresh with it under the same rules (six hours at
+the least, `maxAge` at the most). Modeled on Sileo's `sileo-featured.json`, without its art or its other fields.
+
+- `items`: 1 to 12 banners, in order. Each has an `image` (a picture on the source's own host, see
+  [Pictures](#pictures)), a `title` (text or a localized object, read aloud by TalkBack and drawn on the picture), and
+  exactly one of `package` (a package **this source lists**) or `url` (an https page, opened in the browser).
+- `itemSize` *(optional)*: the banner's shape, `width` 100 to 1200 and `height` 50 to 800. Only the ratio is used, and
+  Folio keeps it between 3:2 and 12:5. Without it a banner is 16:9.
+- `cornerRadius` *(optional)*: 0 to 48 dp. Without it the look decides.
+
+Folio reads banners leniently, because they are decoration: a broken banner is left out and the rest still show, and a
+`banners` field Folio can't read at all shows no carousel. Neither ever turns the source away; both are noted with the
+index's other skipped fields. A banner for a package the source doesn't list is not shown, and `folio-pkg validate`
+reports it, with a missing picture.
+
+The carousel only shows in the Market's Sileo-style and Material looks; Classic and iOS-style keep the `featured` list.
+It never moves by itself: you swipe it.
 
 ### `revoked.json`
 

@@ -628,6 +628,16 @@ def check_source(root: pathlib.Path, schemas: SchemaSet, report: Report) -> str:
         if featured.get("image"):
             check_picture(root, featured["image"], f"index.json: featured[{i}]", report)
 
+    # The banner carousel (0.7.0 beta 9). The schema checks its shape; this checks it points at things that are there.
+    banners = index.get("banners")
+    for i, banner in enumerate(banners.get("items", []) if isinstance(banners, dict) else []):
+        if not isinstance(banner, dict):
+            continue
+        if banner.get("package") and banner["package"] not in listed:
+            report.error(f"index.json: banners.items[{i}] points at {banner['package']}, which this source doesn't list")
+        if isinstance(banner.get("image"), str):
+            check_picture(root, banner["image"], f"index.json: banners.items[{i}]", report)
+
     packages_dir = root / "packages"
     on_disk: dict[str, pathlib.Path] = {}
     if packages_dir.is_dir():

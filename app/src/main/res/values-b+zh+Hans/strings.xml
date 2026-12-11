@@ -1304,6 +1304,15 @@
     <string name="refused">已拒绝</string>
     <string name="needs_a_newer_folio">需要更新版本的 Folio</string>
     <string name="featured_style">“精选”样式</string>
+    <string name="market_look">外观</string>
+    <string name="market_look_classic">经典</string>
+    <string name="market_look_sileo">Sileo 风格</string>
+    <string name="market_look_ios">iOS 风格</string>
+    <string name="market_look_material">Material</string>
+    <string name="market_look_classic_detail">市场一直以来的样子。</string>
+    <string name="market_look_sileo_detail">可滑动浏览的横幅、大号软件包卡片，以及以软件包颜色的宽幅图片开头的页面。</string>
+    <string name="market_look_ios_detail">分组列表、大标题和圆角按钮，使用 Folio 自己的字体和图标。</string>
+    <string name="market_look_material_detail">Material 卡片、色调按钮和横幅，使用 Folio 自己的颜色。</string>
     <string name="show_the_introduction_again">再次显示介绍</string>
     <string name="open_folio_settings">打开 Folio 设置</string>
     <string name="your_settings_are_kept">你的设置已保留。</string>

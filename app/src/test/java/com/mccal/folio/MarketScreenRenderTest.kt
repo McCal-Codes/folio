@@ -44,14 +44,20 @@ class MarketScreenRenderTest {
      * Installing reads and writes files, so it happens off the main thread: the banner arrives a moment later. If it
      * never does, the failure says what the screen showed instead, so a CI run explains itself.
      */
-    private fun awaitText(text: String) = try {
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun awaitText(text: String, millis: Long = 5_000) = try {
+        compose.waitUntil(millis) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
         val shown = compose.onAllNodesWithText("", substring = true).fetchSemanticsNodes().flatMap { node ->
             node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text }
         }
         throw AssertionError("\"$text\" never showed (Market work: ${MarketWork.busyId ?: "idle"}); the screen showed $shown", timeout)
     }
+
+    /**
+     * Cabinet is Featured's second banner, so it shows once the carousel moves on by itself: one [FEATURED_ADVANCE_MS]
+     * and the turn after it. Waiting a flat 5 seconds only passed while the carousel moved sooner than that.
+     */
+    private fun awaitCabinet() = awaitText("Cabinet", FEATURED_ADVANCE_MS + 3_000)
 
     private fun session(): MarketSession {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
@@ -249,7 +255,7 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("1 OF 4").assertIsDisplayed()
         // "I know this, skip" is a 48 dp button, and skipping is remembered like finishing.
         compose.onNodeWithTag("market-guide-skip").assertHeightIsAtLeast(48.dp).performClick()
-        awaitText("Cabinet")
+        awaitCabinet()
         compose.onNodeWithText("Cabinet").assertIsDisplayed()
         assertEquals(true, session.prefs.introductionSeen && session.prefs.packageGuideSeen)
     }
@@ -267,7 +273,7 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("No jailbreak needed").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("market-introduction-next").performClick()
         compose.onNodeWithText("Open the Market").performClick()
-        awaitText("Cabinet")
+        awaitCabinet()
         compose.onNodeWithText("Cabinet").assertIsDisplayed()
         assertEquals(true, session.prefs.packageGuideSeen)
     }
@@ -280,7 +286,7 @@ class MarketScreenRenderTest {
         repeat(3) { compose.onNodeWithTag("market-introduction-next").performClick() }
         compose.onNodeWithText("4 OF 4").assertIsDisplayed()
         compose.onNodeWithText("Done").performClick()
-        awaitText("Cabinet")
+        awaitCabinet()
         compose.onNodeWithText("Cabinet").assertIsDisplayed()
         assertEquals(true, session.prefs.packageGuideSeen)
     }
