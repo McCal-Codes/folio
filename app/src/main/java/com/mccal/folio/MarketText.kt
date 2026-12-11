@@ -24,6 +24,13 @@ import androidx.compose.ui.text.withStyle
  */
 internal object MarketText {
 
+    /**
+     * An installer's or source's reason said on its own line: a banner or the console. The reasons start in lower case
+     * because they also go inside a sentence ("Cabinet couldn't go on (that download ...)"), and on their own they read
+     * as a fragment (beta 9 QA: "that download doesn't match the source's checksum").
+     */
+    fun standalone(reason: String): String = reason.replaceFirstChar { it.uppercase() }
+
     /** A paragraph of a page: [bullet] marks the lines that were written as a list. */
     data class Para(val text: AnnotatedString, val bullet: Boolean)
 

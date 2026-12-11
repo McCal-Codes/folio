@@ -140,7 +140,22 @@ internal class MarketSession(
         // The whole compatibility answer, not only minFolio: a copy needing a capability, a Folio beta (`depends` on
         // Folio) or anything else this phone lacks leaves the working built-in package listed.
         worksHere = { manifest -> !com.mccal.folio.market.PackageCompatibility.verdict(compatibility(manifest)).stopsGet },
-    )
+    ).let(::withInstalledCopies)
+
+    /**
+     * A listing this Folio can't read (it needs a newer Folio) of a package that is installed from that same listing's
+     * source shows the installed version's manifest instead of the bare id (beta 9 QA).
+     */
+    private fun withInstalledCopies(entries: List<MarketEntry>): List<MarketEntry> {
+        if (entries.none { it.entry.manifest == null }) return entries
+        val installed = store.installed().associateBy { it.id }
+        return entries.map { entry ->
+            val record = installed[entry.id]?.takeIf { entry.entry.manifest == null } ?: return@map entry
+            val from = record.sourceUrl
+            val same = if (from == null) entry.source.kind == Source.Kind.BUILT_IN else com.mccal.folio.market.sameSource(from, entry.source.url)
+            if (!same) entry else entry.copy(installedCopy = store.manifestOf(record) ?: installedManifest(record), installedName = record.name)
+        }
+    }
 
     /**
      * Downloads and installs a package. A package the source has pulled is refused here as well as in the store, so
@@ -600,7 +615,7 @@ internal class MarketSession(
                 else -> {
                     val why = reasonOf((result as? com.mccal.folio.market.PackageInstaller.StageResult.Stop)?.result)
                     val said = appContext.getString(R.string.market_batch_not_staged, step.name, why)
-                    put(console.line(why, MarketConsole.Kind.ERROR))
+                    put(console.line(MarketText.standalone(why), MarketConsole.Kind.ERROR))
                     nothingChanged(said)
                     return@withContext BatchEnd.NotDone(said)
                 }
@@ -676,7 +691,7 @@ internal class MarketSession(
             }
             is com.mccal.folio.market.PackageBatch.Done.Removed -> console.line(appContext.getString(R.string.market_console_removed), MarketConsole.Kind.OK)
         }
-        is com.mccal.folio.market.PackageBatch.Event.Stopped -> console.line(reasonOf(event.why), MarketConsole.Kind.ERROR)
+        is com.mccal.folio.market.PackageBatch.Event.Stopped -> console.line(MarketText.standalone(reasonOf(event.why)), MarketConsole.Kind.ERROR)
         com.mccal.folio.market.PackageBatch.Event.PuttingBack -> console.line(appContext.getString(R.string.market_console_putting_back))
         is com.mccal.folio.market.PackageBatch.Event.PutBack -> {
             val done = event.done

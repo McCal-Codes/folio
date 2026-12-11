@@ -11,6 +11,20 @@ import org.junit.Test
 /** The Markdown subset `format-v1.md` promises a package's page, and the promise that nothing else is touched. */
 class MarketTextTest {
 
+    // Beta 9 QA: a failed checksum showed "that download doesn't match the source's checksum" as a banner.
+    @Test fun `a reason said on its own line starts with a capital`() {
+        assertEquals("That download doesn't match the source's checksum", MarketText.standalone("that download doesn't match the source's checksum"))
+        assertEquals("Folio couldn't apply that package", MarketText.standalone("Folio couldn't apply that package"))
+    }
+
+    // Beta 9 QA: an update whose checksum failed left the old version on, and the row showed the success check anyway.
+    @Test fun `the done check is for a version going on, not for one that stayed`() {
+        assertTrue("a first install", installSucceeded(null, "1.0"))
+        assertTrue("an update", installSucceeded("1.0", "1.1"))
+        assertTrue("a failed update leaves the old version", !installSucceeded("1.0", "1.0"))
+        assertTrue("a failed install leaves nothing", !installSucceeded(null, null))
+    }
+
     @Test fun `a blank line starts a new paragraph, and wrapped lines join back up`() {
         val paragraphs = MarketText.paragraphs("One line\nwrapped by the author.\n\nA second paragraph.")
         assertEquals(2, paragraphs.size)

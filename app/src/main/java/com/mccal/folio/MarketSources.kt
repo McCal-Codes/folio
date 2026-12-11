@@ -43,7 +43,18 @@ internal data class MarketEntry(
      * nothing says so. Unlike a revocation, it can pass: a later version, or another Folio, may be fine.
      */
     val incompatibleReason: String? = null,
+    /**
+     * The manifest of the version on the phone, when this listing's own couldn't be read (a version that needs a newer
+     * Folio), so the row and page still show its name, icon and author rather than the bare id. Only for show: nothing
+     * is installed or checked from it.
+     */
+    val installedCopy: PackageManifest? = null,
+    /** The installed version's name, for a package installed before Folio kept its manifest. */
+    val installedName: String? = null,
 ) {
+    /** What the store shows about it: the listing's manifest, or [installedCopy]. */
+    val shown: PackageManifest? get() = entry.manifest ?: installedCopy
+
     /**
      * This listing, not just its id: two sources can list one id, and a sheet that looked the id back up got whichever
      * source came first rather than the row that was tapped.
@@ -62,7 +73,7 @@ internal data class MarketEntry(
     }
 
     val id: String get() = entry.id
-    val name: String get() = entry.manifest?.name?.english ?: entry.id
+    val name: String get() = shown?.name?.english ?: installedName ?: entry.id
 }
 
 /**

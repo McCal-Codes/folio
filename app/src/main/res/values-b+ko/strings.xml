@@ -309,7 +309,7 @@
     <string name="folio_dunes">Folio 배경</string>
     <string name="all_set">준비 완료</string>
     <string name="no_results_on_this_phone">이 휴대전화에 검색 결과가 없습니다</string>
-    <string name="no_results_try_web">아래의 웹 검색을 사용해 보세요.</string>
+    <string name="no_results_try_web">위의 웹 검색을 사용해 보세요.</string>
     <string name="no_results_check_spelling">철자를 확인하고 다시 시도해 보세요.</string>
     <string name="add_widgets_for_the_things_you_check_mos">자주 확인하는 항목의 위젯을 추가하세요.</string>
     <string name="add_widget_2">위젯 추가</string>
@@ -1286,6 +1286,7 @@
     <string name="trust_and_add">신뢰하고 추가</string>
     <string name="trust_the_new_key">새 키 신뢰</string>
     <string name="paste_the_address_the_publisher_gave_you">게시자가 제공한 주소를 붙여넣으세요. https 주소여야 하며, 신뢰하기 전에 키 지문을 표시합니다.</string>
+    <string name="a_source_address_has_to_be_https">소스는 https를 사용해야 합니다. 주소가 https://로 시작하는지 확인하세요.</string>
     <string name="source_updated">%1$s 업데이트됨</string>
     <string name="source_is_up_to_date">%1$s은(는) 최신 버전입니다</string>
     <string name="source_needs_its_key_checked">%1$s의 키를 확인해야 합니다</string>

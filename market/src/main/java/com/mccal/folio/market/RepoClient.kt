@@ -302,7 +302,7 @@ class RepoClient(
         private const val MIN_LOCAL_MAX_AGE = 3600L
 
         /** Only the phone itself. `adb reverse` puts the desktop's server here. */
-        internal fun isLocal(url: String): Boolean =
+        fun isLocal(url: String): Boolean =
             url.startsWith("http://localhost:") || url.startsWith("http://127.0.0.1:") || url.startsWith("https://localhost:")
     }
 }
