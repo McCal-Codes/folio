@@ -589,11 +589,18 @@ internal fun MarketScreen(
             MarketLink.Updates -> tab = MarketTab.INSTALLED
             MarketLink.Settings -> tab = MarketTab.SETTINGS
             is MarketLink.Source -> {
-                // What the format says a source link does: the Add Source sheet, filled in. The fingerprint still
-                // has to be confirmed, so a link can't add a source by itself.
                 tab = MarketTab.SOURCES
-                sourceUrl = link.url
-                addingSource = true
+                // A source that is already added opens on its own page: asking to add it again would only lead to
+                // "already added". Otherwise, what the format says a source link does: the Add Source sheet, filled in.
+                // The fingerprint still has to be confirmed, so a link can't add a source by itself.
+                val added = addedSourceFor(link.url, withContext(session.io) { session.sources.cached() }.map { it.source.url })
+                if (added != null) {
+                    openId = null
+                    openSourceUrl = added
+                } else {
+                    sourceUrl = link.url
+                    addingSource = true
+                }
             }
             // A code is redeemed by the activity that received it; by the time the Market opens it's already done.
             null -> Unit
@@ -610,7 +617,8 @@ internal fun MarketScreen(
         )
         return
     }
-    if (askingUpdates) {
+    // Not over the Add Source sheet a shared link opened: the question waits until the sheet is closed.
+    if (askingUpdates && !addingSource) {
         val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
             if (!granted) session.prefs.notifyUpdates = false
         }
@@ -2903,6 +2911,15 @@ internal sealed interface MarketLink {
         /** Where the Market is asked to go before it opens, set by the activity that received the link. */
         var pending: MarketLink? by mutableStateOf(null)
     }
+}
+
+/**
+ * The address, as Folio keeps it, of the added source a shared `folio://source/…` link points at, or null when it isn't
+ * added. The same source however the link writes it: with or without its trailing slash, in any case.
+ */
+internal fun addedSourceFor(linkUrl: String, added: List<String>): String? {
+    val wanted = com.mccal.folio.market.normalizeSourceUrl(linkUrl)
+    return added.firstOrNull { com.mccal.folio.market.normalizeSourceUrl(it).equals(wanted, ignoreCase = true) }
 }
 
 /** A Market page previewing back (MO7): it eases right by [SHIFT] of its width and shrinks by [SHRINK], as Folio's sheet pages do. */
