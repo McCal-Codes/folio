@@ -3,7 +3,7 @@ package com.mccal.folio
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -46,8 +46,15 @@ class MarketLooksTest {
         }
     }
 
-    /** The first of Folio's own banners (docs/sdk/source/index.json). */
-    private val bannerTitle = "Cabinet: a panel on every icon"
+    /**
+     * What TalkBack hears under Folio's own banners (docs/sdk/source/index.json). Their titles are just package names,
+     * which Featured's lists show too, so the carousel is found by its page count instead.
+     */
+    private val bannerPages: String get() {
+        val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
+        val count = org.json.JSONObject(java.io.File(root, "docs/sdk/source/index.json").readText()).getJSONObject("banners").getJSONArray("items").length()
+        return "Featured, page 1 of $count"
+    }
 
     @Test fun `Classic keeps the values the Market drew with before looks`() {
         val classic = MarketLookStyle.CLASSIC
@@ -67,21 +74,21 @@ class MarketLooksTest {
         assertEquals(MarketLook.CLASSIC, session.prefs.look)
         compose.setContent { MarketScreen(session = session, installedTweaks = emptySet(), onClose = {}) }
         compose.waitForIdle()
-        assertTrue(compose.onAllNodesWithText(bannerTitle).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithContentDescription(bannerPages).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun `the Sileo look shows the source's banners on Featured`() {
         val session = session(MarketLook.SILEO)
         compose.setContent { MarketScreen(session = session, installedTweaks = emptySet(), onClose = {}) }
         compose.waitForIdle()
-        assertTrue(compose.onAllNodesWithText(bannerTitle).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithContentDescription(bannerPages).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test fun `the iOS look keeps Featured as it was`() {
         val session = session(MarketLook.IOS)
         compose.setContent { MarketScreen(session = session, installedTweaks = emptySet(), onClose = {}) }
         compose.waitForIdle()
-        assertTrue(compose.onAllNodesWithText(bannerTitle).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithContentDescription(bannerPages).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun `picking a look saves it`() {

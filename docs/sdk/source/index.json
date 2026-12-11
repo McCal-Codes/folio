@@ -28,42 +28,42 @@
     "items": [
       {
         "image": "assets/heroes/cabinet.webp",
-        "title": "Cabinet: a panel on every icon",
+        "title": "Cabinet",
         "package": "com.mccal.folio.cabinet"
       },
       {
         "image": "assets/heroes/standby-2.webp",
-        "title": "StandBy 2: twelve clock looks",
+        "title": "StandBy 2",
         "package": "com.mccal.folio.standby-2"
       },
       {
         "image": "assets/heroes/flipbook.webp",
-        "title": "Flipbook: pages that turn",
+        "title": "Flipbook",
         "package": "com.mccal.folio.flipbook"
       },
       {
         "image": "assets/heroes/duet.webp",
-        "title": "Duet: a fold that follows you",
+        "title": "Duet",
         "package": "com.mccal.folio.duet"
       },
       {
         "image": "assets/heroes/harborline.webp",
-        "title": "Harborline: a dock that swells",
+        "title": "Harborline",
         "package": "com.mccal.folio.harborline"
       },
       {
         "image": "assets/heroes/roll-call.webp",
-        "title": "Roll Call: notifications by app",
+        "title": "Roll Call",
         "package": "com.mccal.folio.roll-call"
       },
       {
         "image": "assets/heroes/palette.webp",
-        "title": "Palette: notifications in color",
+        "title": "Palette",
         "package": "com.mccal.folio.palette"
       },
       {
         "image": "assets/heroes/colored-albums.webp",
-        "title": "Afterglow: music in its own color",
+        "title": "Afterglow",
         "package": "com.mccal.folio.colored-albums"
       }
     ]
