@@ -182,6 +182,8 @@ internal fun MarketSourcePage(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onForget: () -> Unit,
+    /** The source's banner carousel, shown under its name in a look that has one; null shows nothing. */
+    banners: (@Composable () -> Unit)? = null,
     rows: @Composable () -> Unit,
 ) {
     val builtIn = source.kind == Source.Kind.BUILT_IN
@@ -223,6 +225,7 @@ internal fun MarketSourcePage(
                 )
             }
         }
+        banners?.invoke()
         status?.failure?.let { failure ->
             SheetGroup(Modifier.padding(top = FolioSpace.COMFY.dp)) {
                 Column(Modifier.padding(FolioSpace.COMFY.dp)) {

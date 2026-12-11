@@ -1095,6 +1095,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     SheetGroup {
                         IosActionRow(stringResource(R.string.show_the_introduction_again)) { marketPrefs.introductionSeen = false }
                     }
+                    // How the Market draws: Classic is today's store; the others restyle the same screens.
+                    var marketLook by remember { mutableStateOf(marketPrefs.look) }
+                    MarketLookPicker(marketLook, { chosen -> marketLook = chosen; marketPrefs.look = chosen })
                     // A code is redeemed in one place, Settings > Supporter, and this points at it rather than
                     // offering a second box that would take the same code for one feature only.
                     SheetGroupLabel(stringResource(R.string.early_access))
