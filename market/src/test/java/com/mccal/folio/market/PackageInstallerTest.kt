@@ -341,6 +341,15 @@ class PackageInstallerTest {
         assertTrue(host.applied.isEmpty() && store.installed().isEmpty())
     }
 
+    // Beta 9 QA: a source listing a version this Folio can't read left the installed package's row showing its bare id.
+    @Test fun `the installed version's manifest is kept for the store to show, and goes with the package`() {
+        val record = installed(installer.install(pack())).installed
+        assertEquals("Cabinet", store.manifestOf(record)?.name?.english)
+        assertNull("only for the version on the phone", store.manifestOf(record.copy(version = DebVersion.parse("9.9")!!)))
+        assertTrue(installer.remove("com.mccal.folio.cabinet"))
+        assertNull(store.manifestOf(record))
+    }
+
     @Test fun `remove puts back what the package replaced`() {
         installer.install(pack())
         assertTrue(installer.remove("com.mccal.folio.cabinet"))

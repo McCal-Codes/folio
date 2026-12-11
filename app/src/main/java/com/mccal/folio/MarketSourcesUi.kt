@@ -373,12 +373,22 @@ internal fun refreshMessage(context: android.content.Context, source: Source, re
     is RefreshResult.Updated -> context.getString(R.string.source_updated, result.snapshot.index.name.english)
     is RefreshResult.Unchanged -> context.getString(R.string.source_is_up_to_date, source.label)
     is RefreshResult.NeedsTrust -> context.getString(R.string.source_needs_its_key_checked, source.label)
-    is RefreshResult.Failed -> result.message
+    is RefreshResult.Failed -> MarketText.standalone(result.message)
+}
+
+/**
+ * Whether [url] is an address Folio could read a source from: https, or plain http to this phone itself, which only
+ * Folio Dev reads ([com.mccal.folio.market.RepoClient.refreshLocalDev]). Anything else is turned away in the sheet,
+ * which stays open to say it needs https; it used to close and say a local source has to be on this phone (beta 9 QA).
+ */
+internal fun sourceAddressUsable(url: String): Boolean {
+    val base = com.mccal.folio.market.normalizeSourceUrl(url)
+    return base.startsWith("https://") || (base.startsWith("http://") && com.mccal.folio.market.RepoClient.isLocal(base))
 }
 
 /** Typing in a source's address. Folio checks it's https and reads its key before anything else happens. */
 @Composable
-internal fun MarketAddSourceSheet(url: String, onUrl: (String) -> Unit, onNext: () -> Unit, onCancel: () -> Unit) {
+internal fun MarketAddSourceSheet(url: String, onUrl: (String) -> Unit, onNext: () -> Unit, onCancel: () -> Unit, error: String? = null) {
     Column(Modifier.fillMaxWidth().padding(FolioSpace.XL.dp).testTag("market-add-source")) {
         Text(stringResource(R.string.add_a_source), color = Color.White, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.SemiBold)
         Text(
@@ -392,6 +402,9 @@ internal fun MarketAddSourceSheet(url: String, onUrl: (String) -> Unit, onNext: 
             modifier = Modifier.padding(vertical = FolioSpace.TINY.dp),
             onSearch = onNext,
         )
+        error?.let {
+            Text(it, color = FolioColors.RedSoft, fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.padding(top = FolioSpace.TINY.dp).testTag("market-add-source-error"))
+        }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Text(

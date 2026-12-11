@@ -227,6 +227,44 @@ internal class MarketHost(
         }
     }
 
+    /**
+     * A tweak another package that stays on also sets is left as it is: the person still has that package. Which of the
+     * two went on first shows in their snapshots when both turn the tweak the same way: the first one read it as it was
+     * before (off, for a tweak they turn on), the second read it already on. When this one was first, its entry is the
+     * Home before both and goes to the other, so taking that one off later puts it back. Otherwise the other's entry
+     * already is, and stays.
+     */
+    override fun leaveShared(change: PackageChange, snapshot: String, others: List<Pair<PackageChange, String>>): PackageHost.Shared? {
+        if (change !is PackageChange.Tweaks) return null
+        val mine = runCatching { JSONArray(snapshot) }.getOrNull() ?: return null
+        val theirs = others.map { (other, kept) -> (other as? PackageChange.Tweaks)?.let { it.bundle to runCatching { JSONArray(kept) }.getOrNull() } }
+        val handed = BooleanArray(others.size)
+        val left = JSONArray()
+        var shared = false
+        for (i in 0 until mine.length()) {
+            val entry = mine.optJSONObject(i) ?: continue
+            val id = entry.optString("id")
+            val setting = change.bundle.tweaks.firstOrNull { it.id.id == id }
+            var stillSet = false
+            theirs.forEachIndexed { k, other ->
+                val (bundle, array) = other ?: return@forEachIndexed
+                val otherSetting = bundle.tweaks.firstOrNull { it.id.id == id } ?: return@forEachIndexed
+                stillSet = true
+                val at = array?.let { a -> (0 until a.length()).firstOrNull { a.optJSONObject(it)?.optString("id") == id } } ?: return@forEachIndexed
+                val otherEntry = array.getJSONObject(at)
+                val wentOnFirst = setting != null && setting.enabled == otherSetting.enabled &&
+                    entry.optBoolean("installed") != setting.enabled && otherEntry.optBoolean("installed") == setting.enabled
+                if (wentOnFirst) {
+                    array.put(at, entry)
+                    handed[k] = true
+                }
+            }
+            if (stillSet) shared = true else left.put(entry)
+        }
+        if (!shared) return null
+        return PackageHost.Shared(left.toString(), others.mapIndexed { k, (_, kept) -> theirs[k]?.second?.takeIf { handed[k] }?.toString() ?: kept })
+    }
+
     // Tweaks, which a person changes after a package sets them (screens, options, Duet's look), and a page effect,
     // which they choose. Taking an effect off and adding it again cleared that choice (tracker bug A1).
     override fun canUpdateInPlace(old: PackageChange, new: PackageChange): Boolean =

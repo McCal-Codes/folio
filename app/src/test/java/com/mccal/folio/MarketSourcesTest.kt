@@ -102,6 +102,33 @@ class MarketSourcesTest {
         host.files[base + "key.pub"] = key.base64.toByteArray()
     }
 
+    // Beta 9 QA: http://example.invalid/x closed the sheet and said a local source has to be on this phone.
+    @Test fun `the add-source sheet keeps an address that isn't https and says so`() {
+        assertTrue(sourceAddressUsable("https://maya.example/folio"))
+        assertTrue("Folio Dev's own server, through adb reverse", sourceAddressUsable("http://localhost:8000"))
+        assertTrue(sourceAddressUsable("http://127.0.0.1:8000/"))
+        for (url in listOf("http://example.invalid/x", "example.com/folio", "ftp://maya.example/", "http://localhost.example.com:80/")) {
+            assertTrue(url, !sourceAddressUsable(url))
+        }
+    }
+
+    // Beta 9 QA: a listing this Folio can't read showed the installed package as its bare id with a letter for an icon.
+    @Test fun `a listing that needs a newer Folio shows the installed copy's name and icon`() {
+        val manifest = (com.mccal.folio.market.PackageManifest.parse(File(cabinetDir, "manifest.json").readText())
+            as com.mccal.folio.market.ParseResult.Ok).value
+        val unreadable = com.mccal.folio.market.IndexPackage(
+            manifest.id, requireNotNull(com.mccal.folio.market.DebVersion.parse("9.0")), url = null, sha256 = null, size = null,
+            provenance = null, manifest = null, needs = listOf(com.mccal.folio.market.IndexPackage.NEEDS_NEWER_FOLIO),
+        )
+        val bare = MarketEntry(unreadable, Source(base))
+        assertEquals(manifest.id, bare.name)
+        assertEquals("a package installed before Folio kept manifests", "Cabinet", bare.copy(installedName = "Cabinet").name)
+        val shown = bare.copy(installedCopy = manifest)
+        assertEquals("Cabinet", shown.name)
+        assertEquals(manifest.icon, shown.shown?.icon)
+        assertTrue("still nothing to install", !shown.entry.installable)
+    }
+
     @Test fun `adding a source shows its key first, then reads its list`() = runTest {
         publish()
         val inspected = sources.inspect(base)

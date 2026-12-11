@@ -304,7 +304,7 @@
     <string name="folio_dunes">Folio background</string>
     <string name="all_set">All set</string>
     <string name="no_results_on_this_phone">No results on this phone</string>
-    <string name="no_results_try_web">Try the web search below.</string>
+    <string name="no_results_try_web">Try the web search above.</string>
     <string name="no_results_check_spelling">Check the spelling and try again.</string>
     <string name="add_widgets_for_the_things_you_check_mos">Add widgets for the things you check most.</string>
     <string name="add_widget_2">Add Widget</string>
@@ -1286,6 +1286,7 @@
     <string name="trust_and_add">Trust and add</string>
     <string name="trust_the_new_key">Trust the new key</string>
     <string name="paste_the_address_the_publisher_gave_you">Paste the address the publisher gave you. It has to be https, and Folio will show you its key fingerprint before it trusts anything.</string>
+    <string name="a_source_address_has_to_be_https">A source has to use https. Check the address starts with https://.</string>
     <string name="source_updated">%1$s updated</string>
     <string name="source_is_up_to_date">%1$s is up to date</string>
     <string name="source_needs_its_key_checked">%1$s needs its key checked</string>

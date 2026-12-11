@@ -59,6 +59,18 @@ interface PackageHost {
 
     /** Gives back what [choiceBefore] read, once the change is on again. */
     fun rechoose(change: PackageChange, choice: String) = Unit
+
+    /**
+     * Taking [change] off while [others], changes of packages that stay on, each with the snapshot it keeps, still set
+     * some of the same things: two sources can each offer StandBy 2. What an other still sets is left as it is, so the
+     * result's [Shared.snapshot] is [snapshot] without it. Where [change] went on first, its record of what was there
+     * before either package is handed to the other ([Shared.others], in the same order), so the last one taken off puts
+     * that back. Null, the default, when nothing is shared: [change] comes off from [snapshot] as always.
+     */
+    fun leaveShared(change: PackageChange, snapshot: String, others: List<Pair<PackageChange, String>>): Shared? = null
+
+    /** What [leaveShared] decided: the snapshot to take the change off from, and every other's snapshot. */
+    data class Shared(val snapshot: String, val others: List<String>)
 }
 
 /** A package Folio has installed, and what it replaced. */
@@ -434,6 +446,7 @@ class PackageInstaller(
             return InstallResult.Failed(InstallResult.Reason.APPLY, "Folio couldn't save that update, so nothing changed")
         }
         verified.pinning?.let { (id, key) -> authors.remember(id, key) }
+        store.keepManifest(pkg.id, pkg.files[PackageArchive.MANIFEST]?.decodeToString())
         return InstallResult.Installed(updated, old, pkg.notes)
     }
 
@@ -562,6 +575,7 @@ class PackageInstaller(
         }
         // Only once the package is really on: a key remembered for an install that failed would own the id anyway.
         pinning?.let { (id, key) -> authors.remember(id, key) }
+        store.keepManifest(pkg.id, pkg.files[PackageArchive.MANIFEST]?.decodeToString())
         journal.clear()
         safeMode.endChange()
         return InstallResult.Installed(installed, replaced, pkg.notes)
@@ -974,8 +988,30 @@ class PackageInstaller(
     private fun undoChanges(installed: InstalledPackage, keep: Set<Int> = emptySet()) {
         val changes = store.changesFor(installed.id, installed.version) ?: return
         changes.zip(installed.snapshots).withIndex().reversed().forEach { (k, applied) ->
-            if (k !in keep) runCatching { host.restore(applied.first, applied.second) }
+            if (k !in keep) runCatching { host.restore(applied.first, leavingShared(installed.id, applied.first, applied.second)) }
         }
+    }
+
+    /**
+     * [snapshot], for taking [change] of package [id] off, without what another package that is on still sets
+     * ([PackageHost.leaveShared]). Beta 9 QA: StandBy 2 from two sources, the first one removed turned it off under the
+     * second, whose snapshot had been read with it on, so removing the second turned it back on for good.
+     */
+    private fun leavingShared(id: String, change: PackageChange, snapshot: String): String {
+        val others = store.installed().filter { it.enabled && it.id != id }.flatMap { other ->
+            store.changesFor(other.id, other.version).orEmpty().zip(other.snapshots).mapIndexed { k, applied -> Triple(other.id, k, applied) }
+        }
+        if (others.isEmpty()) return snapshot
+        val shared = runCatching { host.leaveShared(change, snapshot, others.map { it.third }) }.getOrNull() ?: return snapshot
+        if (shared.others.size != others.size) return snapshot
+        // The others' records take what this one knew from before them, so the last to go puts back the Home before both.
+        others.zip(shared.others).filter { (other, now) -> now != other.third.second }.groupBy { it.first.first }.forEach { (otherId, handed) ->
+            val record = store.find(otherId) ?: return@forEach
+            val snapshots = record.snapshots.toMutableList()
+            for ((other, now) in handed) if (other.second in snapshots.indices) snapshots[other.second] = now
+            store.setEnabled(otherId, enabled = true, snapshots = snapshots)
+        }
+        return shared.snapshot
     }
 
     sealed interface ReadResult {
@@ -1304,8 +1340,27 @@ class InstalledStore(internal val keyValue: KeyValueStore) {
         // What that version changed goes with it. Kept, these pile up for ever; the only reader is Undo, which
         // runs before the record is dropped.
         all.remove(id)?.let { keyValue.set(changesKey(it.id, it.version), null) }
+        keyValue.set(manifestKey(id), null)
         write(all)
     }
+
+    /**
+     * Keeps the manifest of the version just installed, for the store to show when its source now lists a version this
+     * Folio can't read: the row and page fell back to the bare id with a letter for an icon (beta 9 QA). Only for show;
+     * nothing is installed or checked from it. Not part of a backup, like the snapshots.
+     */
+    fun keepManifest(id: String, text: String?) {
+        keyValue.set(manifestKey(id), text)
+    }
+
+    /** The manifest [keepManifest] kept for [installed], when it is still the version on the phone. */
+    fun manifestOf(installed: InstalledPackage): PackageManifest? {
+        val text = keyValue.get(manifestKey(installed.id)) ?: return null
+        val manifest = (PackageManifest.parse(text) as? ParseResult.Ok)?.value ?: return null
+        return manifest.takeIf { it.id == installed.id && it.version == installed.version }
+    }
+
+    private fun manifestKey(id: String) = "installed:manifest:$id"
 
     /**
      * Marks a package off or on again, keeping its record and what it changed. Only the record: putting the changes
