@@ -530,6 +530,9 @@ internal class MarketSession(
         return updateOffer(installed.version, entry.entry.version, listingCompatibility(manifest))
     }
 
+    /** Whether [entry] is an update to [installed] the person can put on ([isUpdate]): the Updates list and the notice both ask this. */
+    fun isUpdate(entry: MarketEntry, installed: InstalledPackage?): Boolean = isUpdate(entry, updateOffer(entry, installed))
+
     /** How a batch ended, in words ready for the banner. */
     sealed interface BatchEnd {
         /** Everything went on. [undo] takes all of it back. */

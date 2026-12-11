@@ -338,6 +338,12 @@ enum class Capability(val id: String, val needs: PackageAccess, val betterWith: 
     FOLD_TRANSITION("tweaks.foldTransition", PackageAccess.STANDARD),
     /** StandBy 2: the clock, views and night mode work as they are; Now Playing and the notification glow and dots need notification access (StandBy.kt). */
     STANDBY_2("tweaks.standby2", PackageAccess.STANDARD, betterWith = PackageAccess.NOTIFICATIONS),
+    /**
+     * StandBy's quiet start (0.7.0 beta 9): it waits while a video plays beside Home, and opens already dim in a dark
+     * room. Its own id so StandBy 2 1.1.0 can require it, and a Folio from before beta 9 says "Needs a newer Folio" and
+     * keeps 1.0.1 instead of offering an update whose behavior it doesn't have (`minFolio` can't name a beta).
+     */
+    STANDBY_2_QUIET_START("tweaks.standby2.quietStart", PackageAccess.STANDARD),
     /** On Home without accessibility, over other apps with it. Nothing consumes it yet, so this is the plan, not a fact. */
     ISLAND_MESSAGES("island.messages", PackageAccess.STANDARD, betterWith = PackageAccess.ACCESSIBILITY),
     /** Silencing needs Do Not Disturb access, a Folio permission prompt rather than a tier, so it isn't counted here. */

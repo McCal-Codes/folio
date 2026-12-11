@@ -17,6 +17,7 @@ import com.mccal.folio.market.SourceSnapshot
 import com.mccal.folio.market.normalizeSourceUrl
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A package in the store, with the source it came from. */
@@ -224,6 +225,10 @@ internal class MarketSources(
 ) {
     fun sources(): List<Source> = list.added()
 
+    private companion object {
+        val refreshing = kotlinx.coroutines.sync.Mutex()
+    }
+
     /** The cached list for each source, without asking the network. */
     fun cached(): List<SourceStatus> = sources().map { source ->
         SourceStatus(source, client.cachedSnapshot(source.url))
@@ -269,7 +274,11 @@ internal class MarketSources(
         result
     }
 
-    suspend fun refresh(url: String, force: Boolean): RefreshResult = withContext(io) {
+    // One refresh at a time in this process: the Market's check on opening, a Refresh tap and the daily job can
+    // otherwise ask the same source at once and save its state over each other.
+    suspend fun refresh(url: String, force: Boolean): RefreshResult = refreshing.withLock { refreshNow(url, force) }
+
+    private suspend fun refreshNow(url: String, force: Boolean): RefreshResult = withContext(io) {
         // One spelling for the rest of this function. RepoClient and SourceList each normalize again at their own
         // door, so this changes nothing today; it's here so the lookup and the writes can't drift apart later.
         val base = normalizeSourceUrl(url)
@@ -285,6 +294,15 @@ internal class MarketSources(
     /** Asks every source, one at a time so a slow one doesn't hold the others up in parallel connections. */
     suspend fun refreshAll(force: Boolean): Map<String, RefreshResult> = withContext(io) {
         sources().associate { it.url to refresh(it.url, force) }
+    }
+
+    /**
+     * The check when the Market opens: every source whose list is due, under the same every-six-hours limit as the
+     * daily job (never `force`). A source still waiting for the person to confirm its key, and a local development
+     * one, are left for a Refresh tap. A source that can't be reached keeps the list it had ([RefreshResult.Failed.cached]).
+     */
+    suspend fun refreshDue(): Map<String, RefreshResult> = withContext(io) {
+        sources().filter { it.kind != Source.Kind.LOCAL_DEV && client.isPinned(it.url) }.associate { it.url to refresh(it.url, force = false) }
     }
 
     fun forget(url: String) {

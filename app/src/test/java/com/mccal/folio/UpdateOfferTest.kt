@@ -63,6 +63,6 @@ class MarketHostGatesTest {
             override fun applyArtBackground(art: Artwork, bytes: ByteArray, sha256: String) = ""
             override fun restoreArtBackground(artId: String, snapshot: String) = Unit
         }) { gate -> gate != FeatureGate.STANDBY_2 }
-        assertEquals(MarketHost.ALL - Capability.STANDBY_2, host.capabilities)
+        assertEquals(MarketHost.ALL - Capability.STANDBY_2 - Capability.STANDBY_2_QUIET_START, host.capabilities)
     }
 }

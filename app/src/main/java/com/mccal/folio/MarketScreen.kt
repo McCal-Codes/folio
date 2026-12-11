@@ -413,6 +413,16 @@ internal fun MarketScreen(
         }
     }
 
+    // Opening the Market checks the sources, as Sileo does on launch, so an update shows up without a trip to Sources
+    // and a list doesn't quietly age past its maxAge. Quietly: each source is still asked at most every six hours
+    // (RepoClient), one that can't be reached keeps the list it had, nothing is said, and nothing waits on it. Not while
+    // Battery Saver is on; Refresh on a source still works then.
+    LaunchedEffect(Unit) {
+        if (batterySaverOn(context)) return@LaunchedEffect
+        val results = withContext(session.io) { runCatching { session.sources.refreshDue() }.getOrDefault(emptyMap()) }
+        if (results.values.any { it is RefreshResult.Updated }) refresh()
+    }
+
     /** Reads a source again now, whatever its refresh schedule says. A key change comes back as a sheet. */
     fun refreshSource(source: Source) {
         // Says Refreshing on the source's row and its page until the answer is in: a slow network made a tap look
@@ -1351,7 +1361,8 @@ private fun MarketList(
     // Only what this Folio can put on is an update. A newer version that needs a later Folio stays with the installed
     // rows, saying so, rather than offering Update and then refusing it.
     val offers = remember(entries, installed) { entries.associateWith { session.updateOffer(it, installed[it.id]) } }
-    val updates = entries.filter { offers[it] == UpdateOffer.UPDATE } + appUpdates
+    // The same rule the update notice reads ([isUpdate]): a pulled or impostor listing is never shown as an Update.
+    val updates = entries.filter { isUpdate(it, offers[it]) } + appUpdates
     val waiting = entries.filter { offers[it] == UpdateOffer.NEEDS_NEWER_FOLIO || offers[it] == UpdateOffer.CANNOT }.toSet()
     // Browse (Packages) can be searched; the other tabs show what they always did.
     val shown = when (tab) {

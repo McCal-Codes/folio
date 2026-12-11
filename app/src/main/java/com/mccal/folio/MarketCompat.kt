@@ -162,6 +162,16 @@ internal enum class UpdateOffer {
     CANNOT,
 }
 
+/**
+ * Whether [entry] is an update the person can put on, given its [offer] ([MarketSession.updateOffer]): the one rule the
+ * Installed tab's Updates and the update notice both read, so the list and the notice can't disagree. Besides
+ * [UpdateOffer.UPDATE], the listing must not be pulled or marked broken here, not claim a built-in package's id, and not
+ * need something this Folio lacks; Get refuses every one of those. Two sources listing one id still count: which one
+ * the person meant is theirs to say. Automatic updates read this and then their own, stricter rule ([MarketAutoUpdate]).
+ */
+internal fun isUpdate(entry: MarketEntry, offer: UpdateOffer?): Boolean =
+    offer == UpdateOffer.UPDATE && !entry.unavailable && entry.clash != MarketEntry.Impostor.BUILT_IN && entry.entry.needs.isEmpty()
+
 /** [UpdateOffer] for a listing at [listing] when [installed] is on the phone, from the checks the installer refuses on. */
 internal fun updateOffer(installed: com.mccal.folio.market.DebVersion?, listing: com.mccal.folio.market.DebVersion, checks: List<CompatCheck>): UpdateOffer {
     if (installed == null || listing <= installed) return UpdateOffer.NONE

@@ -26,22 +26,39 @@ internal object MarketAutoUpdate {
     /**
      * The rule for an update that may install itself: it came from the source that installed it, it is newer, the
      * package is on and from a source (not a file), and nothing about the listing says stop.
+     *
+     * A package built into Folio was installed from no source at all (its record has none), and its updates come from
+     * Folio's own tweaks source, whose copy takes the built-in listing's place ([standsInForBuiltIn]). That copy counts
+     * as the source that installed it, as it already does in the Updates list.
      */
     fun isCandidate(
         origin: InstalledPackage.Origin, enabled: Boolean, installedSource: String?, installedVersion: DebVersion,
         listingSource: String, listingVersion: DebVersion, revoked: Boolean, impostor: Boolean, needsAnother: Boolean,
         /** The listing promises a size and a checksum. Without them nothing could be checked, so nothing installs by itself. */
         installable: Boolean = true,
-    ): Boolean = origin == InstalledPackage.Origin.FOLIO_SOURCE && enabled && installedSource == listingSource &&
+        /** The listing is Folio's own tweaks source's copy standing in for a package built into Folio ([standsInForBuiltIn]). */
+        standsInForBuiltIn: Boolean = false,
+    ): Boolean = origin == InstalledPackage.Origin.FOLIO_SOURCE && enabled &&
+        (installedSource == listingSource || (standsInForBuiltIn && (installedSource == null || installedSource == BUILT_IN_SOURCE_URL))) &&
         listingVersion > installedVersion && !revoked && !impostor && !needsAnother && installable
+
+    /**
+     * Whether [entry] is Folio's own tweaks source's copy of a package built into Folio, listed in its place
+     * ([mergeEntries]): a built-in id, from [FIRST_PARTY_SOURCE], with no clash. Any other source using a built-in id is
+     * an impostor ([MarketEntry.Impostor.BUILT_IN]), and folio-tweaks under another key is one too, so neither passes.
+     */
+    fun standsInForBuiltIn(entry: MarketEntry, builtInIds: Set<String>): Boolean =
+        entry.id in builtInIds && entry.clash == null && entry.source.kind != com.mccal.folio.market.Source.Kind.BUILT_IN &&
+            com.mccal.folio.market.normalizeSourceUrl(entry.source.url).equals(FIRST_PARTY_SOURCE, ignoreCase = true)
 
     /** The newest newer listing for each installed package, from the source that installed it. */
     fun candidates(session: MarketSession, skipped: Set<String> = emptySet()): List<Pair<InstalledPackage, MarketEntry>> {
         val entries = session.entries()
+        val builtInIds = session.index()?.packages.orEmpty().map { it.id }.toSet()
         return session.installed().mapNotNull { installed ->
             entries.filter { it.id == installed.id && "${it.id}@${it.entry.version}" !in skipped }.filter { e ->
                 isCandidate(installed.origin, installed.enabled, installed.sourceUrl, installed.version, e.source.url, e.entry.version,
-                    e.unavailable, e.clash != null, e.entry.needs.isNotEmpty(), e.entry.installable) &&
+                    e.unavailable, e.clash != null, e.entry.needs.isNotEmpty(), e.entry.installable, standsInForBuiltIn(e, builtInIds)) &&
                     // Not fetched in the background, not announced: a version this Folio would refuse isn't an update yet.
                     session.updateOffer(e, installed) == UpdateOffer.UPDATE
             }.maxByOrNull { it.entry.version }?.let { installed to it }

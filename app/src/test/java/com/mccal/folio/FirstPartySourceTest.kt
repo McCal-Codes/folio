@@ -131,6 +131,43 @@ class FirstPartySourceTest {
         assertEquals(builtIn.size, merged.size)
     }
 
+    @Test fun `only folio-tweaks' copy standing in for a built-in package counts as that package's source for automatic updates`() {
+        val ids = builtIn.map { it.id }.toSet()
+        val standing = cabinets(merge(tweaks to snapshot(tweaks, listed("1.0.1")))).single()
+        assertTrue(MarketAutoUpdate.standsInForBuiltIn(standing, ids))
+        // The built-in listing itself, an impostor beside it, and folio-tweaks under another key do not.
+        val rows = cabinets(merge(tweaks to snapshot(tweaks, listed("1.0.1")), someone to snapshot(someone, listed("9.0.0"))))
+        assertFalse(MarketAutoUpdate.standsInForBuiltIn(rows.last(), ids))
+        assertFalse(MarketAutoUpdate.standsInForBuiltIn(cabinets(merge(tweaks to snapshot(tweaks, listed("1.0.0")))).single(), ids))
+        cabinets(merge(tweaks to snapshot(tweaks, listed("1.0.1")), pinned = otherKey)).forEach { assertFalse(MarketAutoUpdate.standsInForBuiltIn(it, ids)) }
+        // A package of folio-tweaks' own that isn't built in updates from folio-tweaks like any source's.
+        val tilt = listed("1.0.0").let { it.copy(id = "com.mccal.folio.effect.tilt", manifest = it.manifest?.copy(id = "com.mccal.folio.effect.tilt")) }
+        assertFalse(MarketAutoUpdate.standsInForBuiltIn(merge(tweaks to snapshot(tweaks, tilt)).single { it.id == tilt.id }, ids))
+    }
+
+    // The Updates list read only UpdateOffer.UPDATE, and the notice also dropped pulled and clashing listings, so the two
+    // could disagree. Both now read isUpdate.
+    @Test fun `the Updates list and the notice share one rule, and a pulled or impostor listing is no update`() {
+        val newer = listed("1.0.1")
+        val fine = MarketEntry(newer, tweaks)
+        assertTrue(isUpdate(fine, UpdateOffer.UPDATE))
+        assertFalse(isUpdate(fine, UpdateOffer.NONE))
+        assertFalse(isUpdate(fine, UpdateOffer.NEEDS_NEWER_FOLIO))
+        assertFalse(isUpdate(fine, UpdateOffer.CANNOT))
+        assertFalse(isUpdate(fine, null))
+        assertFalse("pulled", isUpdate(fine.copy(revokedReason = "Breaks the dock"), UpdateOffer.UPDATE))
+        assertFalse("broken on this Folio", isUpdate(fine.copy(incompatibleReason = "Opens off screen"), UpdateOffer.UPDATE))
+        assertFalse("claims a built-in id", isUpdate(fine.copy(clash = MarketEntry.Impostor.BUILT_IN), UpdateOffer.UPDATE))
+        assertFalse("needs another", isUpdate(MarketEntry(newer.copy(needs = listOf("a newer Folio")), tweaks), UpdateOffer.UPDATE))
+        // Two sources listing one id are both offered: which one the person meant is theirs to say.
+        assertTrue(isUpdate(fine.copy(clash = MarketEntry.Impostor.ANOTHER_SOURCE), UpdateOffer.UPDATE))
+        // The list and the notice both ask it, rather than each keeping its own copy of the rule.
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
+        val app = File(root, "app/src/main/java/com/mccal/folio")
+        assertTrue(File(app, "MarketScreen.kt").readText().contains("entries.filter { isUpdate(it, offers[it]) }"))
+        assertTrue(File(app, "MarketUpdateNotice.kt").readText().contains("entries.filter { e -> session.isUpdate(e, installed[e.id]) }"))
+    }
+
     @Test fun `the same version, or an older one, leaves the built-in package in place`() {
         for (version in listOf("1.0.0", "0.9.0")) {
             val row = cabinets(merge(tweaks to snapshot(tweaks, listed(version)))).single()

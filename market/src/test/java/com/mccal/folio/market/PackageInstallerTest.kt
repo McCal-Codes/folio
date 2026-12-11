@@ -157,6 +157,19 @@ class PackageInstallerTest {
         assertTrue(installer.install(effectPackage(curved), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
     }
 
+    // StandBy 2 1.1.0 needs beta 9's StandBy (it waits for a video, starts dim in the dark), which `minFolio` can't
+    // name. It requires tweaks.standby2.quietStart instead: a build without it says it needs a newer Folio and keeps
+    // what it has, and a build from before the id existed can't read the manifest at all, which says the same.
+    @Test fun `a package requiring StandBy's quiet start needs a Folio that has it`() {
+        val quiet = mapOf("\"tweaks.appPanels\"" to "\"tweaks.appPanels\", \"tweaks.standby2.quietStart\"")
+        val older = PackageInstaller(store, FakeHost(capabilities = Capability.entries.toSet() - Capability.STANDBY_2_QUIET_START), clock = { now })
+        assertEquals(InstallResult.NeedsNewerFolio(listOf("tweaks.standby2.quietStart")), older.install(pack(replace = quiet), origin = InstalledPackage.Origin.FILE))
+        assertTrue(store.installed().isEmpty())
+        val unknown = mapOf("\"tweaks.appPanels\"" to "\"tweaks.appPanels\", \"tweaks.standby2.someLaterThing\"")
+        assertTrue(installer.read(pack(replace = unknown)) is PackageInstaller.ReadResult.NeedsNewerFolio)
+        assertTrue(installer.install(pack(replace = quiet), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+    }
+
     @Test fun `an effect that breaks the format is refused, and reserved icons need a newer Folio`() {
         val broken = installer.read(effectPackage("""{"maxRotation":0,"pivot":"center","shrink":0.1,"cameraWidths":3,
             "channels":{"scale":{"keys":[{"at":0.8,"value":0.9},{"at":0.4,"value":0.8}]}}}"""))

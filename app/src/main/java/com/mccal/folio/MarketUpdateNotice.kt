@@ -56,9 +56,9 @@ internal object MarketUpdateNotice {
     fun pending(context: Context, session: MarketSession): List<PendingUpdate> {
         val installed = session.installed().associateBy { it.id }
         val entries = session.entries()
-        // The same rules as an automatic update: never announce one the Market would refuse (pulled, clashing, needing another).
-        // ...and never one this Folio can't put on (a later `minFolio`, a missing capability): that is not an update yet.
-        val packages = entries.filter { e -> !e.unavailable && e.clash == null && e.entry.needs.isEmpty() && session.updateOffer(e, installed[e.id]) == UpdateOffer.UPDATE }
+        // Exactly what the Installed tab lists under Updates ([isUpdate]): never one the Market would refuse (pulled, an
+        // impostor, needing another), and never one this Folio can't put on (a later `minFolio`, a missing capability).
+        val packages = entries.filter { e -> session.isUpdate(e, installed[e.id]) }
         val apps = entries.filter { MarketAppUpdate.offered(context, it) != null }
         val locale = listOf(java.util.Locale.getDefault().toLanguageTag())
         return (packages + apps).distinctBy { it.id }.map { PendingUpdate(it.id, it.entry.manifest?.name?.resolve(locale) ?: it.id, it.entry.version.text) }
