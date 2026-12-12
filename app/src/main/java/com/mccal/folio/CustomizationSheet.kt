@@ -1098,6 +1098,12 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     // How the Market draws: Classic is today's store; the others restyle the same screens.
                     var marketLook by remember { mutableStateOf(marketPrefs.look) }
                     MarketLookPicker(marketLook, { chosen -> marketLook = chosen; marketPrefs.look = chosen })
+                    var fullPages by remember { mutableStateOf(marketPrefs.fullScreenPages) }
+                    SheetGroup {
+                        SwitchRow(stringResource(R.string.market_full_screen_pages), stringResource(R.string.market_full_screen_pages_detail), fullPages) {
+                            fullPages = it; marketPrefs.fullScreenPages = it
+                        }
+                    }
                     // A code is redeemed in one place, Settings > Supporter, and this points at it rather than
                     // offering a second box that would take the same code for one feature only.
                     SheetGroupLabel(stringResource(R.string.early_access))
@@ -1311,7 +1317,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
 }
 
 /** A row with a title, a line under it and a switch: the shape most Folio settings take. */
-@Composable private fun SwitchRow(title: String, value: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+@Composable internal fun SwitchRow(title: String, value: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp), verticalAlignment = Alignment.CenterVertically) {
         // The gap keeps a line that fills the row from running up to the switch.
         Column(Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp)) {
@@ -1785,6 +1791,7 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.market_look_sileo to CustomizationPage.MARKET,
     R.string.market_look_ios to CustomizationPage.MARKET,
     R.string.market_look_material to CustomizationPage.MARKET,
+    R.string.market_full_screen_pages to CustomizationPage.MARKET,
     R.string.featured_style to CustomizationPage.MARKET,
     R.string.show_the_introduction_again to CustomizationPage.MARKET,
     R.string.put_the_buttons_back_at_the_bottom to CustomizationPage.ACCESSIBILITY,
