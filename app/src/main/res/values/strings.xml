@@ -1325,6 +1325,8 @@
     <string name="market_look_sileo_detail">Banners you swipe through, large package cards, and pages that open on a wide picture in the package\'s color.</string>
     <string name="market_look_ios_detail">Grouped lists, large titles and rounded buttons, in Folio\'s own fonts and icons.</string>
     <string name="market_look_material_detail">Material cards, tonal buttons and banners, in Folio\'s own colors.</string>
+    <string name="market_full_screen_pages">Full-screen pages</string>
+    <string name="market_full_screen_pages_detail">On a big screen, a package or source fills the Market instead of opening beside the list.</string>
     <string name="show_the_introduction_again">Show the introduction again</string>
     <string name="open_folio_settings">Open Folio Settings</string>
     <string name="your_settings_are_kept">Your settings are kept.</string>

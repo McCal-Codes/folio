@@ -1312,6 +1312,8 @@
     <string name="market_look_sileo_detail">可滑动浏览的横幅、大号软件包卡片，以及以软件包颜色的宽幅图片开头的页面。</string>
     <string name="market_look_ios_detail">分组列表、大标题和圆角按钮，使用 Folio 自己的字体和图标。</string>
     <string name="market_look_material_detail">Material 卡片、色调按钮和横幅，使用 Folio 自己的颜色。</string>
+    <string name="market_full_screen_pages">全屏页面</string>
+    <string name="market_full_screen_pages_detail">在大屏幕上，软件包或来源会占满整个市场，而不是在列表旁打开。</string>
     <string name="show_the_introduction_again">再次显示介绍</string>
     <string name="open_folio_settings">打开 Folio 设置</string>
     <string name="your_settings_are_kept">你的设置已保留。</string>
