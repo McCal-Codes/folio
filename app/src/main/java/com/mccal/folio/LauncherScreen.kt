@@ -105,6 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -538,12 +539,14 @@ fun LauncherScreen(
         previousHomePages = homePages
         previousEditRevision = state.editRevision
     }
-    LaunchedEffect(pager.settledPage) { if (pager.settledPage != homePages) focus.clearFocus() }
+    // The settled page is watched in the effects, not read here: a read in composition recomposed all of Home each time a swipe landed.
+    val homePagesNow by rememberUpdatedState(homePages)
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { if (it != homePagesNow) focus.clearFocus() } }
     // Paging away from the App Library, or the Home button taking you back, leaves its search behind like iOS does.
-    LaunchedEffect(pager.settledPage, visibleHomePages) {
-        if (pager.settledPage != visibleHomePages) { libraryPlace.clear(); if (libraryQuery.isNotEmpty()) libraryQuery = "" }
-    }
-    LaunchedEffect(pager.settledPage, visibleHomePages) { if (pager.settledPage !in 0 until visibleHomePages) homeEdit.stop() }
+    LaunchedEffect(pager, visibleHomePages) { snapshotFlow { pager.settledPage }.collect { settled ->
+        if (settled != visibleHomePages) { libraryPlace.clear(); if (libraryQuery.isNotEmpty()) libraryQuery = "" }
+        if (settled !in 0 until visibleHomePages) homeEdit.stop()
+    } }
     LaunchedEffect(state.verticalStatus) { onStatusMode(state.verticalStatus) }
     LaunchedEffect(homeRequests) { if (homeRequests > 0) {
         // An app can pause Home after the destination is visible but before its settle completes.
@@ -1085,8 +1088,8 @@ fun LauncherScreen(
             val noLeftPageUnfolded = todayMode && geometry.expanded && state.todayUnfolded != "PAGE"
             // Stop the swipe itself (not just spring back): the Today View is already on screen beside Home.
             SideEffect { pageGestures.minPage = if (noLeftPageUnfolded) firstHome else 0 }
-            LaunchedEffect(noLeftPageUnfolded, pager.settledPage) {
-                if (noLeftPageUnfolded && pager.settledPage < 0) pager.animateScrollToPage(0)
+            LaunchedEffect(noLeftPageUnfolded, pager) {
+                if (noLeftPageUnfolded) snapshotFlow { pager.settledPage }.collectLatest { if (it < 0) pager.animateScrollToPage(0) }
             }
             LaunchedEffect(geometry.expanded) {
                 if (!geometry.expanded) {
@@ -1324,7 +1327,7 @@ fun LauncherScreen(
                         // the empty margin, instead of on the seam the pane shares with its neighbour.
                         Row(Modifier.fillMaxSize().testTag("home-surface"), horizontalArrangement = Arrangement.Center) {
                             Box(Modifier.pageEffect(pageEffect, nativePager, physicalPage)) {
-                                HomePagePane(page, state, previewLayout.slots, previewLayout.leadingSlots, previewLayout.widgetPlacements, appsById, geometry, contentHeight,
+                                HomePagePane(page, state, previewLayout.slots, previewLayout.leadingSlots, previewLayout.widgetPlacements, appsById, geometry.forPagePane(), contentHeight,
                                     bottomSpace, widgets, drag, target, insertionTarget, showLargeWidget = false,
                                     onLaunch = onLaunchFrom, onActions = { overlays.menu = it.id },
                                     onWidget = { if (focusLock != null) lockNotice++ else { picker.slot = it; sheet = "widgetActions" } },
