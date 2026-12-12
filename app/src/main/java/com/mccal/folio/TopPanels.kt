@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -1919,11 +1921,34 @@ private fun MediaModule(media: IslandActivity.Media?, modifier: Modifier, cell: 
     Box(modifier) { MediaTile(media, Modifier.fillMaxWidth().height(shown), cell, onOpen, slim = shown < cell * 1.5f) }
 }
 
+/** How see-through Afterglow's Now Playing card may be at most: enough glass to show through, little enough to read as the album's color. */
+internal const val MEDIA_TINT_ALPHA = .85f
+
+/** The contrast white words need on Afterglow's card (WCAG 1.4.3, normal text). */
+private const val MEDIA_TINT_CONTRAST = 4.5f
+
+/**
+ * Afterglow's Now Playing card: the album's own color, not a hint of it. Mixing the color into a Clear tile kept the
+ * tile's low alpha, so the card stayed gray glass while the island's sound bars showed the color. The color is deepened
+ * toward black, a tenth at a time, until white words on it reach 4.5:1, so light artwork (yellow, pastel) keeps the
+ * title readable, and laid at [MEDIA_TINT_ALPHA] or the tile's own alpha if that is higher. The card is see-through, so
+ * the contrast is measured as drawn over plain white, the brightest a wallpaper gets. No artwork color: the tile.
+ */
+internal fun mediaCardColor(tile: Color, accent: Color?): Color {
+    if (accent == null) return tile
+    var card = accent.copy(alpha = maxOf(tile.alpha, MEDIA_TINT_ALPHA))
+    repeat(20) { if (whiteContrast(card.compositeOver(Color.White)) < MEDIA_TINT_CONTRAST) card = mixColor(card, Color.Black, .1f) }
+    return card
+}
+
+/** White's contrast ratio with an opaque [color]. */
+internal fun whiteContrast(color: Color): Float = 1.05f / (color.luminance() + .05f)
+
 /** Now Playing (2×2): album art, title and transport controls; or, [slim], one row with the title alone. */
 @Composable
 internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: Dp, onOpen: () -> Unit, slim: Boolean) {
     val artAccent = if (LocalTintOptions.current.media) rememberAccent(media?.art) else null
-    val tint by androidx.compose.animation.animateColorAsState(mixColor(LocalCcLook.current.tile, artAccent, .45f), label = "music tint")
+    val tint by androidx.compose.animation.animateColorAsState(mediaCardColor(LocalCcLook.current.tile, artAccent), label = "music tint")
     val context = LocalContext.current
     val appLabel = media?.packageName?.let { pkg ->
         remember(pkg) { runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull() }
