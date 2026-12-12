@@ -52,8 +52,15 @@ internal object Suggestions {
 
     fun hasUsageAccess(context: Context): Boolean {
         val ops = context.getSystemService(AppOpsManager::class.java)
-        return ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
+        return (ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED)
+            .also { usageAccessSeen = it }
     }
+
+    /**
+     * The last answer [hasUsageAccess] gave, or null before the first. Asking AppOps is a call into the system, so Spotlight's
+     * first frame ([cachedForNow]) uses this instead; [forNow] asks again off the main thread right after and ranks again if it changed.
+     */
+    @Volatile private var usageAccessSeen: Boolean? = null
 
     fun usageAccessIntent(context: Context): Intent =
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
@@ -115,7 +122,7 @@ internal object Suggestions {
      */
     fun forNow(context: Context, apps: List<AppEntry>, limit: Int = 8, now: Long = System.currentTimeMillis()): List<AppEntry> {
         val byId = apps.associateBy { it.id }
-        return ranking.get(rankingKey(context, apps, now), now) { rank(context, apps, byId, now) }.mapNotNull { byId[it] }.take(limit)
+        return ranking.get(rankingKey(context, apps, now, hasUsageAccess(context)), now) { rank(context, apps, byId, now) }.mapNotNull { byId[it] }.take(limit)
     }
 
     /**
@@ -123,15 +130,17 @@ internal object Suggestions {
      * suggestions on its first frame instead of laying them out in the middle of its opening spring. Null if there is none.
      */
     fun cachedForNow(context: Context, apps: List<AppEntry>, limit: Int = 8, now: Long = System.currentTimeMillis()): List<AppEntry>? {
+        // No ranking can be cached before Usage Access was first asked about, since ranking asks it.
+        val usageAccess = usageAccessSeen ?: return null
         val byId = apps.associateBy { it.id }
-        return ranking.peek(rankingKey(context, apps, now), now)?.mapNotNull { byId[it] }?.take(limit)
+        return ranking.peek(rankingKey(context, apps, now, usageAccess), now)?.mapNotNull { byId[it] }?.take(limit)
     }
 
     private val ranking = RankingCache()
 
     // The time-of-day scores use the zone's offset, so a new time zone (or a daylight saving change) ranks again.
-    private fun rankingKey(context: Context, apps: List<AppEntry>, now: Long) = RankingCache.Key(apps.map { it.id },
-        launchLog(context).hashCode(), hasUsageAccess(context), java.util.TimeZone.getDefault().getOffset(now),
+    private fun rankingKey(context: Context, apps: List<AppEntry>, now: Long, usageAccess: Boolean) = RankingCache.Key(apps.map { it.id },
+        launchLog(context).hashCode(), usageAccess, java.util.TimeZone.getDefault().getOffset(now),
         SuggestionsHistory.cutoff(context))
 
     private fun rank(context: Context, apps: List<AppEntry>, byId: Map<String, AppEntry>, now: Long): List<String> {
