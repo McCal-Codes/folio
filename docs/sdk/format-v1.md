@@ -293,9 +293,29 @@ Block types:
 - `hero`
 - `screenshots`
 - `markdown`: a safe subset; no HTML or images. Blank lines separate paragraphs, lines starting `- ` are
-  bullets, `**bold**` and `*italic*` are emphasis, and `[words](https://…)` is a link. Anything else -
-  a heading, a table, an unclosed `*`, a link to anything but https - is drawn exactly as it was typed,
-  so a stray marker shows up as a marker instead of swallowing a sentence.
+  bullets, `**bold**` and `*italic*` are emphasis, and `[words](https://…)` is a link. From 0.7.0 beta 9 a page can
+  also use most of what a Reddit post can:
+
+  | You type | You get |
+  |---|---|
+  | `# Title` to `###### Title` | A heading |
+  | `1. First` | A numbered list |
+  | Two spaces before `- ` | A list inside a list, up to three levels in |
+  | `> Words` | A quote; `> > ` is a quote inside it |
+  | `---` on a line of its own | A dividing line |
+  | Three backticks on the lines above and below | A block of code, kept line by line |
+  | `` `words` `` | Code inside a sentence |
+  | `~~words~~` | Struck through |
+  | `^(words)` | Raised, small |
+  | `https://…` | A link, without the brackets |
+  | `\*` | A plain `*`; the same for the other markers |
+
+  A table is a header row, a row of dashes, then the rows, with `|` between cells (`\|` for a bar inside one).
+  `:--`, `:-:` and `--:` in the dashes line a column up left, center or right. No row may have more cells than the header.
+
+  Anything else - HTML, a picture, a Reddit spoiler, an unclosed `*`, a link to anything but https - is drawn as it was
+  typed, so a stray marker shows up as a marker instead of swallowing a sentence. Folio before 0.7.0 beta 9 draws the
+  newer markers as typed too, so a page that uses them looks rough there.
 - `featureList`
 - `compatibility`: `screens`, `notes`, and from 0.7.0 `testedOn` (at most 10 of
   `{ "device": text, "android": API level, "folio": "0.7.0", "date": "2026-10-03" }`, shown as written: Folio checks the
