@@ -119,6 +119,62 @@ class JiggleRemoveTargetTest {
         compose.runOnIdle { assertEquals(listOf(ids[0]), launched) }
     }
 
+    /** An item [size] dp square right under a neighbor (no gap), as with Home's row gap at 0; [room] is what its caller gives. */
+    private fun underNeighbor(size: Int, room: DpSize, inset: Int, rtl: Boolean = false) {
+        compose.setContent {
+            MaterialTheme {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides
+                    if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(80.dp)) {
+                        Box(Modifier.size(size.dp).testTag("above").clickable { neighbor.intValue++ })
+                        Box(Modifier.size(size.dp).testTag("icon").clickable { opened.intValue++ }) {
+                            JiggleRemoveButton("Remove", room, inset = inset.dp) { removed.intValue++ }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private val neighbor = mutableIntStateOf(0)
+
+    /** Taps 1 dp into the neighbor above, over the badge; on the badge; on the item's middle. */
+    private fun assertNeighborBadgeAndMiddle(size: Int, inset: Int) {
+        val badgeX = (inset + REMOVE_BADGE_DP / 2).coerceAtLeast(1)
+        compose.onNodeWithTag("above").performTouchInput { click(Offset(badgeX.dp.toPx(), (size - 1).dp.toPx())) }
+        compose.runOnIdle { assertEquals("1 dp into the row above is the neighbor's", 1, neighbor.intValue); assertEquals(0, removed.intValue) }
+        compose.onNodeWithTag("icon").performTouchInput { click(Offset((inset + 11).dp.toPx(), (inset + 11).dp.coerceAtLeast(1.dp).toPx())) }
+        compose.runOnIdle { assertEquals("the badge removes", 1, removed.intValue) }
+        compose.onNodeWithTag("icon").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals("the middle never removes", 1, removed.intValue); assertEquals(1, opened.intValue) }
+        val item = compose.onNodeWithTag("icon").getBoundsInRoot()
+        val target = compose.onNodeWithContentDescription("Remove").getBoundsInRoot()
+        assertTrue("at least 24 dp", (target.bottom - target.top).value >= 23.5f && (target.right - target.left).value >= 23.5f)
+        assertTrue("not over the row above", target.top >= item.top - .5.dp)
+        assertTrue("short of the middle", target.bottom <= item.top + (size / 2).dp + .5.dp)
+    }
+
+    @Test fun `with no row gap a Home icon's target stays off the row above, and its badge and middle still do what they do`() {
+        underNeighbor(56, homeIconRemoveRoom(cellWidth = 100f, iconSize = 56f, rowGap = 0f), inset = 0)
+        assertNeighborBadgeAndMiddle(56, inset = 0)
+    }
+
+    @Test fun `with no row gap a Home widget's target stays off the row above too, its badge standing out as it does`() {
+        underNeighbor(150, widgetRemoveRoom(WidgetFrame(WIDGET_SIDE_MARGIN, 0f, 150f, 150f), 0f, 0f, rowGap = 0f), inset = -6)
+        assertNeighborBadgeAndMiddle(150, inset = -6)
+    }
+
+    @Test fun `right to left, the badge and its target are in the top-right corner, reaching out to the right`() {
+        underNeighbor(56, DpSize(80.dp, 0.dp), inset = 0, rtl = true)
+        val item = compose.onNodeWithTag("icon").getBoundsInRoot()
+        val target = compose.onNodeWithContentDescription("Remove").getBoundsInRoot()
+        assertEquals("ends with the badge, 22 dp in from the right", 22f, (item.right - target.left).value, .5f)
+        assertEquals("reaches 26 dp out to the right", 26f, (target.right - item.right).value, .5f)
+        compose.onNodeWithTag("icon").performTouchInput { click(Offset(width - 11.dp.toPx(), 11.dp.toPx())) }
+        compose.onNodeWithTag("icon").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(1, removed.intValue); assertEquals(1, opened.intValue) }
+    }
+
     @Test fun `the target never gets under 24 dp where there is no room, nor over 48 dp where there is plenty`() {
         val room = androidx.compose.runtime.mutableStateOf(DpSize.Zero)
         compose.setContent {

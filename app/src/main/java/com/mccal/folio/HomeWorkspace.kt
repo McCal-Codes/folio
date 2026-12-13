@@ -528,12 +528,8 @@ internal fun SharedHomeGrid(
         .onGloballyPositioned { gridTopDp = with(density) { it.boundsInWindow().top.toDp().value } }) {
         val cellWidth = cells.cellWidth.dp
         fun cellX(column: Int, row: Int) = cells.x(column, row).dp
-        // What an item's remove target may take outside it in edit mode (JiggleRemoveButton): an icon sits centered at the top of its
-        // cell, so beside it the half of the cell it leaves, and above it the row gap, which the row above (an app's label, or a
-        // widget's bottom margin) always leaves free. A widget keeps to its own side margin.
-        val aboveRoom = minOf(geometry.rowGap, WIDGET_BOTTOM_MARGIN).dp
-        val iconRoom = androidx.compose.ui.unit.DpSize(((cellWidth - iconSize.dp) / 2).coerceAtLeast(0.dp), aboveRoom)
-        val widgetRoom = androidx.compose.ui.unit.DpSize(WIDGET_SIDE_MARGIN.dp, aboveRoom)
+        // What an icon's remove target may take outside it in edit mode (JiggleRemoveButton); a widget's is worked out from its frame.
+        val iconRoom = homeIconRemoveRoom(cells.cellWidth, iconSize, geometry.rowGap)
 
         repeat(shownRows * GRID_COLUMNS) { localIndex ->
             val globalIndex = pageStart + localIndex
@@ -657,7 +653,8 @@ internal fun SharedHomeGrid(
                         }
                     }
                 } else MovableWidget(placement.id, placement.slot, widgets, drag, target,
-                    Modifier.offset(x = x, y = y.dp).width(width).height(height.dp), page = page, removeRoom = widgetRoom) { onWidget(placement.slot) }
+                    Modifier.offset(x = x, y = y.dp).width(width).height(height.dp), page = page,
+                    removeRoom = widgetRemoveRoom(frame, cells.x(placement.column, row), rowTop(row), geometry.rowGap)) { onWidget(placement.slot) }
             }
         }
     }

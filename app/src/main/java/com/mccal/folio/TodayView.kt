@@ -40,6 +40,9 @@ import java.time.format.DateTimeFormatter
  * iOS Today View, the page left of Home: search, the date, app suggestions and a two-column grid of
  * widgets (small = one column, medium = full width, large = full width and double height).
  */
+/** The space between Today's cards, which a card's remove target may take beside and above it. */
+internal const val TODAY_CARD_GAP_DP = 14
+
 @Composable
 internal fun TodayView(state: LauncherState, widgets: WidgetController, modifier: Modifier = Modifier,
     onSearch: () -> Unit, onLaunch: (AppEntry) -> Unit, onAddWidget: () -> Unit,
@@ -63,7 +66,7 @@ internal fun TodayView(state: LauncherState, widgets: WidgetController, modifier
             val wide = maxWidth > TODAY_TWO_COLUMN_MIN_WIDTH_DP.dp
             // iPad-like column: small widgets stay about 180dp wide even on the unfolded screen.
             val columnsWidth = minOf(maxWidth - 32.dp, 390.dp)
-            val gap = 14.dp
+            val gap = TODAY_CARD_GAP_DP.dp
             val cell = (columnsWidth - gap) / 2
             val todayScroll = rememberScrollState()
             // Widgets scroll under Home's page controls, so the bottom edge fades toward them rather than running through the icons.

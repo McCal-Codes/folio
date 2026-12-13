@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -147,26 +146,34 @@ internal fun Modifier.jiggle(key: Any, amount: Float = 1f): Modifier {
 }
 
 /**
- * The gray "–" in an icon's corner while jiggling. Its touch target holds the 22 dp badge in its inner corner and ends where the badge
- * does, so a tap on the item itself opens it; it reaches out past the item's corner only into [room], the free space to the item's left
- * (width) and above it (height) that no neighbor takes. Up to 48 dp in all (the accessibility size) where there is room, never under
- * 24 dp (WCAG 2.5.8, whose spacing exception the free space around it meets). Beta 9: a 44 dp target centered on the badge reached to
- * a folder's middle, and a fixed 48 dp one reached over the app above in a packed side dock; either way a tap took the wrong thing off.
- * [inset] pulls the badge in from the item's corner (as iPhone keeps it inside the dock), a negative one pushes it out.
+ * The gray "–" in an item's top-start corner while jiggling, [inset] in from it (as iPhone keeps it inside the dock; a negative inset
+ * pushes it out). Its touch target ([removeSpan]) holds the badge and reaches out past the item's corner only into [room], the free
+ * space beside the item (width) and above it (height) that no neighbor takes: up to 48 dp (the accessibility size) where there is room,
+ * never past it. Where the room leaves it short of 24 dp (WCAG 2.5.8) the rest comes inward over the badge's own corner, never to the
+ * item's middle. Beta 9: a 44 dp target centered on the badge reached to a folder's middle, and a fixed 48 dp one reached over the app
+ * above in a packed side dock; either way a tap took the wrong thing off. Laid out over the item, so the target knows the item's size.
  */
 @Composable
 internal fun BoxScope.JiggleRemoveButton(label: String, room: androidx.compose.ui.unit.DpSize, inset: Dp = 0.dp, insetX: Dp = inset,
     onRemove: () -> Unit) {
     val haptic = LocalHapticFeedback.current
-    val reachX = removeReach(insetX + room.width)
-    val reachY = removeReach(inset + room.height)
-    Box(Modifier.align(Alignment.TopStart).offset(insetX - reachX, inset - reachY)
-        .size(REMOVE_BADGE_DP.dp + reachX, REMOVE_BADGE_DP.dp + reachY)
-        .clickable(role = Role.Button, onClickLabel = label, interactionSource = null, indication = null) {
+    androidx.compose.ui.layout.Layout(content = {
+        Box(Modifier.clickable(role = Role.Button, onClickLabel = label, interactionSource = null, indication = null) {
             haptic.perform(FolioHaptic.Refuse); onRemove()
-        }.semantics { contentDescription = label }, contentAlignment = Alignment.BottomEnd) {
-        Box(Modifier.size(REMOVE_BADGE_DP.dp).shadow(2.dp, CircleShape).background(Color(0xFFD1D1D6), CircleShape), contentAlignment = Alignment.Center) {
+        }.semantics { contentDescription = label })
+        Box(Modifier.shadow(2.dp, CircleShape).background(Color(0xFFD1D1D6), CircleShape), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Remove, null, tint = FolioColors.SecondaryBackground, modifier = Modifier.size(15.dp))
+        }
+    }, modifier = Modifier.matchParentSize()) { measurables, constraints ->
+        val x = removeSpan(insetX, room.width, constraints.maxWidth.toDp())
+        val y = removeSpan(inset, room.height, constraints.maxHeight.toDp())
+        val target = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(x.size.roundToPx(), y.size.roundToPx()))
+        val badgePx = REMOVE_BADGE_DP.dp.roundToPx()
+        val badge = measurables[1].measure(androidx.compose.ui.unit.Constraints.fixed(badgePx, badgePx))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // Relative, so in a right-to-left layout the badge and its target are in the top-right corner, reaching out to the right.
+            target.placeRelative(x.start.roundToPx(), y.start.roundToPx())
+            badge.placeRelative(insetX.roundToPx(), inset.roundToPx())
         }
     }
 }
@@ -177,8 +184,36 @@ internal const val REMOVE_BADGE_DP = 22
 /** The smallest the remove target gets, badge included, where neighbors leave little room: WCAG 2.5.8's 24 dp. */
 internal const val REMOVE_TARGET_MIN_DP = 24
 
-/** How far the remove target reaches out past the badge's outer edge when [free] space is there: 24 to 48 dp in all with the badge. */
-internal fun removeReach(free: Dp): Dp = free.coerceIn((REMOVE_TARGET_MIN_DP - REMOVE_BADGE_DP).dp, (FolioTouch.MIN - REMOVE_BADGE_DP).dp)
+/** Where the remove target runs along one axis, from the item's start or top edge (negative is outside the item), and how far. */
+internal data class RemoveSpan(val start: Dp, val size: Dp) { val end: Dp get() = start + size }
+
+/**
+ * The remove target along one axis, for a badge [inset] from the item's edge, [room] free beyond that edge and an item [item] long: out
+ * from the badge up to 48 dp in all, never past the room; short of 24 dp, the rest comes inward over the badge's corner, never past the
+ * item's middle (Home's items are at least 48 dp, so that always reaches 24 dp).
+ */
+internal fun removeSpan(inset: Dp, room: Dp, item: Dp): RemoveSpan {
+    val start = maxOf(inset + REMOVE_BADGE_DP.dp - FolioTouch.MIN.dp, 0.dp - room.coerceAtLeast(0.dp))
+    val end = maxOf(inset + REMOVE_BADGE_DP.dp, minOf(start + REMOVE_TARGET_MIN_DP.dp, item / 2))
+    return RemoveSpan(start, end - start)
+}
+
+/**
+ * What a Home icon's remove target may take outside it: the icon sits centered at the top of its cell, so beside it the half of the
+ * cell it leaves, and above it the row gap, which the row above (an app's label, or a widget's bottom margin) leaves free.
+ */
+internal fun homeIconRemoveRoom(cellWidth: Float, iconSize: Float, rowGap: Float) =
+    androidx.compose.ui.unit.DpSize(((cellWidth - iconSize) / 2f).coerceAtLeast(0f).dp, homeRowRoom(rowGap).dp)
+
+/**
+ * And a Home widget's, from its [frame] on its cells ([cellX], [rowTop]): its own side margin and the room above its row, less whatever
+ * a free offset moved it into (it never takes more, since a neighbor may sit right past its margin).
+ */
+internal fun widgetRemoveRoom(frame: WidgetFrame, cellX: Float, rowTop: Float, rowGap: Float) = androidx.compose.ui.unit.DpSize(
+    (WIDGET_SIDE_MARGIN + minOf(0f, frame.x - cellX - WIDGET_SIDE_MARGIN)).coerceAtLeast(0f).dp,
+    (homeRowRoom(rowGap) + minOf(0f, frame.y - rowTop)).coerceAtLeast(0f).dp)
+
+private fun homeRowRoom(rowGap: Float) = minOf(rowGap, WIDGET_BOTTOM_MARGIN).coerceAtLeast(0f)
 
 /** Glass capsule button for the jiggle-mode bar ("+", "Edit", "Done"). */
 @Composable
