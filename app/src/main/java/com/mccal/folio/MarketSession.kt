@@ -87,6 +87,17 @@ internal class MarketSession(
             changes,
         )
 
+    /**
+     * What this Folio refuses about the version of [installed] on the phone, though it stays installed: an exclusive
+     * `slot` a beta took before slots were refused. Read from the manifest kept at install, or else from Folio's own
+     * listing of that version. Empty when neither is known, or when nothing is refused.
+     */
+    fun installedChecks(installed: InstalledPackage): List<com.mccal.folio.market.CompatCheck> =
+        com.mccal.folio.market.PackageCompatibility.installedRefusals(
+            store.manifestOf(installed)
+                ?: known.firstOrNull { it.id == installed.id && it.entry.version == installed.version }?.entry?.manifest,
+        )
+
     /** Whether this build can read an unsigned source served from the phone: Folio Dev only. */
     val localDevAllowed = MarketFeature.isDevBuild(appContext.packageName)
 
@@ -717,7 +728,7 @@ internal class MarketSession(
     private fun notBack(names: List<String>) = appContext.getString(R.string.market_batch_not_back, names.joinToString())
 
     private fun reasonOf(result: InstallResult?): String = when (result) {
-        is InstallResult.Failed -> result.message
+        is InstallResult.Failed -> failureReason(appContext, result)
         is InstallResult.NeedsNewerFolio -> appContext.getString(R.string.needs_a_newer_folio)
         is InstallResult.NeedsHost -> appContext.getString(R.string.market_needs_a_tweak, result.tweaks.joinToString())
         is InstallResult.Installed, null -> appContext.getString(R.string.market_download_failed)

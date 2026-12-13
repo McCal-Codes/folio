@@ -121,8 +121,11 @@ sealed interface InstallResult {
 
     data class Failed(val reason: Reason, val message: String) : InstallResult
 
-    /** [DOWNGRADE]: a newer version of the same package is already on the phone, and nothing goes backwards by itself. */
-    enum class Reason { HASH, SIZE, ARCHIVE, MANIFEST, MISMATCH, CONFLICT, DEPENDS, APPLY, REVOKED, NEEDS_NEWER, AUTHOR, ANDROID, BREAKS, INCOMPATIBLE, DOWNGRADE }
+    /**
+     * [DOWNGRADE]: a newer version of the same package is already on the phone, and nothing goes backwards by itself.
+     * [SLOT]: the package declares an exclusive `slot`, which this Folio refuses ([CompatCheck.Slot]).
+     */
+    enum class Reason { HASH, SIZE, ARCHIVE, MANIFEST, MISMATCH, CONFLICT, DEPENDS, APPLY, REVOKED, NEEDS_NEWER, AUTHOR, ANDROID, BREAKS, INCOMPATIBLE, DOWNGRADE, SLOT }
 }
 
 /**
@@ -394,6 +397,8 @@ class PackageInstaller(
         return when (val stop = (PackageCompatibility.verdict(manifest, context, changes, builtIn) as? CompatVerdict.CannotInstall)?.cause) {
             // Nothing on the phone can change its Android version, so this is said plainly and never offered as a fix.
             is CompatCheck.Android -> InstallResult.Failed(InstallResult.Reason.ANDROID, "that package is made for ${AndroidRelease.range(stop.min, stop.max)}")
+            // Folio can't keep one package per slot yet, so it never installs one as if the slot weren't there.
+            is CompatCheck.Slot -> InstallResult.Failed(InstallResult.Reason.SLOT, PackageCompatibility.SLOT_REFUSED)
             is CompatCheck.Breaks -> InstallResult.Failed(
                 InstallResult.Reason.BREAKS,
                 "that package doesn't work with ${stop.broken.joinToString { "${it.name} ${it.version}" }}; update it first",

@@ -204,6 +204,29 @@ class DependencyPlanTest {
         assertEquals(PlanProblem.Conflict("base", "rival"), blocked(plan).single())
     }
 
+    @Test fun `breaking an installed version names the update to get first, when a source has one`() {
+        val target = listing(manifest("dev.a.target", breaks = listOf("dev.a.base (<< 2.0)")))
+        val ctx = context(listOf(installed("dev.a.base", "1.0")))
+        assertEquals(PlanProblem.UpdateFirst("base", "target"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0")), target), ctx)).single())
+        // No update in a source, or only one the target still breaks, or one from another source: the plain conflict.
+        assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(target), ctx)).single())
+        assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "1.5")), target), ctx)).single())
+        assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0"), source = other), target), ctx)).single())
+        assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0"), unavailable = "pulled"), target), ctx)).single())
+    }
+
+    @Test fun `an installed package that breaks a planned one names itself as the update to get first`() {
+        val target = listing(manifest("dev.a.target"))
+        val ctx = context(listOf(installed("dev.a.old")))
+        val breaker = manifest("dev.a.old", breaks = listOf("dev.a.target (<< 2.0)"))
+        val known = { p: InstalledPackage -> if (p.id == breaker.id) breaker else null }
+        val fixed = listing(manifest("dev.a.old", "1.1"))
+        assertEquals(PlanProblem.UpdateFirst("old", "target"), blocked(DependencyPlan.resolve(target, listOf(fixed, target), ctx, known)).single())
+        val stillBreaks = listing(manifest("dev.a.old", "1.1", breaks = listOf("dev.a.target (<< 2.0)")))
+        assertEquals(PlanProblem.Conflict("target", "old"), blocked(DependencyPlan.resolve(target, listOf(stillBreaks, target), ctx, known)).single())
+        assertEquals(PlanProblem.Conflict("target", "old"), blocked(DependencyPlan.resolve(target, listOf(target), ctx, known)).single())
+    }
+
     @Test fun `a dependency that can't run on this Android blocks the plan`() {
         val base = listing(manifest("dev.a.base", minSdk = 99))
         val target = listing(manifest("dev.a.target", depends = listOf("dev.a.base")))

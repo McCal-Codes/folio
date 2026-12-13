@@ -2224,6 +2224,7 @@
     <string name="compat_folio_untried_detail">为 Folio %1$s 制作。你仍然可以获取它；如果它导致 Folio 关闭，安全模式会将它关闭。</string>
     <string name="compat_breaks">与 %1$s %2$s 不兼容</string>
     <string name="compat_breaks_detail">请先更新 %1$s，再安装此软件包。</string>
+    <string name="compat_exclusive_slot">此软件包需要独占槽位支持，但此版本的 Folio 尚不支持。</string>
     <string name="roadmap_now">现在</string>
     <string name="roadmap_next">接下来</string>
     <string name="roadmap_shipped">已发布</string>
@@ -3141,6 +3142,7 @@
     <string name="market_problem_unavailable">%1$s 需要 %2$s，但它无法安装：%3$s</string>
     <string name="market_problem_turned_off">%1$s 需要 %2$s，但它已关闭。请先在“已安装”中重新开启</string>
     <string name="market_problem_conflict">%1$s 和 %2$s 不能同时开启</string>
+    <string name="market_problem_update_first">请先更新 %1$s。已安装的版本无法与 %2$s 一起使用。</string>
     <string name="market_problem_cannot_install">%1$s 无法安装在这部手机上</string>
     <string name="market_problem_cycle">%1$s 相互依赖，Folio 无法判断先启用哪个</string>
     <string name="market_problem_too_deep">%1$s 需要的软件包链太长，Folio 无法替你添加</string>

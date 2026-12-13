@@ -275,7 +275,7 @@ internal fun MarketScreen(
                 val tweakId = result.tweaks.first()
                 offer = context.getString(R.string.get_tweak, hostName) to { getHost(tweakId, hostName) }
             }
-            is InstallResult.Failed -> say(MarketText.standalone(result.message))
+            is InstallResult.Failed -> say(MarketText.standalone(failureReason(context, result)))
         }
         refresh()
     }
@@ -1733,6 +1733,9 @@ private fun MarketList(
                                     Text("${pkg.version} · ${stringResource(R.string.from_a_file_you_opened).trimEnd('.', '。')}",
                                         color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
                                 }
+                                // Taken by a beta before slots were refused: it stays, with its settings, and says why it's refused now.
+                                val refused = remember(pkg) { compatSummary(compatLines(session.installedChecks(pkg))) }
+                                refused?.let { Text(it.rowText(), color = it.rowColor(), fontSize = FolioType.FOOTNOTE.sp) }
                             }
                             MarketActionButton(R.string.remove, pkg.name, onClick = { onRemove(pkg.id, pkg.name) })
                         }
@@ -1771,9 +1774,10 @@ private fun MarketRow(
     val external = MarketExternalApp.isExternal(entry.entry.manifest)
     val appUpdate = if (external) appUpdateFor(entry) else null
     // Whether it can be had here, before the person taps. A package already on the phone has been through that, unless
-    // this row offers a newer version of it: that version can need more than the one installed did.
+    // this row offers a newer version of it: that version can need more than the one installed did. One a beta took
+    // before slots were refused still says so, and keeps its Remove.
     val checks = remember(entry, installed, installedAll, update, MarketWork.busyId) {
-        if (installed == null || update) entry.entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else emptyList()
+        if (installed == null || update) entry.entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else session.installedChecks(installed)
     }
     val compat = remember(checks) { compatLines(checks) }
     // The same verdict the installer refuses on, and the install sheet and package page read.
@@ -2099,7 +2103,7 @@ private fun MarketPackagePage(
     // A newer listing of what is installed offers Update, and has to be checked like anything else being got.
     val newer = installed != null && entry.version > installed.version
     val checks = remember(entry, installed, installedAll, newer, MarketWork.busyId) {
-        if (installed == null || newer) entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else emptyList()
+        if (installed == null || newer) entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else session.installedChecks(installed)
     }
     val compat = remember(checks) { compatLines(checks) }
     // The same verdict the installer refuses on, and the install sheet and package row read.

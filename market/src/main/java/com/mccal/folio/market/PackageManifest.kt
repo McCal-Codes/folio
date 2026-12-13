@@ -26,7 +26,10 @@ data class PackageManifest(
     val maxSdk: Int? = null,
     /** The newest Folio its author tried. Advice only: past it the page says so, and Get stays. */
     val maxFolio: FolioMinor? = null,
-    /** One package at a time per slot, named after one of its own [requiredFeatures]. */
+    /**
+     * One package at a time per slot, named after one of its own [requiredFeatures]. Reserved: Folio 0.7.0 reads it and
+     * refuses the package everywhere ([CompatCheck.Slot]) until switching between packages in a slot is built.
+     */
     val slot: Capability? = null,
     /** Installed versions this package doesn't work with, in the [depends] syntax: those have to be updated first. */
     val breaks: List<PackageRelation> = emptyList(),

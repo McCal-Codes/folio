@@ -56,7 +56,7 @@ Limits:
 | `requires` | object | `{ "features": [capability ids] }`: the Folio capabilities this package configures. See [Capabilities](#capabilities). |
 | `minSdk`, `maxSdk` *(0.7.0)* | integer | Android API levels it works on, 31 to 99. A hard limit. See [Limits and advice](#limits-and-advice). |
 | `maxFolio` *(0.7.0)* | string | The newest Folio release line its author tried, like `0.7`. Advice, never a block. |
-| `slot` *(0.7.0)* | capability id | One package at a time per slot. Must be one of its own `requires.features`. |
+| `slot` *(reserved)* | capability id | Reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it. `folio-pkg validate` reports it as an error. |
 | `breaks` *(0.7.0)* | array of string | Installed versions it doesn't work with, in the `depends` syntax: `com.mccal.folio.harborline (<< 1.1)`. |
 
 **Text values:** any *text* field is either a plain string, or an object of language tags with an `en` fallback:
@@ -80,8 +80,10 @@ the source speaks for what is found later.
   out of the list unless the person asks to see it, because nothing on the phone can change its Android version.
 - **`maxFolio`** is advice. On a newer Folio the page says "Not tried on Folio 0.8 yet" and Get stays: most packages keep
   working, and Package Safe Mode turns one off if it makes Folio close.
-- **`slot`** says "one at a time". Getting a package turns off the other one in the same slot, which stays installed
-  with its settings. `conflicts` keeps its meaning for the rarer "these two can never both be on".
+- **`slot`** is reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it. Every way in says so,
+  in the same words: Get, an update, a file you open, a backup and Folio's own packages. A later Folio will read it as
+  "one at a time": getting a package turns off the other one in the same slot, which stays installed with its settings.
+  Until then, `conflicts` is the way to say "these two can never both be on".
 - **`breaks`** names installed versions this one doesn't work with. Those have to be updated first; Folio never turns a
   package off to make room for one that breaks it.
 - **A package that uses any of these needs `minFolio` 0.7.0 or later.** An older Folio skips a field it doesn't know

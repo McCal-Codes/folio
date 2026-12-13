@@ -133,6 +133,7 @@ class MarketCompatTest {
         CompatReason.NEEDS_HOST_TWEAK to CompatCheck.Hosts(listOf("pageEffects"), listOf("pageEffects")),
         CompatReason.REPLACES_INSTALLED to CompatCheck.Replaces(host),
         CompatReason.NEEDS_PACKAGE to CompatCheck.Needs(listOf(need), listOf(need)),
+        CompatReason.EXCLUSIVE_SLOT to CompatCheck.Slot(com.mccal.folio.market.Capability.THEME),
     )
 
     @Test fun `every refusal has a reason, and the page words it unless its own note does`() {
@@ -172,6 +173,43 @@ class MarketCompatTest {
             checks = listOf(CompatCheck.Screens(setOf(Screen.INNER), setOf(Screen.COVER, Screen.INNER)))) }
         compose.onNodeWithTag("market-install-confirm").assertIsEnabled()
         compose.onNodeWithText("Inner screen only").assertIsDisplayed()
+    }
+
+    private val slotWords = "This package requires exclusive-slot support, which this version of Folio doesn't support yet."
+
+    /** Cabinet as a beta might have taken it, declaring the slot it configures. */
+    private fun slotted() = run {
+        val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
+        val text = java.io.File(root, "docs/sdk/source/packages/cabinet/manifest.json").readText()
+            .replace("\"section\"", "\"slot\": \"tweaks.appPanels\",\n  \"section\"")
+        (com.mccal.folio.market.PackageManifest.parse(text) as com.mccal.folio.market.ParseResult.Ok).value
+    }
+
+    @Test fun `a slot is refused in the same words on a listing, an install sheet and a refused install`() {
+        val line = compatLines(listOf(CompatCheck.Slot(com.mccal.folio.market.Capability.APP_PANELS))).single()
+        assertEquals(CompatState.BLOCKED, line.state)
+        assertEquals(R.string.compat_exclusive_slot, line.title)
+        assertNull("the title is the whole answer", line.detail)
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertEquals(slotWords, context.getString(line.title))
+        val failed = com.mccal.folio.market.InstallResult.Failed(com.mccal.folio.market.InstallResult.Reason.SLOT, PackageCompatibility.SLOT_REFUSED)
+        assertEquals(slotWords, failureReason(context, failed))
+        assertEquals(PackageCompatibility.SLOT_REFUSED, slotWords)
+        compose.setContent { MarketInstallSheet(slotted(), InstallOrigin("From a file"), onGet = {}, onCancel = {},
+            checks = PackageCompatibility.check(slotted(), com.mccal.folio.market.CompatContext(com.mccal.folio.market.Capability.entries.toSet(), have, emptyList()))) }
+        compose.onNodeWithTag("market-install-confirm").assertIsNotEnabled()
+        compose.onNodeWithText(slotWords).assertIsDisplayed()
+    }
+
+    @Test fun `a slot package already on the phone says it is refused, and a newer version that keeps the slot is never an update`() {
+        val refused = PackageCompatibility.installedRefusals(slotted())
+        compose.setContent { CompatibilityCard(compatLines(refused)) }
+        compose.onNodeWithText(slotWords).assertIsDisplayed()
+        // Remove stays: what is refused is getting it, and the row's button for an installed package is Remove.
+        assertTrue(PackageCompatibility.verdict(refused).stopsGet)
+        val newer = PackageCompatibility.check(slotted(), com.mccal.folio.market.CompatContext(com.mccal.folio.market.Capability.entries.toSet(), have, emptyList()))
+        assertEquals(UpdateOffer.CANNOT, updateOffer(DebVersion.parse("1.0.0"), DebVersion.parse("1.0.2")!!, newer))
+        assertTrue(PackageCompatibility.installedRefusals(cabinet()).isEmpty())
     }
 
     @Test fun `the install sheet says nothing extra when it simply works`() {

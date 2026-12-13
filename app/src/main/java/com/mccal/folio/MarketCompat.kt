@@ -32,11 +32,14 @@ import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.Screen
 import com.mccal.folio.market.stopsGet
 
-/** One line of the Compatibility card: how it came out, and the words for it. [args] fill the title, [detailArgs] the detail. */
+/**
+ * One line of the Compatibility card: how it came out, and the words for it. [args] fill the title, [detailArgs] the
+ * detail. A line whose title says it all has no [detail].
+ */
 internal data class CompatLine(
     val state: CompatState,
     @StringRes val title: Int,
-    @StringRes val detail: Int,
+    @StringRes val detail: Int?,
     val args: List<String> = emptyList(),
     val detailArgs: List<String> = args,
 )
@@ -106,8 +109,17 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
         is CompatCheck.Breaks -> check.broken.firstOrNull()?.let {
             CompatLine(CompatState.BLOCKED, R.string.compat_breaks, R.string.compat_breaks_detail, listOf(it.name, it.version.toString()), listOf(it.name))
         }
+        // The same words on a listing, an install sheet and a package already on the phone: the title is the whole answer.
+        is CompatCheck.Slot -> CompatLine(CompatState.BLOCKED, R.string.compat_exclusive_slot, null)
     }
 }
+
+/**
+ * An installer's refusal, in the person's language where Folio has its own words for it: a package that declares an
+ * exclusive slot ([CompatCheck.Slot]). Every other refusal is the installer's own reason, as before.
+ */
+internal fun failureReason(context: android.content.Context, result: com.mccal.folio.market.InstallResult.Failed): String =
+    if (result.reason == com.mccal.folio.market.InstallResult.Reason.SLOT) context.getString(R.string.compat_exclusive_slot) else result.message
 
 /** The one line a list row says about a package: why it can't be installed, or else a note worth reading. */
 internal fun compatSummary(lines: List<CompatLine>): CompatLine? =
@@ -119,7 +131,7 @@ internal fun compatBlocked(lines: List<CompatLine>): CompatLine? = lines.firstOr
 private fun CompatLine.titleText() = stringResource(title, *args.toTypedArray())
 
 @Composable
-private fun CompatLine.detailText() = stringResource(detail, *detailArgs.toTypedArray())
+private fun CompatLine.detailText(): String? = detail?.let { stringResource(it, *detailArgs.toTypedArray()) }
 
 /** The short form for a list row, a note under the name. */
 @Composable
@@ -149,7 +161,7 @@ internal fun CompatibilityCard(lines: List<CompatLine>, modifier: Modifier = Mod
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                 Column(Modifier.padding(start = FolioSpace.COMPACT.dp)) {
                     Text(line.titleText(), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
-                    Text(line.detailText(), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
+                    line.detailText()?.let { Text(it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp) }
                 }
             }
         }
