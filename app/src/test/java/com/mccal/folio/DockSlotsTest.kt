@@ -93,6 +93,23 @@ class DockSlotsTest {
         assertEquals(null, trimmedDock(after.dock).getOrNull(4))
     }
 
+    @Test fun `an app taken out of the middle of a grown dock closes its place instead of leaving a plus`() {
+        // Beta 9 on the dev Fold: an app dropped into a full dock grew it to five; carried back out to Home, it left an empty "+" in the
+        // middle of the dock, still there after Done. A grown dock closes up; a dock of four keeps its empty place for the next app.
+        val five = layout(listOf("phone", "chrome", "health", "messages", "spotify"), home = listOf("a"))
+        assertEquals(listOf("phone", "chrome", "messages", "spotify"), dropApp(five, "health", DropTarget.Home(3)).dock)
+        assertEquals("taken off Home with Remove", listOf("phone", "chrome", "messages", "spotify"), removePlacement(five, DropTarget.Dock(2)).dock)
+        val folderId = "folder:123e4567-e89b-12d3-a456-426614174000"
+        val withFolder = five.copy(slots = listOf(folderId), folders = listOf(FolderEntry(folderId, "Folder", listOf("x", "y"))))
+        assertEquals("dropped into a folder", listOf("phone", "chrome", "messages", "spotify"), addAppToFolder(withFolder, folderId, "health").dock)
+        val four = layout(listOf("phone", "chrome", "messages", "spotify"))
+        assertEquals(listOf("phone", null, "messages", "spotify"), dropApp(four, "chrome", DropTarget.Home(0)).dock)
+        assertEquals(listOf("phone", null, "messages", "spotify"), removePlacement(four, DropTarget.Dock(1)).dock)
+        // Never under four places, and a place left empty earlier stays where it is.
+        assertEquals(listOf("a", null, "c", null), dockWithout(listOf("a", null, "c", "d", null), "d"))
+        assertEquals(listOf("a", null, "c", "d"), dockWithout(listOf("a", null, "c", "d", "e"), "e"))
+    }
+
     @Test fun `reordering inside the dock never changes its size`() {
         val five = layout(listOf("a", "b", "c", "d", "e"))
         assertEquals(listOf("a", "b", "e", "c", "d"), dropApp(five, "e", DropTarget.Dock(2)).dock)

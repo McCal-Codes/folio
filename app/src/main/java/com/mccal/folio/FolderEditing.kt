@@ -14,7 +14,7 @@ fun isFolderId(id: String) = id.startsWith(FOLDER_PREFIX) &&
 private fun HomeLayout.withoutShortcut(id: String) = copy(
     slots = slots.map { it?.takeUnless(id::equals) }.dropLastWhile { it == null },
     leadingSlots = leadingSlots.map { it?.takeUnless(id::equals) },
-    dock = dock.map { it?.takeUnless(id::equals) },
+    dock = dockWithout(dock, id),
 )
 
 fun createFolder(
