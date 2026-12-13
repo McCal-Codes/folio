@@ -280,8 +280,10 @@ one curve; a stagger alone moves nothing.
 - **Icons hold still when the person didn't swipe.** For a programmatic scroll across several pages (Home pressed on
   a far page, Discover's Home button, a page removed) every icon stays at rest until the pager stops, even if a finger
   catches the scroll or it changes destination. Folio marks such a scroll where it starts one; a swipe, however soon
-  it follows another, never holds the icons. Only icons at rest are held, so holding never makes one jump: a scroll
-  that starts while icons move (Home pressed while a swipe still lands, which the pager refuses anyway) holds nothing.
+  it follows another, never holds the icons. Folio starts holding only while the icons are at rest, and lets go only
+  once the pager has stopped on a page, so starting or ending the hold never moves an icon from one frame to the
+  next. A scroll that starts while icons are moving (Home pressed while a swipe still lands, which the pager refuses
+  anyway) doesn't hold them: they go on following the pager.
   In edit mode icons stay at rest; entering it mid-swipe puts them at rest at once, and leaving it mid-swipe waits
   for the pager to stop. Another effect chosen mid-swipe, or a package update, takes over once the pager stops; until
   then the icons go on following the pager with the effect they had.
