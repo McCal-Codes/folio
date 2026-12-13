@@ -93,7 +93,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -2325,16 +2324,7 @@ private fun MarketPackagePage(
                 ) {
                     block.images.forEach { MarketScreenshot(session, source, it, height = 260.dp) }
                 }
-                // The subset format-v1 promises authors: paragraphs, bold, italic, lists and links, nothing else.
-                is DepictionBlock.Markdown -> Column(Modifier.padding(bottom = FolioSpace.COMPACT.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
-                    MarketText.paragraphs(block.text.english).forEach { para ->
-                        Text(
-                            if (para.bullet) buildAnnotatedString { append("·  "); append(para.text) } else para.text,
-                            color = Color.White.copy(alpha = .85f), fontSize = FolioType.SUBHEAD.sp, lineHeight = 21.sp,
-                            modifier = if (para.bullet) Modifier.padding(start = FolioSpace.TINY.dp) else Modifier,
-                        )
-                    }
-                }
+                is DepictionBlock.Markdown -> MarketPageText(block.text.english, Modifier.padding(bottom = FolioSpace.COMPACT.dp))
                 is DepictionBlock.FeatureList -> Column(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
                     block.items.forEach { Text("· ${it.english}", color = Color.White.copy(alpha = .85f), fontSize = FolioType.SUBHEAD.sp) }
                 }
