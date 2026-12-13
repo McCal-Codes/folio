@@ -146,16 +146,22 @@ internal fun Modifier.jiggle(key: Any, amount: Float = 1f): Modifier {
     }
 }
 
-/** The gray "–" in an icon's corner while jiggling. */
+/**
+ * The gray "–" in an icon's corner while jiggling. Its touch target holds the 22 dp badge in its inner corner and ends where the badge
+ * does, so a tap on the item itself opens it; it reaches out past the item's corner only into [room], the free space to the item's left
+ * (width) and above it (height) that no neighbor takes. Up to 48 dp in all (the accessibility size) where there is room, never under
+ * 24 dp (WCAG 2.5.8, whose spacing exception the free space around it meets). Beta 9: a 44 dp target centered on the badge reached to
+ * a folder's middle, and a fixed 48 dp one reached over the app above in a packed side dock; either way a tap took the wrong thing off.
+ * [inset] pulls the badge in from the item's corner (as iPhone keeps it inside the dock), a negative one pushes it out.
+ */
 @Composable
-internal fun BoxScope.JiggleRemoveButton(label: String, inset: Dp = 0.dp, insetX: Dp = inset, onRemove: () -> Unit) {
+internal fun BoxScope.JiggleRemoveButton(label: String, room: androidx.compose.ui.unit.DpSize, inset: Dp = 0.dp, insetX: Dp = inset,
+    onRemove: () -> Unit) {
     val haptic = LocalHapticFeedback.current
-    // A 48 dp touch target (the accessibility minimum) with the 22 dp badge in its inner corner: it reaches out past the icon's corner
-    // and ends where the badge does, so a tap on the icon itself opens it (beta 9: the old 44 dp target, centered on the badge, reached
-    // to a folder's middle, and a tap there took the folder off Home). [inset] pulls it in so it stays inside a tight container like the
-    // side dock, as iPhone keeps it inside the dock.
-    Box(Modifier.align(Alignment.TopStart).offset(REMOVE_BADGE_DP.dp - FolioTouch.MIN.dp + insetX, REMOVE_BADGE_DP.dp - FolioTouch.MIN.dp + inset)
-        .size(FolioTouch.MIN.dp)
+    val reachX = removeReach(insetX + room.width)
+    val reachY = removeReach(inset + room.height)
+    Box(Modifier.align(Alignment.TopStart).offset(insetX - reachX, inset - reachY)
+        .size(REMOVE_BADGE_DP.dp + reachX, REMOVE_BADGE_DP.dp + reachY)
         .clickable(role = Role.Button, onClickLabel = label, interactionSource = null, indication = null) {
             haptic.perform(FolioHaptic.Refuse); onRemove()
         }.semantics { contentDescription = label }, contentAlignment = Alignment.BottomEnd) {
@@ -167,6 +173,12 @@ internal fun BoxScope.JiggleRemoveButton(label: String, inset: Dp = 0.dp, insetX
 
 /** The remove badge's size in dp; it sits on the icon from its top-left corner, [JiggleRemoveButton]'s target reaching out from there. */
 internal const val REMOVE_BADGE_DP = 22
+
+/** The smallest the remove target gets, badge included, where neighbors leave little room: WCAG 2.5.8's 24 dp. */
+internal const val REMOVE_TARGET_MIN_DP = 24
+
+/** How far the remove target reaches out past the badge's outer edge when [free] space is there: 24 to 48 dp in all with the badge. */
+internal fun removeReach(free: Dp): Dp = free.coerceIn((REMOVE_TARGET_MIN_DP - REMOVE_BADGE_DP).dp, (FolioTouch.MIN - REMOVE_BADGE_DP).dp)
 
 /** Glass capsule button for the jiggle-mode bar ("+", "Edit", "Done"). */
 @Composable

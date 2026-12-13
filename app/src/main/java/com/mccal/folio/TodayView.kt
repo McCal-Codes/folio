@@ -94,7 +94,7 @@ internal fun TodayView(state: LauncherState, widgets: WidgetController, modifier
                             row.forEach { widget ->
                                 val width = if (widget.size.columns == 2) columnsWidth else cell
                                 val height = if (widget.size.rows == 2) cell * 2 + gap else cell
-                                TodayWidgetTile(widget, widgets, width, height, edit,
+                                TodayWidgetTile(widget, widgets, width, height, gap, edit,
                                     canMoveUp = state.todayWidgets.first() != widget, canMoveDown = state.todayWidgets.last() != widget,
                                     onRemove = { onRemove(widget.id) }, onMove = { onMove(widget.id, it) })
                             }
@@ -152,7 +152,9 @@ private fun TodaySuggestions(apps: List<AppEntry>, columns: Int, onLaunch: (AppE
 }
 
 @Composable
-private fun TodayWidgetTile(widget: TodayWidget, widgets: WidgetController, width: Dp, height: Dp, edit: HomeEditMode,
+private fun TodayWidgetTile(widget: TodayWidget, widgets: WidgetController, width: Dp, height: Dp,
+    /** The gap between cards, which the minus's target may take beside and above this one (see [JiggleRemoveButton]). */
+    gap: Dp, edit: HomeEditMode,
     canMoveUp: Boolean, canMoveDown: Boolean, onRemove: () -> Unit, onMove: (Int) -> Unit) {
     Box(Modifier.size(width, height).then(if (widget.id < 0) Modifier.jiggle("today-${widget.id}", .5f) else Modifier)) {
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.PANEL.dp))) {
@@ -176,7 +178,7 @@ private fun TodayWidgetTile(widget: TodayWidget, widgets: WidgetController, widt
             }
         }
         if (edit.active) {
-            JiggleRemoveButton(stringResource(R.string.remove_widget), inset = (-6).dp, onRemove = onRemove)
+            JiggleRemoveButton(stringResource(R.string.remove_widget), androidx.compose.ui.unit.DpSize(gap, gap), inset = (-6).dp, onRemove = onRemove)
             Row(Modifier.align(Alignment.BottomEnd).padding(FolioSpace.SMALL.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))) {
                 if (canMoveUp) TodayArrow(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.move_up)) { onMove(-1) }
                 if (canMoveDown) TodayArrow(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.move_down)) { onMove(1) }

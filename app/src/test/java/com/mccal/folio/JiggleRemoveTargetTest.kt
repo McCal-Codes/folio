@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,12 +40,12 @@ class JiggleRemoveTargetTest {
     private val removed = mutableIntStateOf(0)
     private val iconSize = mutableIntStateOf(56)
 
-    /** A 56 dp icon (a folder tile's size on the emulator's inner screen) with room around it, as on Home. */
+    /** A 56 dp icon (a folder tile's size on the emulator's inner screen) with 80 dp of room around it, which the minus's target may take. */
     private fun show() = compose.setContent {
         MaterialTheme {
             Box(Modifier.fillMaxSize().padding(80.dp)) {
                 Box(Modifier.size(iconSize.intValue.dp).testTag("icon").clickable { opened.intValue++ }) {
-                    JiggleRemoveButton("Remove Folder") { removed.intValue++ }
+                    JiggleRemoveButton("Remove Folder", DpSize(80.dp, 80.dp)) { removed.intValue++ }
                 }
             }
         }
@@ -82,5 +83,63 @@ class JiggleRemoveTargetTest {
         show()
         compose.onNodeWithTag("icon").performTouchInput { click(Offset(26.dp.toPx(), 26.dp.toPx())) }
         compose.runOnIdle { assertEquals(0, removed.intValue); assertEquals(1, opened.intValue) }
+    }
+
+    /**
+     * Review of the fix above: a fixed 48 dp target reaches 26 dp out, and a Side Bar with more than six places packs its 40 dp icons
+     * 8 dp apart, so the second app's target lay over the bottom of the first app's icon (it is drawn later, so it took the tap). The
+     * target now reaches only into the free space of the app's own place.
+     */
+    @Test fun `in a packed side dock a tap on an app's lower edge never removes the app below, and its badge still does`() {
+        val icon = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        val apps = (1..7).map { AppEntry("com.example.app$it/.Main", "App $it", icon) }
+        val ids = apps.map { it.id }
+        val edit = HomeEditMode().apply { start() }
+        val removedFromDock = mutableListOf<DropTarget>()
+        val launched = mutableListOf<String>()
+        edit.onRemove = { removedFromDock += it }
+        compose.setContent {
+            MaterialTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalHomeEdit provides edit) {
+                    Box(Modifier.size(64.dp, (48 * ids.size).dp)) {
+                        DockAppColumn(ids, ids, apps.associateBy { it.id }, rowHeight = 48f, iconSize = 40f, drag = HomeDragState(), target = null,
+                            onLaunch = { app, _ -> launched += app.id }, onChoose = {})
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("dock-icon-${ids[0]}").performTouchInput { click(Offset(4.dp.toPx(), 38.dp.toPx())) }
+        compose.runOnIdle { assertEquals("a tap on the first app's lower edge removed nothing", emptyList<DropTarget>(), removedFromDock) }
+        // The badge sits 6 dp in from the icon's corner (the dock keeps it inside), 22 dp across.
+        compose.onNodeWithTag("dock-icon-${ids[1]}").performTouchInput { click(Offset(17.dp.toPx(), 17.dp.toPx())) }
+        compose.runOnIdle { assertEquals(listOf<DropTarget>(DropTarget.Dock(1)), removedFromDock) }
+        // The same lower-edge tap is the first app's: out of edit mode it opens it.
+        compose.runOnIdle { edit.stop() }
+        compose.onNodeWithTag("dock-icon-${ids[0]}").performTouchInput { click(Offset(4.dp.toPx(), 38.dp.toPx())) }
+        compose.runOnIdle { assertEquals(listOf(ids[0]), launched) }
+    }
+
+    @Test fun `the target never gets under 24 dp where there is no room, nor over 48 dp where there is plenty`() {
+        val room = androidx.compose.runtime.mutableStateOf(DpSize.Zero)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().padding(80.dp)) {
+                    Box(Modifier.size(56.dp).testTag("icon")) { JiggleRemoveButton("Remove Widget", room.value, inset = (-6).dp) {} }
+                }
+            }
+        }
+        for ((given, expected) in listOf(DpSize.Zero to 24f, DpSize(10.dp, 4.dp) to 0f, DpSize(500.dp, 500.dp) to 48f)) {
+            compose.runOnIdle { room.value = given }
+            val target = compose.onNodeWithContentDescription("Remove Widget").getBoundsInRoot()
+            val width = (target.right - target.left).value
+            val height = (target.bottom - target.top).value
+            if (expected > 0f) {
+                assertEquals("$given wide", expected, width, .5f); assertEquals("$given tall", expected, height, .5f)
+            } else {
+                // A badge pushed 6 dp out with 10 dp beside it reaches 4 dp further; with 4 dp above, the 24 dp floor holds.
+                assertEquals(26f, width, .5f); assertEquals(24f, height, .5f)
+            }
+            assertTrue(width >= REMOVE_TARGET_MIN_DP && height >= REMOVE_TARGET_MIN_DP)
+        }
     }
 }
