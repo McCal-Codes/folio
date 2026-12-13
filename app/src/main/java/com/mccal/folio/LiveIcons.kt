@@ -618,7 +618,9 @@ internal fun dominantAccent(pixels: IntArray): Int? {
 internal fun rememberAccent(bitmap: android.graphics.Bitmap?): Color? {
     if (bitmap == null) return null
     val accent by produceState(BadgeAccents.cached(bitmap), bitmap) {
-        if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { BadgeAccents.of(bitmap) }
+        // The state keeps the last picture's color across a new key, so a song change asks again every time: checking for
+        // null here left the card in the first album's color. The old color stays until the new one is known, with no gray between.
+        value = BadgeAccents.cached(bitmap) ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { BadgeAccents.of(bitmap) }
     }
     return accent?.let { Color(it) }
 }
