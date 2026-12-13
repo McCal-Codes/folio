@@ -483,7 +483,7 @@ class PackageInstaller(
         val current = store.find(id)?.takeIf { it.enabled && it.version == to } ?: return false
         val changes = store.changesFor(id, from) ?: return false
         val back = current.copy(version = from)
-        if (refusedOnPhone(back).isEmpty()) return store.put(back, changes)
+        if (!refusedNow(back)) return store.put(back, changes)
         // A version Folio refuses now (a slot) comes back off, its settings kept, as from any other Undo.
         safeMode.beginChange(id)
         undoChanges(current)
@@ -724,17 +724,26 @@ class PackageInstaller(
      * only with a [manifest] for exactly that version that passes every check an install makes.
      */
     private fun allowedBack(installed: InstalledPackage, changes: List<PackageChange>, manifest: PackageManifest?): Boolean {
-        if (refusedOnPhone(installed).isNotEmpty()) return false
+        if (refusedNow(installed)) return false
         if (installed.offCause != InstalledPackage.OffCause.UNCHECKED) return true
-        val checked = manifest ?: knownFor(installed).firstOrNull() ?: return false
+        val checked = manifest ?: knownFor(installed)?.firstOrNull() ?: return false
         if (checked.id != installed.id || checked.version != installed.version) return false
         return compatStop(checked, changes, builtIn = false) == null
     }
 
-    /** [knownManifests] for exactly [installed]'s id and version. */
-    private fun knownFor(installed: InstalledPackage): List<PackageManifest> =
-        runCatching { knownManifests(installed) }.getOrDefault(emptyList())
-            .filter { it.id == installed.id && it.version == installed.version }
+    /** [knownManifests] for exactly [installed]'s id and version, or null when Folio couldn't read what it knows. */
+    private fun knownFor(installed: InstalledPackage): List<PackageManifest>? =
+        runCatching { knownManifests(installed) }.getOrNull()
+            ?.filter { it.id == installed.id && it.version == installed.version }
+
+    /**
+     * Whether Folio could read what it knows about [installed] ([knownManifests]). When it couldn't, nothing turns the
+     * package on: it stays off, its settings kept, until Folio can check it.
+     */
+    fun canCheck(installed: InstalledPackage): Boolean = knownFor(installed) != null
+
+    /** Whether [installed] must stay off: something Folio knows refuses it, or what Folio knows couldn't be read. */
+    private fun refusedNow(installed: InstalledPackage): Boolean = !canCheck(installed) || refusedOnPhone(installed).isNotEmpty()
 
     /**
      * What this Folio refuses about the version of [installed] on the phone ([PackageCompatibility.installedRefusals]),
@@ -742,7 +751,7 @@ class PackageInstaller(
      * it trusts ([knownManifests]). One that says slot is enough. Empty when none refuses it, or none is known.
      */
     fun refusedOnPhone(installed: InstalledPackage): List<CompatCheck> =
-        (listOfNotNull(store.manifestOf(installed)) + knownFor(installed)).flatMap(PackageCompatibility::installedRefusals).distinct()
+        (listOfNotNull(store.manifestOf(installed)) + knownFor(installed).orEmpty()).flatMap(PackageCompatibility::installedRefusals).distinct()
 
     /** The host tweaks installed package [id] is an add-on to that aren't on this phone ([PackageKind.hostTweak]). */
     fun missingHosts(id: String): List<String> =
@@ -781,7 +790,7 @@ class PackageInstaller(
         val changes = previous?.let { store.changesFor(it.id, it.version) }
         if (previous != null && changes == null) return false
         // A version Folio refuses now (a slot) comes back as Undo Remove brings it: in the list, off, its settings kept.
-        val refused = previous != null && refusedOnPhone(previous).isNotEmpty()
+        val refused = previous != null && refusedNow(previous)
         if (previous != null && changes != null && previous.enabled && !refused && undoInPlace(result.installed, previous, changes)) return true
         // Read before the removal drops it: the version that comes back keeps its manifest, and what Folio refuses about it.
         val previousManifest = previous?.let(store::manifestTextFor)

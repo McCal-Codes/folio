@@ -102,10 +102,12 @@ internal class MarketSession(
         return store.installed().also { all ->
             installedRead.commit(read, all.associate { record ->
                 // Every manifest known for this version, as the installer weighs them ([PackageInstaller.refusedOnPhone]).
-                val manifests = listOfNotNull(store.manifestOf(record)) + knownManifests(record, cached)
+                // One whose lookup fails can't be checked, so it offers no Try Again, as the installer refuses one.
+                val known = runCatching { knownManifests(record, cached) }.getOrNull()
+                val manifests = listOfNotNull(store.manifestOf(record)) + known.orEmpty()
                 record.id to (record.version to com.mccal.folio.market.InstalledChecks.Status.Known(
                     manifests.flatMap(com.mccal.folio.market.PackageCompatibility::installedRefusals).distinct(),
-                    checkable = manifests.isNotEmpty(),
+                    checkable = manifests.isNotEmpty(), readFailed = known == null,
                 ))
             })
         }
@@ -130,8 +132,12 @@ internal class MarketSession(
      */
     fun canTryAgain(installed: InstalledPackage): Boolean {
         val status = installedStatus(installed) as? com.mccal.folio.market.InstalledChecks.Status.Known ?: return false
-        return status.refused.isEmpty() && (installed.offCause != InstalledPackage.OffCause.UNCHECKED || status.checkable)
+        return !status.readFailed && status.refused.isEmpty() && (installed.offCause != InstalledPackage.OffCause.UNCHECKED || status.checkable)
     }
+
+    /** Whether what Folio knows about [installed] couldn't be read, so it needs checking before it can go on. */
+    fun needsCheck(installed: InstalledPackage): Boolean =
+        (installedStatus(installed) as? com.mccal.folio.market.InstalledChecks.Status.Known)?.readFailed == true
 
     /**
      * Why [id] couldn't go back on, when it is a refusal Folio has words for, or null: a slot, or a package a backup
@@ -139,6 +145,8 @@ internal class MarketSession(
      */
     fun refusalText(id: String): String? {
         val record = store.find(id) ?: return null
+        // What Folio knows couldn't be read: it stays off until it can be checked, and says so (not that it has a slot).
+        if (!installer.canCheck(record)) return appContext.getString(R.string.market_needs_check)
         if (installer.refusedOnPhone(record).any { it is com.mccal.folio.market.CompatCheck.Slot }) return appContext.getString(R.string.compat_exclusive_slot)
         if (record.offCause == InstalledPackage.OffCause.UNCHECKED && knownManifests(record).isEmpty()) return appContext.getString(R.string.market_needs_check)
         return null

@@ -1733,7 +1733,7 @@ private fun MarketList(
                                         Text(stringResource(R.string.off), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
                                     } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED) {
                                         Text(stringResource(R.string.pulled_by_its_source), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
-                                    } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED) {
+                                    } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED || session.needsCheck(pkg)) {
                                         Text(stringResource(R.string.market_needs_check), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
                                         // A file names no source, so no list will have it: opening it again is what checks it.
                                         if (session.canTryAgain(pkg)) TryAgainButton(pkg.name, onClick = { onTryAgain(pkg.id, pkg.name) })
@@ -1829,6 +1829,7 @@ private fun MarketRow(
                         // newer version's is shown there), or after a crash.
                         installed?.enabled == false -> stringResource(offTitle(
                             installed, refused = session.installedChecks(installed).any { it is com.mccal.folio.market.CompatCheck.Slot }, explained = !update,
+                            needsCheck = session.needsCheck(installed),
                         ))
                         entry.revokedReason != null -> entry.revokedReason
                         entry.incompatibleReason != null -> stringResource(R.string.doesn_t_work_with_this_folio_1_s, entry.incompatibleReason)
@@ -2227,7 +2228,7 @@ private fun MarketPackagePage(
                         // Read for the version on the phone, whatever listing the card below is about.
                         val refused = session.installedChecks(installed).any { it is com.mccal.folio.market.CompatCheck.Slot }
                         val unchecked = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED
-                        Text(stringResource(offTitle(installed, refused, explained = !newer)), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
+                        Text(stringResource(offTitle(installed, refused, explained = !newer, needsCheck = session.needsCheck(installed))), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
                         Text(
                             // The title already says it needs checking; the reason saved with it says the same.
                             installed.disabledReason?.takeIf { !unchecked } ?: stringResource(R.string.your_settings_are_kept),

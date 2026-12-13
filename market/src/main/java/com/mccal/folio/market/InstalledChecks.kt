@@ -13,8 +13,11 @@ class InstalledChecks {
         /** Not read yet for this version. Nothing may offer to turn it on until it is. */
         data object Pending : Status
 
-        /** Read: what is refused (empty when nothing is), and whether a manifest is known to check it with. */
-        data class Known(val refused: List<CompatCheck>, val checkable: Boolean) : Status
+        /**
+         * Read: what is refused (empty when nothing is), whether a manifest is known to check it with, and whether
+         * looking up what Folio knows failed, which keeps it off like a refusal.
+         */
+        data class Known(val refused: List<CompatCheck>, val checkable: Boolean, val readFailed: Boolean = false) : Status
     }
 
     private val reads = AtomicLong()

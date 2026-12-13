@@ -20,7 +20,15 @@ class ExclusiveSlotTest {
         override val capabilities = Capability.entries.toSet()
         override fun hasTweak(id: String) = true
         var state = "home"
-        override fun apply(change: PackageChange): String = state.also { state = "$state+${(change as PackageChange.Theme).json}" }
+        /** A change whose apply fails (an exception), or ends the process (an error nothing catches), by its JSON. */
+        var failOn: String? = null
+        var dieOn: String? = null
+        override fun apply(change: PackageChange): String {
+            val json = (change as PackageChange.Theme).json
+            if (json == failOn) throw IllegalStateException("couldn't apply $json")
+            if (json == dieOn) throw AssertionError("the process died")
+            return state.also { state = "$state+$json" }
+        }
         override fun restore(change: PackageChange, snapshot: String) { state = snapshot }
     }
 
@@ -30,12 +38,12 @@ class ExclusiveSlotTest {
         "author":{"name":"Someone"},"minFolio":"0.7.0","section":"themes","kind":["theme"],"permissions":[],
         "requires":{"features":["theme"]}${if (slot) ""","slot":"theme"""" else ""}}"""
 
-    private fun files(version: String = "1.0", slot: Boolean = true, packageId: String = id) =
-        mapOf("manifest.json" to manifestText(version, slot, packageId).toByteArray(), "theme.json" to "\"dock\"".toByteArray())
+    private fun files(version: String = "1.0", slot: Boolean = true, packageId: String = id, theme: String = "dock") =
+        mapOf("manifest.json" to manifestText(version, slot, packageId).toByteArray(), "theme.json" to "\"$theme\"".toByteArray())
 
-    private fun pkg(version: String = "1.0", slot: Boolean = true): ByteArray {
+    private fun pkg(version: String = "1.0", slot: Boolean = true, theme: String = "dock"): ByteArray {
         val out = ByteArrayOutputStream()
-        ZipOutputStream(out).use { zip -> files(version, slot).forEach { (name, bytes) -> zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() } }
+        ZipOutputStream(out).use { zip -> files(version, slot, theme = theme).forEach { (name, bytes) -> zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() } }
         return out.toByteArray()
     }
 
@@ -287,6 +295,96 @@ class ExclusiveSlotTest {
         assertTrue("the backup's copy isn't kept for a listed version", phone.store.manifestOf(record) == null)
         assertTrue(!phone.installer.enable(id))
         assertEquals("home", phone.host.state)
+
+        // And with nothing refused at all, the listed version goes on and still keeps none of the backup's manifest:
+        // what the backup says is never held as this version's, whatever the outcome.
+        val plain = Phone()
+        val on = plain.installer.restoreBackup(backup, "off", object : PackageInstaller.RestoreChecks {
+            override fun listed(record: InstalledPackage) = listOf(manifest(slot = false))
+        }) {}!!
+        assertEquals(listOf(id), on.on.map { it.id })
+        assertEquals(null, plain.store.keptManifestText(id))
+    }
+
+    @Test fun `Folio's shipped copy vouches for a restored version over the backup's manifest`() {
+        val old = Phone()
+        assertTrue(old.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        val backup = old.store.export()
+        for (slot in listOf(true, false)) {
+            val phone = Phone()
+            val ships = (phone.installer.read(pkg(slot = slot)) as PackageInstaller.ReadResult.Ok).pkg
+            phone.installer.knownManifests = { listOf(ships.manifest) }
+            val restored = phone.installer.restoreBackup(backup, "off", object : PackageInstaller.RestoreChecks {
+                override fun builtIn(id: String) = ships.takeIf { it.id == id }
+            }) {}!!
+            if (slot) {
+                assertEquals("the shipped copy's slot holds it off", listOf(id), restored.failed.map { it.id })
+                assertEquals("home", phone.host.state)
+            } else {
+                assertEquals(listOf(id), restored.on.map { it.id })
+            }
+            assertEquals("the backup's copy isn't kept for a version Folio ships", null, phone.store.keptManifestText(id))
+        }
+    }
+
+    @Test fun `a lookup that fails keeps Try Again refused, with the package off and its settings kept`() {
+        val phone = preKeptPhone()
+        assertTrue(phone.installer.disable(id, "it crashed"))
+        phone.installer.knownManifests = { error("the lists couldn't be read") }
+        assertTrue("Try Again", !phone.installer.enable(id))
+        val record = phone.store.find(id)!!
+        assertTrue(!record.enabled)
+        assertEquals("its settings are kept", 1, phone.store.changesFor(id, record.version)?.size)
+        assertEquals("home", phone.host.state)
+        // Not a slot: it needs checking, which is what the Market says for it.
+        assertTrue(!phone.installer.canCheck(record))
+        assertTrue(phone.installer.refusedOnPhone(record).isEmpty())
+        // Undo Remove of one that was on, too.
+        val on = preKeptPhone()
+        on.installer.knownManifests = { error("the lists couldn't be read") }
+        assertTrue(!on.installer.restoreRemoved(on.installer.removeKeeping(id)!!))
+        assertTrue(!on.store.find(id)!!.enabled)
+        assertEquals("home", on.host.state)
+    }
+
+    @Test fun `an update that fails part way puts an old version that was on back on, as it was`() {
+        val phone = Phone()
+        assertTrue(phone.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        phone.host.failOn = "\"dock2\""
+        assertTrue(phone.installer.install(pkg(version = "1.1", slot = false, theme = "dock2"), origin = InstalledPackage.Origin.FILE) is InstallResult.Failed)
+        val record = phone.store.find(id)!!
+        assertEquals("1.0", record.version.toString())
+        assertTrue(record.enabled)
+        assertEquals("home+\"dock\"", phone.host.state)
+    }
+
+    @Test fun `an update that fails part way never turns on an old version that was off`() {
+        val phone = Phone()
+        assertTrue(phone.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        assertTrue(phone.installer.disable(id, "it crashed"))
+        phone.host.failOn = "\"dock2\""
+        phone.installer.install(pkg(version = "1.1", slot = false, theme = "dock2"), origin = InstalledPackage.Origin.FILE)
+        val record = phone.store.find(id)!!
+        assertEquals("1.0", record.version.toString())
+        assertTrue("still off", !record.enabled)
+        assertEquals("home", phone.host.state)
+    }
+
+    @Test fun `an update the process died in is put back at the next start as it was, on or off`() {
+        for (wasOn in listOf(true, false)) {
+            val phone = Phone()
+            assertTrue(phone.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+            if (!wasOn) assertTrue(phone.installer.disable(id, "it crashed"))
+            val before = phone.host.state
+            phone.host.dieOn = "\"dock2\""
+            try { phone.installer.install(pkg(version = "1.1", slot = false, theme = "dock2"), origin = InstalledPackage.Origin.FILE) } catch (e: AssertionError) { /* the process died */ }
+            phone.host.dieOn = null
+            PackageInstaller(phone.store, phone.host, authors = AuthorTrust(MemoryStore()), folioVersion = FolioVersion(0, 7, 0)).recoverInterrupted()
+            val record = phone.store.find(id)!!
+            assertEquals("wasOn=$wasOn", "1.0", record.version.toString())
+            assertEquals("wasOn=$wasOn", wasOn, record.enabled)
+            assertEquals("wasOn=$wasOn", before, phone.host.state)
+        }
     }
 
     @Test fun `an unchecked package keeps the manifest it was checked against once it goes on`() {

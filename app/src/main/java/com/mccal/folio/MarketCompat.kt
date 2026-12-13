@@ -126,7 +126,9 @@ internal fun failureReason(context: android.content.Context, result: com.mccal.f
  * as everywhere else when nothing beside it does ([explained] false, as when a newer version's checks are shown), and
  * never that it was turned off after a crash: Try Again would only be refused.
  */
-internal fun offTitle(installed: com.mccal.folio.market.InstalledPackage, refused: Boolean, explained: Boolean = true): Int = when {
+internal fun offTitle(installed: com.mccal.folio.market.InstalledPackage, refused: Boolean, explained: Boolean = true, needsCheck: Boolean = false): Int = when {
+    // What Folio knows about it couldn't be read: it needs checking, whatever else is true.
+    needsCheck -> R.string.market_needs_check
     refused -> if (explained) R.string.off else R.string.compat_exclusive_slot
     installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> R.string.pulled_by_its_source
     installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED -> R.string.market_needs_check

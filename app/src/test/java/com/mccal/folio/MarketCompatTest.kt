@@ -230,5 +230,7 @@ class MarketCompatTest {
         assertEquals(R.string.turned_off_after_a_crash, offTitle(off(InstalledPackage.OffCause.CRASH), refused = false))
         assertEquals(R.string.pulled_by_its_source, offTitle(off(InstalledPackage.OffCause.PULLED), refused = false))
         assertEquals(R.string.market_needs_check, offTitle(off(InstalledPackage.OffCause.UNCHECKED), refused = false))
+        // What Folio knows couldn't be read: it needs checking, not a slot and not a crash.
+        assertEquals(R.string.market_needs_check, offTitle(off(InstalledPackage.OffCause.CRASH), refused = false, needsCheck = true))
     }
 }
