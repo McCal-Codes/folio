@@ -218,4 +218,17 @@ class MarketCompatTest {
         compose.onNodeWithTag("market-install-confirm").assertIsEnabled()
         compose.onNodeWithTag("install-compat").assertDoesNotExist()
     }
+
+    @Test fun `a package Folio refuses now never says it was turned off after a crash`() {
+        fun off(cause: InstalledPackage.OffCause? = null) = InstalledPackage("dev.example.dock", DebVersion.parse("1.0")!!, "Dock",
+            InstalledPackage.Origin.FILE, null, 0, emptyList(), enabled = false, offCause = cause)
+        // Its reason is the line beside it; with a newer version's checks shown there instead, the title says it.
+        assertEquals(R.string.off, offTitle(off(), refused = true))
+        assertEquals(R.string.compat_exclusive_slot, offTitle(off(), refused = true, explained = false))
+        assertEquals(R.string.compat_exclusive_slot, offTitle(off(InstalledPackage.OffCause.CRASH), refused = true, explained = false))
+        // Not refused: what turned it off.
+        assertEquals(R.string.turned_off_after_a_crash, offTitle(off(InstalledPackage.OffCause.CRASH), refused = false))
+        assertEquals(R.string.pulled_by_its_source, offTitle(off(InstalledPackage.OffCause.PULLED), refused = false))
+        assertEquals(R.string.market_needs_check, offTitle(off(InstalledPackage.OffCause.UNCHECKED), refused = false))
+    }
 }

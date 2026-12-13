@@ -121,6 +121,18 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
 internal fun failureReason(context: android.content.Context, result: com.mccal.folio.market.InstallResult.Failed): String =
     if (result.reason == com.mccal.folio.market.InstallResult.Reason.SLOT) context.getString(R.string.compat_exclusive_slot) else result.message
 
+/**
+ * What an installed package that is off says first. One Folio refuses now ([refused], a slot) says why in the same words
+ * as everywhere else when nothing beside it does ([explained] false, as when a newer version's checks are shown), and
+ * never that it was turned off after a crash: Try Again would only be refused.
+ */
+internal fun offTitle(installed: com.mccal.folio.market.InstalledPackage, refused: Boolean, explained: Boolean = true): Int = when {
+    refused -> if (explained) R.string.off else R.string.compat_exclusive_slot
+    installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> R.string.pulled_by_its_source
+    installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED -> R.string.market_needs_check
+    else -> R.string.turned_off_after_a_crash
+}
+
 /** The one line a list row says about a package: why it can't be installed, or else a note worth reading. */
 internal fun compatSummary(lines: List<CompatLine>): CompatLine? =
     lines.firstOrNull { it.state == CompatState.BLOCKED } ?: lines.firstOrNull { it.state == CompatState.NOTE }

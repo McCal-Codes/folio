@@ -185,17 +185,120 @@ class ExclusiveSlotTest {
         }
     }
 
-    @Test fun `Undo of an update puts the slot version back with its refusal`() {
+    @Test fun `Undo of an update puts the slot version back off, with its settings, as Undo Remove does`() {
         val phone = betaPhone()
         val result = phone.installer.install(pkg(version = "1.1", slot = false), origin = InstalledPackage.Origin.FILE)
         assertTrue("a version without the slot may replace it", result is InstallResult.Installed)
         assertTrue(phone.installer.undo(result as InstallResult.Installed))
-        val back = phone.store.find(id)!!
-        assertEquals("1.0", back.version.toString())
-        assertEquals(listOf(CompatCheck.Slot(Capability.THEME)), PackageCompatibility.installedRefusals(phone.store.manifestOf(back)))
-        // So once Safe Mode turns it off, Try Again still won't put it on.
+        assertEquals("1.0", phone.store.find(id)!!.version.toString())
+        keptOff(phone)
+        assertTrue("and Try Again still won't put it on", !phone.installer.enable(id))
+    }
+
+    /**
+     * A phone as it really was before Folio kept manifests (#797): Dock 1.0 on, no manifest kept with it, and only what
+     * Folio itself knows (a list it trusts, or its own shipped copy) says the version declares a slot.
+     */
+    private fun preKeptPhone(): Phone {
+        val phone = Phone()
+        assertTrue(phone.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        phone.store.keepManifest(id, null)
+        phone.installer.knownManifests = { record -> if (record.id == id && record.version.text == "1.0") listOf(manifest(slot = true)) else emptyList() }
+        return phone
+    }
+
+    /** It is in the list, off, its changes kept and nothing of it on Home, refused from what Folio knows. */
+    private fun knownOff(phone: Phone) {
+        val record = phone.store.find(id)
+        assertNotNull("still in the list, so it can be removed", record)
+        assertTrue("off", !record!!.enabled)
+        assertEquals("its settings are kept", 1, phone.store.changesFor(id, record.version)?.size)
+        assertEquals("home", phone.host.state)
+        assertTrue("no manifest was kept", phone.store.manifestOf(record) == null)
+        assertEquals(listOf(CompatCheck.Slot(Capability.THEME)), phone.installer.refusedOnPhone(record))
+    }
+
+    @Test fun `with no kept manifest, Try Again refuses a version a trusted list or Folio's copy says has a slot`() {
+        val phone = preKeptPhone()
         assertTrue(phone.installer.disable(id, "it crashed"))
         assertTrue(!phone.installer.enable(id))
+        knownOff(phone)
+    }
+
+    @Test fun `with no kept manifest, Undo Remove leaves a known slot version off`() {
+        val phone = preKeptPhone()
+        assertTrue(!phone.installer.restoreRemoved(phone.installer.removeKeeping(id)!!))
+        knownOff(phone)
+    }
+
+    @Test fun `with no kept manifest, a batch cut short leaves a known slot version off`() {
+        val phone = preKeptPhone()
+        assertTrue(phone.installer.batchBegin())
+        assertTrue(phone.installer.batchWillRemove(id))
+        assertNotNull(phone.installer.removeKeeping(id))
+        phone.installer.batchAbandoned()
+        val next = PackageInstaller(phone.store, phone.host, authors = AuthorTrust(MemoryStore()), folioVersion = FolioVersion(0, 7, 0))
+        next.knownManifests = phone.installer.knownManifests
+        assertEquals(listOf("Dock"), next.recoverInterruptedBatch()!!.notBack)
+        knownOff(phone)
+    }
+
+    @Test fun `with no kept manifest, Undo of an update leaves a known slot version off`() {
+        val phone = preKeptPhone()
+        val result = phone.installer.install(pkg(version = "1.1", slot = false), origin = InstalledPackage.Origin.FILE) as InstallResult.Installed
+        assertTrue(phone.installer.undo(result))
+        assertEquals("1.0", phone.store.find(id)!!.version.toString())
+        knownOff(phone)
+    }
+
+    @Test fun `Undo of an update that kept the settings leaves a known slot version off`() {
+        val phone = preKeptPhone()
+        // Same changes, so the update goes in without touching Home.
+        val result = phone.installer.updateKeepingSettings(pkg(version = "1.1", slot = false), origin = InstalledPackage.Origin.FILE)
+        assertTrue("$result", result is InstallResult.Installed)
+        assertTrue(phone.installer.undoUpdateInPlace(id, DebVersion.parse("1.0")!!, DebVersion.parse("1.1")!!))
+        assertEquals("1.0", phone.store.find(id)!!.version.toString())
+        knownOff(phone)
+    }
+
+    @Test fun `with no kept manifest, a restore leaves a known slot version off`() {
+        val phone = preKeptPhone()
+        val backup = phone.store.export()
+        val restored = phone.installer.restoreBackup(backup, "off", object : PackageInstaller.RestoreChecks {
+            override fun listed(record: InstalledPackage) = listOf(manifest(slot = true))
+        }) {}!!
+        assertEquals(listOf(id), restored.failed.map { it.id })
+        knownOff(phone)
+    }
+
+    @Test fun `an edited backup manifest can't stand in for a trusted listing that declares a slot`() {
+        val old = Phone()
+        assertTrue(old.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        // The backup carries a manifest without the slot; the list Folio trusts says this version has one.
+        val backup = old.store.export()
+        assertTrue(backup.contains("manifests"))
+        val phone = Phone()
+        phone.installer.knownManifests = { listOf(manifest(slot = true)) }
+        val restored = phone.installer.restoreBackup(backup, "off", object : PackageInstaller.RestoreChecks {
+            override fun listed(record: InstalledPackage) = listOf(manifest(slot = true))
+        }) {}!!
+        assertEquals(listOf(id), restored.failed.map { it.id })
+        val record = phone.store.find(id)!!
+        assertTrue("the backup's copy isn't kept for a listed version", phone.store.manifestOf(record) == null)
+        assertTrue(!phone.installer.enable(id))
+        assertEquals("home", phone.host.state)
+    }
+
+    @Test fun `an unchecked package keeps the manifest it was checked against once it goes on`() {
+        val old = Phone()
+        assertTrue(old.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        val bare = org.json.JSONObject(old.store.export()).apply { remove("manifests") }.toString()
+        val phone = Phone()
+        phone.installer.restoreBackup(bare, "off") {}
+        assertTrue(phone.installer.enable(id, manifest(slot = false), manifestText("1.0", slot = false)))
+        val record = phone.store.find(id)!!
+        assertTrue(record.enabled)
+        assertEquals("1.0", phone.store.manifestOf(record)?.version?.toString())
     }
 
     @Test fun `a restored package with no manifest to check stays off with its settings, and Try Again won't turn it on`() {

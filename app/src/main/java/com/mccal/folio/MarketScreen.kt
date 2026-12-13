@@ -1825,11 +1825,11 @@ private fun MarketRow(
                 Text(name, color = Color.White, fontSize = FolioType.CALLOUT.sp)
                 Text(
                     when {
-                        installed?.enabled == false && installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> stringResource(R.string.pulled_by_its_source)
-                        // Off because Folio refuses it now (a slot), not a crash: the line below says why.
-                        installed?.enabled == false && !update && checks.any { it is com.mccal.folio.market.CompatCheck.Slot } -> stringResource(R.string.off)
-                        installed?.enabled == false && installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED -> stringResource(R.string.market_needs_check)
-                        installed?.enabled == false -> stringResource(R.string.turned_off_after_a_crash)
+                        // Off: pulled, needing a check, refused now (a slot, whose reason is the line below unless a
+                        // newer version's is shown there), or after a crash.
+                        installed?.enabled == false -> stringResource(offTitle(
+                            installed, refused = session.installedChecks(installed).any { it is com.mccal.folio.market.CompatCheck.Slot }, explained = !update,
+                        ))
                         entry.revokedReason != null -> entry.revokedReason
                         entry.incompatibleReason != null -> stringResource(R.string.doesn_t_work_with_this_folio_1_s, entry.incompatibleReason)
                         appUpdate != null -> "${appUpdate.versionName} → ${entry.entry.version}"
@@ -2224,14 +2224,10 @@ private fun MarketPackagePage(
                     Column(Modifier.padding(start = FolioSpace.COMPACT.dp)) {
                         val pulled = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED
                         // Off because Folio refuses it now (a slot): the Compatibility card says why, and Try Again would be refused.
-                        val refused = !newer && checks.any { it is com.mccal.folio.market.CompatCheck.Slot }
+                        // Read for the version on the phone, whatever listing the card below is about.
+                        val refused = session.installedChecks(installed).any { it is com.mccal.folio.market.CompatCheck.Slot }
                         val unchecked = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED
-                        Text(stringResource(when {
-                            refused -> R.string.off
-                            pulled -> R.string.pulled_by_its_source
-                            unchecked -> R.string.market_needs_check
-                            else -> R.string.turned_off_after_a_crash
-                        }), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
+                        Text(stringResource(offTitle(installed, refused, explained = !newer)), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
                         Text(
                             // The title already says it needs checking; the reason saved with it says the same.
                             installed.disabledReason?.takeIf { !unchecked } ?: stringResource(R.string.your_settings_are_kept),

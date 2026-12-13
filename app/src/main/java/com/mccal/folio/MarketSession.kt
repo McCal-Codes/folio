@@ -97,11 +97,15 @@ internal class MarketSession(
      */
     fun loadInstalled(): List<InstalledPackage> {
         val read = installedRead.begin()
+        // The source lists once for the whole list, not once per package.
+        val cached = sources.cached()
         return store.installed().also { all ->
             installedRead.commit(read, all.associate { record ->
-                val manifest = store.manifestOf(record) ?: installedManifest(record)
+                // Every manifest known for this version, as the installer weighs them ([PackageInstaller.refusedOnPhone]).
+                val manifests = listOfNotNull(store.manifestOf(record)) + knownManifests(record, cached)
                 record.id to (record.version to com.mccal.folio.market.InstalledChecks.Status.Known(
-                    com.mccal.folio.market.PackageCompatibility.installedRefusals(manifest), checkable = manifest != null,
+                    manifests.flatMap(com.mccal.folio.market.PackageCompatibility::installedRefusals).distinct(),
+                    checkable = manifests.isNotEmpty(),
                 ))
             })
         }
@@ -136,11 +140,29 @@ internal class MarketSession(
     fun refusalText(id: String): String? {
         val record = store.find(id) ?: return null
         if (installer.refusedOnPhone(record).any { it is com.mccal.folio.market.CompatCheck.Slot }) return appContext.getString(R.string.compat_exclusive_slot)
-        if (record.offCause == InstalledPackage.OffCause.UNCHECKED) {
-            val manifest = installedManifest(record) ?: return appContext.getString(R.string.market_needs_check)
-            if (manifest.slot != null) return appContext.getString(R.string.compat_exclusive_slot)
-        }
+        if (record.offCause == InstalledPackage.OffCause.UNCHECKED && knownManifests(record).isEmpty()) return appContext.getString(R.string.market_needs_check)
         return null
+    }
+
+    /**
+     * The manifests Folio itself knows for the version of [record] on the phone, besides the one kept with it: those
+     * the lists that speak for it carry ([sourcesFor]), and Folio's own shipped copy. The installer asks the same
+     * ([PackageInstaller.knownManifests]), so the store and Try Again weigh the same manifests.
+     */
+    private fun knownManifests(record: InstalledPackage, cached: List<SourceStatus> = sources.cached()): List<com.mccal.folio.market.PackageManifest> =
+        knownListings(record, cached).mapNotNull { it.first } + listOfNotNull(shippedManifest(record)?.first)
+
+    /** What the lists that speak for [record] carry for its version: each manifest, with the text the list wrote. */
+    private fun knownListings(record: InstalledPackage, cached: List<SourceStatus>): List<Pair<com.mccal.folio.market.PackageManifest?, String?>> =
+        sourcesFor(record, cached).flatMap { it.packages }
+            .filter { it.id == record.id && it.version == record.version && it.manifest != null }.map { it.manifest to it.manifestText }
+
+    /** Folio's own shipped copy of [record]'s version, when it ships that one, with its manifest's text. */
+    private fun shippedManifest(record: InstalledPackage): Pair<com.mccal.folio.market.PackageManifest, String?>? =
+        read(record.id)?.takeIf { it.version == record.version }?.let { it.manifest to it.files[com.mccal.folio.market.PackageArchive.MANIFEST]?.decodeToString() }
+
+    init {
+        installer.knownManifests = { record -> knownManifests(record) }
     }
 
     /** Whether this build can read an unsigned source served from the phone: Folio Dev only. */
@@ -445,9 +467,12 @@ internal class MarketSession(
     fun enable(id: String): Boolean {
         val record = store.find(id)
         val pulled = record?.let { pulledReason(it, source.revocations(), sources.cached()) } != null
-        // One a backup brought back unchecked goes on only with a manifest from a list Folio trusts, checked as an install is.
-        val manifest = record?.takeIf { it.offCause == InstalledPackage.OffCause.UNCHECKED }?.let(::installedManifest)
-        return (!pulled && installer.enable(id, manifest)).also { Diagnostics.marketTurnedOn(id, it) }
+        // One a backup brought back unchecked goes on only with a manifest Folio trusts, checked as an install is, and
+        // then keeps that manifest.
+        val found = record?.takeIf { it.offCause == InstalledPackage.OffCause.UNCHECKED }?.let { r ->
+            shippedManifest(r) ?: knownListings(r, sources.cached()).firstOrNull()?.let { (m, text) -> m?.let { it to text } }
+        }
+        return (!pulled && installer.enable(id, found?.first, found?.second)).also { Diagnostics.marketTurnedOn(id, it) }
     }
 
     /** Why the version of [installed] on the phone was pulled, by Folio's list or its own source's, or null. */
@@ -519,8 +544,7 @@ internal class MarketSession(
         override fun builtIn(id: String): FolioPackage? = read(id)
 
         // Only the sources that speak for the record, as for its lists: another source listing the same version can't hold it off.
-        override fun listed(record: InstalledPackage) = sourcesFor(record, sources.cached()).flatMap { it.packages }
-            .filter { it.id == record.id && it.version == record.version }.mapNotNull { it.manifest }
+        override fun listed(record: InstalledPackage) = knownListings(record, sources.cached()).mapNotNull { it.first }
 
         override fun pulled(record: InstalledPackage) =
             pulledReason(record)?.let { appContext.getString(R.string.its_source_pulled_it_1_s, it) }

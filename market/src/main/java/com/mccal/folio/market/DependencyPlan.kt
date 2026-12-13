@@ -342,14 +342,16 @@ private class Resolver(
 
     /**
      * Whether a source the person has lists a newer version of [installed] that [fits], one that could be got: not
-     * pulled, readable, and from the source it was installed from when it came from one. A package Folio ships or one
+     * pulled, readable, installable on this phone, and from the source it was installed from when it came from one. A package Folio ships or one
      * opened from a file names no source, so any of theirs counts.
      */
     private fun updateFor(installed: InstalledPackage, fits: (PlanListing) -> Boolean): Boolean {
         val from = installed.sourceUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         return listings.any { listing ->
             listing.id == installed.id && listing.version > installed.version && listing.unavailable == null &&
-                listing.listing.manifest != null && (from == null || sameSource(from, listing.sourceUrl)) && fits(listing)
+                listing.listing.manifest != null && (from == null || sameSource(from, listing.sourceUrl)) && fits(listing) &&
+                // Only an update this phone could take: nothing it declares (a slot, an Android or Folio it needs) stops it.
+                PackageCompatibility.verdict(listing.listing.manifest, context) !is CompatVerdict.CannotInstall
         }
     }
 

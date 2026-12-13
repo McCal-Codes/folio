@@ -19,10 +19,11 @@ class DependencyPlanTest {
         kind: String = "theme",
         requires: List<String> = listOf("theme"),
         minSdk: Int? = null,
+        slot: Boolean = false,
     ): PackageManifest {
         fun list(xs: List<String>) = xs.joinToString(",", "[", "]") { "\"$it\"" }
         val via = if (kind == "externalApp") ""","via":[{"store":"playStore","id":"com.example.app"}]""" else ""
-        val sdk = minSdk?.let { ""","minSdk":$it""" }.orEmpty()
+        val sdk = minSdk?.let { ""","minSdk":$it""" }.orEmpty() + (if (slot) ""","slot":"theme"""" else "")
         val json = """{"format":1,"id":"$id","name":"${id.substringAfterLast('.')}","version":"$version",
             "author":{"name":"Someone"},"minFolio":"0.6.6","section":"themes","kind":["$kind"],"permissions":[],
             "depends":${list(depends)},"conflicts":${list(conflicts)},"breaks":${list(breaks)},
@@ -213,6 +214,15 @@ class DependencyPlanTest {
         assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "1.5")), target), ctx)).single())
         assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0"), source = other), target), ctx)).single())
         assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0"), unavailable = "pulled"), target), ctx)).single())
+    }
+
+    @Test fun `an update this phone couldn't take is never the one to get first`() {
+        val target = listing(manifest("dev.a.target", breaks = listOf("dev.a.base (<< 2.0)")))
+        val ctx = context(listOf(installed("dev.a.base", "1.0")), sdk = 30)
+        for (update in listOf(manifest("dev.a.base", "2.0", slot = true), manifest("dev.a.base", "2.0", minSdk = 99))) {
+            assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(update), target), ctx)).single())
+        }
+        assertEquals(PlanProblem.UpdateFirst("base", "target"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0")), target), ctx)).single())
     }
 
     @Test fun `an installed package that breaks a planned one names itself as the update to get first`() {

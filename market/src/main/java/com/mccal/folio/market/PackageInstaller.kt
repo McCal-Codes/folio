@@ -158,6 +158,13 @@ class PackageInstaller(
     private val journal = ApplyJournal(store)
     private val batchJournal = BatchJournal(store)
 
+    /**
+     * The manifests Folio knows for an installed version besides the one kept with it: its own shipped copy, and what
+     * the lists it trusts carry for that version. The Market sets this; with none, only the kept manifest is known.
+     * Any one of them that Folio refuses ([refusedOnPhone]) keeps the package off.
+     */
+    @Volatile var knownManifests: (InstalledPackage) -> List<PackageManifest> = { emptyList() }
+
     /** A batch that was cut short and taken back: what came off or went back on, and what couldn't come back. */
     data class InterruptedBatch(val putBack: List<String>, val notBack: List<String>)
 
@@ -475,7 +482,14 @@ class PackageInstaller(
     fun undoUpdateInPlace(id: String, from: DebVersion, to: DebVersion): Boolean {
         val current = store.find(id)?.takeIf { it.enabled && it.version == to } ?: return false
         val changes = store.changesFor(id, from) ?: return false
-        return store.put(current.copy(version = from), changes)
+        val back = current.copy(version = from)
+        if (refusedOnPhone(back).isEmpty()) return store.put(back, changes)
+        // A version Folio refuses now (a slot) comes back off, its settings kept, as from any other Undo.
+        safeMode.beginChange(id)
+        undoChanges(current)
+        val put = store.put(back.copy(enabled = false, snapshots = emptyList()), changes)
+        safeMode.endChange()
+        return put
     }
 
     private fun apply(
@@ -635,10 +649,20 @@ class PackageInstaller(
      * The changes are the ones recorded when it was installed, applied again from where Home is now, so the
      * snapshots are new. If applying fails halfway it goes back off rather than being left half on.
      */
-    fun enable(id: String, manifest: PackageManifest? = null): Boolean {
+    fun enable(id: String, manifest: PackageManifest? = null, manifestText: String? = null): Boolean {
         val installed = store.find(id)?.takeIf { !it.enabled } ?: return false
         val changes = store.changesFor(installed.id, installed.version) ?: return false
         if (!allowedBack(installed, changes, manifest)) return false
+        if (!putOn(id, changes)) return false
+        // Checked at last: it keeps what it was checked against, as an install does, so later checks have it.
+        if (installed.offCause == InstalledPackage.OffCause.UNCHECKED && manifestText != null) {
+            val text = (PackageManifest.parse(manifestText) as? ParseResult.Ok)?.value
+            if (text != null && text.id == installed.id && text.version == installed.version) store.keepManifest(id, manifestText)
+        }
+        return true
+    }
+
+    private fun putOn(id: String, changes: List<PackageChange>): Boolean {
         // As at install: an add-on whose host was removed since stays off, rather than going on to do nothing. This is
         // also what keeps one off when a backup is restored onto a phone without its host.
         if (missingHosts(changes).isNotEmpty()) return false
@@ -702,16 +726,23 @@ class PackageInstaller(
     private fun allowedBack(installed: InstalledPackage, changes: List<PackageChange>, manifest: PackageManifest?): Boolean {
         if (refusedOnPhone(installed).isNotEmpty()) return false
         if (installed.offCause != InstalledPackage.OffCause.UNCHECKED) return true
-        if (manifest == null || manifest.id != installed.id || manifest.version != installed.version) return false
-        return compatStop(manifest, changes, builtIn = false) == null
+        val checked = manifest ?: knownFor(installed).firstOrNull() ?: return false
+        if (checked.id != installed.id || checked.version != installed.version) return false
+        return compatStop(checked, changes, builtIn = false) == null
     }
+
+    /** [knownManifests] for exactly [installed]'s id and version. */
+    private fun knownFor(installed: InstalledPackage): List<PackageManifest> =
+        runCatching { knownManifests(installed) }.getOrDefault(emptyList())
+            .filter { it.id == installed.id && it.version == installed.version }
 
     /**
      * What this Folio refuses about the version of [installed] on the phone ([PackageCompatibility.installedRefusals]),
-     * from the manifest kept when it went on. Empty when nothing is refused, or no manifest was kept.
+     * from every manifest it knows for that version: the one kept when it went on, its own shipped copy and the lists
+     * it trusts ([knownManifests]). One that says slot is enough. Empty when none refuses it, or none is known.
      */
     fun refusedOnPhone(installed: InstalledPackage): List<CompatCheck> =
-        PackageCompatibility.installedRefusals(store.manifestOf(installed))
+        (listOfNotNull(store.manifestOf(installed)) + knownFor(installed)).flatMap(PackageCompatibility::installedRefusals).distinct()
 
     /** The host tweaks installed package [id] is an add-on to that aren't on this phone ([PackageKind.hostTweak]). */
     fun missingHosts(id: String): List<String> =
@@ -749,7 +780,9 @@ class PackageInstaller(
         // version.
         val changes = previous?.let { store.changesFor(it.id, it.version) }
         if (previous != null && changes == null) return false
-        if (previous != null && changes != null && previous.enabled && undoInPlace(result.installed, previous, changes)) return true
+        // A version Folio refuses now (a slot) comes back as Undo Remove brings it: in the list, off, its settings kept.
+        val refused = previous != null && refusedOnPhone(previous).isNotEmpty()
+        if (previous != null && changes != null && previous.enabled && !refused && undoInPlace(result.installed, previous, changes)) return true
         // Read before the removal drops it: the version that comes back keeps its manifest, and what Folio refuses about it.
         val previousManifest = previous?.let(store::manifestTextFor)
         remove(result.installed.id)
@@ -758,8 +791,10 @@ class PackageInstaller(
         val snapshots = mutableListOf<String>()
         // A version that was turned off goes back into the list still turned off: putting its changes on would
         // leave the record saying one thing and the Home screen showing another.
-        if (previous.enabled) runCatching { changes.forEach { snapshots += host.apply(it) } }
-        store.put(previous.copy(snapshots = snapshots, installedAt = clock()), changes)
+        val on = previous.enabled && !refused
+        if (on) runCatching { changes.forEach { snapshots += host.apply(it) } }
+        store.put(previous.copy(snapshots = snapshots, installedAt = clock(), enabled = on,
+            disabledReason = previous.disabledReason.takeIf { !previous.enabled }, offCause = previous.offCause.takeIf { !previous.enabled }), changes)
         store.keepManifest(previous.id, previousManifest)
         safeMode.endChange()
         return true
@@ -927,7 +962,11 @@ class PackageInstaller(
         val vetted = read.records.map { vet(it, read, if (fromThisPhone) read else mine, checks) }
         // A record Folio's own shipped copy stands in for carries that copy's changes under its version, never the backup's.
         val replacedChanges = vetted.mapNotNull { v -> v.shippedChanges?.let { "${v.record.id}@${v.record.version}" to it } }
-        val backup = InstalledStore.Backup(vetted.map { it.record }, read.changes + replacedChanges, read.manifests)
+        // A backup's own manifest only for what nothing Folio trusts speaks for: one Folio ships or a list it trusts
+        // carries always wins, and a backup can't stand in for it (an edited copy without the slot, say).
+        val vouched = vetted.filter { v -> v.shipped != null || checks.listed(v.record).isNotEmpty() }
+            .mapTo(mutableSetOf()) { "${it.record.id}@${it.record.version}" }
+        val backup = InstalledStore.Backup(vetted.map { it.record }, read.changes + replacedChanges, read.manifests.filterKeys { it !in vouched })
         val refused = vetted.filter { !it.trusted }.mapTo(mutableSetOf()) { it.record.id }
         val shipped = vetted.mapNotNull { v -> v.shipped?.let { v.record.id to it } }.toMap()
         // What the older version set, for moving to the shipped one the way an update does (keeping what the person
