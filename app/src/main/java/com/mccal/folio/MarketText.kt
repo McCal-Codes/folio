@@ -191,11 +191,17 @@ internal object MarketText {
         while (end >= 0) {
             val hugs = !page || (!rest[end - 1].isWhitespace() && (mark[0] != '_' || rest.getOrNull(end + mark.length)?.isLetterOrDigit() != true))
             // `\*` inside the words is a plain asterisk, not the end of them (and `\\` is a plain backslash, so it escapes nothing).
-            val escaped = page && rest.substring(0, end).takeLastWhile { it == '\\' }.length % 2 == 1
-            if (end > mark.length && hugs && !escaped) return end
+            // Counted in place: a page can hold hundreds of markers, and copying the text for each one adds up.
+            if (end > mark.length && hugs && !(page && backslashesBefore(rest, end) % 2 == 1)) return end
             end = rest.indexOf(mark, end + 1)
         }
         return null
+    }
+
+    private fun backslashesBefore(text: String, end: Int): Int {
+        var at = end
+        while (at > 0 && text[at - 1] == '\\') at--
+        return end - at
     }
 
     /** A bare address without the full stop or bracket that belongs to the sentence around it. */
