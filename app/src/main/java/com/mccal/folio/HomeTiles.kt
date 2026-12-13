@@ -330,11 +330,14 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape((size * .24f).dp))
                 .background(tint?.copy(alpha = .78f) ?: Glass.copy(alpha = .72f)).border(1.dp, Color.White.copy(alpha = .55f), RoundedCornerShape((size * .24f).dp))
                 .testTag("folder-drop-${folder.id}")) {
-            folder.appIds.take(4).forEachIndexed { index, id ->
+            // An app being carried out of this folder is under the finger, not in the tile: the tile shows the apps that stay, down to
+            // an empty tile while the last one is carried (the drop then turns it into the app left, or takes it away). A cancel puts it back.
+            val carried = drag.source?.takeIf { drag.moved && it.folderId == folder.id }?.appId
+            folder.appIds.filterNot { it == carried }.take(4).forEachIndexed { index, id ->
                 apps[id]?.let { app ->
                     AppIcon(app, null, Modifier.align(when (index) {
                         0 -> Alignment.TopStart; 1 -> Alignment.TopEnd; 2 -> Alignment.BottomStart; else -> Alignment.BottomEnd
-                    }).padding(5.dp).size((size * .38f).dp).clip(RoundedCornerShape(6.dp)))
+                    }).padding(5.dp).size((size * .38f).dp).clip(RoundedCornerShape(6.dp)).testTag("folder-tile-app-$id"))
                 }
             }
             }
