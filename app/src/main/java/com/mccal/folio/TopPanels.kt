@@ -817,7 +817,7 @@ private fun SplitClock(modifier: Modifier) {
  * background and a compact menu appears under it (above it when there's no room).
  */
 @Composable
-private fun NotificationOptions(item: NotificationItem, bounds: android.graphics.Rect, onDismiss: () -> Unit) {
+internal fun NotificationOptions(item: NotificationItem, bounds: android.graphics.Rect, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val appear = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -826,9 +826,9 @@ private fun NotificationOptions(item: NotificationItem, bounds: android.graphics
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = androidx.compose.ui.platform.LocalView.current
+        NoSystemDim()
         LaunchedEffect(view) {
             (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
-                w.setDimAmount(0f)
                 // Same full-screen window as the launcher, so the lifted card lines up exactly with the original.
                 androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
                     systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

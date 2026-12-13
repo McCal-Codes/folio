@@ -194,6 +194,16 @@ internal fun FolioDialog(onDismissRequest: () -> Unit, properties: androidx.comp
     }
 }
 
+/**
+ * No dim of Android's own for the Dialog window this is composed in, set before the window's first frame. Set in a LaunchedEffect
+ * it arrives a frame late: Android's dim shows, is taken away, and the panel's own scrim then fades in (dark, bright, dark; beta 9).
+ */
+@Composable
+internal fun NoSystemDim() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f); onDispose { } }
+}
+
 /** A dialog window's own dim set to [dim] and its window animation off, for the window [view] is in. */
 internal fun dialogWindowDim(view: android.view.View, dim: Float = 0f) {
     (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w -> w.setDimAmount(dim); w.setWindowAnimations(0) }

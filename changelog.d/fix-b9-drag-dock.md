@@ -5,3 +5,4 @@
 - **Folders keep their look while emptied:** A folder shows the apps that stay while one is carried out of it. <!-- beta 9 -->
 - **A tap on an icon never removes it:** In edit mode, only the minus badge and the space past its corner remove. <!-- beta 9 -->
 - **Settings opens without a flash:** Opening Settings from the Edit menu no longer dims Home and brightens it first. <!-- beta 9 -->
+- **Panels open without a flash:** Folders, app panels and menus no longer dim Home and brighten it before they open. <!-- beta 9 -->
