@@ -836,11 +836,9 @@ fun LauncherScreen(
             !(destination is DropTarget.Home && (folderDropTarget(source.appId, destination.index) != null || mergesAt(source.appId, destination.index) != null))
         val releasedAt = drag.pointer - drag.rootOrigin
         val releaseSpeed = drag.releaseVelocity()
-        val changed = when {
-            source.folderId != null && destination is DropTarget.Folder ->
-                model.addAppToFolder(destination.id, source.appId ?: "")
-            source.folderId != null && destination != null && source.appId != null ->
-                model.removeAppFromFolder(source.folderId, source.appId, destination)
+        // An app carried out of a folder goes where it was let go ([LauncherModel.finishFolderCarry]); after a cancel there is no
+        // destination, so it falls through to the rest, which does nothing without one.
+        val changed = model.finishFolderCarry(source, destination) ?: when {
             destination == DropTarget.Remove -> model.removePlacement(source.target)
             destination is DropTarget.Home && source.target is DropTarget.Widget -> model.moveWidgetTo(source.target.index, destination.index)
             destination is DropTarget.Home && folderDropTarget(source.appId, destination.index) != null ->

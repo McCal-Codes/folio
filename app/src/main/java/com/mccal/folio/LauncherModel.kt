@@ -1089,6 +1089,16 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val installed = mutable.value.apps.mapTo(mutableSetOf()) { it.id }
         return commitLayout(com.mccal.folio.addAppsToFolder(mutable.value.layout, folderId, appIds.filter { it in installed }))
     }
+    /**
+     * What letting go of an app carried out of a folder does (LauncherScreen's finishDrag): onto a folder it goes in, anywhere else it
+     * comes out there. Null when [source] isn't from a folder, or there is no [destination] (a cancel), so the drag ends as any other.
+     */
+    internal fun finishFolderCarry(source: DragRegion, destination: DropTarget?): Boolean? = when {
+        source.folderId == null -> null
+        destination is DropTarget.Folder -> addAppToFolder(destination.id, source.appId ?: "")
+        destination != null && source.appId != null -> removeAppFromFolder(source.folderId, source.appId, destination)
+        else -> null
+    }
     fun removeAppFromFolder(folderId: String, appId: String, target: DropTarget) =
         commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.editRowsOn(screen), dockCapacity))
     fun moveFolderApp(folderId: String, appId: String, index: Int) =

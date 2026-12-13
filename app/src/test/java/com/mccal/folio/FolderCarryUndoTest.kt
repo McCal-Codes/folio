@@ -79,11 +79,38 @@ class FolderCarryUndoTest {
         assertFolderBack(model)
     }
 
-    @Test fun `a cancel changes nothing, so there is nothing to undo`() {
+    @Test fun `a drop back on the folder's own place changes nothing, so there is nothing to undo`() {
         val model = home()
-        // A drop back on the folder's own place is how a carry ends with no change: the model refuses it and leaves no Undo.
         assertTrue(!model.removeAppFromFolder(folderId, camera, DropTarget.Home(folderCell)))
         assertTrue(!model.state.value.canUndoEdit)
         assertEquals(listOf(camera, maps), model.folder(folderId)?.appIds)
+    }
+
+    /**
+     * A cancel, the way a drop ends (finishDrag): the carry's destination comes from [HomeDragState.dropTarget], which a cancel makes
+     * null, and [LauncherModel.finishFolderCarry] then leaves the folder alone. Held over the same cell without a cancel, the same path
+     * drops the app there, so the cancel is what kept the folder.
+     */
+    @Test fun `a cancelled carry leaves the folder as it was, with no Undo, through the path a drop takes`() {
+        val model = home()
+        val drag = HomeDragState()
+        drag.register(Any(), DragRegion(DropTarget.Home(9), androidx.compose.ui.geometry.Rect(0f, 0f, 100f, 100f), null, 0))
+        drag.source = DragRegion(DropTarget.Library(camera), androidx.compose.ui.geometry.Rect(0f, 0f, 10f, 10f), camera, 0,
+            folderId = folderId, scope = folderId)
+        drag.moved = true
+        drag.pointer = androidx.compose.ui.geometry.Offset(50f, 50f)
+        val source = drag.source!!
+        assertEquals("letting go here would drop on the cell", DropTarget.Home(9), drag.dropTarget(cancelled = false, pages = setOf(0)))
+
+        val cancelled = drag.dropTarget(cancelled = true, pages = setOf(0))
+        assertNull(cancelled)
+        assertNull("a cancel leaves the folder to the rest of the drag, which does nothing without a destination",
+            model.finishFolderCarry(source, cancelled))
+        assertEquals(listOf(camera, maps), model.folder(folderId)?.appIds)
+        assertEquals(folderId, model.state.value.layout.slots.getOrNull(folderCell))
+        assertTrue("and there is nothing to undo", !model.state.value.canUndoEdit)
+
+        assertEquals(true, model.finishFolderCarry(source, drag.dropTarget(cancelled = false, pages = setOf(0))))
+        assertEquals(camera, model.state.value.layout.slots.getOrNull(9))
     }
 }
