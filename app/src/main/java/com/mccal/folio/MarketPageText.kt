@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,7 +54,7 @@ private fun PageBlocks(blocks: List<MarketText.Block>, ink: Color) {
                 PageWords(block.text, ink, modifier = Modifier.weight(1f))
             }
             is MarketText.Block.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = .3f)))
+                Box(Modifier.width(3.dp).fillMaxHeight().clip(CircleShape).background(Color.White.copy(alpha = .3f)))
                 Column(Modifier.weight(1f).padding(start = FolioSpace.MEDIUM.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                     PageBlocks(block.blocks, Color.White.copy(alpha = .7f))
                 }
