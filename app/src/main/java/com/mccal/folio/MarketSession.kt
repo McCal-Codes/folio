@@ -87,16 +87,61 @@ internal class MarketSession(
             changes,
         )
 
+    /** What [loadInstalled] read about each installed version, for rows to ask without touching the disk. */
+    private val installedRead = com.mccal.folio.market.InstalledChecks()
+
+    /**
+     * The installed list for the screen, read off the main thread, with what [installedStatus] answers from: each
+     * package's manifest (kept at install, or else on a list Folio trusts) is read here, once per read of the list,
+     * rather than by every row as it scrolls.
+     */
+    fun loadInstalled(): List<InstalledPackage> {
+        val read = installedRead.begin()
+        return store.installed().also { all ->
+            installedRead.commit(read, all.associate { record ->
+                val manifest = store.manifestOf(record) ?: installedManifest(record)
+                record.id to (record.version to com.mccal.folio.market.InstalledChecks.Status.Known(
+                    com.mccal.folio.market.PackageCompatibility.installedRefusals(manifest), checkable = manifest != null,
+                ))
+            })
+        }
+    }
+
+    /**
+     * What is known about the version of [installed] on the phone ([loadInstalled], in memory): pending until it has
+     * been read for exactly that id and version. Reads no files, so a row may ask it while it draws.
+     */
+    fun installedStatus(installed: InstalledPackage): com.mccal.folio.market.InstalledChecks.Status = installedRead.status(installed)
+
     /**
      * What this Folio refuses about the version of [installed] on the phone, though it stays installed: an exclusive
-     * `slot` a beta took before slots were refused. Read from the manifest kept at install, or else from Folio's own
-     * listing of that version. Empty when neither is known, or when nothing is refused.
+     * `slot` a beta took before slots were refused. Empty while that is still being read, or when nothing is refused.
      */
     fun installedChecks(installed: InstalledPackage): List<com.mccal.folio.market.CompatCheck> =
-        com.mccal.folio.market.PackageCompatibility.installedRefusals(
-            store.manifestOf(installed)
-                ?: known.firstOrNull { it.id == installed.id && it.entry.version == installed.version }?.entry?.manifest,
-        )
+        (installedStatus(installed) as? com.mccal.folio.market.InstalledChecks.Status.Known)?.refused.orEmpty()
+
+    /**
+     * Whether [installed], turned off, may offer Try Again: only once it has been read, when nothing is refused, and for
+     * one a backup brought back unchecked, when a manifest to check it with has been found.
+     */
+    fun canTryAgain(installed: InstalledPackage): Boolean {
+        val status = installedStatus(installed) as? com.mccal.folio.market.InstalledChecks.Status.Known ?: return false
+        return status.refused.isEmpty() && (installed.offCause != InstalledPackage.OffCause.UNCHECKED || status.checkable)
+    }
+
+    /**
+     * Why [id] couldn't go back on, when it is a refusal Folio has words for, or null: a slot, or a package a backup
+     * brought back with nothing yet to check it against. Reads its manifest.
+     */
+    fun refusalText(id: String): String? {
+        val record = store.find(id) ?: return null
+        if (installer.refusedOnPhone(record).any { it is com.mccal.folio.market.CompatCheck.Slot }) return appContext.getString(R.string.compat_exclusive_slot)
+        if (record.offCause == InstalledPackage.OffCause.UNCHECKED) {
+            val manifest = installedManifest(record) ?: return appContext.getString(R.string.market_needs_check)
+            if (manifest.slot != null) return appContext.getString(R.string.compat_exclusive_slot)
+        }
+        return null
+    }
 
     /** Whether this build can read an unsigned source served from the phone: Folio Dev only. */
     val localDevAllowed = MarketFeature.isDevBuild(appContext.packageName)
@@ -398,8 +443,11 @@ internal class MarketSession(
      * one stays off until it's removed, or a later version that isn't pulled replaces it.
      */
     fun enable(id: String): Boolean {
-        val pulled = store.find(id)?.let { pulledReason(it, source.revocations(), sources.cached()) } != null
-        return (!pulled && installer.enable(id)).also { Diagnostics.marketTurnedOn(id, it) }
+        val record = store.find(id)
+        val pulled = record?.let { pulledReason(it, source.revocations(), sources.cached()) } != null
+        // One a backup brought back unchecked goes on only with a manifest from a list Folio trusts, checked as an install is.
+        val manifest = record?.takeIf { it.offCause == InstalledPackage.OffCause.UNCHECKED }?.let(::installedManifest)
+        return (!pulled && installer.enable(id, manifest)).also { Diagnostics.marketTurnedOn(id, it) }
     }
 
     /** Why the version of [installed] on the phone was pulled, by Folio's list or its own source's, or null. */
@@ -460,7 +508,10 @@ internal class MarketSession(
         }
         // The restore removes this phone's packages through the installer itself, past remove() above, so it prunes
         // for itself too: a wallpaper the backup doesn't carry would otherwise stay in the Installed grid.
-        return installer.restoreBackup(text, offReason, restoreChecks, fromThisPhone, putLayoutBack).also(Diagnostics::marketRestored).also { pruneArt() }
+        return installer.restoreBackup(
+            text, offReason, restoreChecks, fromThisPhone = fromThisPhone,
+            uncheckedReason = appContext.getString(R.string.market_needs_check), putLayoutBack = putLayoutBack,
+        ).also(Diagnostics::marketRestored).also { pruneArt() }
     }
 
     /** What a restore asks instead of taking the backup's word: Folio's own packages and the lists its sources signed. */

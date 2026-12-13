@@ -2225,6 +2225,7 @@
     <string name="compat_breaks">与 %1$s %2$s 不兼容</string>
     <string name="compat_breaks_detail">请先更新 %1$s，再安装此软件包。</string>
     <string name="compat_exclusive_slot">此软件包需要独占槽位支持，但此版本的 Folio 尚不支持。</string>
+    <string name="market_needs_check">Folio 需要先检查此软件包，然后才能将其打开。</string>
     <string name="roadmap_now">现在</string>
     <string name="roadmap_next">接下来</string>
     <string name="roadmap_shipped">已发布</string>

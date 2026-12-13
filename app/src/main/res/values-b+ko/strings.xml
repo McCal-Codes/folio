@@ -2246,6 +2246,7 @@
     <string name="compat_breaks">%1$s %2$s과(와) 호환되지 않음</string>
     <string name="compat_breaks_detail">먼저 %1$s을(를) 업데이트한 다음 이 패키지를 설치하세요.</string>
     <string name="compat_exclusive_slot">이 패키지에는 전용 슬롯 지원이 필요하지만, 이 버전의 Folio는 아직 지원하지 않습니다.</string>
+    <string name="market_needs_check">Folio가 이 패키지를 켜기 전에 확인해야 합니다.</string>
     <string name="roadmap_now">지금</string>
     <string name="roadmap_next">다음</string>
     <string name="roadmap_shipped">출시됨</string>

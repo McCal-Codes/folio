@@ -203,7 +203,7 @@ internal fun MarketScreen(
         value = withContext(session.io) { session.entries() }.also { session.known = it }
     }
     val installed by produceState(emptyMap<String, InstalledPackage>(), revision) {
-        value = withContext(session.io) { session.installed().associateBy { it.id } }
+        value = withContext(session.io) { session.loadInstalled().associateBy { it.id } }
     }
     /**
      * The listing that adds tweak [id]: a tweak bundle needing that tweak's capability, such as Flipbook's. Folio's own
@@ -504,7 +504,9 @@ internal fun MarketScreen(
                 return@launch
             }
             val back = withContext(session.io) { session.enable(id) }
-            say(context.getString(if (back) R.string.text_1_s_is_back_on else R.string.folio_couldn_t_put_1_s_back_on, name))
+            // A version Folio refuses now (a slot) says so in the same words as everywhere else.
+            val refused = if (back) null else withContext(session.io) { session.refusalText(id) }
+            say(refused ?: context.getString(if (back) R.string.text_1_s_is_back_on else R.string.folio_couldn_t_put_1_s_back_on, name))
             refresh()
         }
     }
@@ -532,7 +534,8 @@ internal fun MarketScreen(
         message = null
         scope.launch {
             val back = withContext(session.io) { session.undoRemove(removed) }
-            say(context.getString(if (back) R.string.text_1_s_is_back_on else R.string.folio_couldn_t_put_1_s_back_on, removed.record.name))
+            val refused = if (back) null else withContext(session.io) { session.refusalText(removed.record.id) }
+            say(refused ?: context.getString(if (back) R.string.text_1_s_is_back_on else R.string.folio_couldn_t_put_1_s_back_on, removed.record.name))
             refresh()
         }
     }
@@ -1720,21 +1723,29 @@ private fun MarketList(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(pkg.name, color = Color.White, fontSize = FolioType.CALLOUT.sp)
+                                // Taken by a beta before slots were refused: it stays, with its settings, and says why it's refused now.
+                                val refused = remember(pkg) { compatSummary(compatLines(session.installedChecks(pkg))) }
                                 if (!pkg.enabled) {
                                     // A listed package is put back on its page; one from a file has no page, so its
                                     // row says what happened and offers the same Try Again.
-                                    if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED) {
+                                    if (refused != null) {
+                                        // Off and refused: the line below says why, and Try Again would only be refused.
+                                        Text(stringResource(R.string.off), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
+                                    } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED) {
                                         Text(stringResource(R.string.pulled_by_its_source), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
+                                    } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED) {
+                                        Text(stringResource(R.string.market_needs_check), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
+                                        // A file names no source, so no list will have it: opening it again is what checks it.
+                                        if (session.canTryAgain(pkg)) TryAgainButton(pkg.name, onClick = { onTryAgain(pkg.id, pkg.name) })
                                     } else {
                                         Text(stringResource(R.string.turned_off_after_a_crash), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
-                                        TryAgainButton(pkg.name, onClick = { onTryAgain(pkg.id, pkg.name) })
+                                        // Not until its check has been read: a row never offers to turn on what may be refused.
+                                        if (session.canTryAgain(pkg)) TryAgainButton(pkg.name, onClick = { onTryAgain(pkg.id, pkg.name) })
                                     }
                                 } else {
                                     Text("${pkg.version} · ${stringResource(R.string.from_a_file_you_opened).trimEnd('.', '。')}",
                                         color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
                                 }
-                                // Taken by a beta before slots were refused: it stays, with its settings, and says why it's refused now.
-                                val refused = remember(pkg) { compatSummary(compatLines(session.installedChecks(pkg))) }
                                 refused?.let { Text(it.rowText(), color = it.rowColor(), fontSize = FolioType.FOOTNOTE.sp) }
                             }
                             MarketActionButton(R.string.remove, pkg.name, onClick = { onRemove(pkg.id, pkg.name) })
@@ -1815,6 +1826,9 @@ private fun MarketRow(
                 Text(
                     when {
                         installed?.enabled == false && installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> stringResource(R.string.pulled_by_its_source)
+                        // Off because Folio refuses it now (a slot), not a crash: the line below says why.
+                        installed?.enabled == false && !update && checks.any { it is com.mccal.folio.market.CompatCheck.Slot } -> stringResource(R.string.off)
+                        installed?.enabled == false && installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED -> stringResource(R.string.market_needs_check)
                         installed?.enabled == false -> stringResource(R.string.turned_off_after_a_crash)
                         entry.revokedReason != null -> entry.revokedReason
                         entry.incompatibleReason != null -> stringResource(R.string.doesn_t_work_with_this_folio_1_s, entry.incompatibleReason)
@@ -2209,14 +2223,24 @@ private fun MarketPackagePage(
                     Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = FolioColors.Warning, modifier = Modifier.size(20.dp))
                     Column(Modifier.padding(start = FolioSpace.COMPACT.dp)) {
                         val pulled = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED
-                        Text(stringResource(if (pulled) R.string.pulled_by_its_source else R.string.turned_off_after_a_crash), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
+                        // Off because Folio refuses it now (a slot): the Compatibility card says why, and Try Again would be refused.
+                        val refused = !newer && checks.any { it is com.mccal.folio.market.CompatCheck.Slot }
+                        val unchecked = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED
+                        Text(stringResource(when {
+                            refused -> R.string.off
+                            pulled -> R.string.pulled_by_its_source
+                            unchecked -> R.string.market_needs_check
+                            else -> R.string.turned_off_after_a_crash
+                        }), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
                         Text(
-                            installed.disabledReason ?: stringResource(R.string.your_settings_are_kept),
+                            // The title already says it needs checking; the reason saved with it says the same.
+                            installed.disabledReason?.takeIf { !unchecked } ?: stringResource(R.string.your_settings_are_kept),
                             color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
                         )
                         // Safe Mode took its changes off Home. This puts them back, for a crash that wasn't its
                         // fault; Remove, below, is the other way out.
-                        if (!pulled) TryAgainButton(name, onTryAgain, Modifier.padding(top = FolioSpace.SMALL.dp).testTag("package-try-again"))
+                        // Only once its check has been read and nothing refuses it: never offered while that is pending.
+                        if (!pulled && !refused && session.canTryAgain(installed)) TryAgainButton(name, onTryAgain, Modifier.padding(top = FolioSpace.SMALL.dp).testTag("package-try-again"))
                     }
                 }
             }

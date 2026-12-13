@@ -2280,6 +2280,7 @@
     <string name="compat_breaks">Doesn\'t work with %1$s %2$s</string>
     <string name="compat_breaks_detail">Update %1$s first, then this package.</string>
     <string name="compat_exclusive_slot">This package requires exclusive-slot support, which this version of Folio doesn\'t support yet.</string>
+    <string name="market_needs_check">Folio needs to check this package before turning it on.</string>
     <string name="roadmap_now">Now</string>
     <string name="roadmap_next">Next</string>
     <string name="roadmap_shipped">Shipped</string>

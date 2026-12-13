@@ -129,6 +129,124 @@ class ExclusiveSlotTest {
         assertTrue(PackageCompatibility.installedRefusals(phone.store.manifestOf(phone.store.find(id)!!)).isEmpty())
     }
 
+    /** A phone with Dock 1.0 on it as a beta from before the refusal left it: the record, and a kept manifest with a slot. */
+    private fun betaPhone(): Phone {
+        val phone = Phone()
+        assertTrue(phone.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        phone.store.keepManifest(id, manifestText("1.0", slot = true))
+        return phone
+    }
+
+    /** It is in the list, off, with its changes kept and nothing of it on Home. */
+    private fun keptOff(phone: Phone) {
+        val record = phone.store.find(id)
+        assertNotNull("still in the list, so it can be removed", record)
+        assertTrue("off", !record!!.enabled)
+        assertEquals("its settings are kept", 1, phone.store.changesFor(id, record.version)?.size)
+        assertEquals("home", phone.host.state)
+        assertEquals(listOf(CompatCheck.Slot(Capability.THEME)), PackageCompatibility.installedRefusals(phone.store.manifestOf(record)))
+    }
+
+    @Test fun `Try Again never puts a slot package back on, and keeps it with its settings`() {
+        val phone = betaPhone()
+        assertTrue(phone.installer.disable(id, "it crashed"))
+        val changes = phone.store.changesFor(id, phone.store.find(id)!!.version)
+        assertTrue("refused", !phone.installer.enable(id))
+        keptOff(phone)
+        assertEquals(changes, phone.store.changesFor(id, phone.store.find(id)!!.version))
+    }
+
+    @Test fun `undoing a removal puts a slot package back in the list, off`() {
+        val phone = betaPhone()
+        val removed = phone.installer.removeKeeping(id)!!
+        assertTrue("back in the list but not on", !phone.installer.restoreRemoved(removed))
+        keptOff(phone)
+    }
+
+    @Test fun `a batch cut short puts a removed slot package back in the list, off`() {
+        val phone = betaPhone()
+        assertTrue(phone.installer.batchBegin())
+        assertTrue(phone.installer.batchWillRemove(id))
+        assertNotNull(phone.installer.removeKeeping(id))
+        // The process ends here (the flag saying a batch is running goes with it); the next start takes the batch back.
+        phone.installer.batchAbandoned()
+        val next = PackageInstaller(phone.store, phone.host, authors = AuthorTrust(MemoryStore()), folioVersion = FolioVersion(0, 7, 0))
+        assertEquals(listOf("Dock"), next.recoverInterruptedBatch()!!.notBack)
+        keptOff(phone)
+    }
+
+    @Test fun `restoring this phone's own backup keeps a slot package off`() {
+        val phone = betaPhone()
+        val backup = phone.store.export()
+        for (fromThisPhone in listOf(false, true)) {
+            val restored = phone.installer.restoreBackup(backup, "off", fromThisPhone = fromThisPhone) {}!!
+            assertEquals(listOf(id), restored.failed.map { it.id })
+            keptOff(phone)
+        }
+    }
+
+    @Test fun `Undo of an update puts the slot version back with its refusal`() {
+        val phone = betaPhone()
+        val result = phone.installer.install(pkg(version = "1.1", slot = false), origin = InstalledPackage.Origin.FILE)
+        assertTrue("a version without the slot may replace it", result is InstallResult.Installed)
+        assertTrue(phone.installer.undo(result as InstallResult.Installed))
+        val back = phone.store.find(id)!!
+        assertEquals("1.0", back.version.toString())
+        assertEquals(listOf(CompatCheck.Slot(Capability.THEME)), PackageCompatibility.installedRefusals(phone.store.manifestOf(back)))
+        // So once Safe Mode turns it off, Try Again still won't put it on.
+        assertTrue(phone.installer.disable(id, "it crashed"))
+        assertTrue(!phone.installer.enable(id))
+    }
+
+    @Test fun `a restored package with no manifest to check stays off with its settings, and Try Again won't turn it on`() {
+        val old = Phone()
+        assertTrue(old.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        val bare = org.json.JSONObject(old.store.export()).apply { remove("manifests") }.toString()
+        val phone = Phone()
+        phone.installer.restoreBackup(bare, "off") {}
+        val record = phone.store.find(id)
+        assertNotNull("in the list, so it can be removed", record)
+        assertTrue("off until it can be checked", !record!!.enabled)
+        assertEquals("its settings are kept", 1, phone.store.changesFor(id, record.version)?.size)
+        assertTrue(!phone.installer.enable(id))
+        assertEquals("home", phone.host.state)
+    }
+
+    @Test fun `a restored package with no manifest to check stays off until one is found, then the same check decides`() {
+        val old = Phone()
+        assertTrue(old.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        // A backup from before backups carried manifests, and no list or Folio copy that has this one.
+        val bare = org.json.JSONObject(old.store.export()).apply { remove("manifests") }.toString()
+
+        val phone = Phone()
+        val restored = phone.installer.restoreBackup(bare, "off", uncheckedReason = "check first") {}!!
+        assertEquals(listOf(id), restored.failed.map { it.id })
+        val record = phone.store.find(id)!!
+        assertEquals(InstalledPackage.OffCause.UNCHECKED, record.offCause)
+        assertEquals("check first", record.disabledReason)
+        assertEquals("its settings are kept", 1, phone.store.changesFor(id, record.version)?.size)
+        assertEquals("home", phone.host.state)
+
+        assertTrue("Try Again with nothing to check it against", !phone.installer.enable(id))
+        assertTrue("a manifest for another version doesn't count", !phone.installer.enable(id, manifest(version = "2.0", slot = false)))
+        assertTrue("found, and it declares a slot", !phone.installer.enable(id, manifest(slot = true)))
+        assertEquals("home", phone.host.state)
+        assertTrue("found, and it passes", phone.installer.enable(id, manifest(slot = false)))
+        assertEquals("home+\"dock\"", phone.host.state)
+    }
+
+    @Test fun `a restored package with no manifest goes on when it is installed again, by the same check`() {
+        val old = Phone()
+        assertTrue(old.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        val bare = org.json.JSONObject(old.store.export()).apply { remove("manifests") }.toString()
+        val phone = Phone()
+        phone.installer.restoreBackup(bare, "off") {}
+        refused(phone.installer.install(pkg(version = "1.1", slot = true), origin = InstalledPackage.Origin.FILE))
+        assertEquals(InstalledPackage.OffCause.UNCHECKED, phone.store.find(id)!!.offCause)
+        assertTrue(phone.installer.install(pkg(version = "1.1", slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+        assertTrue(phone.store.find(id)!!.enabled)
+    }
+
     @Test fun `a backup puts a slot package back off, whether a list or Folio itself has its manifest`() {
         val old = Phone()
         assertTrue(old.installer.install(pkg(slot = false), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
