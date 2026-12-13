@@ -82,8 +82,69 @@
       }
     },
     "icons": {
-      "description": "Reserved for effects on each icon. Folio refuses a package that uses it until a newer format defines it.",
-      "not": {}
+      "description": "Since 0.7.0: curves for each app and folder on the page, on top of the page's own movement. Widgets keep the page's movement only. A package using it needs tweaks.pageEffects.icons in requires.features and minFolio 0.7.0, so an older Folio says it needs a newer Folio instead of leaving the icons still.",
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "rotationZ"
+          ]
+        },
+        {
+          "required": [
+            "scale"
+          ]
+        },
+        {
+          "required": [
+            "translateX"
+          ]
+        },
+        {
+          "required": [
+            "translateY"
+          ]
+        },
+        {
+          "required": [
+            "alpha"
+          ]
+        }
+      ],
+      "properties": {
+        "rotationZ": {
+          "description": "Degrees in the icon's own plane around its middle, clockwise on a page to the right, mirrored on the left. Folio holds it to -360 to 360.",
+          "$ref": "#/$defs/curve"
+        },
+        "scale": {
+          "description": "The icon's size, the same on both sides. Folio holds it to 0.3 to 1.2.",
+          "$ref": "#/$defs/curve"
+        },
+        "translateX": {
+          "description": "A sideways shift in cell widths, outward on a page to the right, mirrored on the left. Folio holds it to -2 to 2.",
+          "$ref": "#/$defs/curve"
+        },
+        "translateY": {
+          "description": "A vertical shift in cell heights, positive down, the same on both sides. Folio holds it to -2 to 2.",
+          "$ref": "#/$defs/curve"
+        },
+        "alpha": {
+          "description": "How opaque the icon is, the same on both sides. Folio holds it to 0 to 1 and never lets it rise as the icon moves out, so nothing blinks.",
+          "$ref": "#/$defs/curve"
+        },
+        "stagger": {
+          "description": "The share of a page by which the column farthest from where the wave starts lags the first. Folio holds it to 0 to 0.6.",
+          "type": "number"
+        },
+        "staggerFrom": {
+          "description": "Where the wave starts: seam (the edge a page shares with the next one, the default) or outer.",
+          "enum": [
+            "seam",
+            "outer"
+          ]
+        }
+      }
     }
   },
   "$defs": {

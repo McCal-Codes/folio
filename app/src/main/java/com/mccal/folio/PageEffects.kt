@@ -24,8 +24,9 @@ import kotlin.math.abs
  * ([PRF-7], [DYN-16]).
  *
  * What these deliberately do not do:
- * - **No alpha.** A `RenderNode` with alpha below 1 and overlapping content draws into an offscreen buffer, which is
- *   a whole extra page-sized surface per page, per frame.
+ * - **No alpha on the page.** A `RenderNode` with alpha below 1 and overlapping content draws into an offscreen
+ *   buffer, which is a whole extra page-sized surface per page, per frame. An icon may fade ([IconEffect]): its buffer
+ *   is one cell, on the layer each icon already has.
  * - **No clip, no shadow, no blur, no `CompositingStrategy.Offscreen`.** Every effect here is a transform matrix on a
  *   layer Compose already has, so the cost is fill rate and a non-axis-aligned blit, nothing else.
  * - **No allocation in the layer block.** The three values come back as floats, and `TransformOrigin` is a value
@@ -58,7 +59,19 @@ enum class PageEffect(@androidx.annotation.StringRes val label: Int) {
      * Pages step back as they leave, without turning: Page Squeeze by Beta382 for Cylinder, re-created as numbers.
      * With no turn, Android draws it as a flat scale with no 3D camera at all.
      */
-    STACK(R.string.stack);
+    STACK(R.string.stack),
+
+    /**
+     * The page slides flat and steps back a little while every icon on it turns a full circle in its own plane, the
+     * way Cylinder's effects made icons whirl as a page went by. Re-created from how it looks: Cylinder has no license.
+     */
+    SPIN(R.string.spin),
+
+    /**
+     * The page slides flat while its icons sink, shrink and fade column by column, the column at the seam first and
+     * the far one last, like a wave running across the page. Re-created from how Cylinder's wave effects look.
+     */
+    WAVE(R.string.wave);
 
     /**
      * Degrees around the vertical axis at [position].
@@ -117,6 +130,9 @@ enum class PageEffect(@androidx.annotation.StringRes val label: Int) {
          * that shows Stack's depth. The number shown in the Mockup Lab.
          */
         internal const val STACK_SHRINK = .25f
+
+        /** Spin's page steps back only a little: the icons turning are the effect, not the page. */
+        internal const val SPIN_SHRINK = .1f
 
         /** The saved value, or [NONE] for a save from before Page Effects and for anything unrecognised. */
         fun of(name: String?): PageEffect = entries.firstOrNull { it.name == name } ?: NONE
@@ -193,6 +209,8 @@ internal fun GraphicsLayerScope.applyPageEffect(
  * [channels] (format 0.7.0) refine the four numbers with curves and more ways to move. Without them a spec draws
  * exactly what it drew before they existed; with them, each channel replaces the one thing it names and every
  * channel left out still comes from the four numbers.
+ *
+ * [icons] (format 0.7.0) move each icon on the page as well, on top of the page's own transform ([IconEffect]).
  */
 data class PageEffectSpec(
     /** Degrees around the vertical axis at one full page out. */
@@ -205,6 +223,8 @@ data class PageEffectSpec(
     val cameraWidths: Float,
     /** Curves and extra movement, already clamped and baked; null for a v1 effect. */
     val channels: PageEffectChannels? = null,
+    /** What each icon on the page does, already clamped and baked; null leaves the icons still. */
+    val icons: IconEffect? = null,
 ) {
     enum class Pivot { SEAM, CENTER }
 
@@ -258,15 +278,19 @@ data class PageEffectSpec(
 
         /**
          * A spec from untrusted numbers (a package's manifest), each held to what the engine draws well. [channels]
-         * come already clamped and baked ([PageEffectChannels.from]).
+         * and [icons] come already clamped and baked ([PageEffectChannels.from], [IconEffect.from]).
          */
-        fun of(maxRotation: Float, pivot: Pivot, shrink: Float, cameraWidths: Float, channels: PageEffectChannels? = null) =
+        fun of(
+            maxRotation: Float, pivot: Pivot, shrink: Float, cameraWidths: Float,
+            channels: PageEffectChannels? = null, icons: IconEffect? = null,
+        ) =
             PageEffectSpec(
                 maxRotation.takeIf { it.isFinite() }?.coerceIn(-MAX_ROTATION, MAX_ROTATION) ?: 0f,
                 pivot,
                 shrink.takeIf { it.isFinite() }?.coerceIn(0f, MAX_SHRINK) ?: 0f,
                 cameraWidths.takeIf { it.isFinite() }?.coerceIn(MIN_CAMERA, MAX_CAMERA) ?: 3f,
                 channels,
+                icons,
             )
     }
 }
@@ -325,8 +349,21 @@ data class PageEffectChannels(
         }
     }
 
+    /**
+     * What a curve needs to know about the value it moves: its name in effect.json, its range, and its resting value.
+     * The page's [Channel]s are one set; the icons' ([IconEffect.Channel]) are another, drawn by the same curves.
+     */
+    interface Range {
+        val json: String
+        val min: Float
+        val max: Float
+        val identity: Float
+    }
+
     /** One channel's name in effect.json, its range, its resting value, and whether a page on the left mirrors it. */
-    enum class Channel(val json: String, val min: Float, val max: Float, val identity: Float, val odd: Boolean) {
+    enum class Channel(
+        override val json: String, override val min: Float, override val max: Float, override val identity: Float, val odd: Boolean,
+    ) : Range {
         ROTATION_Y("rotationY", -PageEffectSpec.MAX_ROTATION, PageEffectSpec.MAX_ROTATION, 0f, true),
         ROTATION_Z("rotationZ", -45f, 45f, 0f, true),
         TRANSLATE_X("translateX", -1f, 1f, 0f, true),
@@ -340,7 +377,7 @@ data class PageEffectChannels(
     /** Keys sorted by [Key.at], each [at][Key.at] once, at most [MAX_KEYS], values already clamped. */
     data class Curve(val keys: List<Key>, val ease: Ease = Ease.LINEAR) {
         /** The value at [x] (0 to 1), with the resting value forced at 0. */
-        fun valueAt(channel: Channel, x: Float): Float {
+        fun valueAt(channel: Range, x: Float): Float {
             var fromAt = 0f
             var fromValue = channel.identity
             for (key in keys) {
@@ -355,7 +392,7 @@ data class PageEffectChannels(
             return fromValue
         }
 
-        fun bake(channel: Channel): FloatArray =
+        fun bake(channel: Range): FloatArray =
             FloatArray(SAMPLES) { i -> if (i == 0) channel.identity else valueAt(channel, i / (SAMPLES - 1f)) }
 
         fun toJson(): JSONObject = JSONObject().put("ease", ease.json)
@@ -368,7 +405,7 @@ data class PageEffectChannels(
              * first value, values are clamped to [channel]'s range, and only the first [MAX_KEYS] count. No usable
              * key, no curve.
              */
-            fun from(json: JSONObject?, channel: Channel): Curve? {
+            fun from(json: JSONObject?, channel: Range): Curve? {
                 val array = json?.optJSONArray("keys") ?: return null
                 val keys = (0 until array.length()).mapNotNull { i ->
                     val key = array.optJSONObject(i) ?: return@mapNotNull null
@@ -441,7 +478,8 @@ data class PageEffectChannels(
         /** The table's value at |[position]|, held at one page out, the same on both sides. */
         internal fun even(table: FloatArray, position: Float): Float = sample(table, abs(position))
 
-        private fun sample(table: FloatArray, x: Float): Float {
+        /** The table's value at [x] pages out (held to 0..1), blended between the two samples either side. */
+        internal fun sample(table: FloatArray, x: Float): Float {
             val scaled = x.coerceIn(0f, 1f) * (SAMPLES - 1)
             val index = scaled.toInt()
             if (index >= SAMPLES - 1) return table[SAMPLES - 1]
@@ -458,6 +496,8 @@ internal val PageEffect.spec: PageEffectSpec? get() = when (this) {
     PageEffect.INSIDE_CUBE -> PageEffectSpec(-PageEffect.CUBE_DEGREES, PageEffectSpec.Pivot.SEAM, 0f, 2f)
     PageEffect.CAROUSEL -> PageEffectSpec(PageEffect.CAROUSEL_DEGREES, PageEffectSpec.Pivot.CENTER, PageEffect.CAROUSEL_SHRINK, 3f)
     PageEffect.STACK -> PageEffectSpec(0f, PageEffectSpec.Pivot.CENTER, PageEffect.STACK_SHRINK, 3f)
+    PageEffect.SPIN -> PageEffectSpec(0f, PageEffectSpec.Pivot.CENTER, PageEffect.SPIN_SHRINK, 3f, icons = IconEffect.SPIN)
+    PageEffect.WAVE -> PageEffectSpec(0f, PageEffectSpec.Pivot.CENTER, 0f, 3f, icons = IconEffect.WAVE)
 }
 
 /** A page effect a Market package installed: its package id, the name the picker shows, and its clamped spec. */
@@ -466,21 +506,22 @@ data class PackagedPageEffect(val id: String, val name: String, val spec: PageEf
         .put("maxRotation", spec.maxRotation.toDouble()).put("pivot", spec.pivot.name)
         .put("shrink", spec.shrink.toDouble()).put("cameraWidths", spec.cameraWidths.toDouble())
         .apply { spec.channels?.let { put("channels", it.toJson()) } }
+        .apply { spec.icons?.let { put("icons", it.toJson()) } }
 
     companion object {
-        /** From a package's untrusted numbers: [PageEffectSpec.of] and [PageEffectChannels.from] clamp them. */
+        /** From a package's untrusted numbers: [PageEffectSpec.of], [PageEffectChannels.from] and [IconEffect.from] clamp them. */
         fun of(
             id: String, name: String, maxRotation: Float, pivot: String, shrink: Float, cameraWidths: Float,
-            channels: JSONObject? = null,
+            channels: JSONObject? = null, icons: JSONObject? = null,
         ) = PackagedPageEffect(id, name, PageEffectSpec.of(maxRotation, if (pivot.equals("seam", true)) PageEffectSpec.Pivot.SEAM
-            else PageEffectSpec.Pivot.CENTER, shrink, cameraWidths, PageEffectChannels.from(channels)))
+            else PageEffectSpec.Pivot.CENTER, shrink, cameraWidths, PageEffectChannels.from(channels), IconEffect.from(icons)))
 
         fun from(json: JSONObject?): PackagedPageEffect? {
             json ?: return null
             val id = json.optString("id").takeIf { it.isNotBlank() } ?: return null
             return of(id, json.optString("name", id), json.optDouble("maxRotation", 0.0).toFloat(), json.optString("pivot"),
                 json.optDouble("shrink", 0.0).toFloat(), json.optDouble("cameraWidths", 3.0).toFloat(),
-                json.optJSONObject("channels"))
+                json.optJSONObject("channels"), json.optJSONObject("icons"))
         }
     }
 }

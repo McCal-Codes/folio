@@ -213,9 +213,53 @@ on both sides.
 - **Needs 0.7.0.** A package with `channels` lists `tweaks.pageEffects.channels` in `requires.features` and has
   `minFolio` 0.7.0 or later, so an older Folio says it needs a newer Folio rather than drawing only the four numbers.
   `folio-pkg validate` requires both, refuses keys out of order, and warns about values Folio will clamp.
-- **`icons` is reserved** for effects on each icon. Folio refuses a package that uses it, and `folio-pkg` reports it.
 - **Newer words.** A channel this Folio doesn't know is skipped, like any newer field; an `ease` it doesn't know means
   the package needs a newer Folio.
+
+##### Icons *(0.7.0)*
+
+`icons` moves each app and folder on the page as well, on top of the page's own movement: icons that spin, sink or
+fade as the page goes by. Widgets keep the page's movement only. Icons move only on a Home page that the page effect
+turns, never in the App Library, on the page left of Home, or while the unfolded screen shows two pages side by side.
+
+```json
+{
+  "maxRotation": 0, "pivot": "center", "shrink": 0, "cameraWidths": 3,
+  "icons": {
+    "translateY": { "keys": [{ "at": 1, "value": 0.6 }], "ease": "in" },
+    "alpha": { "keys": [{ "at": 1, "value": 0.35 }], "ease": "in" },
+    "stagger": 0.4
+  }
+}
+```
+
+| Field | Meaning | Mirrored on the left | Folio holds it to |
+|---|---|---|---|
+| `rotationZ` | Degrees in the icon's own plane, around its middle, clockwise on a page to the right | yes | -360 to 360 |
+| `scale` | The icon's size, around its middle | no | 0.3 to 1.2 |
+| `translateX` | A sideways shift in cell widths, outward on a page to the right | yes | -2 to 2 |
+| `translateY` | A vertical shift in cell heights, positive down | no | -2 to 2 |
+| `alpha` | How opaque the icon is, 1 fully | no | 0 to 1 |
+| `stagger` | The share of a page by which the farthest column lags the first | | 0 to 0.6 |
+| `staggerFrom` | Which column moves first: `seam` (the default) or `outer` | | one of the two |
+
+The curves have the same shape as channels: 1 to 8 `keys` with rising `at`, and an `ease`. `icons` needs at least
+one curve; a stagger alone moves nothing.
+
+- **How far through its move an icon is.** Without a stagger, an icon's curves read how far out its page is, as the
+  page's channels do. With one, each column waits: its distance from the seam edge, 0 for the column at the seam and 1
+  for the one at the outer edge (the other way round with `outer`), delays it by up to `stagger` of a page, and it
+  makes up the time before the page is a full page out. A page to the right has its seam on its left.
+- **A settled page is always at rest.** At 0 every icon is as it sits on Home, whatever a key there says.
+- **Nothing blinks.** Folio bakes `alpha` so it never rises as an icon moves out: a curve that fades to 0.2 and back
+  to 0.9 stays at 0.2. During one swipe an icon fades at most once, so no effect can make icons flash or pulse (WCAG
+  2.3.1). `folio-pkg validate` warns about a curve Folio will hold down.
+- **Cost.** Each icon already has its own layer, so turns, shifts and scale cost nothing extra. A faded icon draws
+  through a buffer the size of its cell while it is faded.
+- **Clamped, not trusted.** Values out of range are clamped, as for channels, and `folio-pkg validate` warns about them.
+- **Needs 0.7.0.** A package with `icons` lists `tweaks.pageEffects.icons` in `requires.features` and has `minFolio`
+  0.7.0 or later, so an older Folio says it needs a newer Folio rather than leaving the icons still. A curve this Folio
+  doesn't know is skipped; a `staggerFrom` or `ease` it doesn't know means the package needs a newer Folio.
 
 `effect.schema.json` describes the whole file.
 
@@ -653,6 +697,7 @@ A package never adds behavior Folio doesn't already have. When you remove a pack
 | `tweaks.tintMedia` | Afterglow (formerly Colored Albums, and before that Album Art Colors) | 0.6.0 |
 | `tweaks.pageEffects` | Flipbook: Home pages turn in 3D as you swipe (supporters in 0.6.7, everyone in 0.6.8) | 0.6.7 |
 | `tweaks.pageEffects.channels` | Page effect channels: curves, drops, turns in the page's plane and outer-edge hinges in `effect.json` | 0.7.0 |
+| `tweaks.pageEffects.icons` | Icon effects: each app and folder turning, moving, scaling and fading as its page goes by, in `effect.json`'s `icons` | 0.7.0 beta 10 |
 | `tweaks.foldTransition` | Duet, the fold animation, and its `options` in `tweaks.json` | 0.6.8 |
 | `tweaks.standby2` | StandBy 2: clock looks, Now Playing, Up Next, notification glow and dots, and night mode on top of StandBy | 0.7.0 |
 | `tweaks.standby2.quietStart` | StandBy waits while a video plays beside Home, and opens already dim in a dark room. StandBy 2 1.1.0 requires it, so a Folio from before 0.7.0 beta 9 keeps 1.0.1 | 0.7.0 beta 9 |

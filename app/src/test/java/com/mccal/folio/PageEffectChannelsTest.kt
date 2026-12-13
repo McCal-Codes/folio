@@ -73,7 +73,8 @@ class PageEffectChannelsTest {
                 compared++
             }
         }
-        assertEquals(5 * widths.size * positions.size, compared)
+        // Six built-ins (Spin and Wave move icons, not the page's channels) and Tilt.
+        assertEquals(7 * widths.size * positions.size, compared)
         assertFalse("a v1 effect never needs the pager's page step", v1Effects.values.any { it.shiftsSideways })
     }
 

@@ -109,8 +109,8 @@ class SchemaConformanceTest {
         )) assertEquals(text, null, agree(tweaksSchema, text, TweakBundle::parse))
     }
 
-    // effect.json: the Tilt example, and channels (format 0.7.0) in general. One rule the parser applies that a schema
-    // can't state is left out of these cases on purpose: every key's `at` comes after the one before it.
+    // effect.json: the Tilt example, and channels and icons (format 0.7.0) in general. One rule the parser applies that a
+    // schema can't state is left out of these cases on purpose: every key's `at` comes after the one before it.
     @Test fun `page effects, with and without channels, get the same answer from the schema and the parser`() {
         val tilt = File(root, "docs/sdk/examples/page-effect-tilt/effect.json").readText()
         assertEquals(emptyList<String>(), schemaErrors(effectSchema, tilt))
@@ -135,7 +135,16 @@ class SchemaConformanceTest {
             effect("""{"pivotX":"hinge"}"""),
             effect("""{"pivotY":"low"}"""),
             effect("[]"),
-            tilt.trimEnd().removeSuffix("}") + ""","icons":{}}""",                                     // reserved
+            tilt.trimEnd().removeSuffix("}") + ""","icons":{}}""",                                     // no curve
+            tilt.trimEnd().removeSuffix("}") + ""","icons":{"stagger":0.4}}""",                        // a stagger alone
+            tilt.trimEnd().removeSuffix("}") + ""","icons":{"rotationZ":$curve,"scale":$curve,"translateX":$curve,"translateY":$curve,
+                "alpha":$curve,"stagger":0.4,"staggerFrom":"outer"}}""",
+            tilt.trimEnd().removeSuffix("}") + ""","icons":{"rotationZ":{"keys":[{"at":1,"value":7200}]},"stagger":3}}""", // clamped
+            tilt.trimEnd().removeSuffix("}") + ""","icons":{"alpha":{"keys":[]}}}""",
+            tilt.trimEnd().removeSuffix("}") + ""","icons":{"alpha":$curve,"staggerFrom":"middle"}}""", // a newer word
+            tilt.trimEnd().removeSuffix("}") + ""","icons":{"alpha":$curve,"stagger":"wide"}}""",
+            tilt.trimEnd().removeSuffix("}") + ""","icons":{"skewX":$curve}}""",                       // a curve from a newer Folio
+            tilt.trimEnd().removeSuffix("}") + ""","icons":[]}""",
             tilt.trimEnd().removeSuffix("}") + ""","sparkle":true}""",                                 // a newer field
             """{"pivot":"seam","shrink":0,"cameraWidths":2}""",
             """{"maxRotation":"90","pivot":"seam","shrink":0,"cameraWidths":2}""",

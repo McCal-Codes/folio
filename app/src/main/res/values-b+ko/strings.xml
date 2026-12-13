@@ -1994,6 +1994,8 @@
     <string name="cube">큐브</string>
     <string name="inside_cube">안쪽 큐브</string>
     <string name="stack">스택</string>
+    <string name="spin">회전</string>
+    <string name="wave">물결</string>
     <string name="home_pages_turn_in_3d_as_you_swipe_off_w">쓸어넘길 때 홈 페이지가 3D로 움직입니다. 홈 화면에 두 페이지를 나란히 표시하거나 동작 줄이기가 켜져 있으면 효과가 꺼집니다. 계속 사용하기 전에 화면이 끊기지 않는지 확인해 보세요.</string>
     <!-- Added after #143, drafted for 0.6.7; please review. -->
     <string name="a_picture_you_choose_in_folio_only_behind">Folio에서 고른 그림을 Folio 뒤에만 표시합니다.</string>

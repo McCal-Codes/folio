@@ -361,6 +361,14 @@ EFFECT_CHANNELS = {
 }
 CHANNELS_FEATURE = "tweaks.pageEffects.channels"
 CHANNELS_SINCE = (0, 7, 0)
+# The same for icons (IconEffect.Channel), and the most a column may lag.
+ICON_CURVES = {
+    "rotationZ": (-360, 360), "scale": (0.3, 1.2), "translateX": (-2, 2), "translateY": (-2, 2), "alpha": (0, 1),
+}
+ICON_REST = {"scale": 1, "alpha": 1}
+ICONS_FEATURE = "tweaks.pageEffects.icons"
+ICONS_SINCE = (0, 7, 0)
+MAX_STAGGER = 0.6
 
 
 def _is_number(value) -> bool:
@@ -371,14 +379,14 @@ def check_effect(effect, where: str, report: Report, schemas: SchemaSet | None =
     """A page effect, as Folio reads it: the schema for its shape, then what a schema can't say. Out of range is
     clamped, so only a warning; anything Folio can't read at all, starting with an effect that isn't an object, is an
     error. With [manifest], channels also need tweaks.pageEffects.channels and minFolio 0.7.0, or an older Folio would
-    install the effect and draw only its four numbers."""
+    install the effect and draw only its four numbers; icons need tweaks.pageEffects.icons and minFolio 0.7.0 the same
+    way."""
     if not isinstance(effect, dict):
         report.error(f"{where}: must be a JSON object with maxRotation, pivot, shrink and cameraWidths")
         return
     if schemas is not None:
         for problem in schemas.validate(effect, schemas.get("effect.schema.json"), where):
-            if not problem.startswith(f"{where}.icons:"):  # said more plainly below
-                report.error(problem)
+            report.error(problem)
     for key, low, high in (("maxRotation", -90, 90), ("shrink", 0, 0.3), ("cameraWidths", 1.5, 4)):
         value = effect.get(key)
         if not _is_number(value):
@@ -387,28 +395,34 @@ def check_effect(effect, where: str, report: Report, schemas: SchemaSet | None =
             report.warn(f"{where}: {key} {value} is outside {low} to {high}; Folio will clamp it")
     if effect.get("pivot") not in ("seam", "center"):
         report.error(f"{where}: pivot must be seam or center")
-    if "icons" in effect:
-        report.error(f"{where}: icons is reserved for effects on each icon; Folio refuses a package that uses it")
     if "channels" in effect:
         check_channels(effect["channels"], f"{where}: channels", report)
-        if isinstance(manifest, dict):
-            requires = manifest.get("requires")
-            features = requires.get("features") if isinstance(requires, dict) else None
-            if not isinstance(features, list) or CHANNELS_FEATURE not in features:
-                report.error(f"{where}: channels need {CHANNELS_FEATURE} in requires.features, "
-                             f"or an older Folio would draw only the four numbers")
-            version = manifest.get("minFolio")
-            if not isinstance(version, str) or not VERSION_RE.match(version) or \
-                    tuple(int(x) for x in version.split("-")[0].split(".")) < CHANNELS_SINCE:
-                report.error(f"{where}: channels need minFolio 0.7.0 or later")
+        check_since(manifest, CHANNELS_FEATURE, CHANNELS_SINCE, f"{where}: channels",
+                    "or an older Folio would draw only the four numbers", report)
+    if "icons" in effect:
+        check_icons(effect["icons"], f"{where}: icons", report)
+        check_since(manifest, ICONS_FEATURE, ICONS_SINCE, f"{where}: icons",
+                    "or an older Folio would turn the page and leave the icons still", report)
 
 
-def check_channels(channels, where: str, report: Report):
-    """The values in a channels object: what the schema can't say. Shapes are the schema's to report."""
-    if not isinstance(channels, dict):
+def check_since(manifest, feature: str, since: tuple, what: str, why: str, report: Report):
+    """A part of effect.json that an older Folio would skip needs its own capability and a minFolio that has it."""
+    if not isinstance(manifest, dict):
         return
-    for name, (low, high) in EFFECT_CHANNELS.items():
-        curve = channels.get(name)
+    requires = manifest.get("requires")
+    features = requires.get("features") if isinstance(requires, dict) else None
+    if not isinstance(features, list) or feature not in features:
+        report.error(f"{what} need {feature} in requires.features, {why}")
+    version = manifest.get("minFolio")
+    if not isinstance(version, str) or not VERSION_RE.match(version) or \
+            tuple(int(x) for x in version.split("-")[0].split(".")) < since:
+        report.error(f"{what} need minFolio {'.'.join(map(str, since))} or later")
+
+
+def check_curves(curves: dict, ranges: dict, rest: dict, at_rest: str, where: str, report: Report):
+    """Keys in order, values inside what Folio clamps to, and no value at 0 that Folio would ignore."""
+    for name, (low, high) in ranges.items():
+        curve = curves.get(name)
         if not isinstance(curve, dict) or not isinstance(curve.get("keys"), list):
             continue
         last = None
@@ -422,8 +436,39 @@ def check_channels(channels, where: str, report: Report):
                 last = at
             if _is_number(value) and not low <= value <= high:
                 report.warn(f"{where}.{name}.keys[{i}]: value {value} is outside {low} to {high}; Folio will clamp it")
-            if _is_number(at) and at == 0 and _is_number(value) and value != (1 if name == "scale" else 0):
-                report.warn(f"{where}.{name}.keys[{i}]: a settled page is always drawn at rest, so {value} at 0 is ignored")
+            if _is_number(at) and at == 0 and _is_number(value) and value != rest.get(name, 0):
+                report.warn(f"{where}.{name}.keys[{i}]: {at_rest}, so {value} at 0 is ignored")
+
+
+def check_icons(icons, where: str, report: Report):
+    """The values in an icons object: what the schema can't say. Shapes are the schema's to report."""
+    if not isinstance(icons, dict):
+        return
+    check_curves(icons, ICON_CURVES, ICON_REST, "an icon on a settled page is always drawn at rest", where, report)
+    stagger = icons.get("stagger")
+    if _is_number(stagger) and not 0 <= stagger <= MAX_STAGGER:
+        report.warn(f"{where}.stagger: {stagger} is outside 0 to {MAX_STAGGER}; Folio will clamp it")
+    # Folio holds a fade to its running minimum, so an icon can never blink (WCAG 2.3.1). Say so where a curve rises.
+    alpha = icons.get("alpha")
+    if isinstance(alpha, dict) and isinstance(alpha.get("keys"), list):
+        lowest = 1
+        for i, key in enumerate(alpha["keys"]):
+            at = key.get("at") if isinstance(key, dict) else None
+            value = key.get("value") if isinstance(key, dict) else None
+            if not _is_number(value) or not _is_number(at) or at <= 0:
+                continue  # a key at 0 is ignored: an icon on a settled page is at rest
+            value = min(value, 1)
+            if value > lowest:
+                report.warn(f"{where}.alpha.keys[{i}]: {value} rises after {lowest}; Folio never lets a fade rise, "
+                            f"so nothing blinks, and holds it at {lowest}")
+            lowest = min(lowest, value)
+
+
+def check_channels(channels, where: str, report: Report):
+    """The values in a channels object: what the schema can't say. Shapes are the schema's to report."""
+    if not isinstance(channels, dict):
+        return
+    check_curves(channels, EFFECT_CHANNELS, {"scale": 1}, "a settled page is always drawn at rest", where, report)
     pivot_x, pivot_y = channels.get("pivotX"), channels.get("pivotY")
     if _is_number(pivot_x) and not 0 <= pivot_x <= 1:
         report.warn(f"{where}.pivotX: {pivot_x} is outside 0 to 1; Folio will clamp it")

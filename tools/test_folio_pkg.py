@@ -166,5 +166,56 @@ class BannersTest(unittest.TestCase):
         self.assertEqual(len(self.check(missing)), 1)
 
 
+class IconEffectTest(unittest.TestCase):
+    """effect.json's icons (0.7.0 beta 10): the schema's shape, the values Folio clamps, and the capability they need."""
+
+    BASE = {"maxRotation": 0, "pivot": "center", "shrink": 0, "cameraWidths": 3}
+    MANIFEST = {"minFolio": "0.7.0", "requires": {"features": ["tweaks.pageEffects", "tweaks.pageEffects.icons"]}}
+
+    def check(self, icons, man=MANIFEST):
+        report = pkg.Report()
+        pkg.check_effect(dict(self.BASE, icons=icons), "x/effect.json", report, pkg.SchemaSet(pkg.SCHEMA_DIR), man)
+        return report
+
+    def test_a_wave_passes(self):
+        wave = {"translateY": {"keys": [{"at": 1, "value": 0.6}], "ease": "in"},
+                "scale": {"keys": [{"at": 1, "value": 0.7}], "ease": "in"},
+                "alpha": {"keys": [{"at": 1, "value": 0.35}], "ease": "in"}, "stagger": 0.4, "staggerFrom": "outer"}
+        report = self.check(wave)
+        self.assertEqual(report.errors, [])
+        self.assertEqual(report.warnings, [])
+
+    def test_icons_need_their_own_capability_and_a_new_enough_folio(self):
+        spin = {"rotationZ": {"keys": [{"at": 1, "value": 360}], "ease": "inOut"}}
+        self.assertEqual(len(self.check(spin, {"minFolio": "0.7.0", "requires": {"features": ["tweaks.pageEffects"]}}).errors), 1)
+        self.assertEqual(len(self.check(spin, dict(self.MANIFEST, minFolio="0.6.8")).errors), 1)
+
+    def test_broken_shapes_are_errors(self):
+        for icons in ({}, {"stagger": 0.4}, {"spin": {"keys": [{"at": 1, "value": 1}]}}, [],
+                      {"alpha": {"keys": []}}, {"alpha": {"keys": [{"at": 1, "value": 0.5}], "ease": "bounce"}},
+                      {"alpha": {"keys": [{"at": 1, "value": 0.5}]}, "staggerFrom": "middle"},
+                      {"alpha": {"keys": [{"at": 0.8, "value": 0.5}, {"at": 0.4, "value": 0.6}]}}):
+            self.assertNotEqual(self.check(icons).errors, [], icons)
+
+    def test_values_folio_clamps_are_warnings(self):
+        report = self.check({"rotationZ": {"keys": [{"at": 1, "value": 720}]}, "scale": {"keys": [{"at": 1, "value": 0.1}]},
+                             "translateY": {"keys": [{"at": 1, "value": 3}]}, "stagger": 0.9})
+        self.assertEqual(report.errors, [])
+        self.assertEqual(len(report.warnings), 4)
+
+    def test_a_fade_that_rises_again_is_held_down_and_said_so(self):
+        report = self.check({"alpha": {"keys": [{"at": 0.5, "value": 0.2}, {"at": 1, "value": 0.9}]}})
+        self.assertEqual(report.errors, [])
+        self.assertEqual(len(report.warnings), 1)
+        self.assertIn("never lets a fade rise", report.warnings[0])
+
+    def test_channels_still_need_theirs(self):
+        report = pkg.Report()
+        effect = dict(self.BASE, channels={"scale": {"keys": [{"at": 1, "value": 0.9}]}})
+        pkg.check_effect(effect, "x/effect.json", report, pkg.SchemaSet(pkg.SCHEMA_DIR), self.MANIFEST)
+        self.assertEqual(len(report.errors), 1)
+        self.assertIn("tweaks.pageEffects.channels", report.errors[0])
+
+
 if __name__ == "__main__":
     unittest.main()

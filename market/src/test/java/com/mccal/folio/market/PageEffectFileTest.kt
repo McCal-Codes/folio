@@ -9,7 +9,7 @@ import java.io.File
 
 /**
  * `effect.json` as a package carries it (format-v1.md, Page effects): the four v1 numbers, and from 0.7.0 the optional
- * `channels` and the reserved `icons`. The app clamps and bakes what this lets through (PageEffectChannels); this is
+ * `channels` and `icons`. The app clamps and bakes what this lets through (PageEffectChannels, IconEffect); this is
  * where a package that breaks the format is refused, or told it needs a newer Folio.
  */
 class PageEffectFileTest {
@@ -53,9 +53,55 @@ class PageEffectFileTest {
         assertEquals(setOf("scale"), JSONObject(result.value.channels!!).keys().asSequence().toSet())
     }
 
-    @Test fun `icons are reserved, so a package using them needs a newer Folio`() {
-        val result = read(tilt.trimEnd().removeSuffix("}") + ""","icons":{"rotationZ":{"keys":[{"at":1,"value":8}]}}}""")
-        assertEquals(ParseResult.Unsupported(listOf("icons")), result)
+    private fun withIcons(icons: String) = """{"maxRotation":0,"pivot":"center","shrink":0,"cameraWidths":3,"icons":$icons}"""
+
+    @Test fun `icons are read into Folio's own words and need the icons capability`() {
+        val effect = ok(withIcons("""{"translateY":{"keys":[{"at":1,"value":0.6}],"ease":"in"},
+            "alpha":{"keys":[{"at":0.5,"value":0.2},{"at":1,"value":0.9}]},"stagger":0.4,"staggerFrom":"outer"}"""))
+        assertEquals(setOf(Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_ICONS), effect.capabilities)
+        assertNull(effect.channels)
+        val icons = JSONObject(effect.icons!!)
+        assertEquals(setOf("translateY", "alpha", "stagger", "staggerFrom"), icons.keys().asSequence().toSet())
+        assertEquals("linear", icons.getJSONObject("alpha").getString("ease"))
+        assertEquals(2, icons.getJSONObject("alpha").getJSONArray("keys").length())
+        assertEquals(.4, icons.getDouble("stagger"), 0.0)
+        assertEquals("outer", icons.getString("staggerFrom"))
+        // Out of range is the app's to clamp, as for channels; a stagger past 0.6 too.
+        assertTrue(read(withIcons("""{"rotationZ":{"keys":[{"at":1,"value":7200}]},"stagger":3}""")) is ParseResult.Ok)
+        // Channels and icons together need both.
+        val both = ok(effect("""{"scale":{"keys":[{"at":1,"value":0.9}]}}""").removeSuffix("}") +
+            ""","icons":{"scale":{"keys":[{"at":1,"value":0.5}]}}}""")
+        assertEquals(setOf(Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS, Capability.PAGE_EFFECT_ICONS), both.capabilities)
+    }
+
+    @Test fun `an icon curve from a newer Folio is skipped, a staggerFrom it does not know needs a newer Folio`() {
+        val skipped = read(withIcons("""{"skewX":{"keys":[{"at":1,"value":4}]},"scale":{"keys":[{"at":1,"value":0.9}]}}"""))
+        assertTrue("$skipped", skipped is ParseResult.Ok && skipped.ignored.any { "skewX" in it })
+        assertEquals(setOf("scale"), JSONObject((skipped as ParseResult.Ok).value.icons!!).keys().asSequence().toSet())
+        assertTrue(read(withIcons("""{"scale":{"keys":[{"at":1,"value":0.9}]},"staggerFrom":"middle"}""")) is ParseResult.Unsupported)
+        assertTrue(read(withIcons("""{"scale":{"keys":[{"at":1,"value":0.9}],"ease":"spring"}}""")) is ParseResult.Unsupported)
+    }
+
+    @Test fun `icons that break the format are refused`() {
+        for (icons in listOf(
+            "{}",                                                                                   // nothing in it
+            """{"stagger":0.4}""",                                                                  // a stagger moves nothing
+            """{"stagger":0.4,"staggerFrom":"seam"}""",
+            """{"alpha":{"keys":[]}}""",                                                            // no keys
+            """{"alpha":{}}""",
+            """{"alpha":{"keys":[${(1..9).joinToString(",") { """{"at":${it / 10.0},"value":0.5}""" }}]}}""", // nine keys
+            """{"alpha":{"keys":[{"at":1.5,"value":0.5}]}}""",                                      // past a full page
+            """{"alpha":{"keys":[{"at":0.8,"value":0.5},{"at":0.4,"value":0.6}]}}""",               // out of order
+            """{"alpha":{"keys":[{"at":1,"value":"0.5"}]}}""",                                      // a string for a number
+            """{"alpha":{"keys":[[1,0.5]]}}""",                                                     // a pair, not a key
+            """{"alpha":{"keys":[{"at":1,"value":0.5}]},"stagger":"wide"}""",
+            """{"alpha":{"keys":[{"at":1,"value":0.5}]},"staggerFrom":1}""",
+            """[]""",                                                                               // not an object
+            "true",
+        )) {
+            val result = read(withIcons(icons))
+            assertTrue("$icons: $result", result is ParseResult.Invalid)
+        }
     }
 
     @Test fun `an ease this Folio does not know needs a newer Folio`() {
@@ -102,6 +148,12 @@ class PageEffectFileTest {
         assertEquals(effect.copy(channels = null), back.copy(channels = null))
         assertEquals(JSONObject(effect.channels!!).toString(), JSONObject(back.channels!!).toString())
         assertEquals(effect.capabilities, back.capabilities)
+        // Icons are kept the same way.
+        val spin = ok("""{"maxRotation":0,"pivot":"center","shrink":0.1,"cameraWidths":3,
+            "icons":{"rotationZ":{"keys":[{"at":1,"value":360}],"ease":"inOut"},"stagger":0.2}}""")
+        val spun = store.decodeChanges(store.encodeChanges(listOf(spin)))!!.single() as PackageChange.PageEffect
+        assertEquals(JSONObject(spin.icons!!).toString(), JSONObject(spun.icons!!).toString())
+        assertEquals(spin.capabilities, spun.capabilities)
         // A v1 record still decodes with no channels.
         val v1 = ok(tilt)
         assertEquals(v1, store.decodeChanges(store.encodeChanges(listOf(v1)))!!.single())

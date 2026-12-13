@@ -53,8 +53,10 @@ class FlipbookEffectsTest {
     }
 
     // Cube's pair beside it, then Carousel's: Inside Cube is Cube from inside, Stack steps back like Carousel without turning.
-    @Test fun `Flipbook offers its four effects in pairs, and choosing Stack reports it`() {
-        assertEquals(listOf(PageEffect.CUBE, PageEffect.INSIDE_CUBE, PageEffect.CAROUSEL, PageEffect.STACK), PageEffect.CHOICES)
+    // Then the two that move the icons rather than the page.
+    @Test fun `Flipbook offers its effects in pairs, and choosing Stack reports it`() {
+        assertEquals(listOf(PageEffect.CUBE, PageEffect.INSIDE_CUBE, PageEffect.CAROUSEL, PageEffect.STACK, PageEffect.SPIN, PageEffect.WAVE),
+            PageEffect.CHOICES)
         val picked = mutableListOf<Any>()
         show(LauncherState(pageEffect = PageEffect.CUBE), { picked += it })
         compose.onNodeWithTag("page-effect-inside_cube").assertIsNotSelected()
@@ -69,6 +71,16 @@ class FlipbookEffectsTest {
         assertEquals("Barrel by Aaron Ash, Cylinder by Reed Weichler", flipbook.inspiredBy)
         assertEquals("Barrel, Cylinder", flipbook.inspiredNames)
         assertEquals("one tweak, several authors", "Velvet", TweakFeatures.first { it.inspiredBy.startsWith("Velvet") }.inspiredNames)
+    }
+
+    @Test fun `Spin and Wave are offered by name, and choosing Wave reports it`() {
+        val picked = mutableListOf<Any>()
+        show(LauncherState(pageEffect = PageEffect.SPIN), { picked += it })
+        compose.onNodeWithTag("page-effect-spin").assertIsSelected()
+        compose.onNodeWithText("Spin").assertExists()
+        compose.onNodeWithText("Wave").assertExists()
+        compose.onNodeWithTag("page-effect-wave").performClick()
+        assertEquals(listOf<Any>(PageEffect.WAVE), picked)
     }
 
     @Test fun `with Flipbook off nothing is selected, and without packages there's no packages group`() {

@@ -1977,6 +1977,8 @@
     <string name="cube">立方体</string>
     <string name="inside_cube">内侧立方体</string>
     <string name="stack">堆叠</string>
+    <string name="spin">旋转</string>
+    <string name="wave">波浪</string>
     <string name="home_pages_turn_in_3d_as_you_swipe_off_w">滑动时主屏页面会以 3D 方式移动。主屏并排显示两页时不启用，开启「减弱动态效果」时也不启用；留用之前请先留意有没有掉帧。</string>
     <string name="your_photo">你的照片</string>
     <string name="cover_photo_separate">为外屏使用单独的照片</string>
