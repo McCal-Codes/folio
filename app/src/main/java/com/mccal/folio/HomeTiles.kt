@@ -185,7 +185,10 @@ internal fun DockAppColumn(
                     gap -> Box(Modifier.size(iconSize.dp).testTag("drag-gap-dock-$index")
                         .background(Glass.copy(alpha = .16f), RoundedCornerShape(FolioRadius.CARD.dp))
                         .border(2.dp, Color.White.copy(alpha = .55f), RoundedCornerShape(FolioRadius.CARD.dp)))
-                    previewId == null -> Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    // An empty place shows its "+" only while Home is being edited or something is carried, where it says an app can go
+                    // there; the rest of the time a dock of four with room to spare just looks shorter.
+                    previewId == null && (edit.active || drag.active) ->
+                        Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(24.dp).testTag("dock-empty-$index"))
                 }
             }
             val dockClick = { if (savedApp != null) { if (!edit.active) { if (FolioMotion.v2) launchingSlot = index; onLaunch(savedApp, launchBounds[index]) } } else onChoose(index) }
