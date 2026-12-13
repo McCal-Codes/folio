@@ -260,5 +260,58 @@ class IconEffectTest(unittest.TestCase):
         self.assertIn("tweaks.pageEffects.channels", report.errors[0])
 
 
+class CurveParityTest(unittest.TestCase):
+    """docs/sdk/parity/effect-curves.json: the problem curves Folio's reader (app PageEffectCurveParityTest) and the
+    Market's (market PageEffectFileTest) read too. folio-pkg must read each one as Folio draws it, warn exactly when
+    Folio would, and refuse exactly what the Market refuses."""
+
+    CASES = json.loads((ROOT / "docs/sdk/parity/effect-curves.json").read_text(encoding="utf-8"))["cases"]
+    MANIFEST = {"minFolio": "0.7.0", "requires": {"features": [
+        "tweaks.pageEffects", "tweaks.pageEffects.channels", "tweaks.pageEffects.icons"]}}
+    BASE = {"maxRotation": 0, "pivot": "center", "shrink": 0, "cameraWidths": 3}
+    WARNED = "this effect can pulse or flash"
+
+    def channel(self, case):
+        ranges = pkg.ICON_CURVES if case["kind"] == "icons" else pkg.EFFECT_CHANNELS
+        rest = pkg.ICON_REST if case["kind"] == "icons" else {"scale": 1}
+        low, high = ranges[case["channel"]]
+        return low, high, rest.get(case["channel"], 0)
+
+    def test_every_case_reads_as_folio_reads_it(self):
+        for case in self.CASES:
+            with self.subTest(case["name"]):
+                low, high, rest = self.channel(case)
+                read = pkg.read_curve(case["curve"], low, high)
+                if case["keys"] is None:
+                    self.assertIsNone(read)
+                    continue
+                keys, ease = read
+                self.assertEqual(ease, case["ease"])
+                self.assertEqual(len(keys), len(case["keys"]))
+                for (at, value), (want_at, want_value) in zip(keys, case["keys"]):
+                    self.assertAlmostEqual(at, want_at, places=6)
+                    self.assertAlmostEqual(value, want_value, places=5)
+                table = pkg.bake(case["curve"], low, high, rest)
+                for index, want in case.get("samples", {}).items():
+                    self.assertAlmostEqual(table[int(index)], want, places=5, msg=f"sample {index}")
+
+    def test_every_case_warns_and_is_refused_as_folio_and_the_market_decide(self):
+        for case in self.CASES:
+            with self.subTest(case["name"]):
+                report = pkg.Report()
+                effect = dict(self.BASE, **{case["kind"]: {case["channel"]: case["curve"]}})
+                pkg.check_effect(effect, "x/effect.json", report, pkg.SchemaSet(pkg.SCHEMA_DIR), self.MANIFEST)
+                self.assertEqual(any(self.WARNED in w for w in report.warnings), case["oscillates"], report.warnings)
+                self.assertEqual(report.errors != [], case["refused"], report.errors)
+
+    def test_an_ease_that_is_not_a_string_is_an_error_not_a_crash(self):
+        for ease in (2, ["in"], {"name": "in"}, None, True):
+            with self.subTest(ease):
+                report = pkg.Report()
+                pkg.check_effect(dict(self.BASE, icons={"alpha": {"keys": [{"at": 1, "value": 0}], "ease": ease}}),
+                                 "x/effect.json", report, pkg.SchemaSet(pkg.SCHEMA_DIR), self.MANIFEST)
+                self.assertNotEqual(report.errors, [])
+
+
 if __name__ == "__main__":
     unittest.main()

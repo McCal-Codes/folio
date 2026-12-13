@@ -53,6 +53,19 @@ class PageEffectFileTest {
         assertEquals(setOf("scale"), JSONObject(result.value.channels!!).keys().asSequence().toSet())
     }
 
+    // docs/sdk/parity/effect-curves.json: the problem curves Folio (app PageEffectCurveParityTest) and folio-pkg read too.
+    // The Market refuses exactly the ones the cases say, so folio-pkg's errors and the Market's refusals agree.
+    @Test fun `the shared problem curves are refused exactly as the parity cases say`() {
+        val cases = JSONObject(File(root, "docs/sdk/parity/effect-curves.json").readText()).getJSONArray("cases")
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val text = JSONObject().put("maxRotation", 0).put("pivot", "center").put("shrink", 0).put("cameraWidths", 3)
+                .put(case.getString("kind"), JSONObject().put(case.getString("channel"), case.get("curve"))).toString()
+            val result = read(text)
+            assertEquals("${case.getString("name")}: $result", case.getBoolean("refused"), result !is ParseResult.Ok)
+        }
+    }
+
     private fun withIcons(icons: String) = """{"maxRotation":0,"pivot":"center","shrink":0,"cameraWidths":3,"icons":$icons}"""
 
     @Test fun `icons are read into Folio's own words and need the icons capability`() {

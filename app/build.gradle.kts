@@ -287,6 +287,10 @@ android {
     buildFeatures { compose = true }
     // Robolectric needs the app's resources and manifest in unit tests.
     testOptions.unitTests.isIncludeAndroidResources = true
+    // The curve parity cases, shared with the Market's tests and folio-pkg: declared so a change to them reruns the tests.
+    testOptions.unitTests.all {
+        it.inputs.file(rootProject.file("docs/sdk/parity/effect-curves.json")).withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    }
     // The Mockup Lab parity tests find the lab's own clone through this (MockupLab in the unit tests says more).
     providers.gradleProperty("folio.labDir").orNull?.let { lab ->
         testOptions.unitTests.all { it.systemProperty("folio.labDir", lab) }

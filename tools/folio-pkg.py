@@ -23,9 +23,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
+import struct
 import sys
 import time
 import zipfile
@@ -452,13 +454,64 @@ EASES = {
 }
 
 
-def bake(curve: dict, low, high, identity) -> list:
-    """The curve as Folio draws it, written as it is: keys clamped, sorted and eased, rest at 0, SAMPLES floats
-    (PageEffectChannels.Curve.from and bake). Empty when Folio would read no key."""
+# Java's Double.valueOf, which Android's JSONObject.optDouble uses on a string: decimal or hexadecimal, an optional
+# f or d suffix, surrounding control characters and spaces ignored. NaN and Infinity read but are dropped as not finite.
+_JAVA_DECIMAL = re.compile(r"[+-]?(NaN|Infinity|(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[fFdD]?)")
+_JAVA_HEX = re.compile(r"([+-]?)0[xX]([0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)[pP]([+-]?\d+)[fFdD]?")
+
+
+def _float32(value: float) -> float:
+    """Kotlin's toFloat(): the nearest 32-bit float, infinite past its range."""
+    try:
+        return struct.unpack("f", struct.pack("f", value))[0]
+    except OverflowError:
+        return math.copysign(math.inf, value)
+
+
+def app_number(value):
+    """A number as Folio's curve reader takes it (JSONObject.optDouble, then toFloat()): a JSON number, or a string
+    Java reads as one ("0.5"). None for anything else, and for what isn't finite once it is a 32-bit float, which Folio
+    drops too. A string number is still an error for the Market and the schema; this is only how Folio would draw it."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except OverflowError:
+            return None
+    elif isinstance(value, str):
+        text = value.strip("".join(chr(c) for c in range(33)))
+        hexadecimal = _JAVA_HEX.fullmatch(text)
+        if hexadecimal:
+            sign, digits, exponent = hexadecimal.groups()
+            try:
+                number = float.fromhex(f"{sign}0x{digits}p{exponent}")
+            except OverflowError:
+                return None
+        elif _JAVA_DECIMAL.fullmatch(text):
+            number = float(text.rstrip("fFdD"))
+        else:
+            return None
+    else:
+        return None
+    number = _float32(number)
+    return number if math.isfinite(number) else None
+
+
+def read_curve(curve, low, high):
+    """The keys and ease Folio reads from one curve (PageEffectChannels.Curve.from): each key with two numbers Folio
+    can read ([app_number]), at held to 0..1 and value to low..high, the first MAX_KEYS of those, sorted, a repeated at
+    keeping its first value. Any ease that isn't one of Folio's names, a non-string included, is linear. None when no
+    key is left, or the curve or its keys aren't an object and a list."""
+    if not isinstance(curve, dict) or not isinstance(curve.get("keys"), list):
+        return None
     keys = []
-    for key in curve.get("keys", []):
-        if isinstance(key, dict) and _is_number(key.get("at")) and _is_number(key.get("value")):
-            keys.append((min(max(key["at"], 0), 1), min(max(key["value"], low), high)))
+    for key in curve["keys"]:
+        if not isinstance(key, dict):
+            continue
+        at, value = app_number(key.get("at")), app_number(key.get("value"))
+        if at is not None and value is not None:
+            keys.append((min(max(at, 0.0), 1.0), _float32(min(max(value, low), high))))
     keys = keys[:MAX_KEYS]
     keys.sort(key=lambda k: k[0])
     seen, unique = set(), []
@@ -467,8 +520,19 @@ def bake(curve: dict, low, high, identity) -> list:
             seen.add(at)
             unique.append((at, value))
     if not unique:
+        return None
+    ease = curve.get("ease")
+    return unique, ease if isinstance(ease, str) and ease in EASES else "linear"
+
+
+def bake(curve: dict, low, high, identity) -> list:
+    """The curve as Folio draws it, written as it is: read as Folio reads it ([read_curve]), eased, rest at 0,
+    SAMPLES floats (PageEffectChannels.Curve.bake). Empty when Folio would read no key."""
+    read = read_curve(curve, low, high)
+    if read is None:
         return []
-    ease = EASES.get(curve.get("ease"), EASES["linear"])
+    unique, name = read
+    ease = EASES[name]
 
     def value_at(x):
         from_at, from_value = 0, identity
