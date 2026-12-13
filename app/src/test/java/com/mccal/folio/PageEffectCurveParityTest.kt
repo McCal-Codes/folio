@@ -50,6 +50,9 @@ class PageEffectCurveParityTest {
                 }
             }
             assertEquals(name, case.getBoolean("oscillates"), curve.oscillates(range))
+            // Only a page's channels are steep at the edge: an icon is held at its last value there.
+            val steep = range is PageEffectChannels.Channel && curve.steepAtEdge(range)
+            assertEquals("$name, steep at the edge", case.getBoolean("steepAtEdge"), steep)
         }
     }
 
@@ -60,6 +63,7 @@ class PageEffectCurveParityTest {
             val effect = PackagedPageEffect.of("dev.example.parity", "Parity", 0f, "center", 0f, 3f,
                 channels = curves.takeUnless { icons }, icons = curves.takeIf { icons })
             assertEquals(case.getString("name"), case.getBoolean("oscillates"), effect.spec.canOscillate)
+            assertEquals("${case.getString("name")}, steep at the edge", case.getBoolean("steepAtEdge"), effect.spec.steepAtEdge)
         }
     }
 }

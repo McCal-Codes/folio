@@ -73,6 +73,8 @@ class EffectOvershootTest {
     private val iconRuns = mutableListOf<Drawn>()
     private val steepRuns = mutableListOf<Drawn>()
     private val pageRuns = mutableListOf<Drawn>()
+    /** The same for page 3, the far page: the strip of it that shows while the landing passes page 2. */
+    private val farRuns = mutableListOf<Drawn>()
     private lateinit var pager: PagerState
 
     /** Four pages, on page 1, New motion on; records what page 2's layers set. */
@@ -88,8 +90,9 @@ class EffectOvershootTest {
                         val position = pager.pagePosition(index)
                         val travel = pager.layoutInfo.let { it.pageSize + it.pageSpacing }.toFloat()
                         applyPageEffect(page, position, size.width, size.height, travel)
-                        if (index == 2) pageRuns += Drawn(position,
-                            floatArrayOf(rotationY, rotationZ, translationX / travel, translationY / size.height, scaleX))
+                        val values = { floatArrayOf(rotationY, rotationZ, translationX / travel, translationY / size.height, scaleX) }
+                        if (index == 2) pageRuns += Drawn(position, values())
+                        if (index == 3) farRuns += Drawn(position, values())
                     }) {
                         Box(Modifier.fillMaxWidth().height(80.dp).graphicsLayer {
                             val position = pager.pagePosition(index)
@@ -155,6 +158,22 @@ class EffectOvershootTest {
             iconRuns.count { abs(it.position) <= PageEffectChannels.REST_ZONE } >= 3)
         assertSmooth(iconRuns, iconChannels)
         assertSmooth(pageRuns, pageChannels)
+        // The far page isn't held near a full page out (PageEffectChannels.pageReach), so no wallpaper opens beside page
+        // 2: through the overshoot it is drawn exactly where it is, continuously, retracing only the end of its curves.
+        val far = farRuns.filter { it.position < 1.5f }
+        assertTrue("the far page came on screen in the landing: nearest ${far.minOf { it.position }}",
+            far.minOf { it.position } < 1f - .005f)
+        for (run in far) {
+            // Written out rather than read from pageReach, so a band at the far end fails here.
+            val zone = PageEffectChannels.REST_ZONE
+            val reach = ((abs(run.position) - zone) / (1f - zone)).coerceIn(0f, 1f)
+            for (c in pageChannels.names.indices) {
+                val sign = if (pageChannels.rest[c] == 1f) -1f else 1f
+                assertEquals("${pageChannels.names[c]} of the far page at ${run.position}",
+                    pageChannels.rest[c] + sign * pageChannels.ranges[c] * reach, run.values[c], pageChannels.ranges[c] * 1e-4f)
+            }
+        }
+        assertSmooth(far, pageChannels)
 
         // Leaving rest again: a slow swipe back out of page 2, frame by frame.
         iconRuns.clear(); pageRuns.clear()

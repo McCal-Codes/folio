@@ -51,6 +51,11 @@ internal fun FlipbookEffects(
                 detailColor = FolioColors.Warning, reselect = oscillates && !confirmed)
         }
         if (state.packagedEffects.any { it.spec.canOscillate }) CardNote(stringResource(R.string.pulse_or_flash_note))
+        // A page channel steep near a full page out moves the thin strip of the next page sharply as a swipe lands.
+        // One way, so not the alert above, but said here so it isn't a surprise.
+        state.packagedEffects.filter { it.spec.steepAtEdge }.takeIf { it.isNotEmpty() }?.let { steep ->
+            CardNote(stringResource(R.string.steep_at_edge_note, steep.joinToString(", ") { it.name }))
+        }
     }
     asking?.let { effect ->
         AlertDialog(onDismissRequest = { asking = null },

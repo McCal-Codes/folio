@@ -421,8 +421,9 @@ def check_since(manifest, feature: str, since: tuple, what: str, why: str, repor
         report.error(f"{what} need minFolio {'.'.join(map(str, since))} or later")
 
 
-def check_curves(curves: dict, ranges: dict, rest: dict, at_rest: str, where: str, report: Report):
-    """Keys in order, values inside what Folio clamps to, and no value at 0 that Folio would ignore."""
+def check_curves(curves: dict, ranges: dict, rest: dict, at_rest: str, where: str, report: Report, edge: bool = False):
+    """Keys in order, values inside what Folio clamps to, and no value at 0 that Folio would ignore. With [edge] (a
+    page's channels), also a curve steep near a full page out."""
     for name, (low, high) in ranges.items():
         curve = curves.get(name)
         if not isinstance(curve, dict) or not isinstance(curve.get("keys"), list):
@@ -441,11 +442,17 @@ def check_curves(curves: dict, ranges: dict, rest: dict, at_rest: str, where: st
             if _is_number(at) and at == 0 and _is_number(value) and value != rest.get(name, 0):
                 report.warn(f"{where}.{name}.keys[{i}]: {at_rest}, so {value} at 0 is ignored")
         check_one_way(curve, low, high, rest.get(name, 0), f"{where}.{name}", report, fade=name == "alpha")
+        if edge:
+            check_edge(curve, low, high, rest.get(name, 0), f"{where}.{name}", report)
 
 
 # Folio bakes each curve to this many samples (PageEffectChannels.SAMPLES) from at most MAX_KEYS keys.
 SAMPLES = 33
 MAX_KEYS = 8
+# Every curve is at rest within REST_ZONE of a settled page (PageEffectChannels.REST_ZONE, PagerFeel.OVERSHOOT); a page
+# channel that moves more than EDGE_SWING of its range in the last REST_ZONE of a page is steep at the edge.
+REST_ZONE = 0.08
+EDGE_SWING = 0.25
 EASES = {
     "linear": lambda t: t,
     "in": lambda t: t * t,
@@ -577,6 +584,31 @@ def check_one_way(curve: dict, low, high, identity, where: str, report: Report, 
                 f"Folio will warn people before turning it on, and until then holds the curve one way")
 
 
+def edge_swing(table: list, low, high) -> float:
+    """The share of the range a baked curve spans in the last REST_ZONE of a page: from the value a page REST_ZONE
+    short of a full page out draws (pageReach, blended between samples) to every sample after it
+    (PageEffectChannels.Curve.edgeSwing)."""
+    start = (1 - 2 * REST_ZONE) / (1 - REST_ZONE)  # pageReach at 1 - REST_ZONE
+    scaled = start * (SAMPLES - 1)
+    index = int(scaled)
+    first = table[index] + (table[index + 1] - table[index]) * (scaled - index)
+    values = [first] + table[index + 1:]
+    return (max(values) - min(values)) / max(high - low, 1e-6)
+
+
+def check_edge(curve: dict, low, high, identity, where: str, report: Report):
+    """A page's channels are not held near a full page out (pageReach), so a curve that moves more than EDGE_SWING of
+    its range in the last REST_ZONE of a page moves the thin strip of the next page sharply as a swipe lands, once out
+    and back. One way, so not a pulse; Flipbook notes it beside the effect (PageEffectChannels.steepAtEdge)."""
+    written = bake(curve, low, high, identity)
+    if not written:
+        return
+    swing = edge_swing(written, low, high)
+    if swing > EDGE_SWING:
+        report.warn(f"{where}: moves {swing:.0%} of its range in the last {REST_ZONE} of a page, steep at the edge; the "
+                    f"thin strip of the next page changes that sharply as a swipe lands, and Flipbook says so")
+
+
 def check_icons(icons, where: str, report: Report):
     """The values in an icons object: what the schema can't say. Shapes are the schema's to report."""
     if not isinstance(icons, dict):
@@ -591,7 +623,8 @@ def check_channels(channels, where: str, report: Report):
     """The values in a channels object: what the schema can't say. Shapes are the schema's to report."""
     if not isinstance(channels, dict):
         return
-    check_curves(channels, EFFECT_CHANNELS, {"scale": 1}, "a settled page is always drawn at rest", where, report)
+    check_curves(channels, EFFECT_CHANNELS, {"scale": 1}, "a settled page is always drawn at rest", where, report,
+                 edge=True)
     pivot_x, pivot_y = channels.get("pivotX"), channels.get("pivotY")
     if _is_number(pivot_x) and not 0 <= pivot_x <= 1:
         report.warn(f"{where}.pivotX: {pivot_x} is outside 0 to 1; Folio will clamp it")

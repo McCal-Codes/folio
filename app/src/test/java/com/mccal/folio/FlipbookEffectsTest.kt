@@ -7,7 +7,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +31,19 @@ class FlipbookEffectsTest {
     // on whatever the second card has at that height.
     private fun show(state: LauncherState, onEffect: (PageEffect) -> Unit = {}, onPackaged: (String) -> Unit = {}) =
         compose.setContent { Column { FlipbookEffects(state, onEffect, onPackaged, {}) } }
+
+    // A page channel steep near a full page out: one way, so no alert, but the picker says so by name.
+    @Test fun `an effect steep at the edge is named in a note, and a gentle one is not`() {
+        val door = PackagedPageEffect.of("dev.example.door", "Door", 0f, "seam", 0f, 3f, channels = JSONObject()
+            .put("rotationY", JSONObject().put("keys", JSONArray().put(JSONObject().put("at", .9).put("value", 0))
+                .put(JSONObject().put("at", 1).put("value", 90)))))
+        assertTrue(door.spec.steepAtEdge)
+        assertFalse(tilt.spec.steepAtEdge)
+        show(LauncherState(packagedEffects = listOf(tilt, door)))
+        val note = org.robolectric.RuntimeEnvironment.getApplication().getString(R.string.steep_at_edge_note, "Door")
+        compose.onNodeWithText(note).assertExists()
+        assertFalse(note.contains("Tilt"))
+    }
 
     @Test fun `the built-in in use is selected, and choosing a package's effect reports which`() {
         val picked = mutableListOf<Any>()

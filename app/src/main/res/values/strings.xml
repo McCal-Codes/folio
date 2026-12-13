@@ -2037,6 +2037,7 @@
     <string name="may_pulse_or_flash">May pulse or flash</string>
     <string name="may_pulse_or_flash_held">May pulse or flash. Kept steady for now: tap to allow it.</string>
     <string name="may_pulse_or_flash_allowed">May pulse or flash. You allowed it.</string>
+    <string name="steep_at_edge_note">%1$s: moves a page sharply as it reaches the edge of the screen, so a thin strip there can change quickly when a swipe lands.</string>
     <string name="pulse_or_flash_note">Effects that may pulse or flash can make icons or pages flash as you swipe, which may affect people with photosensitive epilepsy. Folio keeps their motion steady until you allow it.</string>
     <string name="pulse_or_flash_title">This Effect May Flash</string>
     <string name="pulse_or_flash_body">%1$s can make icons or pages pulse or flash as you swipe. Flashing can affect people with photosensitive epilepsy and may cause seizures. Turn it on only if this is safe for you.</string>

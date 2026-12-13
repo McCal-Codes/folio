@@ -210,8 +210,9 @@ on both sides.
   curve is drawn across the rest of the way to a full page out. A flick's landing passes its page by less than that
   and comes back, so it never moves a curve on the page it lands on: a curve that does most of its change in the first
   few hundredths of a page would otherwise blink on every landing. A channel is not held near a full page out, so the
-  page beside a settled one keeps moving and no strip of wallpaper opens between them. The four numbers are not
-  affected.
+  page beside a settled one keeps moving and no strip of wallpaper opens between them. A channel that moves more than
+  a quarter of its range in that last 0.08 of a page changes the strip of the next page that sharply as a swipe lands:
+  Flipbook names such an effect in a note, and `folio-pkg validate` warns about it. The four numbers are not affected.
 - **Clamped, not trusted.** Folio clamps every value to its range, as it does the four numbers, and bakes each curve
   into 33 samples (every 1/32 of a page) when it reads the effect, so drawing a frame does no curve math. A key
   between two samples has its corner softened across 1/32 of a page.

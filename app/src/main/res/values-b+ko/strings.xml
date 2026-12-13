@@ -2000,6 +2000,7 @@
     <string name="may_pulse_or_flash">깜빡이거나 번쩍일 수 있음</string>
     <string name="may_pulse_or_flash_held">깜빡이거나 번쩍일 수 있음. 지금은 안정적으로 표시됩니다. 탭하여 허용하세요.</string>
     <string name="may_pulse_or_flash_allowed">깜빡이거나 번쩍일 수 있음. 허용됨.</string>
+    <string name="steep_at_edge_note">%1$s: 페이지가 화면 가장자리에 닿을 때 급하게 움직여, 스와이프가 멈출 때 가장자리의 좁은 띠가 빠르게 바뀔 수 있습니다.</string>
     <string name="pulse_or_flash_note">깜빡이거나 번쩍일 수 있는 효과는 스와이프할 때 아이콘이나 페이지를 번쩍이게 할 수 있으며, 광과민성 뇌전증이 있는 사람에게 영향을 줄 수 있습니다. 허용하기 전까지 Folio는 움직임을 안정적으로 유지합니다.</string>
     <string name="pulse_or_flash_title">이 효과는 번쩍일 수 있습니다</string>
     <string name="pulse_or_flash_body">%1$s 효과는 스와이프할 때 아이콘이나 페이지를 깜빡이거나 번쩍이게 할 수 있습니다. 번쩍임은 광과민성 뇌전증이 있는 사람에게 영향을 주고 발작을 일으킬 수 있습니다. 안전한 경우에만 켜세요.</string>

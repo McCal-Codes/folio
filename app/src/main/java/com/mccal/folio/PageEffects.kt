@@ -259,6 +259,9 @@ data class PageEffectSpec(
     /** True when a curve on the page or on its icons oscillates, so Folio asks before drawing it as written. */
     val canOscillate: Boolean get() = channels?.canOscillate == true || icons?.canOscillate == true
 
+    /** True when a page channel moves sharply near a full page out ([PageEffectChannels.steepAtEdge]); Flipbook says so. */
+    val steepAtEdge: Boolean get() = channels?.steepAtEdge == true
+
     /** The same effect with its curves drawn as written, for one the person turned on knowing it may pulse or flash. */
     fun withCurvesAsWritten(): PageEffectSpec = written
 
@@ -383,6 +386,18 @@ data class PageEffectChannels(
     }
 
     /**
+     * True when a curve moves more than [EDGE_SWING] of its range in the last [REST_ZONE] of a page ([Curve.edgeSwing]).
+     * A page's channels are not held there ([pageReach]), so the strip of the next page that shows as a swipe lands,
+     * under a tenth of the screen, changes that sharply, once out and back. It goes one way, so Folio draws it as
+     * written, and Flipbook notes it beside the effect (FlipbookEffects). folio-pkg warns with the same rule.
+     */
+    val steepAtEdge: Boolean by lazy {
+        rotationYCurve?.steepAtEdge(Channel.ROTATION_Y) == true || rotationZCurve?.steepAtEdge(Channel.ROTATION_Z) == true ||
+            translateXCurve?.steepAtEdge(Channel.TRANSLATE_X) == true || translateYCurve?.steepAtEdge(Channel.TRANSLATE_Y) == true ||
+            scaleCurve?.steepAtEdge(Channel.SCALE) == true
+    }
+
+    /**
      * How the value moves between two keys: the quadratic eases, so the Mockup Lab can draw the same curve in a line of
      * JavaScript. One ease per curve, applied to every span between its keys.
      */
@@ -463,6 +478,21 @@ data class PageEffectChannels(
             val span = (channel.max - channel.min).coerceAtLeast(1e-6f)
             return written.indices.any { abs(written[it] - held[it]) > span * OSCILLATION_TOLERANCE }
         }
+
+        /**
+         * The share of [channel]'s range the baked curve (as written) spans between a page [REST_ZONE] short of a full
+         * page out and a full page out: the largest difference between the value there, blended as drawn, and every
+         * sample after it. folio-pkg works it out the same way (tools/folio-pkg.py, edge_swing).
+         */
+        fun edgeSwing(channel: Range): Float {
+            val table = bake(channel, oneWay = false)
+            val from = pageReach(1f - REST_ZONE)
+            val values = listOf(sample(table, from)) + table.drop((from * (SAMPLES - 1)).toInt() + 1)
+            return (values.max() - values.min()) / (channel.max - channel.min).coerceAtLeast(1e-6f)
+        }
+
+        /** True when [edgeSwing] is more than [EDGE_SWING]: see [PageEffectChannels.steepAtEdge]. */
+        fun steepAtEdge(channel: Range): Boolean = edgeSwing(channel) > EDGE_SWING
 
         fun toJson(): JSONObject = JSONObject().put("ease", ease.json)
             .put("keys", JSONArray().apply { keys.forEach { put(JSONObject().put("at", it.at.toDouble()).put("value", it.value.toDouble())) } })
@@ -573,6 +603,9 @@ data class PageEffectChannels(
 
         /** The table's value at [pageReach] of [position], held at one page out, the same on both sides. */
         internal fun even(table: FloatArray, position: Float): Float = sample(table, pageReach(position))
+
+        /** More than this share of a channel's range in the last [REST_ZONE] of a page is steep at the edge ([steepAtEdge]). */
+        const val EDGE_SWING = .25f
 
         /**
          * Below this share of a channel's range, a difference between the written and the held curve is float noise.

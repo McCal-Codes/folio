@@ -270,6 +270,7 @@ class CurveParityTest(unittest.TestCase):
         "tweaks.pageEffects", "tweaks.pageEffects.channels", "tweaks.pageEffects.icons"]}}
     BASE = {"maxRotation": 0, "pivot": "center", "shrink": 0, "cameraWidths": 3}
     WARNED = "this effect can pulse or flash"
+    STEEP = "steep at the edge"
 
     def channel(self, case):
         ranges = pkg.ICON_CURVES if case["kind"] == "icons" else pkg.EFFECT_CHANNELS
@@ -302,6 +303,7 @@ class CurveParityTest(unittest.TestCase):
                 effect = dict(self.BASE, **{case["kind"]: {case["channel"]: case["curve"]}})
                 pkg.check_effect(effect, "x/effect.json", report, pkg.SchemaSet(pkg.SCHEMA_DIR), self.MANIFEST)
                 self.assertEqual(any(self.WARNED in w for w in report.warnings), case["oscillates"], report.warnings)
+                self.assertEqual(any(self.STEEP in w for w in report.warnings), case["steepAtEdge"], report.warnings)
                 self.assertEqual(report.errors != [], case["refused"], report.errors)
 
     def test_an_ease_that_is_not_a_string_is_an_error_not_a_crash(self):
