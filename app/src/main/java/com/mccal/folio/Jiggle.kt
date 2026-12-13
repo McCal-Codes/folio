@@ -150,17 +150,23 @@ internal fun Modifier.jiggle(key: Any, amount: Float = 1f): Modifier {
 @Composable
 internal fun BoxScope.JiggleRemoveButton(label: String, inset: Dp = 0.dp, insetX: Dp = inset, onRemove: () -> Unit) {
     val haptic = LocalHapticFeedback.current
-    // 44dp touch target (accessibility minimum) around a 22dp visual, centered on the corner; [inset] pulls it in so it
-    // stays inside a tight container like the side dock, as iPhone keeps it inside the dock.
-    Box(Modifier.align(Alignment.TopStart).offset((-11).dp + insetX, (-11).dp + inset).size(44.dp)
+    // A 48 dp touch target (the accessibility minimum) with the 22 dp badge in its inner corner: it reaches out past the icon's corner
+    // and ends where the badge does, so a tap on the icon itself opens it (beta 9: the old 44 dp target, centered on the badge, reached
+    // to a folder's middle, and a tap there took the folder off Home). [inset] pulls it in so it stays inside a tight container like the
+    // side dock, as iPhone keeps it inside the dock.
+    Box(Modifier.align(Alignment.TopStart).offset(REMOVE_BADGE_DP.dp - FolioTouch.MIN.dp + insetX, REMOVE_BADGE_DP.dp - FolioTouch.MIN.dp + inset)
+        .size(FolioTouch.MIN.dp)
         .clickable(role = Role.Button, onClickLabel = label, interactionSource = null, indication = null) {
             haptic.perform(FolioHaptic.Refuse); onRemove()
-        }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(22.dp).shadow(2.dp, CircleShape).background(Color(0xFFD1D1D6), CircleShape), contentAlignment = Alignment.Center) {
+        }.semantics { contentDescription = label }, contentAlignment = Alignment.BottomEnd) {
+        Box(Modifier.size(REMOVE_BADGE_DP.dp).shadow(2.dp, CircleShape).background(Color(0xFFD1D1D6), CircleShape), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Remove, null, tint = FolioColors.SecondaryBackground, modifier = Modifier.size(15.dp))
         }
     }
 }
+
+/** The remove badge's size in dp; it sits on the icon from its top-left corner, [JiggleRemoveButton]'s target reaching out from there. */
+internal const val REMOVE_BADGE_DP = 22
 
 /** Glass capsule button for the jiggle-mode bar ("+", "Edit", "Done"). */
 @Composable
