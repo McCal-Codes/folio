@@ -18,6 +18,10 @@ import kotlin.math.abs
  * transform. Icons spinning, sinking column by column, fading: the kind of thing Cylinder's scripts did, re-created
  * here as numbers from how they look. Cylinder has no license, so nothing of its code or scripts is used.
  *
+ * Credits (Settings, Credits; THIRD_PARTY_NOTICES.md): Wave is a concept inspired by Beta382's "Wave" effect name in
+ * Cylinder, with motion designed independently for Folio. Effects not built yet keep their wording ready. Snake:
+ * "Inspired by Beta382's Snake effect for Cylinder. Independently implemented for Folio." Vortex: name-based, like Wave.
+ *
  * Each value is a curve over how far through its move the icon is ([progress]), drawn by the same baked curves as the
  * page's channels ([PageEffectChannels.Curve]). [stagger] lets one column lag the next, so a move can run across the
  * page as a wave. At 0 every value is its resting value, so a settled Home is untouched ([DYN-3]).

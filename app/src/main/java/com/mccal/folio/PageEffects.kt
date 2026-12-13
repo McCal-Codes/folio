@@ -69,7 +69,8 @@ enum class PageEffect(@androidx.annotation.StringRes val label: Int) {
 
     /**
      * The page slides flat while its icons sink, shrink and fade column by column, the column at the seam first and
-     * the far one last, like a wave running across the page. Re-created from how Cylinder's wave effects look.
+     * the far one last, like a wave running across the page. The concept is inspired by Beta382's "Wave" effect name in Cylinder; the motion
+     * is designed independently for Folio, and no Cylinder code is used.
      */
     WAVE(R.string.wave);
 

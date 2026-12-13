@@ -2430,6 +2430,7 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
         stringResource(R.string.barrel) to stringResource(R.string.flipbook_idea_no_code),
         stringResource(R.string.cylinder) to stringResource(R.string.reed_weichler_flipbook_add_ons_and_inside_cube),
         stringResource(R.string.page_squeeze) to stringResource(R.string.beta382_flipbook_stack_idea_no_code),
+        stringResource(R.string.wave) to stringResource(R.string.beta382_wave_concept_independent_motion),
         stringResource(R.string.contributor_covenant_3_0) to stringResource(R.string.organization_for_ethical_source_cc_by_sa),
     )
     SettingsCard(stringResource(R.string.thanks_to)) {
