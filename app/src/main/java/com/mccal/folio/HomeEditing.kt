@@ -324,17 +324,17 @@ internal fun mergeDockMirror(head: List<String?>, mirror: String?, taken: Set<St
 }.getOrDefault(head)
 
 /**
- * [dock] once [id] leaves it. A dock that grew past [MIN_DOCK_SLOTS] for its apps closes the place the app leaves (the apps after it
- * move up), so a place it grew for never stays behind as an empty "+" in its middle; a dock of four keeps the place, empty, for the
- * next app, as it always has.
- */
-/**
  * [dock] without every app that [gone] says has gone (uninstalled, or no longer here when an Undo or a saved layout brings it
  * back), each place closing as [dockWithout] closes it: a grown dock is left with no empty place in its middle.
  */
 fun dockWithoutAll(dock: List<String?>, gone: (String) -> Boolean): List<String?> =
     dock.filterNotNull().filter(gone).fold(dock) { left, id -> dockWithout(left, id) }
 
+/**
+ * [dock] once [id] leaves it. A dock that grew past [MIN_DOCK_SLOTS] for its apps closes the place the app leaves (the apps after it
+ * move up), so a place it grew for never stays behind as an empty "+" in its middle; a dock of four keeps the place, empty, for the
+ * next app, as it always has.
+ */
 fun dockWithout(dock: List<String?>, id: String): List<String?> {
     if (id !in dock) return dock
     if (dock.size <= MIN_DOCK_SLOTS) return dock.map { it?.takeUnless(id::equals) }
