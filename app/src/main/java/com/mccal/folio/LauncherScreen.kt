@@ -673,9 +673,9 @@ fun LauncherScreen(
             } else rawTarget
         }
     }
+    // The same answer the drop gives (carriedDockRefusal), so "Dock full" never shows for a drop that then lands.
     val blockedDock = drag.moved && target is DropTarget.Dock &&
-        if (drag.source?.folderId != null) state.dock.none { it == null }
-        else drag.source?.appId?.let { !canPlaceInDock(state.layout, it, model.dockCapacity) } == true
+        drag.source?.appId?.let { carriedDockRefusal(state.layout, it, drag.source?.folderId, model.dockCapacity) != null } == true
     val insertionTarget = target.takeIf { drag.moved && !blockedDock }
     LaunchedEffect(drag.active, drag.moved) {
         val source = drag.source
@@ -1797,7 +1797,7 @@ fun LauncherScreen(
                             onClear = { model.removePlacement(DropTarget.Dock(dockSlot)) },
                             onLongClick = { overlays.menu = it.id; sheet = "" },
                             canSelect = { canPlaceInDock(state.layout, it.id, model.dockCapacity) }, refusal = { dockRefusal(state.layout, it.id, model.dockCapacity) },
-                            blockedHint = if (state.dock.none { it == null }) stringResource(R.string.dock_full_move_an_app_out_first) else null)
+                            blockedHint = if (state.dock.none { it == null } && state.dock.size >= model.dockCapacity) stringResource(R.string.dock_full_move_an_app_out_first) else null)
                         "pins" -> Column(Modifier.fillMaxHeight(.9f).imePadding()) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.XL.dp), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { sheetExit.closeWithExit { sheet = "" } }) { Text(stringResource(R.string.done)) }
