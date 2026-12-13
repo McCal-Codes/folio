@@ -301,10 +301,11 @@ data class PageEffectSpec(
 
     companion object {
         /**
-         * Which way of drawing a packaged effect's curves a confirmation was given under: the samples, the ranges, the
-         * eases, the one-way hold, the rest zone and when icons hold still. It is part of every [curvesFingerprint],
-         * so a yes is for what the person was warned about as Folio draws it. Bump it whenever one of those changes;
-         * never for the app's version, so an update that leaves them alone keeps every yes.
+         * Which way of drawing a packaged effect's curves a confirmation was given under: how the curves turn into drawn
+         * values, meaning the samples, the ranges, the eases, the one-way hold and the rest zone. It is part of every
+         * [curvesFingerprint], so a yes is for what the person was warned about as Folio draws it. Bump it whenever one
+         * of those changes; never for the app's version, so an update that leaves them alone keeps every yes. When an
+         * effect starts or stops drawing is not part of it: that timing never shows a curve the person did not confirm.
          */
         const val RENDER_REVISION = 2
 
