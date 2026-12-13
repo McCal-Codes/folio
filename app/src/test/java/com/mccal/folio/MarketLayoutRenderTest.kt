@@ -1,9 +1,11 @@
 package com.mccal.folio
 
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Rule
 import org.junit.Test
@@ -39,5 +41,35 @@ class MarketLayoutRenderTest {
         // The title only exists in the sidebar, and every tab is still one control with the same tag.
         compose.onNodeWithText("Market").assertIsDisplayed()
         MarketTab.entries.forEach { compose.onNodeWithTag("market-tab-${it.name.lowercase()}").assertIsDisplayed() }
+    }
+
+    private fun openCabinet(fullPages: Boolean) {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val session = MarketSession(context, NoopLauncher(), kotlinx.coroutines.Dispatchers.Unconfined)
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.prefs.updatesQuestionSeen = true
+        session.prefs.fullScreenPages = fullPages
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-tab-packages").performClick()
+        compose.onNodeWithTag("market-search").assertExists()
+        compose.onNodeWithText("Cabinet").performClick()
+        compose.waitForIdle()
+    }
+
+    @Test @Config(qualifiers = "w820dp-h910dp") fun `a package opens beside the list on the inner screen`() {
+        openCabinet(fullPages = false)
+        compose.onNodeWithTag("market-search").assertExists()
+    }
+
+    @Test @Config(qualifiers = "w820dp-h910dp") fun `with full-screen pages a package takes the whole window, and Back returns to the list`() {
+        openCabinet(fullPages = true)
+        compose.onNodeWithTag("market-search").assertDoesNotExist()
+        // The page's own way back, "‹ Packages", which TalkBack reads as Back.
+        compose.onNode(androidx.compose.ui.test.SemanticsMatcher("click label is Back") {
+            it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Back"
+        }).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("market-search").assertExists()
     }
 }

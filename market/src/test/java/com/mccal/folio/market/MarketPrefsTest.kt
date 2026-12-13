@@ -43,6 +43,15 @@ class MarketPrefsTest {
         assertEquals("the look survives a restart", MarketLook.MATERIAL, MarketPrefs(FileStore(dir)).look)
     }
 
+    @Test fun `pages open beside the list until someone turns full-screen pages on, and off leaves no trace`() {
+        val store = MemoryStore()
+        assertTrue("off by default", !MarketPrefs(store).fullScreenPages)
+        MarketPrefs(store).fullScreenPages = true
+        assertTrue("the choice sticks", MarketPrefs(store).fullScreenPages)
+        MarketPrefs(store).fullScreenPages = false
+        assertEquals(null, store.get("market:full-screen-pages"))
+    }
+
     @Test fun `a look this Folio doesn't know reads as Classic`() {
         val store = MemoryStore()
         store.set("market:look", "hologram")

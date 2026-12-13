@@ -166,6 +166,8 @@ internal fun MarketScreen(
     // is read again whenever the tab changes, before that frame is drawn, and after a pick in the Market's own settings.
     var lookPicked by remember { mutableIntStateOf(0) }
     val look = remember(tab, lookPicked) { MarketLookStyle.of(session.prefs.look) }
+    // Read again with the look, for the same reason: Folio's own Settings can change it while the Market is open.
+    val fullPages = remember(tab, lookPicked) { session.prefs.fullScreenPages }
     // The one question about keeping packages up to date, asked once after the welcome (see MarketPrefs.updatesQuestionSeen).
     var askingUpdates by rememberSaveable { mutableStateOf(!session.prefs.updatesQuestionSeen) }
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
@@ -665,7 +667,8 @@ internal fun MarketScreen(
         val tabs = marketTabs(maxWidth.value, maxHeight.value, classScale, keyboardDp)
         // The list stays beside what it opened only when both still get a readable width; otherwise the package or
         // source pushes over the list with Back, as the App Store does on an iPad. Nothing open, the list has it all.
-        val beside = split && marketListBeside(maxWidth.value, sidebar = tabs == TabPlacement.SIDEBAR)
+        // Full-screen pages (a Market setting) always push, whatever the width.
+        val beside = split && !fullPages && marketListBeside(maxWidth.value, sidebar = tabs == TabPlacement.SIDEBAR)
         // The sidebar is already one of the window's panes, so the Settings tab gets what's left of them.
         val settingsMost = if (tabs == TabPlacement.SIDEBAR) settingsColumnsBesideSidebar(maxWidth.value) else 3
         val packages = entries.map { it.entry }
@@ -732,6 +735,8 @@ internal fun MarketScreen(
                             onUpdateAll = ::updateAll,
                             look = look.look,
                             onLook = { chosen -> session.prefs.look = chosen; lookPicked++ },
+                            fullPages = fullPages,
+                            onFullPages = { on -> session.prefs.fullScreenPages = on; lookPicked++ },
                         )
             }
         }
@@ -1464,6 +1469,9 @@ private fun MarketList(
     /** The Look, for the Market's own settings when the launcher's aren't there. */
     look: MarketLook = MarketLook.CLASSIC,
     onLook: (MarketLook) -> Unit = {},
+    /** Full-screen pages, for the same settings. */
+    fullPages: Boolean = false,
+    onFullPages: (Boolean) -> Unit = {},
 ) {
     // A package is an update when a source offers a higher version than the one installed. An app of its own is
     // never in [installed] - Android has it, not Folio - so its version is asked of Android, and only for the
@@ -1579,7 +1587,7 @@ private fun MarketList(
             }
         }
         if (tab == MarketTab.SETTINGS) {
-            item(key = "settings") { MarketOwnSettings(style = style, onStyle = onStyle, onIntroduce = onIntroduce, look = look, onLook = onLook) }
+            item(key = "settings") { MarketOwnSettings(style = style, onStyle = onStyle, onIntroduce = onIntroduce, look = look, onLook = onLook, fullPages = fullPages, onFullPages = onFullPages) }
         }
         if (tab == MarketTab.INSTALLED && updates.isNotEmpty()) {
             item(key = "updates-label") {
@@ -1947,9 +1955,13 @@ private fun MarketGuideRow(onClick: () -> Unit) {
 private fun MarketOwnSettings(
     style: FeaturedStyle, onStyle: (FeaturedStyle) -> Unit, onIntroduce: () -> Unit,
     look: MarketLook = MarketLook.CLASSIC, onLook: (MarketLook) -> Unit = {},
+    fullPages: Boolean = false, onFullPages: (Boolean) -> Unit = {},
 ) {
     Column {
         MarketLookPicker(look, onLook, Modifier.padding(bottom = FolioSpace.SMALL.dp))
+        SheetGroup(Modifier.padding(bottom = FolioSpace.SMALL.dp)) {
+            SwitchRow(stringResource(R.string.market_full_screen_pages), stringResource(R.string.market_full_screen_pages_detail), fullPages, onFullPages)
+        }
         SheetGroupLabel(stringResource(R.string.featured_style))
         IosSegmented(
             options = FeaturedStyle.entries.map { it to stringResource(it.label) },

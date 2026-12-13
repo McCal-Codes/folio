@@ -52,6 +52,14 @@ class MarketPrefs(private val store: KeyValueStore) {
         set(value) { store.set(LOOK, value.id.takeUnless { value == MarketLook.CLASSIC }) }
 
     /**
+     * Whether a package or source page takes the whole window on a big screen, as the App Store does on an iPad, instead
+     * of opening beside the list. Off by default, and a narrow screen does this either way.
+     */
+    var fullScreenPages: Boolean
+        get() = store.get(FULL_SCREEN_PAGES) == "1"
+        set(value) { store.set(FULL_SCREEN_PAGES, if (value) "1" else null) }
+
+    /**
      * Whether Folio checks the sources you added in the background. Off until someone turns it on, by the switch or by
      * answering the first-use question ([updatesQuestionSeen]): nothing goes online by itself. It only ever asks sources
      * you added, at most once a day, and waits for Wi-Fi ([refreshOnWifiOnly]).
@@ -179,6 +187,7 @@ class MarketPrefs(private val store: KeyValueStore) {
         const val FIRST_PARTY_OFFERED = "market:first-party-source-offered"
         const val FEATURED_STYLE = "market:featured-style"
         const val LOOK = "market:look"
+        const val FULL_SCREEN_PAGES = "market:full-screen-pages"
         const val INTRO_SEEN = "market:intro-seen"
         const val PACKAGE_GUIDE_SEEN = "market:package-guide-seen"
         const val BACKGROUND_REFRESH = "market:background-refresh"
