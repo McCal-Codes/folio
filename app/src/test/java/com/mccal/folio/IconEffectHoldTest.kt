@@ -202,20 +202,20 @@ class IconEffectHoldTest {
 
     private fun at() = pager.currentPage + pager.currentPageOffsetFraction
 
-    /** Every visible page's icons drawn where the pager is, not held at rest. */
-    private fun assertFollowing(what: String) {
+    /** Every visible page's icons drawn where the pager is with [effect], not held at rest. */
+    private fun assertFollowing(what: String, effect: IconEffect = fade) {
         val at = at()
         for (page in visible()) {
-            val drawn = PageEffectChannels.sample(fade.alpha!!, fade.progress(page - at, 0, GRID_COLUMNS))
+            val drawn = PageEffectChannels.sample(effect.alpha!!, effect.progress(page - at, 0, GRID_COLUMNS))
             assertEquals("$what: page $page with the pager at $at", drawn, seen.getValue(page), 1e-3f)
         }
     }
 
     /** Frames until the pager stops, checking every frame that the icons follow it. */
-    private fun settleFollowing(what: String) {
+    private fun settleFollowing(what: String, effect: IconEffect = fade) {
         var frames = 0
         while (pager.isScrollInProgress) {
-            frame(); assertFollowing("$what, frame ${frames++}")
+            frame(); assertFollowing("$what, frame ${frames++}", effect)
             check(frames < 600) { "the pager never stopped" }
         }
     }
@@ -362,14 +362,28 @@ class IconEffectHoldTest {
         dragShowsEffects("after the swipe")
     }
 
-    @Test fun `another effect chosen mid-swipe waits for the pager to stop`() {
+    // Another effect chosen, or a package update, mid-swipe: the icons go on following the pager with the effect they
+    // had, on every frame, and the new one takes over once the pager has stopped, where both draw every icon at rest.
+    @Test fun `another effect chosen mid-swipe takes over once the pager stops, the old one drawing until then`() {
         show()
         touch { down(center); moveBy(Offset(-width * .3f, 0f)) }
         frame(); assertMoving("swiping", 0)
-        provide(other); assertStill("switched mid-swipe")
+        provide(other); assertFollowing("the first frame after the change")
+        touch { moveBy(Offset(-width * .1f, 0f)) }
+        frame(); assertFollowing("still mid-swipe")
         touch { up() }
-        settleStill("released")
-        dragShowsEffects("with the new effect")
+        settleFollowing("released")
+        frame(); assertStill("landed on ${pager.settledPage}")
+        // The new effect now, on the next swipe: a fade to .5, not to 0.
+        val sign = if (pager.currentPage == 0) -1f else 1f
+        touch { down(center) }
+        repeat(6) { step ->
+            touch { moveBy(Offset(sign * width * .06f, 0f)) }
+            frame(); assertFollowing("the new effect, step $step", other)
+        }
+        assertMoving("the new effect moves the icons", pager.currentPage)
+        touch { up() }
+        settleFollowing("the next swipe", other)
     }
 
     // Only what this test shows: the pages' content isn't composed again while a swipe moves the icons.

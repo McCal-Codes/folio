@@ -281,8 +281,9 @@ one curve; a stagger alone moves nothing.
   catches the scroll or it changes destination. Folio marks such a scroll where it starts one; a swipe, however soon
   it follows another, never holds the icons. Only icons at rest are held, so holding never makes one jump: a scroll
   that starts while icons move (Home pressed while a swipe still lands, which the pager refuses anyway) holds nothing.
-  In edit mode icons stay at rest; entering it mid-swipe puts them at rest at once, and leaving it, or choosing
-  another effect, mid-swipe waits for the pager to stop.
+  In edit mode icons stay at rest; entering it mid-swipe puts them at rest at once, and leaving it mid-swipe waits
+  for the pager to stop. Another effect chosen mid-swipe, or a package update, takes over once the pager stops; until
+  then the icons go on following the pager with the effect they had.
 - **Cost.** Each icon already has its own layer, so turns, shifts and scale add no layer. A faded icon draws through
   a buffer the size of its cell while it is faded. A swipe moves icons without composing the page again; frame time
   on a phone is still to be measured.

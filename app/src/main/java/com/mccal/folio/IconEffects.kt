@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -188,9 +190,9 @@ internal fun GraphicsLayerScope.applyIconEffect(
  * touch-down, which can be two pages from the page Compose still reports as settled.) The latch keeps the icons still
  * from the jump's first frame until the pager has settled: stopped, with a page whole on screen. So a finger that
  * catches the jump, a second press of Home, or a destination that changes on the way (even to a neighbor) can't bring
- * a transform back mid-flight. [holdUntilSettled] sets the same latch when the effect itself changes while the pager
- * moves (edit mode ending, another effect chosen). Icons move again once the pager has settled, where they are at
- * rest anyway, so nothing jumps.
+ * a transform back mid-flight. [holdUntilSettled] sets the same latch when an effect arrives for still icons while
+ * the pager moves (edit mode ending; [ProvideIconEffect]). Icons move again once the pager has settled, where they are
+ * at rest anyway, so nothing jumps.
  *
  * Setting or clearing the latch never changes a drawn frame: [jump] sets it only while the pager sits on a page (or
  * the icons are already held), and lets go when it returns if the pager sits on a page again. A jump that starts
@@ -208,7 +210,8 @@ internal class IconEffectHold(private val pager: PagerState) {
     /** Jumps started and not yet returned: while one is starting the pager can still look settled. */
     private var jumps = 0
 
-    private fun settled() = !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < SETTLED
+    /** The pager stopped with a page whole on screen, where every icon on it is at rest whatever the effect. */
+    fun settled() = !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < SETTLED
 
     /** True while icons hold still. Call it from a layer block, never from composition. */
     fun held(): Boolean {
@@ -277,21 +280,36 @@ internal val LocalIconEffect = compositionLocalOf<IconEffectHost?> { null }
  * Provides [icons] for the page [page] of [pager]. Always provides, null included, so turning icons on or off (a drag
  * starting turns the page effect off) keeps the page's own state instead of composing it afresh.
  *
- * Null takes effect at once: icons go still in the first frame without it. A new effect arriving while the pager moves
- * (edit mode ending, another effect chosen) waits for the pager to settle, so it never appears mid-swipe. The hold is
- * set here, while composing, because a layer can read the new effect before any SideEffect runs. A page first
- * composed mid-swipe is not a change, so it moves with its neighbors.
+ * Null takes effect at once: icons go still in the first frame without it (edit mode, Reduce Motion). Otherwise no
+ * change of effect moves an icon from one frame to the next:
+ * - An effect arriving while icons are still and the pager moves (edit mode ending) waits for the pager to settle, so
+ *   it never appears mid-swipe. The hold is set here, while composing, because a layer can read the new effect before
+ *   any SideEffect runs.
+ * - Another effect replacing one that is moving icons (another effect chosen, a package update mid-swipe) waits too,
+ *   but the old effect keeps drawing until then, so its icons go on following the pager instead of snapping to rest.
+ *   The new one takes over once the pager has settled, where both draw every icon at rest.
+ * A page first composed mid-swipe is not a change, so it moves with its neighbors.
  */
 @Composable
 internal fun ProvideIconEffect(
     icons: IconEffect?, pager: PagerState, page: Int, hold: IconEffectHold, content: @Composable () -> Unit,
 ) {
     val last = remember { arrayOf(icons) }
+    // What the page draws: icons, or the effect it replaces until the pager settles.
+    val drawn = remember { arrayOf(icons) }
     if (last[0] != icons) {
-        if (icons != null) hold.holdUntilSettled()
+        if (icons != null && drawn[0] == null) hold.holdUntilSettled()
         last[0] = icons
     }
-    val host = remember(icons, pager, page, hold) { icons?.let { IconEffectHost(it, pager, page, hold) } }
+    if (icons == null || drawn[0] == null) {
+        drawn[0] = icons
+    } else if (drawn[0] != icons) {
+        // Read in composition, so the page composes again the moment the pager settles, and only then.
+        val settled by remember(hold) { derivedStateOf { hold.settled() } }
+        if (settled) drawn[0] = icons
+    }
+    val effect = drawn[0]
+    val host = remember(effect, pager, page, hold) { effect?.let { IconEffectHost(it, pager, page, hold) } }
     CompositionLocalProvider(LocalIconEffect provides host, content = content)
 }
 
