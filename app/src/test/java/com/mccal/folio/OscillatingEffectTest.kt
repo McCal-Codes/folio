@@ -76,6 +76,27 @@ class OscillatingEffectTest {
         assertNull(allowed.withoutPackagedEffect(pulse.id).oscillationOk[pulse.id])
     }
 
+    @Test fun `a yes is for the curves as Folio draws them, so a Folio that draws them differently asks again`() {
+        val allowed = chosen.withOscillationOk(pulse.id)
+        // The same curves read back from Folio's saved copy, as after a restart or a Folio update that draws curves the
+        // same way: the same fingerprint, so the yes holds. Nothing about the app's version goes into it.
+        val reread = PackagedPageEffect.from(pulse.toJson())!!
+        assertEquals(pulse.spec.curvesFingerprint(), reread.spec.curvesFingerprint())
+        val updatedApp = allowed.copy(packagedEffects = listOf(reread, tilt))
+        assertTrue(updatedApp.oscillationConfirmed(reread))
+        assertTrue(updatedApp.pageEffectSpec()!!.icons!!.asWritten)
+        // The fingerprint is the curves' under this way of drawing them.
+        assertEquals(pulse.spec.fingerprint(PageEffectSpec.RENDER_REVISION), pulse.spec.curvesFingerprint())
+        // A yes given under another way of drawing them (an older or newer revision) is no yes: Folio asks again.
+        for (revision in listOf(PageEffectSpec.RENDER_REVISION - 1, PageEffectSpec.RENDER_REVISION + 1)) {
+            val other = pulse.spec.fingerprint(revision)
+            assertNotEquals(pulse.spec.curvesFingerprint(), other)
+            val then = chosen.copy(oscillationOk = mapOf(pulse.id to other))
+            assertFalse("revision $revision", then.oscillationConfirmed(pulse))
+            assertFalse("held one way again, revision $revision", then.pageEffectSpec()!!.icons!!.asWritten)
+        }
+    }
+
     @Test fun `Reduce Motion and Safe Mode still turn every effect off, allowed or not`() {
         val allowed = chosen.withOscillationOk(pulse.id)
         assertNull("effects off", allowed.copy(pageEffect = PageEffect.NONE).pageEffectSpec())

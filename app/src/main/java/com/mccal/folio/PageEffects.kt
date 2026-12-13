@@ -269,14 +269,18 @@ data class PageEffectSpec(
     }
 
     /**
-     * What a confirmation was given for: the curves as Folio saves them. A package update that changes them changes
-     * this, so Folio asks again.
+     * What a confirmation was given for: the curves as Folio saves them, and how Folio draws them ([RENDER_REVISION]).
+     * A package update that changes the curves changes this, and so does a Folio that would draw them differently, so
+     * Folio asks again. Nothing else goes in: a Folio update that draws curves the same way keeps the yes.
      */
     fun curvesFingerprint(): String = fingerprint
 
-    private val fingerprint: String by lazy {
-        val text = "${channels?.toJson()}|${icons?.toJson()}"
-        java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    private val fingerprint: String by lazy { fingerprint(RENDER_REVISION) }
+
+    /** [curvesFingerprint] as a Folio drawing curves at [revision] works it out. */
+    internal fun fingerprint(revision: Int): String {
+        val text = "$revision|${channels?.toJson()}|${icons?.toJson()}"
+        return java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
     /** True when drawing needs the pager's page step, so nothing else reads it. */
@@ -293,6 +297,14 @@ data class PageEffectSpec(
     fun cameraDistance(widthPx: Float): Float = cameraWidths * widthPx / POINTS_PER_INCH
 
     companion object {
+        /**
+         * Which way of drawing a packaged effect's curves a confirmation was given under: the samples, the ranges, the
+         * eases, the one-way hold, the rest zone and when icons hold still. It is part of every [curvesFingerprint],
+         * so a yes is for what the person was warned about as Folio draws it. Bump it whenever one of those changes;
+         * never for the app's version, so an update that leaves them alone keeps every yes.
+         */
+        const val RENDER_REVISION = 1
+
         /** Skia's `Sk3DView::setCameraLocation` works in points: an inch of camera distance is 72 pixels. */
         const val POINTS_PER_INCH = 72f
         const val MAX_ROTATION = 90f

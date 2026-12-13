@@ -222,9 +222,11 @@ on both sides.
   table still depends only on how far out the page is, so when the finger turns round the value goes back the same
   way. Flipbook marks the effect "May pulse or flash", and choosing it asks first, saying that flashing can affect
   people with photosensitive epilepsy. Only after the person says yes does Folio draw the curves as written. The yes
-  is kept for that package and those curves: an update that changes them asks again. Reduce Motion and Safe Mode turn
-  every effect off either way. `folio-pkg validate` warns about such a curve. This is not a promise that nothing
-  flashes: a turn, pages overlapping and how much of a page shows still change the picture.
+  is kept for that package and those curves as Folio draws them: an update that changes the curves asks again, and so
+  does a Folio that would draw them differently (how it samples, clamps, eases or holds them); other Folio updates keep
+  it. Reduce Motion and Safe Mode turn every effect off either way. `folio-pkg validate` warns about such a curve.
+  This is not a promise that nothing flashes: a turn, pages overlapping and how much of a page shows still change the
+  picture.
 - **Transforms only.** No fading, clipping, shadows or blur: each one would cost an extra page-sized buffer per frame.
 - **Needs 0.7.0.** A package with `channels` lists `tweaks.pageEffects.channels` in `requires.features` and has
   `minFolio` 0.7.0 or later, so an older Folio says it needs a newer Folio rather than drawing only the four numbers.
