@@ -20,6 +20,8 @@ class RenderRevisionTest {
     /** One digest per render revision, oldest first. Append only: the last is the current revision's. */
     private val digests = listOf(
         "17334a5b4ebd28095f905eb33636fb37d19d4b23e991abadfe3e1fa3cd715fff",
+        // 2: a page's own channels are held near a settled page only, no longer near a full page out.
+        "d9da07ac48a002362a53949bf8e0dc7c61e4d07336018ab81177e8137128840d",
     )
 
     private fun curve(ease: Any?, vararg keys: Pair<Double, Double>) = JSONObject()

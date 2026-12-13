@@ -86,13 +86,16 @@ class PageEffectChannelsTest {
 
     private fun spec(channels: PageEffectChannels?, base: PageEffectSpec = PageEffect.CUBE.spec!!) = base.copy(channels = channels)
 
-    // The curve reads the page's position through the rest zone (PageEffectChannels.reach): the same cube, at rest
-    // within the zone of a settled page and turned all the way within it of a full page out, a straight line between.
+    /** Where a page is halfway through its curves: past the rest zone, then half the rest of the way (pageReach). */
+    private val halfway = PageEffectChannels.REST_ZONE + .5f * (1f - PageEffectChannels.REST_ZONE)
+
+    // The curve reads the page's position through the rest zone (PageEffectChannels.pageReach): the same cube, at rest
+    // within the zone of a settled page, then a straight line to turned all the way at a full page out.
     @Test fun `a straight rotationY curve draws the cube it describes, timed by the rest zone`() {
         val cube = PageEffect.CUBE.spec!!
         val curved = spec(channels("rotationY" to curve(0 to 0, 1 to 90), "pivotX" to "seam"))
         for (width in widths) for (position in positions) {
-            val timed = (if (position < 0f) -1f else 1f) * PageEffectChannels.reach(position)
+            val timed = (if (position < 0f) -1f else 1f) * PageEffectChannels.pageReach(position)
             val v1 = GraphicsLayerScope().apply { v1(cube, timed, width) }
             val v2 = GraphicsLayerScope().apply { applyPageEffect(curved, position, width, width, width) }
             assertEquals("rotation at $position", v1.rotationY, v2.rotationY, 1e-3f)
@@ -101,6 +104,28 @@ class PageEffectChannelsTest {
             assertEquals(v1.scaleX, v2.scaleX, 0f)
             assertEquals(v1.cameraDistance, v2.cameraDistance, 0f)
         }
+    }
+
+    // Pages tile the screen. Held at 90 degrees within the rest zone of a full page out, a seam cube's page beside the
+    // settled one would stand edge on while up to 8% of it is on screen, a strip of wallpaper at the start and end of
+    // every swipe and through a landing's overshoot. Only the rest end is held for the page; its icons, which don't
+    // tile, are held at both ends.
+    @Test fun `a page near a full page out keeps turning, so no strip of wallpaper opens beside its neighbor`() {
+        val cube = spec(channels("rotationY" to curve(0 to 0, 1 to 90), "pivotX" to "seam"))
+        var before = cube.rotationY(.9f)
+        for (i in 1..100) {
+            val position = .9f + i / 1000f
+            val now = cube.rotationY(position)
+            assertTrue("turning further at $position: $before then $now", now > before)
+            assertEquals("mirrored at $position", -now, cube.rotationY(-position), 0f)
+            before = now
+        }
+        assertEquals(90f, cube.rotationY(1f), 1e-4f)
+        assertTrue("short of edge on through an overshoot's 0.05", cube.rotationY(.95f) < 87f)
+        assertEquals("at rest through the landing page's overshoot", 0f, cube.rotationY(-PageEffectChannels.REST_ZONE), 0f)
+        val icons = IconEffect.from(JSONObject().put("alpha", JSONObject().put("keys", JSONArray()
+            .put(JSONObject().put("at", 1).put("value", 0)))))!!
+        assertEquals("an icon is held at its last value near a full page out", 1f, icons.progress(.95f, 0, GRID_COLUMNS), 0f)
     }
 
     @Test fun `a settled page is untouched whatever the keys say at 0`() {
@@ -178,12 +203,12 @@ class PageEffectChannelsTest {
         }
         val s = spec(c)
         // The keys at 0.2 and 0.6 fall between samples, so the baked curve dips to 0.625 (6/32) and then 0.6125 (19/32).
-        assertEquals("held at its farthest so far, as baked", .625f, s.scale(.5f), 1e-5f)
+        assertEquals("held at its farthest so far, as baked", .625f, s.scale(halfway), 1e-5f)
         assertEquals(.6125f, s.scale(1f), 1e-5f)
-        assertEquals("as written once allowed", .8f, spec(c.copy(asWritten = true)).scale(.5f), 1e-6f)
+        assertEquals("as written once allowed", .8f, spec(c.copy(asWritten = true)).scale(halfway), 1e-5f)
         assertEquals(60f, s.rotationY(1f), 1e-4f)
         assertEquals(-60f, s.rotationY(-1f), 1e-4f)
-        assertEquals("a drop that comes back up is no drop", 0f, s.translateY(.5f), 0f)
+        assertEquals("a drop that comes back up is no drop", 0f, s.translateY(halfway), 0f)
     }
 
     @Test fun `a curve uses its first eight keys and holds its last value`() {
@@ -199,8 +224,8 @@ class PageEffectChannelsTest {
 
     @Test fun `the eases bend the curve between keys and the baked table follows them`() {
         fun valueAt(ease: String, x: Float) = spec(channels("rotationY" to curve(1 to 90, ease = ease))).rotationY(x)
-        assertEquals(45f, valueAt("linear", .5f), 1e-3f)
-        assertEquals(45f, valueAt("inOut", .5f), 1e-3f)
+        assertEquals(45f, valueAt("linear", halfway), 1e-3f)
+        assertEquals(45f, valueAt("inOut", halfway), 1e-3f)
         assertTrue("in starts slow", valueAt("in", .25f) < valueAt("linear", .25f))
         assertTrue("out starts fast", valueAt("out", .25f) > valueAt("linear", .25f))
         assertTrue("inOut starts slow", valueAt("inOut", .25f) < valueAt("linear", .25f))
@@ -216,7 +241,7 @@ class PageEffectChannelsTest {
             val s = spec(PageEffectChannels(rotationYCurve = c))
             for (i in 0..1000) {
                 val x = i / 1000f
-                assertEquals("$ease at $x", c.valueAt(PageEffectChannels.Channel.ROTATION_Y, PageEffectChannels.reach(x)), s.rotationY(x), .25f)
+                assertEquals("$ease at $x", c.valueAt(PageEffectChannels.Channel.ROTATION_Y, PageEffectChannels.pageReach(x)), s.rotationY(x), .25f)
             }
         }
     }
@@ -259,7 +284,7 @@ class PageEffectChannelsTest {
 
     @Test fun `the layer carries the new channels in pixels and nothing that costs a buffer`() {
         val s = spec(channels("rotationZ" to curve(1 to 8), "translateX" to curve(1 to -1), "translateY" to curve(1 to .2)))
-        val layer = GraphicsLayerScope().apply { applyPageEffect(s, .5f, 1000f, 2000f, 1040f) }
+        val layer = GraphicsLayerScope().apply { applyPageEffect(s, halfway, 1000f, 2000f, 1040f) }
         assertEquals(4f, layer.rotationZ, 1e-4f)
         assertEquals("half of a stay-put shift, in the pager's own step", -520f, layer.translationX, 1e-2f)
         assertEquals("a drop in page heights", 200f, layer.translationY, 1e-2f)

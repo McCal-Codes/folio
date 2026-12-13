@@ -33,8 +33,9 @@ import kotlin.math.abs
 
 /**
  * New motion's flick landing passes its page by a little and eases back (FolioMotion.Bounce, PagerFeel.OVERSHOOT).
- * Curves stay at rest that close to a settled page ([PageEffectChannels.reach]), so the overshoot moves nothing, and
- * nothing steps entering or leaving that state. Checked frame by frame on a real pager with the test clock paused,
+ * Curves stay at rest that close to a settled page ([PageEffectChannels.reach] for icons, [PageEffectChannels.pageReach]
+ * for the page), so the overshoot moves nothing on the page it lands on, and nothing steps entering or leaving that
+ * state. Checked frame by frame on a real pager with the test clock paused,
  * flicked through Folio's own gesture path, reading what each layer block set: every icon and page channel.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -61,12 +62,13 @@ class EffectOvershootTest {
     /** One run of a layer block on page 2: where the page was, and the values the block set. */
     private class Drawn(val position: Float, val values: FloatArray)
 
-    private class Channels(val names: List<String>, val ranges: FloatArray, val rest: FloatArray)
+    /** [steeper]: how much steeper than written the rest zone draws a straight curve (held at both ends, or the rest end). */
+    private class Channels(val names: List<String>, val ranges: FloatArray, val rest: FloatArray, val steeper: Float)
 
     private val iconChannels = Channels(listOf("icon alpha", "icon scale", "icon rotationZ", "icon translateX", "icon translateY"),
-        floatArrayOf(1f, .7f, 360f, 2f, 2f), floatArrayOf(1f, 1f, 0f, 0f, 0f))
+        floatArrayOf(1f, .7f, 360f, 2f, 2f), floatArrayOf(1f, 1f, 0f, 0f, 0f), 1f / (1f - 2f * PageEffectChannels.REST_ZONE))
     private val pageChannels = Channels(listOf("page rotationY", "page rotationZ", "page translateX", "page translateY", "page scale"),
-        floatArrayOf(90f, 45f, 1f, .25f, .4f), floatArrayOf(0f, 0f, 0f, 0f, 1f))
+        floatArrayOf(90f, 45f, 1f, .25f, .4f), floatArrayOf(0f, 0f, 0f, 0f, 1f), 1f / (1f - PageEffectChannels.REST_ZONE))
 
     private val iconRuns = mutableListOf<Drawn>()
     private val steepRuns = mutableListOf<Drawn>()
@@ -118,7 +120,7 @@ class EffectOvershootTest {
      */
     private fun assertSmooth(runs: List<Drawn>, channels: Channels) {
         val zone = PageEffectChannels.REST_ZONE
-        val steeper = 1f / (1f - 2f * zone)
+        val steeper = channels.steeper
         for ((i, run) in runs.withIndex()) {
             for (c in channels.names.indices) {
                 val name = channels.names[c]
