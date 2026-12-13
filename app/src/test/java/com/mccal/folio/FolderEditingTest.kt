@@ -42,6 +42,29 @@ class FolderEditingTest {
         assertTrue(next.folders.isEmpty())
     }
 
+    /** The neighbors used to stay still while an app was carried out of a folder, then jump when it was let go. */
+    @Test fun carryingAnAppOutOfAFolderPreviewsWhatTheDropCommits() {
+        val before = HomeLayout(listOf("x", "y", folderId), listOf("d", null, null, null), folders = listOf(
+            FolderEntry(folderId, "Three", listOf("a", "b", "c"))))
+        val over = carriedLayout(before, "a", folderId, DropTarget.Home(0), MAX_APP_ROWS, STANDARD_DOCK_SLOTS)
+        assertEquals(listOf("a", "x", "y", folderId), over.slots)
+        assertEquals(listOf("b", "c"), over.folder(folderId)?.appIds)
+        for (target in listOf(DropTarget.Home(0), DropTarget.Home(1), DropTarget.Home(7), DropTarget.Dock(0), DropTarget.Dock(1)))
+            assertEquals("$target", removeAppFromFolder(before, folderId, "a", target, MAX_APP_ROWS, STANDARD_DOCK_SLOTS),
+                carriedLayout(before, "a", folderId, target, MAX_APP_ROWS, STANDARD_DOCK_SLOTS))
+        // Over the folder it came from, nothing moves: letting go there puts it back.
+        assertSame(before, carriedLayout(before, "a", folderId, DropTarget.Home(2), MAX_APP_ROWS, STANDARD_DOCK_SLOTS))
+    }
+
+    @Test fun anAppFromAFolderReachesEveryDockPlaceThisWindowHas() {
+        val before = HomeLayout(listOf(folderId), listOf("1", "2", "3", "4"), folders = listOf(
+            FolderEntry(folderId, "Three", listOf("a", "b", "c"))))
+        val roomy = STANDARD_DOCK_SLOTS + 1
+        assertEquals(dropApp(HomeLayout(emptyList(), before.dock), "a", DropTarget.Dock(4), dockCapacity = roomy).dock,
+            removeAppFromFolder(before, folderId, "a", DropTarget.Dock(4), dockCapacity = roomy).dock)
+        assertTrue("a" in removeAppFromFolder(before, folderId, "a", DropTarget.Dock(4), dockCapacity = roomy).dock)
+    }
+
     @Test fun movingChildBetweenFoldersDissolvesSourceAndKeepsOneUniqueMembership() {
         val secondId = "folder:123e4567-e89b-12d3-a456-426614174001"
         val before = HomeLayout(listOf(folderId, secondId), emptyList(), folders = listOf(

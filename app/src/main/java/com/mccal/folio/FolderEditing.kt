@@ -96,7 +96,8 @@ fun reorderFolder(layout: HomeLayout, folderId: String, appIds: List<String>): H
     return layout.copy(folders = layout.folders.map { if (it.id == folderId) it.copy(appIds = appIds) else it })
 }
 
-fun removeAppFromFolder(layout: HomeLayout, folderId: String, appId: String, target: DropTarget, appRows: Int = MAX_APP_ROWS): HomeLayout {
+fun removeAppFromFolder(layout: HomeLayout, folderId: String, appId: String, target: DropTarget, appRows: Int = MAX_APP_ROWS,
+    dockCapacity: Int = STANDARD_DOCK_SLOTS): HomeLayout {
     val folder = layout.folder(folderId) ?: return layout
     if (appId !in folder.appIds || target is DropTarget.Widget || target is DropTarget.Library) return layout
     val folderCell = layout.indexOfShortcut(folderId)
@@ -109,9 +110,17 @@ fun removeAppFromFolder(layout: HomeLayout, folderId: String, appId: String, tar
     }
     if (target == DropTarget.Remove) return next
     if (target is DropTarget.Home && target.index == folderCell) return layout
-    val placed = dropApp(next, appId, target, appRows)
+    val placed = dropApp(next, appId, target, appRows, dockCapacity)
     return if (placed == next) layout else placed
 }
+
+/**
+ * Where everything is if the app being carried is let go on [target]: out of [folderId] when it was picked up in a folder, else
+ * by [dropApp]. The live preview asks this, so the apps that make room are the ones the drop then moves.
+ */
+fun carriedLayout(layout: HomeLayout, appId: String, folderId: String?, target: DropTarget, appRows: Int, dockCapacity: Int): HomeLayout =
+    if (folderId != null) removeAppFromFolder(layout, folderId, appId, target, appRows, dockCapacity)
+    else dropApp(layout, appId, target, appRows, dockCapacity)
 
 /**
  * Takes a folder off Home (the minus on its corner while icons wiggle): its place empties and the folder goes, while its apps
