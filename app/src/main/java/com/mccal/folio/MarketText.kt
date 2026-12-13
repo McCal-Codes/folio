@@ -190,7 +190,9 @@ internal object MarketText {
         var end = rest.indexOf(mark, mark.length)
         while (end >= 0) {
             val hugs = !page || (!rest[end - 1].isWhitespace() && (mark[0] != '_' || rest.getOrNull(end + mark.length)?.isLetterOrDigit() != true))
-            if (end > mark.length && hugs) return end
+            // `\*` inside the words is a plain asterisk, not the end of them (and `\\` is a plain backslash, so it escapes nothing).
+            val escaped = page && rest.substring(0, end).takeLastWhile { it == '\\' }.length % 2 == 1
+            if (end > mark.length && hugs && !escaped) return end
             end = rest.indexOf(mark, end + 1)
         }
         return null

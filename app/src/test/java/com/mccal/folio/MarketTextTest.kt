@@ -94,6 +94,15 @@ class MarketTextTest {
         assertEquals("~~old~~ \\* ^(1)", MarketText.inline("~~old~~ \\* ^(1)").text)
     }
 
+    @Test fun `an escaped marker does not end the emphasis around it`() {
+        for ((typed, shown) in listOf("*a\\*b*" to "a*b", "**a\\***" to "a*", "~~a\\~~b~~" to "a~~b", "*a\\\\*" to "a\\")) {
+            val text = page(typed)
+            assertEquals(shown, text.text)
+            val style = text.spanStyles.single()
+            assertEquals(typed, 0 to shown.length, style.start to style.end)
+        }
+    }
+
     @Test fun `markers on a page hug their words`() {
         for (plain in listOf("2 * 3 * 4", "snake_case_name", "a_b and c_d", "* *")) {
             assertEquals(plain, page(plain).text)
