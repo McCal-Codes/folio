@@ -57,4 +57,6 @@ class PanelWindowDimTest {
     }
 
     @Test fun `a Simple question`() = assertNoDimFromTheStart { SimpleDialog("Title", "Body", onCancel = {}) { Text("OK") } }
+
+    @Test fun `Simple's own window, opaque as it is`() = assertNoDimFromTheStart { SimpleWindow { Text("Simple") } }
 }
