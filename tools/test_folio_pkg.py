@@ -203,11 +203,54 @@ class IconEffectTest(unittest.TestCase):
         self.assertEqual(report.errors, [])
         self.assertEqual(len(report.warnings), 4)
 
-    def test_a_fade_that_rises_again_is_held_down_and_said_so(self):
+    WARNED = "this effect can pulse or flash; Folio will warn people before turning it on"
+
+    def test_a_fade_that_rises_again_can_flash_and_is_said_so(self):
         report = self.check({"alpha": {"keys": [{"at": 0.5, "value": 0.2}, {"at": 1, "value": 0.9}]}})
         self.assertEqual(report.errors, [])
         self.assertEqual(len(report.warnings), 1)
-        self.assertIn("never lets a fade rise", report.warnings[0])
+        self.assertIn("fades and comes back up", report.warnings[0])
+        self.assertIn(self.WARNED, report.warnings[0])
+
+    def test_a_curve_that_reverses_can_pulse_and_is_said_so(self):
+        pulse = {"scale": {"keys": [{"at": 0.25, "value": 0.3}, {"at": 0.5, "value": 1.2},
+                                    {"at": 0.75, "value": 0.3}, {"at": 1, "value": 1.2}]}}
+        report = self.check(pulse)
+        self.assertEqual(report.errors, [])
+        self.assertEqual(len(report.warnings), 1, report.warnings)  # once per curve
+        self.assertIn(self.WARNED, report.warnings[0])
+        out_and_back = self.check({"rotationZ": {"keys": [{"at": 0.5, "value": 90}, {"at": 1, "value": 0}]}})
+        self.assertEqual(len(out_and_back.warnings), 1)
+        self.assertIn(self.WARNED, out_and_back.warnings[0])
+        # Page channels are judged the same way.
+        report = pkg.Report()
+        effect = dict(self.BASE, channels={"rotationY": {"keys": [{"at": 0.5, "value": 60}, {"at": 1, "value": -60}]}})
+        pkg.check_channels(effect["channels"], "x/effect.json: channels", report)
+        self.assertEqual(len(report.warnings), 1)
+        self.assertIn(self.WARNED, report.warnings[0])
+
+    def test_the_drawn_curve_is_judged_not_only_its_keys(self):
+        # Keys 0.5 then 1.2 only rise, but Folio starts every curve at rest (1): drawn, it shrinks and then grows.
+        report = self.check({"scale": {"keys": [{"at": 0.5, "value": 0.5}, {"at": 1, "value": 1.2}]}})
+        self.assertEqual(len(report.warnings), 1, report.warnings)
+        self.assertIn(self.WARNED, report.warnings[0])
+        # A key at 0 is ignored, so 0.5 at 0 then 0.8 is one way from rest, eased or not.
+        for ease in ("linear", "in", "out", "inOut"):
+            calm = self.check({"scale": {"keys": [{"at": 0.4, "value": 0.8}, {"at": 1, "value": 0.6}], "ease": ease}})
+            self.assertEqual(calm.warnings, [], ease)
+        # The same samples Folio bakes.
+        table = pkg.bake({"keys": [{"at": 0.5, "value": 0.5}, {"at": 1, "value": 1.2}]}, 0.3, 1.2, 1)
+        self.assertEqual(len(table), pkg.SAMPLES)
+        self.assertEqual(table[0], 1)
+        self.assertAlmostEqual(table[16], 0.5)
+        self.assertAlmostEqual(table[-1], 1.2)
+
+    def test_values_are_clamped_before_the_direction_is_judged(self):
+        # -0.5 is drawn as 0, so 0 after it is no rise: only the clamp is worth a warning.
+        report = self.check({"alpha": {"keys": [{"at": 0.5, "value": -0.5}, {"at": 1, "value": 0}]}})
+        self.assertEqual(report.errors, [])
+        self.assertEqual(len(report.warnings), 1, report.warnings)
+        self.assertIn("Folio will clamp it", report.warnings[0])
 
     def test_channels_still_need_theirs(self):
         report = pkg.Report()

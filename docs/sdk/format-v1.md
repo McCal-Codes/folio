@@ -209,6 +209,17 @@ on both sides.
 - **Clamped, not trusted.** Folio clamps every value to its range, as it does the four numbers, and bakes each curve
   into 33 samples (every 1/32 of a page) when it reads the effect, so drawing a frame does no curve math. A key
   between two samples has its corner softened across 1/32 of a page.
+- **One way, unless the person allows more.** Folio prevents oscillating effect curves. It bakes each curve as it
+  draws it (eased, with rest at 0) and checks every sample against its resting value: rotation 0, shift 0 (on both
+  sides), scale 1, opacity 1. A curve whose samples turn back toward rest, or cross back past it, as the page moves
+  out can pulse or flash (WCAG 2.3.1). Folio draws such a curve held one way: each sample is the farthest it has gone
+  so far, so a curve that turns back holds at the farthest it went, and one that ends at rest stays at rest. The
+  table still depends only on how far out the page is, so when the finger turns round the value goes back the same
+  way. Flipbook marks the effect "May pulse or flash", and choosing it asks first, saying that flashing can affect
+  people with photosensitive epilepsy. Only after the person says yes does Folio draw the curves as written. The yes
+  is kept for that package and those curves: an update that changes them asks again. Reduce Motion and Safe Mode turn
+  every effect off either way. `folio-pkg validate` warns about such a curve. This is not a promise that nothing
+  flashes: a turn, pages overlapping and how much of a page shows still change the picture.
 - **Transforms only.** No fading, clipping, shadows or blur: each one would cost an extra page-sized buffer per frame.
 - **Needs 0.7.0.** A package with `channels` lists `tweaks.pageEffects.channels` in `requires.features` and has
   `minFolio` 0.7.0 or later, so an older Folio says it needs a newer Folio rather than drawing only the four numbers.
@@ -220,7 +231,8 @@ on both sides.
 
 `icons` moves each app and folder on the page as well, on top of the page's own movement: icons that spin, sink or
 fade as the page goes by. Widgets keep the page's movement only. Icons move only on a Home page that the page effect
-turns, never in the App Library, on the page left of Home, or while the unfolded screen shows two pages side by side.
+turns, never in the App Library, on the page left of Home, in edit mode, or while the unfolded screen shows two pages
+side by side.
 
 ```json
 {
@@ -251,11 +263,16 @@ one curve; a stagger alone moves nothing.
   for the one at the outer edge (the other way round with `outer`), delays it by up to `stagger` of a page, and it
   makes up the time before the page is a full page out. A page to the right has its seam on its left.
 - **A settled page is always at rest.** At 0 every icon is as it sits on Home, whatever a key there says.
-- **Nothing blinks.** Folio bakes `alpha` so it never rises as an icon moves out: a curve that fades to 0.2 and back
-  to 0.9 stays at 0.2. During one swipe an icon fades at most once, so no effect can make icons flash or pulse (WCAG
-  2.3.1). `folio-pkg validate` warns about a curve Folio will hold down.
-- **Cost.** Each icon already has its own layer, so turns, shifts and scale cost nothing extra. A faded icon draws
-  through a buffer the size of its cell while it is faded.
+- **One way, unless the person allows more.** Icon curves are judged and drawn as channels are: until the person
+  allows the effect, a fade to 0.2 and back to 0.9 stays at 0.2, and a scale of 0.3, 1.2, 0.3, 1.2 only grows, to 1.2.
+  A fade that comes back up counts as turning back.
+- **Icons hold still when the person didn't swipe.** For a programmatic scroll across several pages (Home pressed on
+  a far page, Discover's Home button, a page removed) every icon stays at rest until the pager stops, even if a finger
+  catches the scroll or it changes destination. In edit mode icons stay at rest; entering it mid-swipe puts them at
+  rest at once, and leaving it, or choosing another effect, mid-swipe waits for the pager to stop.
+- **Cost.** Each icon already has its own layer, so turns, shifts and scale add no layer. A faded icon draws through
+  a buffer the size of its cell while it is faded. A swipe moves icons without composing the page again; frame time
+  on a phone is still to be measured.
 - **Clamped, not trusted.** Values out of range are clamped, as for channels, and `folio-pkg validate` warns about them.
 - **Needs 0.7.0.** A package with `icons` lists `tweaks.pageEffects.icons` in `requires.features` and has `minFolio`
   0.7.0 or later, so an older Folio says it needs a newer Folio rather than leaving the icons still. A curve this Folio

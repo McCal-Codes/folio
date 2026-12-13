@@ -54,21 +54,25 @@ class IconEffectTest {
     }
 
     @Test fun `every value is held to the range the engine draws well`() {
-        val big = icons("rotationZ" to curve(.5 to -7200, 1 to 7200), "scale" to curve(.5 to .1, 1 to 5),
-            "translateX" to curve(.5 to -9, 1 to 9), "translateY" to curve(.5 to -9, 1 to 9), "alpha" to curve(.5 to -1, 1 to 5),
-            "stagger" to 3)!!
-        assertEquals(IconEffect.MAX_STAGGER, big.stagger, 0f)
-        fun at(x: Float) = layer(big.copy(stagger = 0f), x, 0)
-        assertEquals(-360f, at(.5f).rotationZ, 0f)
-        assertEquals(360f, at(1f).rotationZ, 0f)
-        assertEquals(.3f, at(.5f).scaleX, 0f)
-        assertEquals(1.2f, at(1f).scaleX, 0f)
-        assertEquals(-2f * 200f, at(.5f).translationX, 1e-3f)
-        assertEquals(2f * 200f, at(1f).translationX, 1e-3f)
-        assertEquals(-2f * 300f, at(.5f).translationY, 1e-3f)
-        assertEquals(2f * 300f, at(1f).translationY, 1e-3f)
-        assertEquals(0f, at(.5f).alpha, 0f)
-        assertEquals("a fade can't come back past nothing", 0f, at(1f).alpha, 0f)
+        val high = icons("rotationZ" to curve(.5 to 7200), "scale" to curve(.5 to 5), "translateX" to curve(.5 to 9),
+            "translateY" to curve(.5 to 9), "stagger" to 3)!!
+        val low = icons("rotationZ" to curve(.5 to -7200), "scale" to curve(.5 to .1), "translateX" to curve(.5 to -9),
+            "translateY" to curve(.5 to -9), "alpha" to curve(.5 to -1))!!
+        assertEquals(IconEffect.MAX_STAGGER, high.stagger, 0f)
+        fun up(x: Float) = layer(high.copy(stagger = 0f), x, 0)
+        fun down(x: Float) = layer(low, x, 0)
+        assertEquals(360f, up(.5f).rotationZ, 0f)
+        assertEquals(360f, up(1f).rotationZ, 0f)
+        assertEquals(-360f, down(1f).rotationZ, 0f)
+        assertEquals(1.2f, up(1f).scaleX, 0f)
+        assertEquals(.3f, down(.5f).scaleX, 0f)
+        assertEquals(2f * 200f, up(1f).translationX, 1e-3f)
+        assertEquals(-2f * 200f, down(.5f).translationX, 1e-3f)
+        assertEquals(2f * 300f, up(1f).translationY, 1e-3f)
+        assertEquals(-2f * 300f, down(.5f).translationY, 1e-3f)
+        assertEquals("a fade can't go past nothing", 0f, down(.5f).alpha, 0f)
+        assertEquals(0f, down(1f).alpha, 0f)
+        assertNull("a fade above 1 is held to 1, which is no fade", icons("alpha" to curve(.5 to 5))!!.alpha!!.firstOrNull { it != 1f })
         assertEquals(0f, icons("scale" to curve(1 to .5), "stagger" to -1)!!.stagger, 0f)
         assertEquals(0f, icons("scale" to curve(1 to .5), "stagger" to "wide")!!.stagger, 0f)
         for (channel in IconEffect.Channel.entries) assertTrue(channel.identity in channel.min..channel.max)
@@ -123,7 +127,7 @@ class IconEffectTest {
     }
 
     // WCAG 2.3.1: an icon that faded out and back in during one swipe would blink. The owner is epileptic.
-    @Test fun `a fade never rises as an icon moves out, so nothing blinks`() {
+    @Test fun `until allowed, a fade never rises as an icon moves out`() {
         val rising = icons("alpha" to curve(.5 to .2, 1 to .9))!!
         val table = rising.alpha!!
         for (i in 1 until table.size) assertTrue("sample $i rises", table[i] <= table[i - 1])
@@ -140,10 +144,89 @@ class IconEffectTest {
                 assertTrue("column $column at ${sign * i / 256f}", now <= last + 1e-6f); last = now
             }
         }
-        // The check itself: a running minimum.
-        val raw = floatArrayOf(1f, .5f, .8f, .3f, .9f)
-        IconEffect.neverRising(raw)
-        assertArrayEquals(floatArrayOf(1f, .5f, .5f, .3f, .3f), raw, 0f)
+        // A fade that comes all the way back is no fade at all: out and back in would be a blink.
+        assertEquals(1f, layer(icons("alpha" to curve(.5 to .2, 1 to 1))!!, .5f, 0).alpha, 0f)
+    }
+
+    // WCAG 2.3.1: keys like 0.3, 1.2, 0.3, 1.2 would make icons pulse several times a second on a quick swipe.
+    @Test fun `until allowed, no icon curve turns back or crosses back past rest`() {
+        val pulse = icons(
+            "scale" to curve(.125 to .3, .25 to 1.2, .375 to .3, .5 to 1.2, .625 to .3, .75 to 1.2, .875 to .3, 1 to 1.2),
+            "rotationZ" to curve(.25 to 90, .5 to -90, .75 to 90, 1 to 45),
+            "translateX" to curve(.3 to -1, .6 to 1, 1 to .5), "translateY" to curve(.5 to 1, 1 to -.5),
+        )!!
+        for (table in listOf(pulse.scale!!, pulse.rotationZ!!, pulse.translateX!!, pulse.translateY!!)) {
+            val identity = table[0]
+            val toward = table.last() - identity
+            for (i in 1 until table.size) {
+                assertTrue("sample $i turns back", (table[i] - table[i - 1]) * toward >= 0f)
+                assertTrue("sample $i crosses rest", (table[i] - identity) * toward >= 0f)
+            }
+        }
+        assertEquals("the scale only grows, to its farthest", 1.2f, layer(pulse, .3f, 0).scaleX, 1e-6f)
+        assertEquals(1.2f, layer(pulse, 1f, 0).scaleX, 1e-6f)
+        assertEquals("a turn that swings back holds at its farthest", 90f, layer(pulse, 1f, 0).rotationZ, 1e-4f)
+        assertEquals("nothing on the wrong side of rest", 0f, layer(pulse, .4f, 0).translationX, 0f)
+        assertEquals("a curve that ends below rest never goes above it", 0f, layer(pulse, .5f, 0).translationY, 0f)
+        // Through a whole swipe each value moves one way, whatever the column.
+        for (column in 0 until GRID_COLUMNS) {
+            var last = 1f
+            for (i in 0..256) {
+                val now = layer(pulse.copy(stagger = .6f), i / 256f, column).scaleX
+                assertTrue(now >= last - 1e-6f); last = now
+            }
+        }
+        // The hold itself.
+        val raw = floatArrayOf(1f, .5f, .8f, 1.1f, .3f, .9f)
+        PageEffectChannels.oneWay(raw, 1f)
+        assertArrayEquals(floatArrayOf(1f, .5f, .5f, .5f, .3f, .3f), raw, 0f)
+        val back = floatArrayOf(0f, 10f, 0f)
+        PageEffectChannels.oneWay(back, 0f)
+        assertArrayEquals("out and back is held at rest", floatArrayOf(0f, 0f, 0f), back, 0f)
+    }
+
+    // Folio works out for itself whether an effect may pulse or flash, from the tables it draws, not the keys.
+    @Test fun `an effect that may pulse or flash is found from its baked curves`() {
+        assertFalse(IconEffect.SPIN.canOscillate)
+        assertFalse(IconEffect.WAVE.canOscillate)
+        for (effect in PageEffect.entries) assertFalse(effect.name, effect.spec?.canOscillate == true)
+        assertFalse("one way, eased any way", icons("scale" to curve(.4 to .8, 1 to .6, ease = "inOut"), "alpha" to curve(1 to .2, ease = "out"))!!.canOscillate)
+        assertFalse("a value past the range is clamped first", icons("alpha" to curve(.5 to -.5, 1 to 0))!!.canOscillate)
+        assertTrue("a fade that comes back up", icons("alpha" to curve(.5 to .2, 1 to .9))!!.canOscillate)
+        assertTrue("out and back", icons("rotationZ" to curve(.5 to 90, 1 to 0))!!.canOscillate)
+        assertTrue("a pulse", icons("scale" to curve(.25 to .3, .5 to 1.2, .75 to .3, 1 to 1.2))!!.canOscillate)
+        // Keys .5 then 1.2 only rise, but every curve starts at rest (1): drawn, it shrinks, then grows past rest.
+        val crossing = icons("scale" to curve(.5 to .5, 1 to 1.2))!!
+        assertTrue("judged on the drawn curve, not the keys", crossing.canOscillate)
+        // Every channel, each with its own rest: opacity 1, scale 1, translation 0 (both sides), rotation 0.
+        for ((name, keys) in listOf("alpha" to curve(.5 to .4, 1 to .8), "scale" to curve(.5 to 1.1, 1 to 1.05),
+                "translateX" to curve(.5 to -1, 1 to .5), "translateY" to curve(.5 to 1, 1 to .2), "rotationZ" to curve(.5 to -30, 1 to 30))) {
+            assertTrue(name, icons(name to keys)!!.canOscillate)
+        }
+        // The page's own channels are judged the same way.
+        val page = PageEffectChannels.from(JSONObject().put("rotationY", curve(.5 to 60, 1 to -60)))!!
+        assertTrue(page.canOscillate)
+        assertTrue(PageEffectSpec.of(0f, PageEffectSpec.Pivot.CENTER, 0f, 3f, channels = page).canOscillate)
+        assertFalse(PageEffectChannels.from(JSONObject().put("rotationY", curve(1 to 30)))!!.canOscillate)
+    }
+
+    // The owner's choice: an effect that may pulse or flash is allowed, once the person has said yes to it.
+    @Test fun `once allowed, the curves are drawn as written`() {
+        val pulse = icons("scale" to curve(.25 to .3, .5 to 1.2, .75 to .3, 1 to 1.2), "alpha" to curve(.5 to .2, 1 to .9))!!
+        val written = pulse.copy(asWritten = true)
+        assertEquals("held one way", 1.2f, layer(pulse, .75f, 0).scaleX, 1e-6f)
+        assertEquals("as written", .3f, layer(written, .75f, 0).scaleX, 1e-6f)
+        assertEquals(.9f, layer(written, 1f, 0).alpha, 1e-6f)
+        assertEquals(.2f, layer(pulse, 1f, 0).alpha, 1e-6f)
+        assertTrue("detection doesn't depend on how it is drawn", written.canOscillate)
+        assertEquals("never saved", pulse.toJson().toString(), written.toJson().toString())
+        val spec = PageEffectSpec.of(0f, PageEffectSpec.Pivot.CENTER, 0f, 3f,
+            channels = PageEffectChannels.from(JSONObject().put("scale", curve(.5 to .6, 1 to 1))), icons = pulse)
+        assertTrue(spec.withCurvesAsWritten().icons!!.asWritten)
+        assertTrue(spec.withCurvesAsWritten().channels!!.asWritten)
+        assertEquals("the page's scale held at rest", 1f, spec.channels!!.scale!![16], 0f)
+        assertEquals("and as written", .6f, spec.withCurvesAsWritten().channels!!.scale!![16], 1e-6f)
+        assertEquals("the same curves, the same fingerprint", spec.curvesFingerprint(), spec.withCurvesAsWritten().curvesFingerprint())
     }
 
     @Test fun `the fade multiplies the icon's own alpha and never replaces it`() {
@@ -167,7 +250,7 @@ class IconEffectTest {
         assertEquals(1, Regex("""ProvideIconEffect\(""").findAll(screen).count())
         assertTrue("inside the Home page's own layer",
             screen.substringAfter("Box(Modifier.pageEffect(pageEffect, nativePager, physicalPage)) {").trimStart()
-                .let { it.substringAfter("\n").trimStart().startsWith("ProvideIconEffect(pageEffect?.icons, nativePager, physicalPage)") })
+                .let { it.substringAfter("\n").trimStart().startsWith("ProvideIconEffect(homeIconEffect, nativePager, physicalPage, iconEffectHold)") })
         assertTrue("nothing is provided by default", "compositionLocalOf<IconEffectHost?> { null }" in source("IconEffects.kt"))
     }
 

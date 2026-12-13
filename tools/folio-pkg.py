@@ -438,6 +438,79 @@ def check_curves(curves: dict, ranges: dict, rest: dict, at_rest: str, where: st
                 report.warn(f"{where}.{name}.keys[{i}]: value {value} is outside {low} to {high}; Folio will clamp it")
             if _is_number(at) and at == 0 and _is_number(value) and value != rest.get(name, 0):
                 report.warn(f"{where}.{name}.keys[{i}]: {at_rest}, so {value} at 0 is ignored")
+        check_one_way(curve, low, high, rest.get(name, 0), f"{where}.{name}", report, fade=name == "alpha")
+
+
+# Folio bakes each curve to this many samples (PageEffectChannels.SAMPLES) from at most MAX_KEYS keys.
+SAMPLES = 33
+MAX_KEYS = 8
+EASES = {
+    "linear": lambda t: t,
+    "in": lambda t: t * t,
+    "out": lambda t: 1 - (1 - t) * (1 - t),
+    "inOut": lambda t: 2 * t * t if t < 0.5 else 1 - 2 * (1 - t) * (1 - t),
+}
+
+
+def bake(curve: dict, low, high, identity) -> list:
+    """The curve as Folio draws it, written as it is: keys clamped, sorted and eased, rest at 0, SAMPLES floats
+    (PageEffectChannels.Curve.from and bake). Empty when Folio would read no key."""
+    keys = []
+    for key in curve.get("keys", []):
+        if isinstance(key, dict) and _is_number(key.get("at")) and _is_number(key.get("value")):
+            keys.append((min(max(key["at"], 0), 1), min(max(key["value"], low), high)))
+    keys = keys[:MAX_KEYS]
+    keys.sort(key=lambda k: k[0])
+    seen, unique = set(), []
+    for at, value in keys:
+        if at not in seen:
+            seen.add(at)
+            unique.append((at, value))
+    if not unique:
+        return []
+    ease = EASES.get(curve.get("ease"), EASES["linear"])
+
+    def value_at(x):
+        from_at, from_value = 0, identity
+        for at, value in unique:
+            if at <= 0:
+                continue  # rest at 0, whatever the key says
+            if x <= at:
+                return from_value + (value - from_value) * ease((x - from_at) / (at - from_at))
+            from_at, from_value = at, value
+        return from_value
+
+    return [identity] + [value_at(i / (SAMPLES - 1)) for i in range(1, SAMPLES)]
+
+
+def one_way(table: list, identity) -> list:
+    """The same table held to one direction from rest toward its last value (PageEffectChannels.oneWay)."""
+    toward = table[-1] - identity
+    if abs(toward) < 1e-6:
+        return [identity] * len(table)
+    sign = 1 if toward > 0 else -1
+    farthest, held = 0, []
+    for value in table:
+        farthest = max(farthest, (value - identity) * sign)
+        held.append(identity + sign * farthest)
+    return held
+
+
+def check_one_way(curve: dict, low, high, identity, where: str, report: Report, fade: bool = False):
+    """A curve whose baked samples (eased, as Folio draws them, not just its keys) turn back toward rest or cross
+    back past it as the page moves out can pulse or flash (WCAG 2.3.1). Folio holds it one way until the person turns
+    the effect on from a warning (PageEffectChannels.Curve.oscillates). Say so once per curve."""
+    written = bake(curve, low, high, identity)
+    if not written:
+        return
+    held = one_way(written, identity)
+    tolerance = (high - low) * 1e-4  # PageEffectChannels.OSCILLATION_TOLERANCE
+    turn = next((i for i in range(len(written)) if abs(written[i] - held[i]) > tolerance), None)
+    if turn is None:
+        return
+    how = "fades and comes back up" if fade else "turns back as the page moves out"
+    report.warn(f"{where}: {how} (from {(turn - 1) / (SAMPLES - 1):.2f} of a page), so this effect can pulse or flash; "
+                f"Folio will warn people before turning it on, and until then holds the curve one way")
 
 
 def check_icons(icons, where: str, report: Report):
@@ -448,20 +521,6 @@ def check_icons(icons, where: str, report: Report):
     stagger = icons.get("stagger")
     if _is_number(stagger) and not 0 <= stagger <= MAX_STAGGER:
         report.warn(f"{where}.stagger: {stagger} is outside 0 to {MAX_STAGGER}; Folio will clamp it")
-    # Folio holds a fade to its running minimum, so an icon can never blink (WCAG 2.3.1). Say so where a curve rises.
-    alpha = icons.get("alpha")
-    if isinstance(alpha, dict) and isinstance(alpha.get("keys"), list):
-        lowest = 1
-        for i, key in enumerate(alpha["keys"]):
-            at = key.get("at") if isinstance(key, dict) else None
-            value = key.get("value") if isinstance(key, dict) else None
-            if not _is_number(value) or not _is_number(at) or at <= 0:
-                continue  # a key at 0 is ignored: an icon on a settled page is at rest
-            value = min(value, 1)
-            if value > lowest:
-                report.warn(f"{where}.alpha.keys[{i}]: {value} rises after {lowest}; Folio never lets a fade rise, "
-                            f"so nothing blinks, and holds it at {lowest}")
-            lowest = min(lowest, value)
 
 
 def check_channels(channels, where: str, report: Report):

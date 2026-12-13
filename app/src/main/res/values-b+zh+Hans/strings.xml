@@ -1979,6 +1979,13 @@
     <string name="stack">堆叠</string>
     <string name="spin">旋转</string>
     <string name="wave">波浪</string>
+    <string name="may_pulse_or_flash">可能会闪动或闪烁</string>
+    <string name="may_pulse_or_flash_held">可能会闪动或闪烁。目前保持平稳，轻点即可允许。</string>
+    <string name="may_pulse_or_flash_allowed">可能会闪动或闪烁。已允许。</string>
+    <string name="pulse_or_flash_note">可能闪动或闪烁的效果会在滑动时让图标或页面闪烁，可能影响光敏性癫痫患者。在你允许之前，Folio 会让它们的动作保持平稳。</string>
+    <string name="pulse_or_flash_title">此效果可能会闪烁</string>
+    <string name="pulse_or_flash_body">“%1$s”可能会在滑动时让图标或页面闪动或闪烁。闪烁可能影响光敏性癫痫患者，并可能引发癫痫发作。请仅在确定安全时开启。</string>
+    <string name="turn_on_anyway">仍要开启</string>
     <string name="home_pages_turn_in_3d_as_you_swipe_off_w">滑动时主屏页面会以 3D 方式移动。主屏并排显示两页时不启用，开启「减弱动态效果」时也不启用；留用之前请先留意有没有掉帧。</string>
     <string name="your_photo">你的照片</string>
     <string name="cover_photo_separate">为外屏使用单独的照片</string>

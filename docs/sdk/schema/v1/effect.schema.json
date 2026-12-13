@@ -130,7 +130,7 @@
           "$ref": "#/$defs/curve"
         },
         "alpha": {
-          "description": "How opaque the icon is, the same on both sides. Folio holds it to 0 to 1 and never lets it rise as the icon moves out, so nothing blinks.",
+          "description": "How opaque the icon is, the same on both sides. Folio holds it to 0 to 1. A fade that comes back up counts as a curve that turns back.",
           "$ref": "#/$defs/curve"
         },
         "stagger": {
@@ -156,7 +156,7 @@
       "additionalProperties": false,
       "properties": {
         "keys": {
-          "description": "1 to 8 keys, each later than the one before. At 0 every channel is at rest whatever a key says, and past the last key the curve holds its value.",
+          "description": "1 to 8 keys, each later than the one before. At 0 every channel is at rest whatever a key says, and past the last key the curve holds its value. A curve whose drawn samples turn back toward rest or cross back past it may pulse or flash: Folio draws it one way until the person allows the effect after a warning.",
           "type": "array",
           "minItems": 1,
           "maxItems": 8,

@@ -445,6 +445,10 @@ fun LauncherScreen(
     val pageEffectsOpen = rememberGateOpen(FeatureGate.PAGE_EFFECTS)
     val pageEffect = if (pageEffectsOpen && !LocalReduceMotion.current && !drag.active && !resize.active && widgetSession == null)
         state.pageEffectSpec() else PageEffect.NONE.spec
+    // Icons stay still in edit mode, where they jiggle and are picked up: only the page turns. They also hold still
+    // for a programmatic scroll across several pages (IconEffectHold).
+    val homeIconEffect = pageEffect?.icons?.takeIf { !homeEdit.active }
+    val iconEffectHold = rememberIconEffectHold(nativePager)
     var nativeMotion by remember { mutableStateOf(false) }
     DisposableEffect(nativePager) {
         val callback: (Float) -> Unit = { progress ->
@@ -1325,7 +1329,7 @@ fun LauncherScreen(
                         Row(Modifier.fillMaxSize().testTag("home-surface"), horizontalArrangement = Arrangement.Center) {
                             Box(Modifier.pageEffect(pageEffect, nativePager, physicalPage)) {
                                 // Icon effects move each app and folder on top of the page's turn; widgets keep the page's turn only.
-                                ProvideIconEffect(pageEffect?.icons, nativePager, physicalPage) {
+                                ProvideIconEffect(homeIconEffect, nativePager, physicalPage, iconEffectHold) {
                                 HomePagePane(page, state, previewLayout.slots, previewLayout.leadingSlots, previewLayout.widgetPlacements, appsById, geometry, contentHeight,
                                     bottomSpace, widgets, drag, target, insertionTarget, showLargeWidget = false,
                                     onLaunch = onLaunchFrom, onActions = { overlays.menu = it.id },

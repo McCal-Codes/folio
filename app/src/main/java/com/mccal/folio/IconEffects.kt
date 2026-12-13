@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -22,11 +23,17 @@ import kotlin.math.abs
  * page as a wave. At 0 every value is its resting value, so a settled Home is untouched ([DYN-3]).
  *
  * Nothing here is trusted: [from] drops what it cannot read and clamps every value to [Channel]'s range, and each
- * curve is baked once. Drawing reads two samples per value and blends, with no allocation in the layer block.
+ * curve is baked once. Drawing reads two samples per value and blends; the layer block calls nothing that allocates.
  *
- * Epilepsy safety (WCAG 2.3.1): the baked [alpha] table never rises as the icon moves out ([neverRising]). One page
- * crossing moves an icon's progress one way only, so an icon fades at most once per crossing and can never blink or
- * pulse, whatever keys a package wrote.
+ * Photosensitivity (WCAG 2.3.1; the owner is epileptic):
+ * - Folio prevents oscillating effect curves unless the person chose them. Each baked table is held one way from rest
+ *   as the page moves out ([PageEffectChannels.oneWay]), still a pure function of position, so a value retraces
+ *   toward rest when the finger turns round. A package whose curves oscillate ([canOscillate]) is drawn as written
+ *   only after the person turns it on from a warning that it may pulse or flash ([asWritten]).
+ * - That is not a promise that nothing flashes: a turn, icons overlapping and how much of a page shows still change
+ *   the picture.
+ * - Icons hold still for a programmatic scroll across several pages ([IconEffectHold]) and in edit mode
+ *   (LauncherScreen). Neither is something the person chose.
  */
 data class IconEffect(
     val rotationZCurve: PageEffectChannels.Curve? = null,
@@ -38,13 +45,25 @@ data class IconEffect(
     val stagger: Float = 0f,
     /** Which column moves first: the one at the seam, or the one at the outer edge. */
     val staggerFrom: StaggerFrom = StaggerFrom.SEAM,
+    /** Draw the curves as written, as [PageEffectChannels.asWritten]. Never saved with the effect. */
+    val asWritten: Boolean = false,
 ) {
     /** The baked tables the engine reads. Not part of equality: they are a pure function of the curves. */
-    internal val rotationZ: FloatArray? = rotationZCurve?.bake(Channel.ROTATION_Z)
-    internal val scale: FloatArray? = scaleCurve?.bake(Channel.SCALE)
-    internal val translateX: FloatArray? = translateXCurve?.bake(Channel.TRANSLATE_X)
-    internal val translateY: FloatArray? = translateYCurve?.bake(Channel.TRANSLATE_Y)
-    internal val alpha: FloatArray? = alphaCurve?.bake(Channel.ALPHA)?.also(::neverRising)
+    internal val rotationZ: FloatArray? = rotationZCurve?.bake(Channel.ROTATION_Z, !asWritten)
+    internal val scale: FloatArray? = scaleCurve?.bake(Channel.SCALE, !asWritten)
+    internal val translateX: FloatArray? = translateXCurve?.bake(Channel.TRANSLATE_X, !asWritten)
+    internal val translateY: FloatArray? = translateYCurve?.bake(Channel.TRANSLATE_Y, !asWritten)
+    internal val alpha: FloatArray? = alphaCurve?.bake(Channel.ALPHA, !asWritten)
+
+    /**
+     * True when a curve, as baked, turns back or crosses back past rest ([PageEffectChannels.Curve.oscillates]): a fade
+     * that comes back up, a scale that grows and shrinks, a turn or shift that swings back. Worked out once.
+     */
+    val canOscillate: Boolean by lazy {
+        rotationZCurve?.oscillates(Channel.ROTATION_Z) == true || scaleCurve?.oscillates(Channel.SCALE) == true ||
+            translateXCurve?.oscillates(Channel.TRANSLATE_X) == true || translateYCurve?.oscillates(Channel.TRANSLATE_Y) == true ||
+            alphaCurve?.oscillates(Channel.ALPHA) == true
+    }
 
     enum class StaggerFrom(val json: String) {
         SEAM("seam"), OUTER("outer");
@@ -130,15 +149,6 @@ data class IconEffect(
             val none = IconEffect()
             return icons.takeIf { it.copy(stagger = 0f, staggerFrom = StaggerFrom.SEAM) != none }
         }
-
-        /**
-         * Holds a baked table to its running minimum, so it never rises from one sample to the next. For the fade:
-         * an icon that faded out and back in during one swipe would blink, and the owner of this launcher, like
-         * anyone with photosensitive epilepsy, must never be shown that (WCAG 2.3.1).
-         */
-        internal fun neverRising(table: FloatArray) {
-            for (i in 1 until table.size) if (table[i] > table[i - 1]) table[i] = table[i - 1]
-        }
     }
 }
 
@@ -159,9 +169,63 @@ internal fun GraphicsLayerScope.applyIconEffect(
     effect.alpha?.let { alpha *= PageEffectChannels.sample(it, x) }
 }
 
-/** The icon effect a Home page is drawing, and where that page is ([pagePosition]); read only in a layer block. */
+/**
+ * When the icons on Home's pages hold still at rest, for the whole pager. Icons move with a direct swipe; they hold
+ * still for a programmatic scroll across several pages (Home pressed on a far page, Discover's Home button, a page
+ * removed), where every page in between would pass from one side through the middle to the other and its icons would
+ * move in and straight back out.
+ *
+ * PagerState has no "programmatic scroll" flag, so [held] reads the signals it does have, all snapshot state, from the
+ * icons' layer blocks. A swipe always aims at a neighbor of the page it started from (PageGestures sets the target that
+ * way), so a target more than one page from the settled page means a jump. From that frame a latch keeps the icons
+ * still until the pager has settled: stopped, with a page whole on screen. So a finger that catches the jump, a second
+ * press of Home, or a destination that changes on the way (even to a neighbor, in the gap between one scroll being
+ * cancelled and the next starting) can't bring a transform back mid-flight. [holdUntilSettled] sets the same latch
+ * when the effect itself changes while the pager moves (edit mode ending, another effect chosen). Icons move again
+ * once the pager has settled, where they are at rest anyway, so nothing jumps.
+ *
+ * The latch is a plain field, not snapshot state: [held] sets and clears it from values the layer blocks already
+ * observe, so writing it never asks for another frame. Main thread only.
+ */
 @Stable
-internal class IconEffectHost(val effect: IconEffect, val position: () -> Float)
+internal class IconEffectHold(private val pager: PagerState) {
+    private var latched = false
+
+    private fun settled() = !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < SETTLED
+
+    /** True while icons hold still. Call it from a layer block, never from composition. */
+    fun held(): Boolean {
+        if (settled()) latched = false
+        else if (abs(pager.targetPage - pager.settledPage) > 1) latched = true
+        return latched
+    }
+
+    /**
+     * Holds the icons still until the pager next settles, if it is moving now. Called while composing, before any
+     * layer reads the new effect; a composition that is thrown away only holds the icons a little longer.
+     */
+    fun holdUntilSettled() {
+        if (!Snapshot.withoutReadObservation { settled() }) latched = true
+    }
+
+    private companion object {
+        /** A page offset below this is a page sitting whole: an icon effect there is no visible move. */
+        const val SETTLED = 1e-3f
+    }
+}
+
+/** One [IconEffectHold] for [pager]. */
+@Composable
+internal fun rememberIconEffectHold(pager: PagerState): IconEffectHold = remember(pager) { IconEffectHold(pager) }
+
+/** The icon effect a Home page is drawing, and the page in [pager] it is on. Read only in a layer block. */
+@Stable
+internal class IconEffectHost(
+    val effect: IconEffect, private val pager: PagerState, private val page: Int, private val hold: IconEffectHold,
+) {
+    /** Where the page is ([pagePosition]), or 0 (at rest) while the icons hold still ([IconEffectHold]). */
+    fun position(): Float = if (hold.held()) 0f else pager.pagePosition(page)
+}
 
 /**
  * The icon effect for the icons below, or null for none. Provided only around a normal Home page that the page effect
@@ -172,10 +236,22 @@ internal val LocalIconEffect = compositionLocalOf<IconEffectHost?> { null }
 /**
  * Provides [icons] for the page [page] of [pager]. Always provides, null included, so turning icons on or off (a drag
  * starting turns the page effect off) keeps the page's own state instead of composing it afresh.
+ *
+ * Null takes effect at once: icons go still in the first frame without it. A new effect arriving while the pager moves
+ * (edit mode ending, another effect chosen) waits for the pager to settle, so it never appears mid-swipe. The hold is
+ * set here, while composing, because a layer can read the new effect before any SideEffect runs. A page first
+ * composed mid-swipe is not a change, so it moves with its neighbors.
  */
 @Composable
-internal fun ProvideIconEffect(icons: IconEffect?, pager: PagerState, page: Int, content: @Composable () -> Unit) {
-    val host = remember(icons, pager, page) { icons?.let { IconEffectHost(it) { pager.pagePosition(page) } } }
+internal fun ProvideIconEffect(
+    icons: IconEffect?, pager: PagerState, page: Int, hold: IconEffectHold, content: @Composable () -> Unit,
+) {
+    val last = remember { arrayOf(icons) }
+    if (last[0] != icons) {
+        if (icons != null) hold.holdUntilSettled()
+        last[0] = icons
+    }
+    val host = remember(icons, pager, page, hold) { icons?.let { IconEffectHost(it, pager, page, hold) } }
     CompositionLocalProvider(LocalIconEffect provides host, content = content)
 }
 

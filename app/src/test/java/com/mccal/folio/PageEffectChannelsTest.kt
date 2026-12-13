@@ -135,19 +135,20 @@ class PageEffectChannelsTest {
 
     @Test fun `every channel is held to the range the engine draws well`() {
         val c = channels(
-            "rotationY" to curve(1 to 400), "rotationZ" to curve(.5 to -100, 1 to 100),
+            "rotationY" to curve(1 to 400), "rotationZ" to curve(.5 to 100, 1 to -100),
             "translateX" to curve(1 to 3), "translateY" to curve(.5 to -.1, 1 to .9),
-            "scale" to curve(.5 to .1, 1 to 1.4), "pivotX" to 1.5, "pivotY" to 5,
+            "scale" to curve(.5 to 1.4, 1 to .1), "pivotX" to 1.5, "pivotY" to 5,
         )!!
         val s = spec(c)
         assertEquals(90f, s.rotationY(1f), 0f)
-        assertEquals(-45f, s.rotationZ(.5f), 0f)
-        assertEquals(45f, s.rotationZ(1f), 0f)
+        // Clamped to 45 then -45, and held one way: never past rest on the wrong side ([PageEffectChannels.oneWay]).
+        assertEquals(0f, s.rotationZ(.5f), 0f)
+        assertEquals(-45f, s.rotationZ(1f), 0f)
         assertEquals(1f, s.translateX(1f), 0f)
         assertEquals(0f, s.translateY(.5f), 0f)
         assertEquals(.25f, s.translateY(1f), 0f)
-        assertEquals(.6f, s.scale(.5f), 0f)
-        assertEquals(1f, s.scale(1f), 0f)
+        assertEquals(1f, s.scale(.5f), 0f)
+        assertEquals(.6f, s.scale(1f), 0f)
         assertEquals(1f, c.pivotX!!, 0f)
         assertEquals(PageEffectChannels.MAX_PIVOT_Y, s.pivotY, 0f)
         // Every baked value of every channel sits inside its range.
@@ -155,6 +156,30 @@ class PageEffectChannelsTest {
             assertEquals(PageEffectChannels.SAMPLES, table.size)
         }
         for (channel in PageEffectChannels.Channel.entries) assertTrue(channel.identity in channel.min..channel.max)
+    }
+
+    // WCAG 2.3.1: a page that grows and shrinks over and over during one swipe would pulse. The owner is epileptic.
+    @Test fun `until allowed, no page curve turns back or crosses back past rest`() {
+        val c = channels(
+            "scale" to curve(.2 to .6, .4 to 1, .6 to .6, .8 to 1, 1 to .7),
+            "rotationY" to curve(.25 to 60, .5 to -60, .75 to 60, 1 to 30),
+            "translateY" to curve(.5 to .25, 1 to 0),
+        )!!
+        for (table in listOf(c.scale!!, c.rotationY!!)) {
+            val toward = table.last() - table[0]
+            for (i in 1 until table.size) {
+                assertTrue("sample $i turns back", (table[i] - table[i - 1]) * toward >= 0f)
+                assertTrue("sample $i crosses rest", (table[i] - table[0]) * toward >= 0f)
+            }
+        }
+        val s = spec(c)
+        // The keys at 0.2 and 0.6 fall between samples, so the baked curve dips to 0.625 (6/32) and then 0.6125 (19/32).
+        assertEquals("held at its farthest so far, as baked", .625f, s.scale(.5f), 1e-5f)
+        assertEquals(.6125f, s.scale(1f), 1e-5f)
+        assertEquals("as written once allowed", .8f, spec(c.copy(asWritten = true)).scale(.5f), 1e-6f)
+        assertEquals(60f, s.rotationY(1f), 1e-4f)
+        assertEquals(-60f, s.rotationY(-1f), 1e-4f)
+        assertEquals("a drop that comes back up is no drop", 0f, s.translateY(.5f), 0f)
     }
 
     @Test fun `a curve uses its first eight keys and holds its last value`() {

@@ -255,6 +255,29 @@ data class PageEffectSpec(
     /** A drop in page heights, the same on both sides. */
     fun translateY(position: Float): Float = channels?.translateY?.let { PageEffectChannels.even(it, position) } ?: 0f
 
+    /** True when a curve on the page or on its icons oscillates, so Folio asks before drawing it as written. */
+    val canOscillate: Boolean get() = channels?.canOscillate == true || icons?.canOscillate == true
+
+    /** The same effect with its curves drawn as written, for one the person turned on knowing it may pulse or flash. */
+    fun withCurvesAsWritten(): PageEffectSpec = written
+
+    /** Baked once per effect, not on every composition that asks. */
+    private val written: PageEffectSpec by lazy {
+        if (channels?.asWritten != false && icons?.asWritten != false) this
+        else copy(channels = channels?.copy(asWritten = true), icons = icons?.copy(asWritten = true))
+    }
+
+    /**
+     * What a confirmation was given for: the curves as Folio saves them. A package update that changes them changes
+     * this, so Folio asks again.
+     */
+    fun curvesFingerprint(): String = fingerprint
+
+    private val fingerprint: String by lazy {
+        val text = "${channels?.toJson()}|${icons?.toJson()}"
+        java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
     /** True when drawing needs the pager's page step, so nothing else reads it. */
     val shiftsSideways: Boolean get() = channels?.translateX != null
 
@@ -309,8 +332,9 @@ data class PageEffectSpec(
  * edges stay met); the drop and the scale are even (both sides step back the same way).
  *
  * Nothing here is trusted: [from] drops what it cannot read and clamps every value to [Channel]'s range, and each
- * curve is baked once into [SAMPLES] floats. Drawing reads two of them and blends, with no allocation, no search and
- * no easing maths in the layer block.
+ * curve is baked once into [SAMPLES] floats. Folio prevents oscillating curves: a table is held one way ([oneWay])
+ * unless the person allowed this effect after a warning that it may pulse or flash ([asWritten], [canOscillate]).
+ * Drawing reads two samples and blends, with no search and no easing maths in the layer block.
  */
 data class PageEffectChannels(
     val rotationYCurve: Curve? = null,
@@ -322,13 +346,25 @@ data class PageEffectChannels(
     val pivotX: Float? = null,
     /** Page heights from the top, 0 to [MAX_PIVOT_Y]; null is the middle. */
     val pivotY: Float? = null,
+    /**
+     * Draw the curves as written, oscillations and all. Only once the person has been told the effect may pulse or
+     * flash and turned it on anyway ([PageEffectSpec.withCurvesAsWritten]); never saved with the effect.
+     */
+    val asWritten: Boolean = false,
 ) {
     /** The baked tables the engine reads. Not part of equality: they are a pure function of the curves. */
-    internal val rotationY: FloatArray? = rotationYCurve?.bake(Channel.ROTATION_Y)
-    internal val rotationZ: FloatArray? = rotationZCurve?.bake(Channel.ROTATION_Z)
-    internal val translateX: FloatArray? = translateXCurve?.bake(Channel.TRANSLATE_X)
-    internal val translateY: FloatArray? = translateYCurve?.bake(Channel.TRANSLATE_Y)
-    internal val scale: FloatArray? = scaleCurve?.bake(Channel.SCALE)
+    internal val rotationY: FloatArray? = rotationYCurve?.bake(Channel.ROTATION_Y, !asWritten)
+    internal val rotationZ: FloatArray? = rotationZCurve?.bake(Channel.ROTATION_Z, !asWritten)
+    internal val translateX: FloatArray? = translateXCurve?.bake(Channel.TRANSLATE_X, !asWritten)
+    internal val translateY: FloatArray? = translateYCurve?.bake(Channel.TRANSLATE_Y, !asWritten)
+    internal val scale: FloatArray? = scaleCurve?.bake(Channel.SCALE, !asWritten)
+
+    /** True when a curve, as baked, turns back or crosses back past rest ([Curve.oscillates]). Worked out once. */
+    val canOscillate: Boolean by lazy {
+        rotationYCurve?.oscillates(Channel.ROTATION_Y) == true || rotationZCurve?.oscillates(Channel.ROTATION_Z) == true ||
+            translateXCurve?.oscillates(Channel.TRANSLATE_X) == true || translateYCurve?.oscillates(Channel.TRANSLATE_Y) == true ||
+            scaleCurve?.oscillates(Channel.SCALE) == true
+    }
 
     /**
      * How the value moves between two keys: the quadratic eases, so the Mockup Lab can draw the same curve in a line of
@@ -392,8 +428,25 @@ data class PageEffectChannels(
             return fromValue
         }
 
-        fun bake(channel: Range): FloatArray =
+        /**
+         * The curve as [SAMPLES] floats, eased. With [oneWay] (the default) it is held to one direction, so it can't
+         * oscillate ([PageEffectChannels.oneWay]); without it, it is drawn as written.
+         */
+        fun bake(channel: Range, oneWay: Boolean = true): FloatArray =
             FloatArray(SAMPLES) { i -> if (i == 0) channel.identity else valueAt(channel, i / (SAMPLES - 1f)) }
+                .also { if (oneWay) oneWay(it, channel.identity) }
+
+        /**
+         * Whether the baked curve, eased and sampled as the engine draws it, turns back toward rest or crosses back past
+         * it as the page moves out: the curve the one-way hold changes. Such an effect may pulse or flash, so Folio asks
+         * before drawing it as written.
+         */
+        fun oscillates(channel: Range): Boolean {
+            val written = bake(channel, oneWay = false)
+            val held = bake(channel)
+            val span = (channel.max - channel.min).coerceAtLeast(1e-6f)
+            return written.indices.any { abs(written[it] - held[it]) > span * OSCILLATION_TOLERANCE }
+        }
 
         fun toJson(): JSONObject = JSONObject().put("ease", ease.json)
             .put("keys", JSONArray().apply { keys.forEach { put(JSONObject().put("at", it.at.toDouble()).put("value", it.value.toDouble())) } })
@@ -477,6 +530,37 @@ data class PageEffectChannels(
 
         /** The table's value at |[position]|, held at one page out, the same on both sides. */
         internal fun even(table: FloatArray, position: Float): Float = sample(table, abs(position))
+
+        /**
+         * Below this share of a channel's range, a difference between the written and the held curve is float noise.
+         */
+        const val OSCILLATION_TOLERANCE = 1e-4f
+
+        /**
+         * Holds a baked table to one direction: from [identity] toward its last value, never turning back. Each sample
+         * is the farthest the curve has gone that way at or before its own position, so a curve that goes past its last
+         * value holds there, and one that ends at rest stays at rest.
+         *
+         * The table is still a pure function of how far out the page is, with no memory of the gesture: as a page
+         * moves farther from rest a value only moves away from rest, and when the finger turns round it retraces the
+         * same way back. This prevents oscillating effect curves (keys like 0.3, 1.2, 0.3, 1.2 would grow and shrink
+         * an icon several times on one quick swipe). It is not a promise that nothing flashes: a turn, overlap and how
+         * much of a page shows still change the picture. A package whose curves oscillate is drawn this way until the
+         * person turns it on knowing it may pulse or flash ([PageEffectSpec.withCurvesAsWritten]).
+         */
+        internal fun oneWay(table: FloatArray, identity: Float) {
+            val toward = table[table.size - 1] - identity
+            if (abs(toward) < 1e-6f) {
+                table.fill(identity)
+                return
+            }
+            val sign = if (toward > 0f) 1f else -1f
+            var farthest = 0f
+            for (i in table.indices) {
+                farthest = maxOf(farthest, (table[i] - identity) * sign)
+                table[i] = identity + sign * farthest
+            }
+        }
 
         /** The table's value at [x] pages out (held to 0..1), blended between the two samples either side. */
         internal fun sample(table: FloatArray, x: Float): Float {

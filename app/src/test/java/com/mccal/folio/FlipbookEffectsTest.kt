@@ -26,7 +26,7 @@ class FlipbookEffectsTest {
     // Two cards, laid out by the tweak page's column. Without one the test root stacks them, and a tap on Cube lands
     // on whatever the second card has at that height.
     private fun show(state: LauncherState, onEffect: (PageEffect) -> Unit = {}, onPackaged: (String) -> Unit = {}) =
-        compose.setContent { Column { FlipbookEffects(state, onEffect, onPackaged) } }
+        compose.setContent { Column { FlipbookEffects(state, onEffect, onPackaged, {}) } }
 
     @Test fun `the built-in in use is selected, and choosing a package's effect reports which`() {
         val picked = mutableListOf<Any>()

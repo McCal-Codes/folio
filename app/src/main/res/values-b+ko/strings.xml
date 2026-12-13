@@ -1996,6 +1996,13 @@
     <string name="stack">스택</string>
     <string name="spin">회전</string>
     <string name="wave">물결</string>
+    <string name="may_pulse_or_flash">깜빡이거나 번쩍일 수 있음</string>
+    <string name="may_pulse_or_flash_held">깜빡이거나 번쩍일 수 있음. 지금은 안정적으로 표시됩니다. 탭하여 허용하세요.</string>
+    <string name="may_pulse_or_flash_allowed">깜빡이거나 번쩍일 수 있음. 허용됨.</string>
+    <string name="pulse_or_flash_note">깜빡이거나 번쩍일 수 있는 효과는 스와이프할 때 아이콘이나 페이지를 번쩍이게 할 수 있으며, 광과민성 뇌전증이 있는 사람에게 영향을 줄 수 있습니다. 허용하기 전까지 Folio는 움직임을 안정적으로 유지합니다.</string>
+    <string name="pulse_or_flash_title">이 효과는 번쩍일 수 있습니다</string>
+    <string name="pulse_or_flash_body">%1$s 효과는 스와이프할 때 아이콘이나 페이지를 깜빡이거나 번쩍이게 할 수 있습니다. 번쩍임은 광과민성 뇌전증이 있는 사람에게 영향을 주고 발작을 일으킬 수 있습니다. 안전한 경우에만 켜세요.</string>
+    <string name="turn_on_anyway">그래도 켜기</string>
     <string name="home_pages_turn_in_3d_as_you_swipe_off_w">쓸어넘길 때 홈 페이지가 3D로 움직입니다. 홈 화면에 두 페이지를 나란히 표시하거나 동작 줄이기가 켜져 있으면 효과가 꺼집니다. 계속 사용하기 전에 화면이 끊기지 않는지 확인해 보세요.</string>
     <!-- Added after #143, drafted for 0.6.7; please review. -->
     <string name="a_picture_you_choose_in_folio_only_behind">Folio에서 고른 그림을 Folio 뒤에만 표시합니다.</string>

@@ -285,6 +285,12 @@ data class LauncherState(
     val packagedEffects: List<PackagedPageEffect> = emptyList(),
     /** The packaged effect chosen in the picker, by package id; drawn only while [pageEffect] isn't None. */
     val packagedEffectId: String? = null,
+    /**
+     * Packaged effects whose curves oscillate that the person turned on anyway, after the warning that they may pulse
+     * or flash: package id to the curves' fingerprint ([PageEffectSpec.curvesFingerprint]). An update that changes the
+     * curves no longer matches, so Folio asks again. Never in a backup.
+     */
+    val oscillationOk: Map<String, String> = emptyMap(),
     /** Strength of the thin light outline around widgets and Side Bar capsules (0 = none). */
     val glassOutline: Float = .16f,
     /** Darken the wallpaper while Folio's dark appearance is on. */
@@ -1455,6 +1461,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     }
     fun removePackagedEffect(id: String) = updateSettings(soon = false) { it.withoutPackagedEffect(id) }
     fun setPackagedEffect(id: String) = updateSettings(soon = false) { it.withPackagedEffect(id) }
+    /** The person read the warning that this effect may pulse or flash and turned it on anyway. */
+    fun confirmOscillatingEffect(id: String) = updateSettings(soon = false) { it.withOscillationOk(id).withPackagedEffect(id) }
     fun setGlassOutline(value: Float) = updateSettings(soon = true) { it.copy(glassOutline = value.coerceIn(0f, 1f)) }
     /** One tap for the whole glass look: widgets and Side Bar together. */
     fun setGlassPreset(frost: Float) = updateSettings(soon = false) {
@@ -2060,6 +2068,7 @@ internal fun encodeLauncherState(s: LauncherState): JSONObject {
         .put("lastPageEffect", s.lastPageEffect.name)
         .put("packagedEffects", JSONArray().apply { s.packagedEffects.forEach { put(it.toJson()) } })
         .put("packagedEffectId", s.packagedEffectId ?: JSONObject.NULL)
+        .put("oscillationOk", JSONObject(s.oscillationOk))
         .put("widgetGlass", s.widgetGlass.toDouble()).put("glassOutline", s.glassOutline.toDouble())
         .put("focusModes", focusModesToJson(s.focusModes))
         .put("activeFocus", s.activeFocus ?: "").put("leftPage", s.leftPage).put("todayUnfolded", s.todayUnfolded).put("unfoldedSeamlessGap", s.unfoldedSeamlessGap).put("todaySuggestions", s.todaySuggestions).put("systemWallpaper", s.systemWallpaper).put("homeInk", s.homeInk).put("tintedGlass", s.tintedGlass).put("glassTint", s.glassTint.toDouble()).put("reduceTransparency", s.reduceTransparency).put("strongerLabels", s.strongerLabels).put("followBatterySaver", s.followBatterySaver)
@@ -2311,6 +2320,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         lastPageEffect = PageEffect.of(j.optString("lastPageEffect", j.optString("pageEffect"))).takeIf { it != PageEffect.NONE } ?: PageEffect.CUBE,
         packagedEffects = j.optJSONArray("packagedEffects")?.let { a -> (0 until a.length()).mapNotNull { PackagedPageEffect.from(a.optJSONObject(it)) } }.orEmpty(),
         packagedEffectId = j.optString("packagedEffectId").takeIf { it.isNotBlank() && it != "null" },
+        oscillationOk = j.optJSONObject("oscillationOk")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) }.filterValues(String::isNotBlank) }.orEmpty(),
         widgetGlass = j.optDouble("widgetGlass", .26).toFloat().coerceIn(0f, 1f), glassOutline = j.optDouble("glassOutline", .16).toFloat().coerceIn(0f, 1f),
         focusModes = focusModesFromJson(j.optJSONArray("focusModes")),
         activeFocus = j.optString("activeFocus").takeIf { it.isNotEmpty() },
@@ -2433,15 +2443,33 @@ internal fun LauncherState.withPackagedEffect(id: String): LauncherState =
 
 /** A package with an effect was removed: drop it, and if it was the chosen one, fall back to the built-in choice. */
 internal fun LauncherState.withoutPackagedEffect(id: String): LauncherState =
-    copy(packagedEffects = packagedEffects.filterNot { it.id == id }, packagedEffectId = packagedEffectId?.takeIf { it != id })
+    copy(packagedEffects = packagedEffects.filterNot { it.id == id }, packagedEffectId = packagedEffectId?.takeIf { it != id },
+        oscillationOk = oscillationOk - id)
 
 /** The packaged effect Home is drawing: none while effects are off, and none once its package has gone. */
 internal val LauncherState.activePackagedEffect: PackagedPageEffect?
     get() = if (pageEffect == PageEffect.NONE) null else packagedEffects.firstOrNull { it.id == packagedEffectId }
 
-/** What Home draws: nothing when effects are off, else the chosen packaged effect if it's still installed, else the built-in. */
-internal fun LauncherState.pageEffectSpec(): PageEffectSpec? =
-    if (pageEffect == PageEffect.NONE) null else activePackagedEffect?.spec ?: pageEffect.spec
+/**
+ * What Home draws: nothing when effects are off, else the chosen packaged effect if it's still installed, else the
+ * built-in. A packaged effect whose curves oscillate is drawn as written only if the person turned it on after the
+ * warning, for these same curves; until then its curves are held one way.
+ */
+internal fun LauncherState.pageEffectSpec(): PageEffectSpec? {
+    if (pageEffect == PageEffect.NONE) return null
+    val packaged = activePackagedEffect ?: return pageEffect.spec
+    return if (oscillationConfirmed(packaged)) packaged.spec.withCurvesAsWritten() else packaged.spec
+}
+
+/** Whether [effect] oscillates and the person turned it on anyway, for the curves it has now. */
+internal fun LauncherState.oscillationConfirmed(effect: PackagedPageEffect): Boolean =
+    effect.spec.canOscillate && oscillationOk[effect.id] == effect.spec.curvesFingerprint()
+
+/** Records that the person turned on [id] knowing it may pulse or flash, for its curves as they are now. */
+internal fun LauncherState.withOscillationOk(id: String): LauncherState {
+    val effect = packagedEffects.firstOrNull { it.id == id } ?: return this
+    return copy(oscillationOk = oscillationOk + (id to effect.spec.curvesFingerprint()))
+}
 
 /** Flipbook's switch: on brings back the last effect chosen, off is the flat swipe. */
 internal fun LauncherState.withPageEffectOn(on: Boolean): LauncherState =

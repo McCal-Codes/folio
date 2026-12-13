@@ -2033,6 +2033,13 @@
     <string name="stack">Stack</string>
     <string name="spin">Spin</string>
     <string name="wave">Wave</string>
+    <string name="may_pulse_or_flash">May pulse or flash</string>
+    <string name="may_pulse_or_flash_held">May pulse or flash. Kept steady for now: tap to allow it.</string>
+    <string name="may_pulse_or_flash_allowed">May pulse or flash. You allowed it.</string>
+    <string name="pulse_or_flash_note">Effects that may pulse or flash can make icons or pages flash as you swipe, which may affect people with photosensitive epilepsy. Folio keeps their motion steady until you allow it.</string>
+    <string name="pulse_or_flash_title">This Effect May Flash</string>
+    <string name="pulse_or_flash_body">%1$s can make icons or pages pulse or flash as you swipe. Flashing can affect people with photosensitive epilepsy and may cause seizures. Turn it on only if this is safe for you.</string>
+    <string name="turn_on_anyway">Turn On Anyway</string>
     <string name="home_pages_turn_in_3d_as_you_swipe_off_w">Home pages move in 3D as you swipe. Off while Home shows two pages side by side, off with Reduce Motion on, and worth watching for dropped frames before you keep it.</string>
     <string name="your_photo">Your Photo</string>
     <string name="cover_photo_separate">Separate photo for the cover screen</string>
