@@ -3,10 +3,12 @@ package com.mccal.folio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -17,11 +19,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,8 +35,9 @@ import org.robolectric.annotation.Config
 
 /**
  * When icons hold still ([IconEffectHold], [ProvideIconEffect]), checked frame by frame on a real pager with the
- * test clock paused: they move with a direct swipe, hold still for a programmatic scroll across several pages however
- * it is interrupted or redirected, go still at once when the effect goes away mid-swipe (edit mode, Reduce Motion),
+ * test clock paused, swiped through Folio's own gesture path (onePageGestures) and scrolled through Home's pager wrapper
+ * (LauncherPager) as the app does: they move with every swipe, hold still for a programmatic scroll across several
+ * pages however it is interrupted or redirected, go still at once when the effect goes away mid-swipe (edit mode, Reduce Motion),
  * and never come back mid-flight. Each icon here fades out as its page leaves (alpha = 1 - how far out), so any
  * alpha under 1 is an icon moving.
  */
@@ -51,21 +57,33 @@ class IconEffectHoldTest {
     private val compositions = mutableMapOf<Int, Int>()
     private lateinit var pager: PagerState
     private lateinit var scope: CoroutineScope
+    /** Home's pager wrapper, through which every animated scroll of Home runs (LauncherScreen). */
+    private lateinit var launcher: LauncherPager
 
-    private fun show() {
+    @After fun motion() = FolioMotion.use(false)
+
+    private fun show(newMotion: Boolean = false) {
+        FolioMotion.use(newMotion)
         compose.setContent {
             pager = rememberPagerState(pageCount = { 6 })
             scope = rememberCoroutineScope()
             val hold = rememberIconEffectHold(pager)
-            HorizontalPager(pager, Modifier.fillMaxSize().testTag("pager"), beyondViewportPageCount = 1) { page ->
-                ProvideIconEffect(icons.value, pager, page, hold) {
-                    // As SharedHomeGrid reads it: the host in composition, the position only in the layer block.
-                    val host = LocalIconEffect.current
-                    SideEffect { compositions[page] = (compositions[page] ?: 0) + 1 }
-                    Box(Modifier.fillMaxSize().graphicsLayer {
-                        host?.let { applyIconEffect(it.effect, it.position(), 0, GRID_COLUMNS, size.width, size.height) }
-                        seen[page] = alpha
-                    })
+            launcher = remember(pager, hold) { LauncherPager(pager, 0, hold) }
+            val limits = remember(pager) { PageGestureLimits(pager) }
+            // As LauncherScreen lays Home out: Folio's own gesture path (one page per swipe, PageGestures.kt) owns the
+            // swipe, around a pager with the same one-page fling.
+            Box(Modifier.fillMaxSize().onePageGestures(pager, limits).testTag("pager")) {
+                HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1,
+                    flingBehavior = PagerDefaults.flingBehavior(pager, pagerSnapDistance = limits)) { page ->
+                    ProvideIconEffect(icons.value, pager, page, hold) {
+                        // As SharedHomeGrid reads it: the host in composition, the position only in the layer block.
+                        val host = LocalIconEffect.current
+                        SideEffect { compositions[page] = (compositions[page] ?: 0) + 1 }
+                        Box(Modifier.fillMaxSize().graphicsLayer {
+                            host?.let { applyIconEffect(it.effect, it.position(), 0, GRID_COLUMNS, size.width, size.height) }
+                            seen[page] = alpha
+                        })
+                    }
                 }
             }
         }
@@ -127,7 +145,7 @@ class IconEffectHoldTest {
     // Home pressed on a far page: every page between would fade in and straight back out.
     @Test fun `a programmatic scroll across several pages holds every icon still, the whole way`() {
         show()
-        scope.launch { pager.animateScrollToPage(4) }
+        scope.launch { launcher.animateScrollToPage(4) }
         val passed = mutableSetOf<Int>()
         var frames = 0
         while (frames == 0 || pager.isScrollInProgress) {
@@ -143,7 +161,7 @@ class IconEffectHoldTest {
 
     @Test fun `a finger that catches the scroll leaves the icons still until the pager stops`() {
         show()
-        scope.launch { pager.animateScrollToPage(5) }
+        scope.launch { launcher.animateScrollToPage(5) }
         repeat(4) { frame(); assertStill("jumping") }
         touch { down(center); moveBy(Offset(width * .2f, 0f)) }
         frame(); assertStill("caught")
@@ -158,12 +176,97 @@ class IconEffectHoldTest {
     // where only the latch knows a jump is still running.
     @Test fun `a new destination mid-scroll keeps the icons still until the pager stops`() {
         show()
-        scope.launch { pager.animateScrollToPage(5) }
+        scope.launch { launcher.animateScrollToPage(5) }
         repeat(6) { frame(); assertStill("first jump") }
-        scope.launch { pager.animateScrollToPage(1) }
+        scope.launch { launcher.animateScrollToPage(1) }
         settleStill("redirected")
         assertEquals(1, pager.settledPage)
         dragShowsEffects("after the redirect")
+    }
+
+    /** One ordinary swipe through Folio's gesture path: [fraction] of the width (left for the next page), then up. */
+    private fun swipe(fraction: Float, steps: Int = 10) = touch {
+        down(center)
+        repeat(steps) { moveBy(Offset(-width * fraction / steps, 0f)) }
+        up()
+    }
+
+    private fun at() = pager.currentPage + pager.currentPageOffsetFraction
+
+    /** Every visible page's icons drawn where the pager is, not held at rest. */
+    private fun assertFollowing(what: String) {
+        val at = at()
+        for (page in visible()) {
+            val drawn = PageEffectChannels.sample(fade.alpha!!, fade.progress(page - at, 0, GRID_COLUMNS))
+            assertEquals("$what: page $page with the pager at $at", drawn, seen.getValue(page), 1e-3f)
+        }
+    }
+
+    /** Frames until the pager stops, checking every frame that the icons follow it. */
+    private fun settleFollowing(what: String) {
+        var frames = 0
+        while (pager.isScrollInProgress) {
+            frame(); assertFollowing("$what, frame ${frames++}")
+            check(frames < 600) { "the pager never stopped" }
+        }
+    }
+
+    // Swipes in quick succession through Folio's gesture path: each one starts while the last still settles and aims at
+    // a neighbor of the page under the finger, so none is a jump, and the icons follow the pager on every frame.
+    @Test fun `swipes in quick succession, either way, move the icons on every frame`() {
+        show()
+        swipe(.6f)
+        frame()
+        assertTrue("the first swipe is still settling at ${at()}", pager.isScrollInProgress && pager.targetPage == 1)
+        touch { down(center) }
+        repeat(10) { step ->
+            touch { moveBy(Offset(-width * .06f, 0f)) }
+            frame(); assertFollowing("second swipe, step $step (target ${pager.targetPage}, settled ${pager.settledPage})")
+        }
+        touch { up() }
+        frame()
+        assertEquals("the second swipe goes on to page 2", 2, pager.targetPage)
+        repeat(2) { frame(); assertFollowing("second swipe settling") }
+        // And straight back the other way while it settles.
+        touch { down(center) }
+        repeat(10) { step ->
+            touch { moveBy(Offset(width * .06f, 0f)) }
+            frame(); assertFollowing("swipe back, step $step (target ${pager.targetPage}, settled ${pager.settledPage})")
+        }
+        touch { up() }
+        settleFollowing("swipe back settling")
+        frame()
+        assertStill("landed on ${pager.settledPage}")
+    }
+
+    // The order PageGestures starts a swipe in, driven directly: the next swipe's scroll starts (undispatched) while the
+    // last one is still running, as a settle is when the next touch comes. Compose then still reports the page the last
+    // scroll started from as settled, two pages from where the new swipe aims; inferring a jump from that held the icons
+    // still for a whole ordinary swipe.
+    @Test fun `a swipe whose scroll starts while the last one still runs is not a jump`() {
+        show()
+        val step = { (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing).toFloat() }
+        val first = scope.launch { pager.scroll { with(pager) { updateTargetPage(1) }; scrollBy(step() * .6f); awaitCancellation() } }
+        frame()
+        val second = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            pager.scroll { with(pager) { updateTargetPage(2) }; scrollBy(step() * .6f); awaitCancellation() }
+        }
+        frame()
+        val reported = "target ${pager.targetPage}, settled ${pager.settledPage}, at ${at()}"
+        assertEquals(reported, 2, pager.targetPage)
+        assertEquals("Compose's settled page ($reported)", 0, pager.settledPage)
+        assertFollowing(reported)
+        second.cancel(); first.cancel()
+    }
+
+    // Discover's Home button: one page is a swipe's worth, so the icons move as for a swipe.
+    @Test fun `a programmatic scroll of one page moves the icons like a swipe`() {
+        show()
+        scope.launch { launcher.animateScrollToPage(1) }
+        frame()
+        assertTrue(pager.isScrollInProgress)
+        settleFollowing("one page")
+        assertEquals(1, pager.settledPage)
     }
 
     // Edit mode starting mid-swipe, or Reduce Motion turned on: Home stops providing the effect.

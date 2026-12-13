@@ -179,29 +179,51 @@ internal fun GraphicsLayerScope.applyIconEffect(
  * removed), where every page in between would pass from one side through the middle to the other and its icons would
  * move in and straight back out.
  *
- * PagerState has no "programmatic scroll" flag, so [held] reads the signals it does have, all snapshot state, from the
- * icons' layer blocks. A swipe always aims at a neighbor of the page it started from (PageGestures sets the target that
- * way), so a target more than one page from the settled page means a jump. From that frame a latch keeps the icons
- * still until the pager has settled: stopped, with a page whole on screen. So a finger that catches the jump, a second
- * press of Home, or a destination that changes on the way (even to a neighbor, in the gap between one scroll being
- * cancelled and the next starting) can't bring a transform back mid-flight. [holdUntilSettled] sets the same latch
- * when the effect itself changes while the pager moves (edit mode ending, another effect chosen). Icons move again
- * once the pager has settled, where they are at rest anyway, so nothing jumps.
+ * Only the code that starts such a scroll knows it is one, so it says so: LauncherPager.animateScrollToPage runs every
+ * animated scroll of Home through [jump], which arms a latch when the destination is more than one page from where the
+ * pager is. Nothing is inferred from the pager's state, so no swipe, however quickly it follows the last one, can arm
+ * it. (Comparing the target page with the settled page did: a swipe anchors on the page under the finger at
+ * touch-down, which can be two pages from the page Compose still reports as settled.) The latch keeps the icons still
+ * from the jump's first frame until the pager has settled: stopped, with a page whole on screen. So a finger that
+ * catches the jump, a second press of Home, or a destination that changes on the way (even to a neighbor) can't bring
+ * a transform back mid-flight. [holdUntilSettled] sets the same latch when the effect itself changes while the pager
+ * moves (edit mode ending, another effect chosen). Icons move again once the pager has settled, where they are at
+ * rest anyway, so nothing jumps.
  *
- * The latch is a plain field, not snapshot state: [held] sets and clears it from values the layer blocks already
- * observe, so writing it never asks for another frame. Main thread only.
+ * The latch is a plain field, not snapshot state: [held] clears it from values the layer blocks already observe, and
+ * [jump] sets it before the scroll moves anything, so writing it never asks for another frame. Main thread only.
  */
 @Stable
 internal class IconEffectHold(private val pager: PagerState) {
     private var latched = false
 
+    /** Jumps started and not yet returned: while one is starting the pager can still look settled. */
+    private var jumps = 0
+
     private fun settled() = !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < SETTLED
 
     /** True while icons hold still. Call it from a layer block, never from composition. */
     fun held(): Boolean {
-        if (settled()) latched = false
-        else if (abs(pager.targetPage - pager.settledPage) > 1) latched = true
+        // Read first, every time: the layer then hears the pager stop, and clears the latch on the frame after.
+        val settled = settled()
+        if (settled && jumps == 0) latched = false
         return latched
+    }
+
+    /**
+     * Runs [scroll], a programmatic scroll to the native page [target]. More than one page from where the pager is now,
+     * it is a jump: icons hold still from its first frame until the pager next settles, however it ends.
+     */
+    suspend fun <T> jump(target: Int, scroll: suspend () -> T): T {
+        val from = Snapshot.withoutReadObservation { pager.currentPage + pager.currentPageOffsetFraction }
+        if (abs(target - from) <= 1f) return scroll()
+        latched = true
+        jumps++
+        try {
+            return scroll()
+        } finally {
+            jumps--
+        }
     }
 
     /**

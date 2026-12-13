@@ -333,7 +333,9 @@ fun LauncherScreen(
     }
     val pageCount = visibleHomePages + 1
     val nativePager = rememberPagerState(initialPage = savedPage.coerceIn(-firstHome, pageCount - 1) + firstHome, pageCount = { pageCount + firstHome })
-    val pager = remember(nativePager, firstHome) { LauncherPager(nativePager, firstHome) }
+    // Icons hold still for an animated scroll across several pages, which every scroll below runs through the pager for.
+    val iconEffectHold = rememberIconEffectHold(nativePager)
+    val pager = remember(nativePager, firstHome, iconEffectHold) { LauncherPager(nativePager, firstHome, iconEffectHold) }
     // Opens the overview, unless a Focus is limiting the pages (turn it off first, like every other edit).
     val openPageOverview: () -> Unit = {
         if (focusLock?.mode != null) { haptic.perform(FolioHaptic.Refuse); lockNotice++ }
@@ -448,7 +450,6 @@ fun LauncherScreen(
     // Icons stay still in edit mode, where they jiggle and are picked up: only the page turns. They also hold still
     // for a programmatic scroll across several pages (IconEffectHold).
     val homeIconEffect = pageEffect?.icons?.takeIf { !homeEdit.active }
-    val iconEffectHold = rememberIconEffectHold(nativePager)
     var nativeMotion by remember { mutableStateOf(false) }
     DisposableEffect(nativePager) {
         val callback: (Float) -> Unit = { progress ->

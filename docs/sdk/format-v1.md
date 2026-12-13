@@ -268,7 +268,8 @@ one curve; a stagger alone moves nothing.
   A fade that comes back up counts as turning back.
 - **Icons hold still when the person didn't swipe.** For a programmatic scroll across several pages (Home pressed on
   a far page, Discover's Home button, a page removed) every icon stays at rest until the pager stops, even if a finger
-  catches the scroll or it changes destination. In edit mode icons stay at rest; entering it mid-swipe puts them at
+  catches the scroll or it changes destination. Folio marks such a scroll where it starts one; a swipe, however soon
+  it follows another, never holds the icons. In edit mode icons stay at rest; entering it mid-swipe puts them at
   rest at once, and leaving it, or choosing another effect, mid-swipe waits for the pager to stop.
 - **Cost.** Each icon already has its own layer, so turns, shifts and scale add no layer. A faded icon draws through
   a buffer the size of its cell while it is faded. A swipe moves icons without composing the page again; frame time
