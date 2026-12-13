@@ -899,9 +899,7 @@ fun LauncherScreen(
         compositingStrategy = if (!hostedDiscover) androidx.compose.ui.graphics.CompositingStrategy.Auto
             else androidx.compose.ui.graphics.CompositingStrategy.Offscreen
         // The 0.6.9 motion pass (MO5): Home steps back a little while a folder is open; not under Reduce Motion.
-        if (FolioMotion.v2 && !dockReduceMotion && FolderOpening.id != null) {
-            val s = FolderOpening.homeScale(FolderOpening.progress); scaleX = s; scaleY = s
-        }
+        FolderOpening.homeScaleNow(FolioMotion.v2, dockReduceMotion).takeIf { it != 1f }?.let { s -> scaleX = s; scaleY = s }
     }.onSizeChanged { LiveDiscover.fullSize = androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }.testTag("launcher-root").onGloballyPositioned { drag.landing.rootInWindow = it.boundsInWindow().topLeft }.homeDragInput(drag,
         enabled = sheet.isEmpty() && !showFirstRun && overlays.menu == null && !resize.active && pager.currentPage >= 0,
         page = pager.currentPage, eligiblePages = eligibleDragPages, onStart = {
@@ -2267,7 +2265,8 @@ fun LauncherScreen(
             AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
                 .offset {
                     // The landing works in the launcher root's pixels; this copy is drawn in Home's safe-area layer.
-                    val p = drag.inLayer((if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value) + drag.rootOrigin)
+                    val p = drag.inLayer((if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value) + drag.rootOrigin,
+                        FolderOpening.homeScaleNow(FolioMotion.v2, dockReduceMotion))
                     IntOffset(p.x.roundToInt(), p.y.roundToInt())
                 }
                 .size(side)
@@ -2288,7 +2287,9 @@ fun LauncherScreen(
                 val size = 66.dp
                 val px = with(LocalDensity.current) { size.toPx() }
                 AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
-                    .offset { val at = drag.inLayer(drag.pointer); IntOffset((at.x - px / 2).roundToInt(), (at.y - px * .65f).roundToInt()) }
+                    // Home is drawn smaller while a folder it came out of fades (FolderOpening): the copy keeps to the finger all the same.
+                    .offset { val at = drag.inLayer(drag.pointer, FolderOpening.homeScaleNow(FolioMotion.v2, dockReduceMotion))
+                        IntOffset((at.x - px / 2).roundToInt(), (at.y - px * .65f).roundToInt()) }
                     .size(size).shadow(16.dp, RoundedCornerShape(FolioRadius.GROUP.dp)).clip(RoundedCornerShape(FolioRadius.GROUP.dp)).testTag("drag-ghost"))
             }
             drag.source?.appId?.let { state.layout.folder(it) }?.let { folder ->
