@@ -92,14 +92,16 @@ data class IconEffect(
     }
 
     /**
-     * How far through its move the icon in [column] (of [columns]) is, 0 at rest to 1, for a page at [position].
+     * How far through its move the icon in [column] (of [columns]) is, 0 at rest to 1, for a page at [position]: how
+     * far through its curves the page is ([PageEffectChannels.reach], at rest within the rest zone of a settled page),
+     * then the stagger.
      *
      * The column's distance from the page's seam edge, 0 to 1, delays it by up to [stagger] of a page: a page on the
      * right has its seam on its left, a page on the left on its right. [StaggerFrom.OUTER] counts from the other edge.
      */
     fun progress(position: Float, column: Int, columns: Int): Float {
-        val p = abs(position)
-        if (stagger <= 0f || columns < 2) return p.coerceIn(0f, 1f)
+        val p = PageEffectChannels.reach(position)
+        if (stagger <= 0f || columns < 2) return p
         val fromSeam = (if (position > 0f) column else columns - 1 - column).coerceIn(0, columns - 1) / (columns - 1f)
         val k = if (staggerFrom == StaggerFrom.SEAM) fromSeam else 1f - fromSeam
         return ((p - stagger * k) / (1f - stagger)).coerceIn(0f, 1f)

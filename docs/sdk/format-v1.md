@@ -206,6 +206,11 @@ on both sides.
 
 - **A settled page is always at rest.** At 0 every channel is its resting value (no turn, no shift, full size),
   whatever a key there says, and a curve holds its last value past its last key and past a full page out.
+- **At rest near a settled page.** Within 0.08 of a page of a settled page every curve is at rest, and within 0.08
+  of a full page out it is at its last value; between, the curve is drawn across the rest of the way, so halfway is
+  still halfway. A flick's landing passes its page by less than that and comes back, so it never moves a curve: a
+  curve that does most of its change in the first few hundredths of a page would otherwise blink on every landing.
+  The four numbers are not affected.
 - **Clamped, not trusted.** Folio clamps every value to its range, as it does the four numbers, and bakes each curve
   into 33 samples (every 1/32 of a page) when it reads the effect, so drawing a frame does no curve math. A key
   between two samples has its corner softened across 1/32 of a page.
@@ -262,7 +267,8 @@ one curve; a stagger alone moves nothing.
   page's channels do. With one, each column waits: its distance from the seam edge, 0 for the column at the seam and 1
   for the one at the outer edge (the other way round with `outer`), delays it by up to `stagger` of a page, and it
   makes up the time before the page is a full page out. A page to the right has its seam on its left.
-- **A settled page is always at rest.** At 0 every icon is as it sits on Home, whatever a key there says.
+- **A settled page is always at rest.** At 0 every icon is as it sits on Home, whatever a key there says, and
+  within 0.08 of a page of it, as for channels, so a flick's landing doesn't move the icons.
 - **One way, unless the person allows more.** Icon curves are judged and drawn as channels are: until the person
   allows the effect, a fade to 0.2 and back to 0.9 stays at 0.2, and a scale of 0.3, 1.2, 0.3, 1.2 only grows, to 1.2.
   A fade that comes back up counts as turning back.

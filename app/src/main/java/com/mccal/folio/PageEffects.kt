@@ -332,6 +332,9 @@ data class PageEffectSpec(
  * The turns and the sideways shift are odd (a page on the left does the opposite of one on the right, so a cube's
  * edges stay met); the drop and the scale are even (both sides step back the same way).
  *
+ * Within [REST_ZONE] of a settled page every curve is at rest, so the small overshoot when a flick lands moves
+ * nothing ([reach]).
+ *
  * Nothing here is trusted: [from] drops what it cannot read and clamps every value to [Channel]'s range, and each
  * curve is baked once into [SAMPLES] floats. Folio prevents oscillating curves: a table is held one way ([oneWay])
  * unless the person allowed this effect after a warning that it may pulse or flash ([asWritten], [canOscillate]).
@@ -523,14 +526,32 @@ data class PageEffectChannels(
             else -> null
         }
 
-        /** The table's value at |[position]|, held at one page out, with the sign of [position]. */
+        /**
+         * How near a whole page a curve stays put, as a share of a page: within it of a settled page every curve is at
+         * rest, and within it of a full page out at its last value. A flick's landing passes its page by less than
+         * this ([PagerFeel.OVERSHOOT]) and comes back, so without it a curve that does most of its change in the first
+         * few hundredths of a page (a fade to 0 by 0.04) would blink every icon out and back in on each landing, with
+         * no warning, since the curve itself only goes one way.
+         */
+        const val REST_ZONE = PagerFeel.OVERSHOOT
+
+        /**
+         * How far through its curves a page [position] pages out is, 0 to 1: 0 within [REST_ZONE] of a settled page,
+         * 1 within it of a full page out, and a straight line between, so halfway is still halfway. It depends only on
+         * the position, never on the gesture. It is continuous, and every curve is at rest at 0, so entering or
+         * leaving the zone moves nothing by a step; and it only grows as the page moves out, so a curve held one way
+         * stays one way.
+         */
+        internal fun reach(position: Float): Float = ((abs(position) - REST_ZONE) / (1f - 2f * REST_ZONE)).coerceIn(0f, 1f)
+
+        /** The table's value at [reach] of [position], held at one page out, with the sign of [position]. */
         internal fun odd(table: FloatArray, position: Float): Float {
-            val value = sample(table, abs(position))
+            val value = sample(table, reach(position))
             return if (position < 0f) -value else value
         }
 
-        /** The table's value at |[position]|, held at one page out, the same on both sides. */
-        internal fun even(table: FloatArray, position: Float): Float = sample(table, abs(position))
+        /** The table's value at [reach] of [position], held at one page out, the same on both sides. */
+        internal fun even(table: FloatArray, position: Float): Float = sample(table, reach(position))
 
         /**
          * Below this share of a channel's range, a difference between the written and the held curve is float noise.

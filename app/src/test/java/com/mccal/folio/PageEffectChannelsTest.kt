@@ -86,14 +86,18 @@ class PageEffectChannelsTest {
 
     private fun spec(channels: PageEffectChannels?, base: PageEffectSpec = PageEffect.CUBE.spec!!) = base.copy(channels = channels)
 
-    @Test fun `a straight rotationY curve draws the cube it describes`() {
+    // The curve reads the page's position through the rest zone (PageEffectChannels.reach): the same cube, at rest
+    // within the zone of a settled page and turned all the way within it of a full page out, a straight line between.
+    @Test fun `a straight rotationY curve draws the cube it describes, timed by the rest zone`() {
         val cube = PageEffect.CUBE.spec!!
         val curved = spec(channels("rotationY" to curve(0 to 0, 1 to 90), "pivotX" to "seam"))
         for (width in widths) for (position in positions) {
-            val v1 = GraphicsLayerScope().apply { v1(cube, position, width) }
+            val timed = (if (position < 0f) -1f else 1f) * PageEffectChannels.reach(position)
+            val v1 = GraphicsLayerScope().apply { v1(cube, timed, width) }
             val v2 = GraphicsLayerScope().apply { applyPageEffect(curved, position, width, width, width) }
             assertEquals("rotation at $position", v1.rotationY, v2.rotationY, 1e-3f)
-            assertEquals("pivot at $position", v1.transformOrigin, v2.transformOrigin)
+            // The pivot still follows which side the page is on.
+            assertEquals("pivot at $position", GraphicsLayerScope().apply { v1(cube, position, width) }.transformOrigin, v2.transformOrigin)
             assertEquals(v1.scaleX, v2.scaleX, 0f)
             assertEquals(v1.cameraDistance, v2.cameraDistance, 0f)
         }
@@ -212,7 +216,7 @@ class PageEffectChannelsTest {
             val s = spec(PageEffectChannels(rotationYCurve = c))
             for (i in 0..1000) {
                 val x = i / 1000f
-                assertEquals("$ease at $x", c.valueAt(PageEffectChannels.Channel.ROTATION_Y, x), s.rotationY(x), .25f)
+                assertEquals("$ease at $x", c.valueAt(PageEffectChannels.Channel.ROTATION_Y, PageEffectChannels.reach(x)), s.rotationY(x), .25f)
             }
         }
     }

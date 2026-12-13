@@ -98,19 +98,22 @@ class IconEffectTest {
     @Test fun `the stagger delays each column by its distance from the seam, on both sides`() {
         val seam = icons("scale" to curve(1 to .5), "stagger" to .4)!!
         val outer = seam.copy(staggerFrom = IconEffect.StaggerFrom.OUTER)
+        // The stagger starts from how far through its curves the page is (the rest zone first, PageEffectChannels.reach):
+        // out(x) is the position x of the way through. Halfway is still halfway.
+        fun out(x: Float) = PageEffectChannels.REST_ZONE + x * (1f - 2f * PageEffectChannels.REST_ZONE)
         // A page to the right has its seam on its left: column 0 moves first, column 3 waits 0.4 of a page.
-        assertEquals(.2f / .6f, seam.progress(.2f, 0, 4), 1e-6f)
-        assertEquals(0f, seam.progress(.2f, 3, 4), 0f)
+        assertEquals(.2f / .6f, seam.progress(out(.2f), 0, 4), 1e-6f)
+        assertEquals(0f, seam.progress(out(.2f), 3, 4), 0f)
         assertEquals((.5f - .4f / 3f) / .6f, seam.progress(.5f, 1, 4), 1e-6f)
         assertEquals((.5f - .4f) / .6f, seam.progress(.5f, 3, 4), 1e-6f)
         // A page to the left has its seam on its right, so the columns swap.
-        assertEquals(.2f / .6f, seam.progress(-.2f, 3, 4), 1e-6f)
-        assertEquals(0f, seam.progress(-.2f, 0, 4), 0f)
+        assertEquals(.2f / .6f, seam.progress(-out(.2f), 3, 4), 1e-6f)
+        assertEquals(0f, seam.progress(-out(.2f), 0, 4), 0f)
         assertEquals((.5f - .4f / 3f) / .6f, seam.progress(-.5f, 2, 4), 1e-6f)
         // Outer starts from the other edge.
-        assertEquals(0f, outer.progress(.2f, 0, 4), 0f)
-        assertEquals(.2f / .6f, outer.progress(.2f, 3, 4), 1e-6f)
-        assertEquals(.2f / .6f, outer.progress(-.2f, 0, 4), 1e-6f)
+        assertEquals(0f, outer.progress(out(.2f), 0, 4), 0f)
+        assertEquals(.2f / .6f, outer.progress(out(.2f), 3, 4), 1e-6f)
+        assertEquals(.2f / .6f, outer.progress(-out(.2f), 0, 4), 1e-6f)
         // Every column has arrived by a full page out, and none moves backwards along the way.
         for (effect in listOf(seam, outer)) for (column in 0 until 4) {
             assertEquals(1f, effect.progress(1f, column, 4), 1e-6f)
@@ -123,7 +126,7 @@ class IconEffectTest {
         }
         // Without a stagger every column moves together, by how far out the page is.
         val together = seam.copy(stagger = 0f)
-        for (column in 0 until 4) assertEquals(.3f, together.progress(-.3f, column, 4), 0f)
+        for (column in 0 until 4) assertEquals(.3f, together.progress(-out(.3f), column, 4), 1e-6f)
     }
 
     // WCAG 2.3.1: an icon that faded out and back in during one swipe would blink. The owner is epileptic.
@@ -214,8 +217,10 @@ class IconEffectTest {
     @Test fun `once allowed, the curves are drawn as written`() {
         val pulse = icons("scale" to curve(.25 to .3, .5 to 1.2, .75 to .3, 1 to 1.2), "alpha" to curve(.5 to .2, 1 to .9))!!
         val written = pulse.copy(asWritten = true)
-        assertEquals("held one way", 1.2f, layer(pulse, .75f, 0).scaleX, 1e-6f)
-        assertEquals("as written", .3f, layer(written, .75f, 0).scaleX, 1e-6f)
+        // Three quarters of the way through the curves, past the rest zone (PageEffectChannels.reach).
+        val threeQuarters = PageEffectChannels.REST_ZONE + .75f * (1f - 2f * PageEffectChannels.REST_ZONE)
+        assertEquals("held one way", 1.2f, layer(pulse, threeQuarters, 0).scaleX, 1e-6f)
+        assertEquals("as written", .3f, layer(written, threeQuarters, 0).scaleX, 1e-5f)
         assertEquals(.9f, layer(written, 1f, 0).alpha, 1e-6f)
         assertEquals(.2f, layer(pulse, 1f, 0).alpha, 1e-6f)
         assertTrue("detection doesn't depend on how it is drawn", written.canOscillate)
