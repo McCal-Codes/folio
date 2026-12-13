@@ -192,6 +192,12 @@ internal fun GraphicsLayerScope.applyIconEffect(
  * moves (edit mode ending, another effect chosen). Icons move again once the pager has settled, where they are at
  * rest anyway, so nothing jumps.
  *
+ * Setting or clearing the latch never changes a drawn frame: [jump] sets it only while the pager sits on a page (or
+ * the icons are already held), and lets go when it returns if the pager sits on a page again. A jump that starts
+ * while icons move is not held: one pressed while a swipe still lands is refused by the pager outright (the swipe
+ * owns it at a higher priority), and any other lets the icons follow the pager as a swipe would. A jump refused or
+ * cancelled before it moved returns with the pager still on its page, so it leaves nothing armed for the next swipe.
+ *
  * The latch is a plain field, not snapshot state: [held] clears it from values the layer blocks already observe, and
  * [jump] sets it before the scroll moves anything, so writing it never asks for another frame. Main thread only.
  */
@@ -214,17 +220,23 @@ internal class IconEffectHold(private val pager: PagerState) {
 
     /**
      * Runs [scroll], a programmatic scroll to the native page [target]. More than one page from where the pager is now,
-     * it is a jump: icons hold still from its first frame until the pager next settles, however it ends.
+     * and started with the icons at rest, it is a jump: icons hold still from its first frame until the pager next
+     * settles. Refused, cancelled or done, it lets go on return if the pager sits on a page.
      */
     suspend fun <T> jump(target: Int, scroll: suspend () -> T): T {
-        val from = Snapshot.withoutReadObservation { pager.currentPage + pager.currentPageOffsetFraction }
-        if (abs(target - from) <= 1f) return scroll()
+        val hold = Snapshot.withoutReadObservation {
+            abs(target - (pager.currentPage + pager.currentPageOffsetFraction)) > 1f && (latched || settled())
+        }
+        if (!hold) return scroll()
         latched = true
         jumps++
         try {
             return scroll()
         } finally {
             jumps--
+            // On a page the icons are at rest held or not, so letting go here is no visible step, and a swipe that comes
+            // next never finds the latch still set.
+            if (jumps == 0 && Snapshot.withoutReadObservation { settled() }) latched = false
         }
     }
 

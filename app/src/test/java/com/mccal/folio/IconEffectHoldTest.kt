@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
@@ -7,6 +8,7 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
@@ -59,6 +62,7 @@ class IconEffectHoldTest {
     private lateinit var scope: CoroutineScope
     /** Home's pager wrapper, through which every animated scroll of Home runs (LauncherScreen). */
     private lateinit var launcher: LauncherPager
+    private lateinit var hold: IconEffectHold
 
     @After fun motion() = FolioMotion.use(false)
 
@@ -67,7 +71,7 @@ class IconEffectHoldTest {
         compose.setContent {
             pager = rememberPagerState(pageCount = { 6 })
             scope = rememberCoroutineScope()
-            val hold = rememberIconEffectHold(pager)
+            hold = rememberIconEffectHold(pager)
             launcher = remember(pager, hold) { LauncherPager(pager, 0, hold) }
             val limits = remember(pager) { PageGestureLimits(pager) }
             // As LauncherScreen lays Home out: Folio's own gesture path (one page per swipe, PageGestures.kt) owns the
@@ -257,6 +261,70 @@ class IconEffectHoldTest {
         assertEquals("Compose's settled page ($reported)", 0, pager.settledPage)
         assertFollowing(reported)
         second.cancel(); first.cancel()
+    }
+
+    // Home pressed while a swipe still lands: the swipe's settle owns the pager at a higher priority than any programmatic
+    // scroll, so the pager refuses the jump. Nothing may hold the icons for it, on any frame of the landing or of the
+    // swipe after.
+    @Test fun `a jump the pager refuses while a swipe lands leaves the icons following`() = refusedJump(false)
+
+    @Test fun `a jump the pager refuses while a swipe lands leaves the icons following, with New motion`() =
+        refusedJump(true)
+
+    private fun refusedJump(newMotion: Boolean) {
+        show(newMotion)
+        swipe(.6f)
+        frame(); assertFollowing("landing")
+        assertTrue("the swipe is still landing at ${at()}", pager.isScrollInProgress && pager.targetPage == 1)
+        val jump = scope.launch(start = CoroutineStart.UNDISPATCHED) { launcher.animateScrollToPage(5) }
+        assertTrue("the pager refused the jump", jump.isCancelled)
+        settleFollowing("landing after the refused jump")
+        assertEquals(1, pager.settledPage)
+        frame(); assertStill("landed")
+        nextSwipeFollows("after the refused jump")
+    }
+
+    /** One more swipe, from wherever the pager sits, checked on every frame: the icons follow it, nothing holds them. */
+    private fun nextSwipeFollows(what: String) {
+        touch { down(center) }
+        repeat(8) { step ->
+            touch { moveBy(Offset(-width * .06f, 0f)) }
+            frame(); assertFollowing("$what, swipe step $step")
+        }
+        assertMoving("$what, mid-swipe", pager.currentPage)
+        touch { up() }
+        settleFollowing("$what, swipe landing")
+    }
+
+    // A jump called off before its first frame (the screen leaving, or the next press): the pager never left its page.
+    @Test fun `a jump cancelled before it moves leaves nothing holding the next swipe`() {
+        show()
+        val jump = scope.launch(start = CoroutineStart.UNDISPATCHED) { launcher.animateScrollToPage(2) }
+        jump.cancel()
+        assertEquals("the pager never left page 0", 0f, at(), 0f)
+        // The next swipe at once, with no frame between in which the layers could see the pager stopped.
+        nextSwipeFollows("after the cancelled jump")
+    }
+
+    // The hold's own promise, whatever the scroll it runs: one that ends without moving the pager (refused, or called off
+    // before it starts) leaves nothing armed, even with no frame between in which a layer could see the pager still.
+    @Test fun `a jump that ends without moving the pager leaves nothing armed for the next swipe`() {
+        show()
+        val jump = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            hold.jump(3) { throw CancellationException("refused before it moved") }
+        }
+        assertTrue(jump.isCancelled)
+        val step = { (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing).toFloat() }
+        val swipe = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            pager.scroll(MutatePriority.UserInput) {
+                with(pager) { updateTargetPage(1) }
+                repeat(8) { scrollBy(step() * .06f); withFrameNanos { } }
+                awaitCancellation()
+            }
+        }
+        repeat(8) { frame(); assertFollowing("swiping, frame $it") }
+        assertMoving("mid-swipe", 0)
+        swipe.cancel()
     }
 
     // Discover's Home button: one page is a swipe's worth, so the icons move as for a swipe.
