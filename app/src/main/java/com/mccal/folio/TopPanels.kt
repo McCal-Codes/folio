@@ -1880,7 +1880,7 @@ private fun EditableControl(control: CcControl, on: Boolean, accent: Color, cell
             stringResource(R.string.move_control_later, stringResource(control.label)), onMove) { onNudge(it) } else Modifier)) {
         SquareToggle(value.icon ?: control.icon(), stringResource(control.label), on, accent, cell, value.caption) { if (!edit.active) onRun() }
         if (edit.active) JiggleRemoveButton(stringResource(R.string.remove_control, stringResource(control.label)), androidx.compose.ui.unit.DpSize(removeRoom, removeRoom),
-            insetX = (-7).dp, onRemove = onRemove)
+            inset = (REMOVE_BADGE_DP / 2).dp, insetX = (REMOVE_BADGE_DP / 2 - 7).dp, onRemove = onRemove)
     }
 }
 

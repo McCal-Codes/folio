@@ -231,6 +231,7 @@ internal fun DockAppColumn(
                     val along = ((rowHeight - iconSize) / 2f).dp
                     val across = with(density) { ((if (horizontal) place.height else place.width).toDp() - iconSize.dp) / 2 }
                     val removeRoom = if (horizontal) androidx.compose.ui.unit.DpSize(along, across) else androidx.compose.ui.unit.DpSize(across, along)
+                    val removeInset = dockRemoveInset(removeRoom, horizontal, iconSize)
                     Box(Modifier.size(iconSize.dp).testTag("dock-icon-$id")
                         .onGloballyPositioned { if (savedIndex >= 0) { launchBounds[savedIndex].set(it.boundsInWindow().toAndroidBounds()); IconBounds.update(id, launchBounds[savedIndex]) } }
                         .jiggle(id).foldMotionIcon()) {
@@ -245,7 +246,8 @@ internal fun DockAppColumn(
                             transformOrigin = if (horizontal) androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
                                 else androidx.compose.ui.graphics.TransformOrigin(if (leftHanded) 0f else 1f, .5f)
                         }, shape = RoundedCornerShape(11.dp))
-                        if (edit.active && savedIndex >= 0) JiggleRemoveButton(stringResource(R.string.remove_from_dock, app.label), removeRoom, inset = 6.dp) {
+                        if (edit.active && savedIndex >= 0) JiggleRemoveButton(stringResource(R.string.remove_from_dock, app.label), removeRoom,
+                            inset = removeInset.height, insetX = removeInset.width) {
                             removedIcons?.launch(app, launchBounds[savedIndex], iconSize.dp, 11.dp, false)
                             edit.onRemove(DropTarget.Dock(savedIndex))
                         }

@@ -66,15 +66,15 @@ class JiggleRemoveTargetTest {
         val target = compose.onNodeWithContentDescription("Remove Folder").getBoundsInRoot()
         assertEquals(48f, (target.right - target.left).value, .5f)
         assertEquals(48f, (target.bottom - target.top).value, .5f)
-        assertEquals("ends where the 22 dp badge does", 22f, (target.right - icon.left).value, .5f)
-        assertEquals(22f, (target.bottom - icon.top).value, .5f)
+        assertEquals("ends where the badge, centered on the corner, does", 11f, (target.right - icon.left).value, .5f)
+        assertEquals(11f, (target.bottom - icon.top).value, .5f)
         assertTrue("reaches out past the icon's corner", target.left < icon.left && target.top < icon.top)
     }
 
     @Test fun `the badge, and the space beyond the corner, still remove`() {
         show()
-        // The badge's middle (11 dp in from the icon's corner), then a point outside the icon, up and left of it.
-        compose.onNodeWithTag("icon").performTouchInput { click(Offset(11.dp.toPx(), 11.dp.toPx())) }
+        // The badge's inner quarter, on the icon (its middle is the icon's corner), then a point outside the icon, up and left of it.
+        compose.onNodeWithTag("icon").performTouchInput { click(Offset(4.dp.toPx(), 4.dp.toPx())) }
         compose.onNodeWithContentDescription("Remove Folder").performTouchInput { click(Offset(8.dp.toPx(), 8.dp.toPx())) }
         compose.runOnIdle { assertEquals(2, removed.intValue); assertEquals(0, opened.intValue) }
     }
@@ -110,8 +110,8 @@ class JiggleRemoveTargetTest {
         }
         compose.onNodeWithTag("dock-icon-${ids[0]}").performTouchInput { click(Offset(4.dp.toPx(), 38.dp.toPx())) }
         compose.runOnIdle { assertEquals("a tap on the first app's lower edge removed nothing", emptyList<DropTarget>(), removedFromDock) }
-        // The badge sits 6 dp in from the icon's corner (the dock keeps it inside), 22 dp across.
-        compose.onNodeWithTag("dock-icon-${ids[1]}").performTouchInput { click(Offset(17.dp.toPx(), 17.dp.toPx())) }
+        // The icons are 8 dp apart, so the badge comes down to stand in that gap without reaching the app above: its middle 3 dp down.
+        compose.onNodeWithTag("dock-icon-${ids[1]}").performTouchInput { click(Offset(2.dp.toPx(), 4.dp.toPx())) }
         compose.runOnIdle { assertEquals(listOf<DropTarget>(DropTarget.Dock(1)), removedFromDock) }
         // The same lower-edge tap is the first app's: out of edit mode it opens it.
         compose.runOnIdle { edit.stop() }
@@ -138,19 +138,20 @@ class JiggleRemoveTargetTest {
 
     private val neighbor = mutableIntStateOf(0)
 
-    /** Taps 1 dp into the neighbor above, over the badge; on the badge; on the item's middle. */
+    /** Taps 1 dp into the neighbor above the badge; on the badge; on the item's middle. */
     private fun assertNeighborBadgeAndMiddle(size: Int, inset: Int) {
-        val badgeX = (inset + REMOVE_BADGE_DP / 2).coerceAtLeast(1)
-        compose.onNodeWithTag("above").performTouchInput { click(Offset(badgeX.dp.toPx(), (size - 1).dp.toPx())) }
-        compose.runOnIdle { assertEquals("1 dp into the row above is the neighbor's", 1, neighbor.intValue); assertEquals(0, removed.intValue) }
-        compose.onNodeWithTag("icon").performTouchInput { click(Offset((inset + 11).dp.toPx(), (inset + 11).dp.coerceAtLeast(1.dp).toPx())) }
+        val badgeX = inset.coerceAtLeast(1)
+        val badgeTop = inset - REMOVE_BADGE_DP / 2
+        compose.onNodeWithTag("above").performTouchInput { click(Offset(badgeX.dp.toPx(), (size + badgeTop - 1).dp.toPx())) }
+        compose.runOnIdle { assertEquals("1 dp above the badge is the neighbor's", 1, neighbor.intValue); assertEquals(0, removed.intValue) }
+        compose.onNodeWithTag("icon").performTouchInput { click(Offset(badgeX.dp.toPx(), inset.coerceAtLeast(1).dp.toPx())) }
         compose.runOnIdle { assertEquals("the badge removes", 1, removed.intValue) }
         compose.onNodeWithTag("icon").performTouchInput { click(center) }
         compose.runOnIdle { assertEquals("the middle never removes", 1, removed.intValue); assertEquals(1, opened.intValue) }
         val item = compose.onNodeWithTag("icon").getBoundsInRoot()
         val target = compose.onNodeWithContentDescription("Remove").getBoundsInRoot()
         assertTrue("at least 24 dp", (target.bottom - target.top).value >= 23.5f && (target.right - target.left).value >= 23.5f)
-        assertTrue("not over the row above", target.top >= item.top - .5.dp)
+        assertTrue("over the row above no further than the badge is drawn", target.top >= item.top + badgeTop.dp - .5.dp)
         assertTrue("short of the middle", target.bottom <= item.top + (size / 2).dp + .5.dp)
     }
 
@@ -160,17 +161,17 @@ class JiggleRemoveTargetTest {
     }
 
     @Test fun `with no row gap a Home widget's target stays off the row above too, its badge standing out as it does`() {
-        underNeighbor(150, widgetRemoveRoom(WidgetFrame(WIDGET_SIDE_MARGIN, 0f, 150f, 150f), 0f, 0f, rowGap = 0f), inset = -6)
-        assertNeighborBadgeAndMiddle(150, inset = -6)
+        underNeighbor(150, widgetRemoveRoom(WidgetFrame(WIDGET_SIDE_MARGIN, 0f, 150f, 150f), 0f, 0f, rowGap = 0f), inset = WIDGET_REMOVE_INSET_DP)
+        assertNeighborBadgeAndMiddle(150, inset = WIDGET_REMOVE_INSET_DP)
     }
 
     @Test fun `right to left, the badge and its target are in the top-right corner, reaching out to the right`() {
         underNeighbor(56, DpSize(80.dp, 0.dp), inset = 0, rtl = true)
         val item = compose.onNodeWithTag("icon").getBoundsInRoot()
         val target = compose.onNodeWithContentDescription("Remove").getBoundsInRoot()
-        assertEquals("ends with the badge, 22 dp in from the right", 22f, (item.right - target.left).value, .5f)
-        assertEquals("reaches 26 dp out to the right", 26f, (target.right - item.right).value, .5f)
-        compose.onNodeWithTag("icon").performTouchInput { click(Offset(width - 11.dp.toPx(), 11.dp.toPx())) }
+        assertEquals("ends with the badge, 11 dp in from the right", 11f, (item.right - target.left).value, .5f)
+        assertEquals("reaches 37 dp out to the right", 37f, (target.right - item.right).value, .5f)
+        compose.onNodeWithTag("icon").performTouchInput { click(Offset(width - 4.dp.toPx(), 4.dp.toPx())) }
         compose.onNodeWithTag("icon").performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(1, removed.intValue); assertEquals(1, opened.intValue) }
     }
@@ -184,17 +185,13 @@ class JiggleRemoveTargetTest {
                 }
             }
         }
-        for ((given, expected) in listOf(DpSize.Zero to 24f, DpSize(10.dp, 4.dp) to 0f, DpSize(500.dp, 500.dp) to 48f)) {
+        // A badge 6 dp out already stands 17 dp past the edge, so 10 dp beside or 4 dp above adds nothing: the 24 dp floor holds.
+        for ((given, expected) in listOf(DpSize.Zero to 24f, DpSize(10.dp, 4.dp) to 24f, DpSize(500.dp, 500.dp) to 48f)) {
             compose.runOnIdle { room.value = given }
             val target = compose.onNodeWithContentDescription("Remove Widget").getBoundsInRoot()
             val width = (target.right - target.left).value
             val height = (target.bottom - target.top).value
-            if (expected > 0f) {
-                assertEquals("$given wide", expected, width, .5f); assertEquals("$given tall", expected, height, .5f)
-            } else {
-                // A badge pushed 6 dp out with 10 dp beside it reaches 4 dp further; with 4 dp above, the 24 dp floor holds.
-                assertEquals(26f, width, .5f); assertEquals(24f, height, .5f)
-            }
+            assertEquals("$given wide", expected, width, .5f); assertEquals("$given tall", expected, height, .5f)
             assertTrue(width >= REMOVE_TARGET_MIN_DP && height >= REMOVE_TARGET_MIN_DP)
         }
     }
