@@ -35,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.math.abs
 
 /**
  * When icons hold still ([IconEffectHold], [ProvideIconEffect]), checked frame by frame on a real pager with the
@@ -335,6 +336,41 @@ class IconEffectHoldTest {
         repeat(8) { frame(); assertFollowing("swiping, frame $it") }
         assertMoving("mid-swipe", 0)
         swipe.cancel()
+    }
+
+    // Discover's Home button, then Home pressed while that scroll still runs: the icons are moving, so the jump doesn't
+    // hold them (holding would snap them to rest); they follow the pager on every frame. Each page changes its icons
+    // only as the pager carries it: the page passed on the way rises and falls once, the others go one way.
+    @Test fun `a jump started during a one-page programmatic scroll leaves the icons following`() {
+        show()
+        scope.launch { launcher.animateScrollToPage(1) }
+        repeat(3) { frame(); assertFollowing("one page, frame $it") }
+        assertTrue("the one-page scroll is under way at ${at()}", pager.isScrollInProgress && at() > .02f && at() < .9f)
+        scope.launch { launcher.animateScrollToPage(3) }
+        val drawn = mutableMapOf<Int, MutableList<Float>>()
+        var frames = 0
+        while (frames == 0 || pager.isScrollInProgress) {
+            frame(); assertFollowing("jump, frame ${frames++}")
+            for (page in visible()) drawn.getOrPut(page) { mutableListOf() } += seen.getValue(page)
+            check(frames < 600) { "the pager never stopped" }
+        }
+        assertEquals(3, pager.settledPage)
+        val turns = drawn.mapValues { (_, alphas) -> turns(alphas) }
+        assertEquals("times each page's icons turned back: $drawn", mapOf(1 to 0, 2 to 1, 3 to 0), turns.filterKeys { it in 1..3 })
+        assertTrue("no other page turned back: $turns", turns.filterKeys { it !in 1..3 }.values.all { it == 0 })
+    }
+
+    /** How many times [values] change direction, ignoring float noise. */
+    private fun turns(values: List<Float>): Int {
+        var turns = 0
+        var direction = 0f
+        for (i in 1 until values.size) {
+            val step = values[i] - values[i - 1]
+            if (abs(step) < 1e-4f) continue
+            if (direction != 0f && step * direction < 0f) turns++
+            direction = step
+        }
+        return turns
     }
 
     // Discover's Home button: one page is a swipe's worth, so the icons move as for a swipe.
