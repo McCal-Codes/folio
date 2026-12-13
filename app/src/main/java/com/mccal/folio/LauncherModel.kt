@@ -1090,7 +1090,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         return commitLayout(com.mccal.folio.addAppsToFolder(mutable.value.layout, folderId, appIds.filter { it in installed }))
     }
     fun removeAppFromFolder(folderId: String, appId: String, target: DropTarget) =
-        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.editRowsOn(screen)))
+        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.editRowsOn(screen), dockCapacity))
     fun moveFolderApp(folderId: String, appId: String, index: Int) =
         commitLayout(com.mccal.folio.moveFolderApp(mutable.value.layout, folderId, appId, index))
     fun sortFolderAlphabetically(folderId: String): Boolean {
