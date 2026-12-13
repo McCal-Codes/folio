@@ -83,6 +83,21 @@ class FolderCarryLayerTest {
         }
     }
 
+    /**
+     * What a carry really does: only Home's scale changes, step by step as the panel fades, with nothing laid out again. The drop
+     * region and the layer's origin are measured when they are positioned; if a scale alone did not measure them again, both would
+     * stay where Home was stepped back and the copy would drift off the finger as Home comes forward.
+     */
+    @Test fun `the copy stays on the finger while only Home's scale changes, as it does during the fade`() {
+        safeTop = 40
+        layOut()
+        for (scale in listOf(.94f, .95f, .97f, .99f, 1f, .94f)) {
+            val off = miss { homeScale = scale }
+            assertEquals("Home at $scale, scale alone: x", 0f, off.x, .5f)
+            assertEquals("Home at $scale, scale alone: y", 0f, off.y, .5f)
+        }
+    }
+
     @Test fun `ignoring the step back puts the copy up and left of the finger, which is what the dev Fold showed`() {
         carry = { drag, pointer, _ -> drag.inLayer(pointer) }
         layOut()
