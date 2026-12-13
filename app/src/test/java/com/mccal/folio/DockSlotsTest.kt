@@ -93,6 +93,17 @@ class DockSlotsTest {
         assertEquals(null, trimmedDock(after.dock).getOrNull(4))
     }
 
+    @Test fun `an app uninstalled from the middle of a grown dock closes its place too`() {
+        // Review of beta 9's fix: moves closed the place, but an app uninstalled (or gone when an Undo or a saved layout brings the dock
+        // back) still left a "+" in the middle of a grown dock. The same rule now, one app after another; a dock of four keeps its place.
+        val six = listOf("phone", "chrome", "health", "messages", "spotify", "maps")
+        assertEquals(listOf("phone", "messages", "spotify", "maps"), dockWithoutAll(six) { it == "chrome" || it == "health" })
+        assertEquals("never under four places", listOf(null, null, "spotify", "maps"),
+            dockWithoutAll(six) { it in setOf("phone", "chrome", "health", "messages") })
+        assertEquals(listOf("phone", null, "messages", "spotify"), dockWithoutAll(listOf("phone", "chrome", "messages", "spotify")) { it == "chrome" })
+        assertEquals("nothing gone, nothing changes", six, dockWithoutAll(six) { false })
+    }
+
     @Test fun `an app taken out of the middle of a grown dock closes its place instead of leaving a plus`() {
         // Beta 9 on the dev Fold: an app dropped into a full dock grew it to five; carried back out to Home, it left an empty "+" in the
         // middle of the dock, still there after Done. A grown dock closes up; a dock of four keeps its empty place for the next app.

@@ -798,7 +798,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
                         else pinHomeApp(slots, app.id, true, blockedForArrivals, old.homeAppRows)
                     }
                     val validPins = withArrivals.map { it?.takeUnless(removedIds::contains) }
-                    val validDock = dock.map { it?.takeUnless(removedIds::contains) }
+                    val validDock = dockWithoutAll(dock, removedIds::contains)
                     val reconciled = reconcileFolders(HomeLayout(validPins, validDock, old.widgetPlacements, old.folders,
                         old.widgetRestores, old.leadingSlots, old.minPages), removedIds)
                     old.copy(apps = entries, profiles = profiles, homeSlots = reconciled.slots, leadingSlots = reconciled.leadingSlots,
@@ -1563,7 +1563,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         mutable.value = old.copy(homeSlots = reconcileHomeSlots(before.slots, installed),
             pageStyles = side?.pageStyles ?: old.pageStyles, hiddenPages = side?.hiddenPages ?: old.hiddenPages, focusModes = side?.focusModes ?: old.focusModes,
             leadingSlots = before.leadingSlots.map { it?.takeIf(installed::contains) },
-            dock = trimmedDock(before.dock.map { it?.takeIf(installed::contains) }), widgetPlacements = before.widgetPlacements, folders = before.folders,
+            dock = trimmedDock(dockWithoutAll(before.dock) { it !in installed }), widgetPlacements = before.widgetPlacements, folders = before.folders,
             widgetStacks = WidgetStacks.prune(old.widgetStacks + stacksForUndo(), before.widgetPlacements.map { it.slot }.toSet()),
             bigClockStyles = old.bigClockStyles.filterKeys { slot -> slot in before.widgetPlacements.map { it.slot }.toSet() },
             widgetRestores = before.widgetRestores, compact = settings?.compact ?: old.compact,
@@ -1863,7 +1863,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val installed = (mutable.value.apps.map { it.id } + layout.folders.map { it.id }).toSet()
         mutable.update { it.copy(homeSlots = reconcileHomeSlots(layout.slots, installed),
             leadingSlots = layout.slotsForPage(-1).map { id -> id?.takeIf { it in installed || isFolderId(it) } },
-            dock = trimmedDock(layout.dock.map { id -> id?.takeIf { it in installed || isFolderId(it) } }), widgetPlacements = layout.widgetPlacements,
+            dock = trimmedDock(dockWithoutAll(layout.dock) { it !in installed && !isFolderId(it) }), widgetPlacements = layout.widgetPlacements,
             folders = layout.folders, widgetRestores = layout.widgetRestores, widgetStacks = emptyMap(),
             canUndoEdit = false, editRevision = it.editRevision + 1) }
         undoLayout = null
