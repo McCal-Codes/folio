@@ -163,8 +163,13 @@ class IconEffectHoldTest {
         dragShowsEffects("after the jump")
     }
 
-    @Test fun `a finger that catches the scroll leaves the icons still until the pager stops`() {
-        show()
+    @Test fun `a finger that catches the scroll leaves the icons still until the pager stops`() = fingerCatch(false)
+
+    @Test fun `a finger that catches the scroll leaves the icons still until the pager stops, with New motion`() =
+        fingerCatch(true)
+
+    private fun fingerCatch(newMotion: Boolean) {
+        show(newMotion)
         scope.launch { launcher.animateScrollToPage(5) }
         repeat(4) { frame(); assertStill("jumping") }
         touch { down(center); moveBy(Offset(width * .2f, 0f)) }
@@ -217,8 +222,13 @@ class IconEffectHoldTest {
 
     // Swipes in quick succession through Folio's gesture path: each one starts while the last still settles and aims at
     // a neighbor of the page under the finger, so none is a jump, and the icons follow the pager on every frame.
-    @Test fun `swipes in quick succession, either way, move the icons on every frame`() {
-        show()
+    @Test fun `swipes in quick succession, either way, move the icons on every frame`() = quickSwipes(false)
+
+    @Test fun `swipes in quick succession, either way, move the icons on every frame, with New motion`() =
+        quickSwipes(true)
+
+    private fun quickSwipes(newMotion: Boolean) {
+        show(newMotion)
         swipe(.6f)
         frame()
         assertTrue("the first swipe is still settling at ${at()}", pager.isScrollInProgress && pager.targetPage == 1)
