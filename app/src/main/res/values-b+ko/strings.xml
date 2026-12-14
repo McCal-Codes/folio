@@ -3312,6 +3312,7 @@
     <string name="ignore_updates_detail">업데이트 목록, 모두 업데이트, 자동 업데이트에서 제외됩니다.</string>
     <string name="updates_ignored">업데이트 무시됨</string>
     <string name="not_from_an_approved_developer">승인된 개발자의 패키지가 아님</string>
+    <string name="get_again">다시 받기</string>
     <string name="text_1_s_isn_t_from_an_approved_developer">%1$s은(는) Folio가 승인한 개발자의 패키지가 아니므로 설치할 수 없습니다. 개발자는 Folio Dev에서 자신의 작업을 시험할 수 있습니다.</string>
     <string name="not_approved_after_restore">승인된 개발자가 서명하지 않아 백업에서 다시 켤 수 없었습니다. 켜려면 Market에서 다시 받으세요.</string>
     <string name="that_app_isn_t_from_an_approved_developer">Folio가 승인한 개발자의 앱이 아니어서 설치하지 않았습니다.</string>

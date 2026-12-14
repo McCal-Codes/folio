@@ -349,6 +349,17 @@ internal class MarketSession(
     fun authorOf(pkg: FolioPackage): EarlyAuthor = AuthorTrust(files).checkFiles(pkg.id, pkg.version, pkg.files)
 
     /**
+     * Whether this build would take [pkg] as far as who signed it goes, for the sheet to say so before Get rather than
+     * after: always in Folio Dev, and otherwise only when an approved developer's signature over these files verifies.
+     * The install checks again on the bytes it applies; this only decides what the sheet offers.
+     */
+    fun approvedFile(pkg: FolioPackage): Boolean {
+        val developers = developers ?: return true
+        val signature = com.mccal.folio.market.AuthorSignature.fromFiles(pkg.files) ?: return false
+        return signature.verifiesFiles(pkg.id, pkg.version, pkg.files) && developers.approvesKey(signature.keyBase64)
+    }
+
+    /**
      * Adds tweak [id] the way Settings' Tweak Library does, for an add-on whose host is missing while the host's own
      * listing already counts as installed (its tweak was removed in Settings). False when there's no such tweak.
      */

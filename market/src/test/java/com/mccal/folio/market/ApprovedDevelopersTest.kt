@@ -191,6 +191,22 @@ class ApprovedDevelopersTest {
         assertTrue(phone.host.applied.isEmpty())
     }
 
+    @Test fun `a held package goes back on when an approved copy of the same version is got again`() {
+        val old = Phone(developers = null)
+        old.installer.install(zip(files()), origin = InstalledPackage.Origin.FILE)
+        val phone = Phone(developers)
+        phone.installer.restoreBackup(old.store.export(), "couldn't put it back") {}!!
+        assertFalse(requireNotNull(phone.store.find(id)).enabled)
+        // What Get Again does: the same version, from a listing an approved developer signed.
+        val bytes = zip(files())
+        val result = phone.installer.install(bytes, expected = listing(bytes, by = approvedDev), origin = InstalledPackage.Origin.FOLIO_SOURCE)
+        assertTrue("$result", result is InstallResult.Installed)
+        val record = requireNotNull(phone.store.find(id))
+        assertTrue(record.enabled)
+        assertEquals(null, record.offCause)
+        assertTrue(phone.host.applied.isNotEmpty())
+    }
+
     @Test fun `restoring the same backup again doesn't make a held package this phone's own`() {
         val old = Phone(developers = null)
         old.installer.install(zip(files()), origin = InstalledPackage.Origin.FILE)
