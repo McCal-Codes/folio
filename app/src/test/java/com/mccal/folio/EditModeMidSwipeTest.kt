@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 /**
  * Home's edit mode starting or ending while a swipe moves the pager, through Folio's real paths ([HomePagerHarness]):
  * a finger on onePageGestures, Wave resolved as LauncherScreen resolves it, and edit mode written as `homeEdit.active`
- * is, which takes the icon effect away (LauncherScreen: `pageEffect?.icons?.takeIf { !homeEdit.active }`).
+ * is, which takes the icon effect away (LauncherScreen: `drawnPageEffect?.icons?.takeIf { !homeEdit.active }`).
  *
  * Every frame is checked: edit mode starting leaves every icon at rest on the first frame it is on and for the rest of
  * the swipe; edit mode ending mid-swipe brings nothing back until the pager has stopped; and once the pager has

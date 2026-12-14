@@ -103,8 +103,8 @@ internal class HomePagerHarness(
             limits = remember(pager) { PageGestureLimits(pager) }
             // As LauncherScreen resolves them (the gate open, nothing being dragged): off with Reduce Motion, icons off in edit mode.
             val pageEffect = if (!LocalReduceMotion.current) chosen.value else PageEffect.NONE.spec
-            val homeIconEffect = pageEffect?.icons?.takeIf { !editing.value }
             val drawnPageEffect = rememberDrawnPageEffect(pageEffect, hold)
+            val homeIconEffect = drawnPageEffect?.icons?.takeIf { !editing.value }
             Box(Modifier.fillMaxSize().onePageGestures(pager, limits).testTag("pager")) {
                 HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1,
                     flingBehavior = PagerDefaults.flingBehavior(pager, pagerSnapDistance = limits)) { page ->

@@ -168,6 +168,8 @@ class PageEffectsTest {
         assertTrue("the transform belongs on Home's pages", ".pageEffect(drawnPageEffect, nativePager, physicalPage)" in screen)
         // An effect arriving or changing mid-swipe waits for the pager to stop; going away is at once.
         assertTrue("the pages draw what rememberDrawnPageEffect gives", "rememberDrawnPageEffect(pageEffect, iconEffectHold)" in screen)
+        // And the icons are the drawn effect's, so an effect with none replacing one with icons waits like the page.
+        assertTrue("icons come from the drawn effect", "val homeIconEffect = drawnPageEffect?.icons?.takeIf { !homeEdit.active }" in screen)
 
         // Turning it off is not a hidden identity transform: with None there is no layer and no pager read at all.
         val effects = source("PageEffects.kt")

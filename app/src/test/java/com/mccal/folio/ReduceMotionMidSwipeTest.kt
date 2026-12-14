@@ -19,7 +19,9 @@ import org.robolectric.annotation.Config
  * - Turning on falls back at once: on the first frame every page is flat and every icon at rest, and they stay so.
  * - Turning off brings nothing back mid-swipe: pages flat and icons at rest until the pager stops
  *   ([rememberDrawnPageEffect], [ProvideIconEffect]). Before the fix the page snapped into its shrink on the next frame.
- * - Another effect chosen mid-swipe: the pages go on drawing the old one until the pager stops.
+ * - Another effect chosen mid-swipe: the pages and their icons go on drawing the old one until the pager stops, even
+ *   when the new one moves no icon; chosen and taken back mid-swipe, nothing changes at all; Reduce Motion after a
+ *   change still falls back at once, and what comes back at rest is the effect chosen last, never the stale one.
  * Then the pager has stopped on a whole page, nothing is left turned, shrunk or held, and the next swipe follows.
  *
  * The state is written directly; how the system or the power look reaches it is not exercised here.
@@ -98,23 +100,57 @@ class ReduceMotionMidSwipeTest {
         home.assertRestedAndFree("after the swipe")
     }
 
-    @Test fun `another effect chosen mid-swipe leaves the pages drawing the old one until the pager stops`() {
+    @Test fun `another effect chosen mid-swipe leaves pages and icons drawing the old one until the pager stops`() {
         home.show(startPage = 2)
         home.touch { down(center) }
         drag("swiping with Spin", 5, ::following)
-        home.choose(PageEffect.CUBE.spec!!)
-        home.assertPagesFollowing("the first frame after Cube was chosen")
-        home.assertStill("Cube moves no icon: Spin's icons go still at once")
-        drag("Cube chosen, finger still down", 3) { home.assertPagesFollowing(it); home.assertStill(it) }
+        // Cube moves no icon, and still Spin's icons go on turning with the page until the pager stops.
+        home.choose(PageEffect.CUBE.spec!!); following("the first frame after Cube was chosen")
+        drag("Cube chosen, finger still down", 3, ::following)
         home.touch { up() }
-        home.settle("landing") { home.assertPagesFollowing(it); home.assertStill(it) }
-        home.assertPagesFlat("landed")
-        // Cube now: the next swipe turns the pages, and no longer draws Spin's shrink.
+        home.settle("landing", ::following)
+        neutral("landed")
+        // Cube now: the next swipe turns the pages and moves no icon.
         home.touch { down(center) }
         drag("swiping with Cube", 6) { home.assertStill(it) }
-        home.assertPagesMoving("swiping with Cube")
-        val page = home.pager.currentPage
-        check(home.pageDrawn.getValue(page).turn != 0f) { "Cube turns the page: ${home.pageDrawn[page]}" }
+        assertCubeTurns("swiping with Cube")
         home.touch { up() }
+    }
+
+    @Test fun `an effect chosen and taken back mid-swipe changes nothing`() {
+        home.show(startPage = 2)
+        home.touch { down(center) }
+        drag("swiping with Spin", 4, ::following)
+        home.choose(PageEffect.CUBE.spec!!); following("Cube chosen")
+        drag("Cube chosen", 2, ::following)
+        home.choose(PageEffect.SPIN.spec!!); following("Spin chosen again")
+        drag("Spin chosen again", 2, ::following)
+        home.touch { up() }
+        home.settle("landing", ::following)
+        home.assertRestedAndFree("after Spin came back")
+    }
+
+    @Test fun `Reduce Motion after a change mid-swipe falls back at once, and the effect chosen last comes back at rest`() {
+        home.show(startPage = 2)
+        home.touch { down(center) }
+        drag("swiping with Spin", 4, ::following)
+        home.choose(PageEffect.CUBE.spec!!); following("Cube chosen")
+        home.setReduceMotion(true); neutral("the first frame with Reduce Motion")
+        drag("Reduce Motion", 3, ::neutral)
+        home.touch { up() }
+        home.settle("landing", ::neutral)
+        home.setReduceMotion(false); neutral("Reduce Motion off, at rest")
+        // Cube, the effect chosen last, never Spin.
+        home.touch { down(center) }
+        drag("swiping after Reduce Motion", 6) { home.assertStill(it) }
+        assertCubeTurns("swiping after Reduce Motion")
+        home.touch { up() }
+    }
+
+    /** The page under the finger is turned around its vertical axis, as Cube turns it and Spin never does. */
+    private fun assertCubeTurns(what: String) {
+        home.assertPagesMoving(what)
+        val page = home.pager.currentPage
+        check(home.pageDrawn.getValue(page).turn != 0f) { "$what: Cube turns the page, drew ${home.pageDrawn[page]}" }
     }
 }

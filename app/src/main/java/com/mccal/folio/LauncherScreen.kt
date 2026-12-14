@@ -449,9 +449,11 @@ fun LauncherScreen(
         state.pageEffectSpec() else PageEffect.NONE.spec
     // Icons stay still in edit mode, where they jiggle and are picked up: only the page turns. They also hold still
     // for a programmatic scroll across several pages (IconEffectHold).
-    val homeIconEffect = pageEffect?.icons?.takeIf { !homeEdit.active }
     // What the pages draw: none at once, but an effect arriving or changing waits for the pager to stop.
     val drawnPageEffect = rememberDrawnPageEffect(pageEffect, iconEffectHold)
+    // The icons of the effect the pages draw, so an effect with none replacing one with icons mid-swipe leaves them moving
+    // until the pager stops, as the page does; edit mode and Reduce Motion still take them away at once.
+    val homeIconEffect = drawnPageEffect?.icons?.takeIf { !homeEdit.active }
     var nativeMotion by remember { mutableStateOf(false) }
     DisposableEffect(nativePager) {
         val callback: (Float) -> Unit = { progress ->
