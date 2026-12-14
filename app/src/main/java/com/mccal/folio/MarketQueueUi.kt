@@ -262,7 +262,13 @@ internal fun planProblemText(context: android.content.Context, problem: PlanProb
         else context.getString(R.string.market_problem_unavailable, problem.neededBy, nameOf(problem.relation.id), problem.reason)
     is PlanProblem.TurnedOff -> context.getString(R.string.market_problem_turned_off, problem.neededBy, problem.installed.name)
     is PlanProblem.Conflict -> context.getString(R.string.market_problem_conflict, problem.first, problem.second)
-    is PlanProblem.CannotInstall -> context.getString(R.string.market_problem_cannot_install, problem.name)
+    is PlanProblem.UpdateFirst -> context.getString(R.string.market_problem_update_first, problem.update, problem.blocked)
+    // A slot is said in the same words everywhere it is refused.
+    is PlanProblem.CannotInstall -> if (problem.verdict.reason == com.mccal.folio.market.CompatReason.EXCLUSIVE_SLOT) {
+        context.getString(R.string.compat_exclusive_slot)
+    } else {
+        context.getString(R.string.market_problem_cannot_install, problem.name)
+    }
     is PlanProblem.Cycle -> context.getString(R.string.market_problem_cycle, problem.ids.distinct().joinToString(transform = nameOf))
     is PlanProblem.TooDeep -> context.getString(R.string.market_problem_too_deep, problem.neededBy)
     is PlanProblem.Ambiguous -> context.getString(R.string.market_problem_ambiguous, problem.neededBy, nameOf(problem.relation.id), problem.sourceLabels.joinToString())

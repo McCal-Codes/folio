@@ -389,7 +389,7 @@
       "pattern": "^[0-9]{1,9}\\.[0-9]{1,9}$"
     },
     "slot": {
-      "description": "One package at a time per slot, named after one of this package's own requires.features (ADR 0013).",
+      "description": "Reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it. When it ships: one package at a time per slot, named after one of this package's own requires.features (ADR 0013).",
       "$ref": "#/properties/requires/properties/features/items"
     },
     "breaks": {

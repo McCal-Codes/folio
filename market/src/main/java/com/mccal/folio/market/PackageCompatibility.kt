@@ -76,6 +76,14 @@ sealed interface CompatCheck {
     data class Breaks(val relations: List<PackageRelation>, val broken: List<InstalledPackage>) : CompatCheck {
         override val state get() = if (broken.isEmpty()) CompatState.OK else CompatState.BLOCKED
     }
+
+    /**
+     * `slot`: one package at a time per slot (ADR 0013). Folio 0.7.0 can't switch between packages in a slot yet, so a
+     * package that declares one always blocks rather than installing as if it had said nothing.
+     */
+    data class Slot(val slot: Capability) : CompatCheck {
+        override val state get() = CompatState.BLOCKED
+    }
 }
 
 /** Android's own name for an API level, for the words around `minSdk` and `maxSdk`. */
@@ -115,6 +123,9 @@ class CompatContext(
  * back [CompatState.BLOCKED], in this order, so a page can never say "works" while the installer says no.
  */
 object PackageCompatibility {
+    /** The installer's words for [CompatCheck.Slot], in English like its other refusals. The app shows its own string, translated. */
+    const val SLOT_REFUSED = "This package requires exclusive-slot support, which this version of Folio doesn't support yet."
+
     /**
      * [changes] are what the package would apply; empty for a listing, where the manifest's kinds stand in for them.
      * [builtIn] packages ship inside Folio, so their `minFolio` is not checked against the build they are part of.
@@ -127,6 +138,8 @@ object PackageCompatibility {
     ): List<CompatCheck> = buildList {
         // First, because nothing the person could do here would change it.
         if (manifest.minSdk != null || manifest.maxSdk != null) add(CompatCheck.Android(manifest.minSdk, manifest.maxSdk, context.androidSdk))
+        // Nothing on the phone changes this either: only a Folio that can switch between packages in a slot.
+        addAll(installedRefusals(manifest))
 
         val unsupported = manifest.kinds.filter { it.reserved }
         if (unsupported.isNotEmpty()) add(CompatCheck.Kinds(unsupported))
@@ -165,6 +178,13 @@ object PackageCompatibility {
         context.screens?.let { add(CompatCheck.Screens(manifest.screens, it)) }
     }
 
+    /**
+     * What [manifest] declares that this Folio refuses whatever is on the phone: an exclusive `slot`. For a version that is
+     * already installed (a beta took it before slots were refused), so its row and page can say why without turning it
+     * off: it stays installed with its settings, and no update that still declares a slot is offered.
+     */
+    fun installedRefusals(manifest: PackageManifest?): List<CompatCheck> = listOfNotNull(manifest?.slot?.let { CompatCheck.Slot(it) })
+
     /** The first check that stops an install, or null when none does. */
     fun blocking(checks: List<CompatCheck>): CompatCheck? = checks.firstOrNull { it.state == CompatState.BLOCKED }
 
@@ -190,6 +210,7 @@ object PackageCompatibility {
 /** Why a package cannot be installed here. [key] is stable, so a string table can be keyed on it. */
 enum class CompatReason(val key: String, val offersFix: Boolean = false) {
     ANDROID_VERSION("android_version"),
+    EXCLUSIVE_SLOT("exclusive_slot"),
     BREAKS_INSTALLED("breaks_installed"),
     UNSUPPORTED_KIND("unsupported_kind"),
     MISSING_CAPABILITY("missing_capability"),
@@ -221,6 +242,7 @@ val CompatVerdict.stopsGet: Boolean get() = this is CompatVerdict.CannotInstall 
 
 private fun CompatCheck.reason(): CompatReason = when (this) {
     is CompatCheck.Android -> CompatReason.ANDROID_VERSION
+    is CompatCheck.Slot -> CompatReason.EXCLUSIVE_SLOT
     is CompatCheck.Breaks -> CompatReason.BREAKS_INSTALLED
     is CompatCheck.Kinds -> CompatReason.UNSUPPORTED_KIND
     is CompatCheck.Features -> CompatReason.MISSING_CAPABILITY

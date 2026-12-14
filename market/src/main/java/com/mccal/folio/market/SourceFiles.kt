@@ -188,6 +188,11 @@ data class IndexPackage(
     val signerSha256: Set<String> = emptySet(),
     /** For an app: the lowest versionCode its APK may have. An APK below it is refused. */
     val versionCode: Long? = null,
+    /**
+     * [manifest] as the list wrote it, for Folio to keep when it checks an installed package against this listing
+     * ([InstalledStore.keepManifest]). Null for a listing made in code.
+     */
+    val manifestText: String? = null,
 ) {
     /** True when [bytes] are the size and checksum this listing promised (a missing size or checksum promises nothing). */
     fun matches(bytes: ByteArray): Boolean =
@@ -278,6 +283,7 @@ data class IndexPackage(
             return IndexPackage(
                 id, version, url, sha256, size?.toInt(), provenance, embedded, needs, signedBy,
                 signerSha256 = signers.orEmpty().toSet(), versionCode = versionCode,
+                manifestText = json.optJSONObject("manifest")?.toString()?.takeIf { embedded != null },
             )
         }
     }

@@ -475,6 +475,8 @@ def check_folio_core(manifest: dict, where: str, report: Report):
 
 LIMIT_FIELDS = ("minSdk", "maxSdk", "maxFolio", "slot", "breaks")
 LIMITS_SINCE = (0, 7, 0)
+# The app refuses a package with a slot on every path (CompatCheck.Slot), so a source mustn't publish one.
+SLOT_UNSUPPORTED = "slot is not supported: it is reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it"
 
 
 def check_limits(manifest: dict, where: str, report: Report):
@@ -490,10 +492,8 @@ def check_limits(manifest: dict, where: str, report: Report):
     low, high = manifest.get("minSdk"), manifest.get("maxSdk")
     if isinstance(low, int) and isinstance(high, int) and low > high:
         report.error(f"{where}: minSdk {low} is above maxSdk {high}")
-    slot = manifest.get("slot")
-    features = (manifest.get("requires") or {}).get("features") if isinstance(manifest.get("requires"), dict) else None
-    if isinstance(slot, str) and (not isinstance(features, list) or slot not in features):
-        report.error(f"{where}: slot {slot} must be one of requires.features")
+    if "slot" in manifest:
+        report.error(f"{where}: {SLOT_UNSUPPORTED}")
     newest = manifest.get("maxFolio")
     if isinstance(newest, str) and isinstance(version, str) and VERSION_RE.match(version) and re.match(r"^\d+\.\d+$", newest):
         if tuple(int(x) for x in newest.split(".")) < tuple(int(x) for x in version.split("-")[0].split(".")[:2]):

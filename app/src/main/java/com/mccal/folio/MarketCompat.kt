@@ -32,11 +32,14 @@ import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.Screen
 import com.mccal.folio.market.stopsGet
 
-/** One line of the Compatibility card: how it came out, and the words for it. [args] fill the title, [detailArgs] the detail. */
+/**
+ * One line of the Compatibility card: how it came out, and the words for it. [args] fill the title, [detailArgs] the
+ * detail. A line whose title says it all has no [detail].
+ */
 internal data class CompatLine(
     val state: CompatState,
     @StringRes val title: Int,
-    @StringRes val detail: Int,
+    @StringRes val detail: Int?,
     val args: List<String> = emptyList(),
     val detailArgs: List<String> = args,
 )
@@ -106,7 +109,30 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
         is CompatCheck.Breaks -> check.broken.firstOrNull()?.let {
             CompatLine(CompatState.BLOCKED, R.string.compat_breaks, R.string.compat_breaks_detail, listOf(it.name, it.version.toString()), listOf(it.name))
         }
+        // The same words on a listing, an install sheet and a package already on the phone: the title is the whole answer.
+        is CompatCheck.Slot -> CompatLine(CompatState.BLOCKED, R.string.compat_exclusive_slot, null)
     }
+}
+
+/**
+ * An installer's refusal, in the person's language where Folio has its own words for it: a package that declares an
+ * exclusive slot ([CompatCheck.Slot]). Every other refusal is the installer's own reason, as before.
+ */
+internal fun failureReason(context: android.content.Context, result: com.mccal.folio.market.InstallResult.Failed): String =
+    if (result.reason == com.mccal.folio.market.InstallResult.Reason.SLOT) context.getString(R.string.compat_exclusive_slot) else result.message
+
+/**
+ * What an installed package that is off says first. One Folio refuses now ([refused], a slot) says why in the same words
+ * as everywhere else when nothing beside it does ([explained] false, as when a newer version's checks are shown), and
+ * never that it was turned off after a crash: Try Again would only be refused.
+ */
+internal fun offTitle(installed: com.mccal.folio.market.InstalledPackage, refused: Boolean, explained: Boolean = true, needsCheck: Boolean = false): Int = when {
+    // What Folio knows about it couldn't be read: it needs checking, whatever else is true.
+    needsCheck -> R.string.market_needs_check
+    refused -> if (explained) R.string.off else R.string.compat_exclusive_slot
+    installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> R.string.pulled_by_its_source
+    installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED -> R.string.market_needs_check
+    else -> R.string.turned_off_after_a_crash
 }
 
 /** The one line a list row says about a package: why it can't be installed, or else a note worth reading. */
@@ -119,7 +145,7 @@ internal fun compatBlocked(lines: List<CompatLine>): CompatLine? = lines.firstOr
 private fun CompatLine.titleText() = stringResource(title, *args.toTypedArray())
 
 @Composable
-private fun CompatLine.detailText() = stringResource(detail, *detailArgs.toTypedArray())
+private fun CompatLine.detailText(): String? = detail?.let { stringResource(it, *detailArgs.toTypedArray()) }
 
 /** The short form for a list row, a note under the name. */
 @Composable
@@ -149,7 +175,7 @@ internal fun CompatibilityCard(lines: List<CompatLine>, modifier: Modifier = Mod
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                 Column(Modifier.padding(start = FolioSpace.COMPACT.dp)) {
                     Text(line.titleText(), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
-                    Text(line.detailText(), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
+                    line.detailText()?.let { Text(it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp) }
                 }
             }
         }

@@ -2279,6 +2279,8 @@
     <string name="compat_folio_untried_detail">Made for Folio %1$s. You can still get it, and if it makes Folio close, Safe Mode turns it off.</string>
     <string name="compat_breaks">Doesn\'t work with %1$s %2$s</string>
     <string name="compat_breaks_detail">Update %1$s first, then this package.</string>
+    <string name="compat_exclusive_slot">This package requires exclusive-slot support, which this version of Folio doesn\'t support yet.</string>
+    <string name="market_needs_check">Folio needs to check this package before turning it on.</string>
     <string name="roadmap_now">Now</string>
     <string name="roadmap_next">Next</string>
     <string name="roadmap_shipped">Shipped</string>
@@ -3220,6 +3222,7 @@
     <string name="market_problem_unavailable">%1$s needs %2$s, which can\'t be installed: %3$s</string>
     <string name="market_problem_turned_off">%1$s needs %2$s, which is turned off. Turn it back on in Installed first</string>
     <string name="market_problem_conflict">%1$s and %2$s can\'t be on together</string>
+    <string name="market_problem_update_first">Update %1$s first. The installed version doesn\'t work with %2$s.</string>
     <string name="market_problem_cannot_install">%1$s can\'t be installed on this phone</string>
     <string name="market_problem_cycle">%1$s need each other, so Folio can\'t tell which goes on first</string>
     <string name="market_problem_too_deep">%1$s needs a chain of packages too long for Folio to add for you</string>

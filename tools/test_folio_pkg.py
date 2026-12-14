@@ -127,6 +127,41 @@ class FolioCoreTest(unittest.TestCase):
         self.assertEqual(self.check(man), [])
 
 
+class SlotTest(unittest.TestCase):
+    """`slot` is reserved: Folio 0.7.0 refuses a package that declares one, so validate does too."""
+
+    REASON = "reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it"
+
+    def limits(self, man):
+        report = pkg.Report()
+        pkg.check_limits(man, "x/manifest.json", report)
+        return report.errors
+
+    def test_a_slot_is_an_error_with_the_reason(self):
+        errors = self.limits({"minFolio": "0.7.0", "slot": "tweaks.appPanels", "requires": {"features": ["tweaks.appPanels"]}})
+        self.assertEqual(len(errors), 1)
+        self.assertIn(self.REASON, errors[0])
+        self.assertEqual(self.limits({"minFolio": "0.7.0", "requires": {"features": ["tweaks.appPanels"]}}), [])
+
+    def test_validate_refuses_a_package_that_declares_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = pathlib.Path(tmp) / "source"
+            shutil.copytree(SOURCE, copy)
+            schemas = pkg.SchemaSet(pkg.SCHEMA_DIR)
+            path = copy / "packages/cabinet/manifest.json"
+            man = json.loads(path.read_text(encoding="utf-8"))
+            man["minFolio"] = "0.7.0"
+            man["slot"] = man["requires"]["features"][0]
+            path.write_text(json.dumps(man), encoding="utf-8")
+            report = pkg.Report()
+            pkg.check_package(copy / "packages/cabinet", copy, schemas, report)
+            self.assertTrue(any(self.REASON in e for e in report.errors), report.errors)
+
+    def test_the_schema_documents_it_as_reserved(self):
+        schema = json.loads((ROOT / "docs/sdk/schema/v1/manifest.schema.json").read_text(encoding="utf-8"))
+        self.assertIn(self.REASON.lower(), schema["properties"]["slot"]["description"].lower())
+
+
 class BannersTest(unittest.TestCase):
     """The index's banner carousel (0.7.0 beta 9): its shape is the schema's, and it points at things that are there."""
 
