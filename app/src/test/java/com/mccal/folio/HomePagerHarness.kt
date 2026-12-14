@@ -9,13 +9,16 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.DefaultCameraDistance
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.TouchInjectionScope
@@ -36,19 +39,28 @@ import kotlin.math.abs
  *   one-page fling, so a finger pages Home exactly as it does in the app.
  * - Every animated scroll through LauncherPager, so a Home press runs through [IconEffectHold.jump]; [pressHome] picks
  *   its page with [homePressPage], as Home's press handler does.
- * - Wave, the built-in effect, resolved as LauncherScreen resolves it: the page effect on every page
- *   ([Modifier.pageEffect]), and its icons provided around each Home page ([ProvideIconEffect]) unless Home is in edit
- *   mode ([editing], as `homeEdit.active`).
+ * - A built-in effect ([effect], Wave unless a test picks another) resolved as LauncherScreen resolves it: none with
+ *   [reduceMotion] (provided as LocalReduceMotion, as MainActivity provides it), the page effect on every page through
+ *   [rememberDrawnPageEffect] and [Modifier.pageEffect]'s own block (recorded in [pageDrawn]), and its icons provided around each Home page
+ *   ([ProvideIconEffect]) unless Home is in edit mode ([editing], as `homeEdit.active`).
  * - Each page holds one row of [GRID_COLUMNS] icons, each with the layer [Modifier.iconEffect] gives it: the same call,
  *   in the same order, reading the same host. The layer block also records what it drew ([drawn]) and, without
  *   observing anything more, what following the pager with Wave would draw ([follow]), so a test can say on any frame
  *   whether each icon is still, following, or neither.
  */
-internal class HomePagerHarness(private val compose: ComposeContentTestRule, private val pages: Int = 6) {
-    val effect: PageEffectSpec = PageEffect.WAVE.spec!!
+internal class HomePagerHarness(
+    private val compose: ComposeContentTestRule,
+    /** The effect chosen in Flipbook: a built-in one with icon effects. */
+    val effect: PageEffectSpec = PageEffect.WAVE.spec!!,
+    private val pages: Int = 6,
+) {
     val icons: IconEffect = effect.icons!!
     /** Home's edit mode, as LauncherScreen's `homeEdit.active`. */
     val editing = mutableStateOf(false)
+    /** Reduce Motion, provided as MainActivity provides it (system animation scale, Folio's setting, or the power look). */
+    val reduceMotion = mutableStateOf(false)
+    /** The effect chosen now: [effect] until a test picks another mid-swipe (another effect chosen, a package update). */
+    val chosen = mutableStateOf(effect)
 
     lateinit var pager: PagerState
     lateinit var scope: CoroutineScope
@@ -65,27 +77,51 @@ internal class HomePagerHarness(private val compose: ComposeContentTestRule, pri
     private val rest = Layer(1f, 1f, 0f, 0f, 0f)
     private fun GraphicsLayerScope.layer() = Layer(alpha, scaleX, translationX, translationY, rotationZ)
     private fun GraphicsLayerScope.reset() { alpha = 1f; scaleX = 1f; scaleY = 1f; translationX = 0f; translationY = 0f; rotationZ = 0f }
+    /** A page layer's transform, the turn being around the vertical axis. */
+    private fun GraphicsLayerScope.pageLayer() = Layer(alpha, scaleX, translationX, translationY, rotationY)
+    private fun GraphicsLayerScope.resetPage() {
+        reset(); rotationY = 0f; transformOrigin = TransformOrigin.Center; cameraDistance = DefaultCameraDistance
+    }
+    private fun PagerState.travel(spec: PageEffectSpec) =
+        if (spec.shiftsSideways) layoutInfo.let { it.pageSize + it.pageSpacing }.toFloat() else 0f
 
     /** What each icon's layer drew last, by page and column. */
     val drawn = mutableMapOf<Pair<Int, Int>, Layer>()
     /** What the same layer would have drawn following the pager with Wave, on the same frame. */
     val follow = mutableMapOf<Pair<Int, Int>, Layer>()
+    /** What each page's layer drew last, and what it would draw following the pager with [effect]. */
+    val pageDrawn = mutableMapOf<Int, Layer>()
+    val pageFollow = mutableMapOf<Int, Layer>()
 
     fun show(newMotion: Boolean = false, startPage: Int = 0) {
         FolioMotion.use(newMotion)
-        compose.setContent {
+        compose.setContent { CompositionLocalProvider(LocalReduceMotion provides reduceMotion.value) {
             pager = rememberPagerState(initialPage = startPage, pageCount = { pages })
             scope = rememberCoroutineScope()
             hold = rememberIconEffectHold(pager)
             launcher = remember(pager, hold) { LauncherPager(pager, 0, hold) }
             limits = remember(pager) { PageGestureLimits(pager) }
-            val homeIconEffect = effect.icons?.takeIf { !editing.value } // LauncherScreen: pageEffect?.icons?.takeIf { !homeEdit.active }
+            // As LauncherScreen resolves them (the gate open, nothing being dragged): off with Reduce Motion, icons off in edit mode.
+            val pageEffect = if (!LocalReduceMotion.current) chosen.value else PageEffect.NONE.spec
+            val homeIconEffect = pageEffect?.icons?.takeIf { !editing.value }
+            val drawnPageEffect = rememberDrawnPageEffect(pageEffect, hold)
             Box(Modifier.fillMaxSize().onePageGestures(pager, limits).testTag("pager")) {
                 HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1,
                     flingBehavior = PagerDefaults.flingBehavior(pager, pagerSnapDistance = limits)) { page ->
                     ProvideIconEffect(homeIconEffect, pager, page, hold) {
                         val host = LocalIconEffect.current // as HomeWorkspace reads it, in composition
-                        Box(Modifier.fillMaxSize().pageEffect(effect, pager, page)) {
+                        // Modifier.pageEffect's own block when there is an effect. Without one the app adds no layer at all;
+                        // here a layer that sets nothing still records, so each frame says what the page drew.
+                        Box(Modifier.fillMaxSize().graphicsLayer {
+                            val position = pager.pagePosition(page)
+                            Snapshot.withoutReadObservation {
+                                applyPageEffect(effect, position, size.width, size.height, pager.travel(effect))
+                                pageFollow[page] = pageLayer()
+                                resetPage()
+                            }
+                            drawnPageEffect?.let { applyPageEffect(it, position, size.width, size.height, pager.travel(it)) }
+                            pageDrawn[page] = pageLayer()
+                        }) {
                             Row(Modifier.fillMaxWidth().height(96.dp)) {
                                 repeat(GRID_COLUMNS) { column ->
                                     Box(Modifier.weight(1f).height(96.dp).graphicsLayer {
@@ -104,7 +140,7 @@ internal class HomePagerHarness(private val compose: ComposeContentTestRule, pri
                     }
                 }
             }
-        }
+        } }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
     }
@@ -126,6 +162,39 @@ internal class HomePagerHarness(private val compose: ComposeContentTestRule, pri
         editing.value = on
         Snapshot.sendApplyNotifications()
         frame()
+    }
+
+    /** Another effect chosen, written as the app writes state, then one frame. */
+    fun choose(spec: PageEffectSpec) {
+        chosen.value = spec
+        Snapshot.sendApplyNotifications()
+        frame()
+    }
+
+    /** Reduce Motion on or off, written as the app writes state, then one frame. */
+    fun setReduceMotion(on: Boolean) {
+        reduceMotion.value = on
+        Snapshot.sendApplyNotifications()
+        frame()
+    }
+
+    /** Every visible page drawn flat: no turn, no shrink, no shift. */
+    fun assertPagesFlat(what: String) {
+        for (page in visible()) assertEquals("$what: page $page", rest, pageDrawn.getValue(page))
+    }
+
+    /** Every visible page drawn where [effect] puts it with the pager where it is. */
+    fun assertPagesFollowing(what: String) {
+        for (page in visible()) {
+            val want = pageFollow.getValue(page)
+            val got = pageDrawn.getValue(page)
+            assertTrue("$what: page $page drew $got, following is $want (pager at ${at()})", got.near(want, 1e-4f))
+        }
+    }
+
+    /** At least one visible page visibly turned, shrunk or shifted. */
+    fun assertPagesMoving(what: String) {
+        assertTrue("$what: every page drew flat (pager at ${at()})", visible().any { !pageDrawn.getValue(it).near(rest, 2e-3f) })
     }
 
     /** Every icon on every visible page at rest. */
@@ -167,11 +236,12 @@ internal class HomePagerHarness(private val compose: ComposeContentTestRule, pri
         assertTrue("$what: the pager stopped (at ${at()})", !pager.isScrollInProgress)
         assertEquals("$what: a whole page", 0f, pager.currentPageOffsetFraction, 1e-3f)
         assertStill("$what, at rest")
+        assertPagesFlat("$what, at rest")
         val sign = if (pager.currentPage == 0) -1f else 1f
         touch { down(center) }
         repeat(8) { step ->
             touch { moveBy(Offset(sign * width * .06f, 0f)) }
-            frame(); assertFollowing("$what, next swipe step $step")
+            frame(); assertFollowing("$what, next swipe step $step"); assertPagesFollowing("$what, next swipe step $step")
         }
         assertMoving("$what, next swipe", pager.currentPage)
         touch { up() }

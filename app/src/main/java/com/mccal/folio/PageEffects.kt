@@ -1,6 +1,10 @@
 package com.mccal.folio
 
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
@@ -173,6 +177,28 @@ internal fun Modifier.pageEffect(effect: PageEffectSpec?, pager: PagerState, pag
         val travel = if (effect.shiftsSideways) pager.layoutInfo.let { it.pageSize + it.pageSpacing }.toFloat() else 0f
         applyPageEffect(effect, position, size.width, size.height, travel)
     }
+
+/**
+ * The page effect Home's pages draw for [effect]. As for the icons ([ProvideIconEffect]), no change of effect moves a
+ * page from one frame to the next, except for going away:
+ * - None takes effect at once: Reduce Motion turned on falls back in the first frame, and a drag starting must not
+ *   have a layer move the coordinates under the finger.
+ * - An effect arriving (Reduce Motion turned off, the power look ending) or replacing another (another effect chosen,
+ *   a package update) while the pager moves waits for it to settle, the old one drawing until then. A settled page
+ *   is drawn untouched by every effect ([DYN-3]), so the change shows nothing. Before 13 Dec 2026 it took effect at
+ *   once, and a page snapped into its turn or shrink mid-swipe.
+ */
+@Composable
+internal fun rememberDrawnPageEffect(effect: PageEffectSpec?, hold: IconEffectHold): PageEffectSpec? {
+    val drawn = remember { arrayOf(effect) }
+    if (effect == null || drawn[0] == effect) drawn[0] = effect
+    else {
+        // Read in composition only while a change waits, so Home composes again the moment the pager settles.
+        val settled by remember(hold) { derivedStateOf { hold.settled() } }
+        if (settled) drawn[0] = effect
+    }
+    return drawn[0]
+}
 
 /**
  * Sets one page's layer for [effect] at [position]: the whole of what Flipbook draws, as a pure function of its

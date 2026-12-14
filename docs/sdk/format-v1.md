@@ -170,8 +170,10 @@ Market or from Settings › Tweaks; otherwise the Market says the effect works w
 
 Folio clamps every number to its range rather than trusting it: past 90 degrees a page shows its back, and a camera
 nearer than 1.5 widths tears the perspective. `folio-pkg validate` warns about a number outside its range. A settled
-page is always drawn as it is, and Reduce Motion and Safe Mode turn every effect off. The package needs
-`tweaks.pageEffects` in `requires.features`.
+page is always drawn as it is, and Reduce Motion and Safe Mode turn every effect off. Turning an effect off takes
+effect in the first frame; one arriving or changing while a swipe moves the pages (Reduce Motion turned off, another
+effect chosen, a package update) waits for the pager to stop, so a page never snaps into its turn mid-swipe. The
+package needs `tweaks.pageEffects` in `requires.features`.
 
 ##### Channels *(0.7.0)*
 

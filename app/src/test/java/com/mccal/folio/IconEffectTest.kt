@@ -254,7 +254,7 @@ class IconEffectTest {
         val screen = source("LauncherScreen.kt")
         assertEquals(1, Regex("""ProvideIconEffect\(""").findAll(screen).count())
         assertTrue("inside the Home page's own layer",
-            screen.substringAfter("Box(Modifier.pageEffect(pageEffect, nativePager, physicalPage)) {").trimStart()
+            screen.substringAfter("Box(Modifier.pageEffect(drawnPageEffect, nativePager, physicalPage)) {").trimStart()
                 .let { it.substringAfter("\n").trimStart().startsWith("ProvideIconEffect(homeIconEffect, nativePager, physicalPage, iconEffectHold)") })
         assertTrue("nothing is provided by default", "compositionLocalOf<IconEffectHost?> { null }" in source("IconEffects.kt"))
     }
