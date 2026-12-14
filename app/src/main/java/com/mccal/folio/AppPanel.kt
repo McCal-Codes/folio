@@ -116,6 +116,7 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         RequestFastFrames(appear.isRunning)
+        NoSystemDim()
         // While it closes the panel's window takes no touches, so taps reach Home beneath it (PNL-12).
         LaunchedEffect(view, exit.leaving) {
             (view.parent as? DialogWindowProvider)?.window?.let { w ->
@@ -125,7 +126,6 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
         }
         LaunchedEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.let { w ->
-                w.setDimAmount(0f)
                 androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
                     systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())

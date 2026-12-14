@@ -194,6 +194,21 @@ internal fun FolioDialog(onDismissRequest: () -> Unit, properties: androidx.comp
     }
 }
 
+/**
+ * No dim of Android's own for the Dialog window this is composed in, set before the window's first frame. Set in a LaunchedEffect
+ * it arrives a frame late: Android's dim shows, is taken away, and the panel's own scrim then fades in (dark, bright, dark; beta 9).
+ */
+@Composable
+internal fun NoSystemDim() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f); onDispose { } }
+}
+
+/** A dialog window's own dim set to [dim] and its window animation off, for the window [view] is in. */
+internal fun dialogWindowDim(view: android.view.View, dim: Float = 0f) {
+    (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w -> w.setDimAmount(dim); w.setWindowAnimations(0) }
+}
+
 @Composable
 private fun FullScreenPage(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     // New motion: Done and Back (through LocalOverlayExit) slide the page back out the way it came.
@@ -202,10 +217,12 @@ private fun FullScreenPage(onDismissRequest: () -> Unit, content: @Composable Co
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
             dismissOnBackPress = false)) {
         val view = androidx.compose.ui.platform.LocalView.current
+        // No dim and no window animation of Android's own, set before the window's first frame (as the app menu does). Set a frame
+        // later, Android had already dimmed Home: opening Settings from the Edit menu dimmed Home, popped it bright again, then the
+        // page slid in dark (beta 9, about 0.6 s). The page's own slide is the only change now.
+        DisposableEffect(view) { dialogWindowDim(view); onDispose { } }
         androidx.compose.runtime.LaunchedEffect(view) {
             (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
-                w.setDimAmount(0f)
-                w.setWindowAnimations(0)
                 androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
                     systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
@@ -414,10 +431,10 @@ internal fun AlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composabl
 internal fun FolioDialogWindow(dim: Float, blurRadiusDp: Int = 0) {
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
+    // Before the first frame, so Android's default dim never shows for a frame or two first (see FullScreenPage).
+    DisposableEffect(view) { dialogWindowDim(view, dim); onDispose { } }
     androidx.compose.runtime.LaunchedEffect(view) {
         (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
-            w.setDimAmount(dim)
-            w.setWindowAnimations(0)
             if (blurRadiusDp > 0) {
                 w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 w.attributes = w.attributes.apply { blurBehindRadius = with(density) { blurRadiusDp.dp.roundToPx() } }
