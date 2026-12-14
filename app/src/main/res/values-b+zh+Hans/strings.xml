@@ -3289,4 +3289,8 @@
     <string name="ignore_updates">忽略更新</string>
     <string name="ignore_updates_detail">其更新不会出现在“更新”“全部更新”和自动更新中。</string>
     <string name="updates_ignored">已忽略更新</string>
+    <string name="not_from_an_approved_developer">并非来自已批准的开发者</string>
+    <string name="text_1_s_isn_t_from_an_approved_developer">%1$s 并非来自 Folio 已批准的开发者，因此无法安装。开发者可以在 Folio Dev 中试用自己的作品。</string>
+    <string name="not_approved_after_restore">没有已批准的开发者为它签名，因此备份无法将它重新打开。请从 Market 重新获取以打开它。</string>
+    <string name="that_app_isn_t_from_an_approved_developer">那个 App 并非来自 Folio 已批准的开发者，因此没有安装任何内容。</string>
 </resources>

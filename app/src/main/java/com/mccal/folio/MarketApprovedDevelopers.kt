@@ -1,0 +1,45 @@
+package com.mccal.folio
+
+import com.mccal.folio.market.ApprovedDevelopers
+import com.mccal.folio.market.IndexPackage
+import com.mccal.folio.market.MarketFeature
+import com.mccal.folio.market.PackageKind
+
+/**
+ * The developers a release Folio installs packages from (owner decision, 14 Dec 2026, beta 10).
+ *
+ * The list ships in the APK, so the APK's own signature covers it, and approving a new developer takes a Folio release.
+ * Folio Dev has no list: developers try unsigned work there, on their own phone.
+ */
+internal object MarketApprovedDevelopers {
+    /** Author keys a `.foliopkg` may be signed with. */
+    private val keys = listOf(
+        // Folio Community Tweaks (McCal-Codes/folio-tweaks): its publishing workflow signs every package with the
+        // source's own key, the one Folio already ships to recognise that source.
+        FIRST_PARTY_SOURCE_KEY,
+    )
+
+    /** App signing certificates, SHA-256 lowercase hex, an app package may be signed with. */
+    private val appSigners = listOf(
+        // Keyd (McCal-Codes/folio-keyd), as its signed source lists it (signerSha256), read 14 Dec 2026.
+        "bad8e099557b70c690e71a3fffe13561c8662c20612047ce1e2559a1c14d8441",
+    )
+
+    /** The release list. */
+    val release = ApprovedDevelopers(keys, appSigners)
+
+    /** The list this build enforces: none for Folio Dev, [release] for every other build. */
+    fun forBuild(packageName: String): ApprovedDevelopers? = if (MarketFeature.isDevBuild(packageName)) null else release
+
+    /**
+     * Whether [entry] looks like an approved developer's, from what its listing says, so the store can say so before a
+     * download. The installer checks the real signature on the bytes either way; this is only the early answer.
+     */
+    fun listed(developers: ApprovedDevelopers?, entry: IndexPackage): Boolean = when {
+        developers == null -> true
+        // An app is checked by the certificates Android will verify; its listing names them, and the APK must match.
+        // One with no APK for Folio to download only links to a store, so there is nothing of Folio's to approve.
+        entry.manifest?.kinds.orEmpty().contains(PackageKind.EXTERNAL_APP) -> entry.url == null || developers.approvesApp(entry.signerSha256)
+        else -> developers.approvesKey(entry.signedBy?.keyBase64)
+    }
+}
