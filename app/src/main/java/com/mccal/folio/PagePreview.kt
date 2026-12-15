@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,7 +15,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -81,9 +81,9 @@ internal fun PageEffectPreview(spec: PageEffectSpec, playing: Boolean, modifier:
     val running = playing && onScreen
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        var last = withFrameMillis { it }
+        var last = withInfiniteAnimationFrameMillis { it }
         while (true) {
-            val now = withFrameMillis { it }
+            val now = withInfiniteAnimationFrameMillis { it }
             clock.longValue += (now - last).coerceIn(0L, PagePreview.MAX_STEP_MS)
             last = now
         }

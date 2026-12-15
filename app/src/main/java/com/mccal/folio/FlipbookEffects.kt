@@ -76,5 +76,3 @@ private fun EffectRow(name: String, spec: PageEffectSpec, selected: Boolean, onC
         ) { playing = !playing }
     }
 }
-
-private fun Modifier.fillMaxWidth() = this.then(Modifier.fillMaxWidth())
