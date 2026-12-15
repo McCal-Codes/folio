@@ -164,7 +164,7 @@ private fun PictureView(loaded: MarketImages.Loaded?, playing: Boolean, modifier
 
 /** A round control on a picture: the glyph is 22 dp on a dark disc, and the tap is [FolioTouch.MIN] (A11Y-1). */
 @Composable
-private fun MediaButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun MediaButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.size(FolioTouch.MIN.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
