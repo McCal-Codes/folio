@@ -87,5 +87,119 @@ class FallbackTest(unittest.TestCase):
             self.assertIn("needs notifications access", report.errors[0])
 
 
+class FolioCoreTest(unittest.TestCase):
+    """Folio as a package (0.7.0 beta 9): `depends: com.mccal.folio (>= 0.7.0~beta.9)`."""
+
+    def check(self, man):
+        report = pkg.Report()
+        pkg.check_folio_core(man, "x/manifest.json", report)
+        return report.errors
+
+    def test_a_folio_dependency_with_a_beta_9_capability_passes(self):
+        for feature in ("link.homeSnapshot", "tweaks.standby2.quietStart"):
+            man = {"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.0~beta.9)"], "requires": {"features": [feature]}}
+            self.assertEqual(self.check(man), [])
+        self.assertEqual(self.check({"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.1)"],
+                                     "requires": {"features": ["link.homeSnapshot"]}}), [])
+
+    def test_without_one_beta_8_would_look_for_a_package(self):
+        self.assertEqual(len(self.check({"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.0~beta.9)"]})), 1)
+        self.assertEqual(len(self.check({"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.0~beta.9)"],
+                                         "requires": {"features": ["tweaks.standby2"]}})), 1)
+
+    def test_a_beta_is_spelled_one_way(self):
+        man = {"id": "dev.example.app", "depends": ["com.mccal.folio (>= 0.7.0~beta9)"], "requires": {"features": ["link.homeSnapshot"]}}
+        self.assertEqual(len(self.check(man)), 1)
+        man["depends"] = ["com.mccal.folio (>= 0.7.0~beta.10)"]
+        self.assertEqual(self.check(man), [])
+
+    def test_folios_own_ids_are_reserved(self):
+        for reserved in ("com.mccal.folio", "com.mccal.folio.dev", "com.mccal.folio.profile"):
+            self.assertEqual(len(self.check({"id": reserved})), 1, reserved)
+        self.assertEqual(self.check({"id": "com.mccal.folio.cabinet"}), [])
+
+    def test_the_schema_accepts_a_folio_dependency(self):
+        schemas = pkg.SchemaSet(pkg.SCHEMA_DIR)
+        man = json.loads((SOURCE / "packages/cabinet/manifest.json").read_text(encoding="utf-8"))
+        man["depends"] = ["com.mccal.folio (>= 0.7.0~beta.9)"]
+        man["requires"]["features"].append("link.homeSnapshot")
+        self.assertEqual(schemas.validate(man, schemas.get("manifest.schema.json"), "x"), [])
+        self.assertEqual(self.check(man), [])
+
+
+class SlotTest(unittest.TestCase):
+    """`slot` is reserved: Folio 0.7.0 refuses a package that declares one, so validate does too."""
+
+    REASON = "reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it"
+
+    def limits(self, man):
+        report = pkg.Report()
+        pkg.check_limits(man, "x/manifest.json", report)
+        return report.errors
+
+    def test_a_slot_is_an_error_with_the_reason(self):
+        errors = self.limits({"minFolio": "0.7.0", "slot": "tweaks.appPanels", "requires": {"features": ["tweaks.appPanels"]}})
+        self.assertEqual(len(errors), 1)
+        self.assertIn(self.REASON, errors[0])
+        self.assertEqual(self.limits({"minFolio": "0.7.0", "requires": {"features": ["tweaks.appPanels"]}}), [])
+
+    def test_validate_refuses_a_package_that_declares_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = pathlib.Path(tmp) / "source"
+            shutil.copytree(SOURCE, copy)
+            schemas = pkg.SchemaSet(pkg.SCHEMA_DIR)
+            path = copy / "packages/cabinet/manifest.json"
+            man = json.loads(path.read_text(encoding="utf-8"))
+            man["minFolio"] = "0.7.0"
+            man["slot"] = man["requires"]["features"][0]
+            path.write_text(json.dumps(man), encoding="utf-8")
+            report = pkg.Report()
+            pkg.check_package(copy / "packages/cabinet", copy, schemas, report)
+            self.assertTrue(any(self.REASON in e for e in report.errors), report.errors)
+
+    def test_the_schema_documents_it_as_reserved(self):
+        schema = json.loads((ROOT / "docs/sdk/schema/v1/manifest.schema.json").read_text(encoding="utf-8"))
+        self.assertIn(self.REASON.lower(), schema["properties"]["slot"]["description"].lower())
+
+
+class BannersTest(unittest.TestCase):
+    """The index's banner carousel (0.7.0 beta 9): its shape is the schema's, and it points at things that are there."""
+
+    def check(self, change):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = pathlib.Path(tmp) / "source"
+            shutil.copytree(SOURCE, copy)
+            index = json.loads((copy / "index.json").read_text(encoding="utf-8"))
+            change(index)
+            (copy / "index.json").write_text(json.dumps(index), encoding="utf-8")
+            report = pkg.Report()
+            pkg.check_source(copy, pkg.SchemaSet(pkg.SCHEMA_DIR), report)
+            return [e for e in report.errors if "banners" in e]
+
+    def test_folios_own_banners_pass(self):
+        self.assertEqual(self.check(lambda index: None), [])
+
+    def test_a_banner_for_a_package_not_listed_is_an_error(self):
+        def change(index):
+            index["banners"]["items"][0]["package"] = "dev.example.missing"
+        self.assertEqual(len(self.check(change)), 1)
+
+    def test_a_banner_needs_a_package_or_a_link_and_not_both(self):
+        def both(index):
+            index["banners"]["items"][0]["url"] = "https://example.com"
+        def neither(index):
+            del index["banners"]["items"][0]["package"]
+        self.assertNotEqual(self.check(both), [])
+        self.assertNotEqual(self.check(neither), [])
+
+    def test_a_link_banner_and_a_missing_picture(self):
+        def link(index):
+            index["banners"]["items"][0] = {"image": "assets/heroes/cabinet.webp", "title": "Read more", "url": "https://example.com"}
+        def missing(index):
+            index["banners"]["items"][0]["image"] = "assets/heroes/nothing.webp"
+        self.assertEqual(self.check(link), [])
+        self.assertEqual(len(self.check(missing)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

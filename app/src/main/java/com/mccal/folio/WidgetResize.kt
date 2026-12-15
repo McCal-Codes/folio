@@ -77,12 +77,16 @@ internal fun widgetFrame(cells: HomeCellLayout, placement: WidgetPlacement, row:
     val rowPitch = if (placement.offsetY < 0f && row > 0) rowTop(row) - rowTop(row - 1)
         else if (row + 1 < GRID_ROWS) rowTop(row + 1) - rowTop(row) else rowTop(row) - rowTop(row - 1)
     return WidgetFrame(
-        x = cells.x(placement.column, row) + 5f + if (free) cells.cellWidth * placement.offsetX else 0f,
+        x = cells.x(placement.column, row) + WIDGET_SIDE_MARGIN + if (free) cells.cellWidth * placement.offsetX else 0f,
         y = rowTop(row) + if (free) rowPitch * placement.offsetY else 0f,
-        width = (cells.cellWidth * placement.spanX - 10f).coerceAtLeast(1f),
-        height = (cells.spanHeight(row, placement.spanY) - 18f).coerceAtLeast(48f),
+        width = (cells.cellWidth * placement.spanX - 2 * WIDGET_SIDE_MARGIN).coerceAtLeast(1f),
+        height = (cells.spanHeight(row, placement.spanY) - WIDGET_BOTTOM_MARGIN).coerceAtLeast(48f),
     )
 }
+
+/** The space, in dp, a Home widget leaves on each side of its cells, and under them (its label row's room). */
+internal const val WIDGET_SIDE_MARGIN = 5f
+internal const val WIDGET_BOTTOM_MARGIN = 18f
 
 /** A widget's display row: the retained overflow widget (stored under the grid) draws right after the page's shown rows. */
 internal fun displayHomeRow(row: Int, shownRows: Int) = if (row >= GRID_ROWS) shownRows + row - GRID_ROWS else row

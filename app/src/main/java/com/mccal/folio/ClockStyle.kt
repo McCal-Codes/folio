@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -93,6 +94,14 @@ data class BigClockStyle(
 )
 
 internal fun BigClockStyle?.orDefault() = this ?: BigClockStyle()
+
+/**
+ * The style after choosing Custom. While the saved color is still the untouched default, it starts from the color the clock
+ * shows now ([shown], opaque), so the picker opens there and not at white; a color the person already picked is kept.
+ */
+internal fun BigClockStyle.withCustomColor(shown: Color): BigClockStyle =
+    if (color == FolioColors.Value.White && mode != "COLOR") copy(mode = "COLOR", color = colorLong(shown.copy(alpha = 1f).toArgb()))
+    else copy(mode = "COLOR")
 
 /** The real styles (by widget slot) and a setter, provided once where `model`/`state` are in scope (LauncherScreen).
  * A preview that provides no value (Settings' Home preview, Today View) reads an empty map and a no-op setter. */
@@ -554,6 +563,7 @@ internal fun ClockEditBar(
     var s by remember(slot) { mutableStateOf(style.orDefault()) }
     var fine by remember(slot) { mutableStateOf(false) }
     fun push(next: BigClockStyle) { s = next; onStyle(next) }
+    val homeDark = LocalHomeInk.current.dark
     val tint = sample?.wallpaperTint()
     val dots = remember(sample) { sample?.colorDots() ?: emptyList() }
     val maxHeight = with(density) { (window.height * .5f).toDp() }
@@ -602,7 +612,7 @@ internal fun ClockEditBar(
             val own = Color(s.color.toInt())
             val onOwn = if (isLightInk(luminance(s.color.toInt()))) Color.Black else Color.White
             ColorDot(selected = s.mode == "COLOR", label = stringResource(R.string.custom), color = if (s.mode == "COLOR") own else Color.White.copy(alpha = .18f),
-                onClick = { push(s.copy(mode = "COLOR")) }) {
+                onClick = { push(s.withCustomColor(resolveClockInk(s, sample, fallbackDark = homeDark).color)) }) {
                 Icon(Icons.Rounded.Palette, null, tint = if (s.mode == "COLOR") onOwn else Color.White, modifier = Modifier.size(16.dp))
             }
         }

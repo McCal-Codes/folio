@@ -24,3 +24,8 @@
 -keepclassmembers,allowobfuscation,allowshrinking class com.mccal.folio.LauncherModelKt {
     com.mccal.folio.LauncherState withSolidGlass(com.mccal.folio.LauncherState);
 }
+# Beta 9's Battery Saver look added two more copies with the same one caller; inlined, that lambda needed 349 on 14 Dec 2026.
+-keepclassmembers,allowobfuscation,allowshrinking class com.mccal.folio.PowerLook {
+    com.mccal.folio.LauncherState effective(com.mccal.folio.LauncherState, float, boolean);
+    com.mccal.folio.LauncherState forSettings(com.mccal.folio.LauncherState, com.mccal.folio.LauncherState, float, boolean);
+}

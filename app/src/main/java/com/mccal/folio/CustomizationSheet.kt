@@ -1095,6 +1095,15 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     SheetGroup {
                         IosActionRow(stringResource(R.string.show_the_introduction_again)) { marketPrefs.introductionSeen = false }
                     }
+                    // How the Market draws: Classic is today's store; the others restyle the same screens.
+                    var marketLook by remember { mutableStateOf(marketPrefs.look) }
+                    MarketLookPicker(marketLook, { chosen -> marketLook = chosen; marketPrefs.look = chosen })
+                    var fullPages by remember { mutableStateOf(marketPrefs.fullScreenPages) }
+                    SheetGroup {
+                        SwitchRow(stringResource(R.string.market_full_screen_pages), stringResource(R.string.market_full_screen_pages_detail), fullPages) {
+                            fullPages = it; marketPrefs.fullScreenPages = it
+                        }
+                    }
                     // A code is redeemed in one place, Settings > Supporter, and this points at it rather than
                     // offering a second box that would take the same code for one feature only.
                     SheetGroupLabel(stringResource(R.string.early_access))
@@ -1308,7 +1317,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
 }
 
 /** A row with a title, a line under it and a switch: the shape most Folio settings take. */
-@Composable private fun SwitchRow(title: String, value: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+@Composable internal fun SwitchRow(title: String, value: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp), verticalAlignment = Alignment.CenterVertically) {
         // The gap keeps a line that fills the row from running up to the switch.
         Column(Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp)) {
@@ -1776,6 +1785,15 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.save_current_look_as_theme to CustomizationPage.THEMES,
     R.string.market to CustomizationPage.TWEAKS,
     R.string.open_the_market to CustomizationPage.TWEAKS,
+    // The Market's own page: its look, the Featured style and the guide. "Look" alone finds the picker too.
+    R.string.market_look to CustomizationPage.MARKET,
+    R.string.market_look_classic to CustomizationPage.MARKET,
+    R.string.market_look_sileo to CustomizationPage.MARKET,
+    R.string.market_look_ios to CustomizationPage.MARKET,
+    R.string.market_look_material to CustomizationPage.MARKET,
+    R.string.market_full_screen_pages to CustomizationPage.MARKET,
+    R.string.featured_style to CustomizationPage.MARKET,
+    R.string.show_the_introduction_again to CustomizationPage.MARKET,
     R.string.put_the_buttons_back_at_the_bottom to CustomizationPage.ACCESSIBILITY,
     R.string.refresh_icons to CustomizationPage.STATUS,
     R.string.reset_fold_timing to CustomizationPage.FOLD,

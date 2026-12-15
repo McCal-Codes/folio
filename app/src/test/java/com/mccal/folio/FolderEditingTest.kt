@@ -42,6 +42,29 @@ class FolderEditingTest {
         assertTrue(next.folders.isEmpty())
     }
 
+    /** The neighbors used to stay still while an app was carried out of a folder, then jump when it was let go. */
+    @Test fun carryingAnAppOutOfAFolderPreviewsWhatTheDropCommits() {
+        val before = HomeLayout(listOf("x", "y", folderId), listOf("d", null, null, null), folders = listOf(
+            FolderEntry(folderId, "Three", listOf("a", "b", "c"))))
+        val over = carriedLayout(before, "a", folderId, DropTarget.Home(0), MAX_APP_ROWS, STANDARD_DOCK_SLOTS)
+        assertEquals(listOf("a", "x", "y", folderId), over.slots)
+        assertEquals(listOf("b", "c"), over.folder(folderId)?.appIds)
+        for (target in listOf(DropTarget.Home(0), DropTarget.Home(1), DropTarget.Home(7), DropTarget.Dock(0), DropTarget.Dock(1)))
+            assertEquals("$target", removeAppFromFolder(before, folderId, "a", target, MAX_APP_ROWS, STANDARD_DOCK_SLOTS),
+                carriedLayout(before, "a", folderId, target, MAX_APP_ROWS, STANDARD_DOCK_SLOTS))
+        // Over the folder it came from, nothing moves: letting go there puts it back.
+        assertSame(before, carriedLayout(before, "a", folderId, DropTarget.Home(2), MAX_APP_ROWS, STANDARD_DOCK_SLOTS))
+    }
+
+    @Test fun anAppFromAFolderReachesEveryDockPlaceThisWindowHas() {
+        val before = HomeLayout(listOf(folderId), listOf("1", "2", "3", "4"), folders = listOf(
+            FolderEntry(folderId, "Three", listOf("a", "b", "c"))))
+        val roomy = STANDARD_DOCK_SLOTS + 1
+        assertEquals(dropApp(HomeLayout(emptyList(), before.dock), "a", DropTarget.Dock(4), dockCapacity = roomy).dock,
+            removeAppFromFolder(before, folderId, "a", DropTarget.Dock(4), dockCapacity = roomy).dock)
+        assertTrue("a" in removeAppFromFolder(before, folderId, "a", DropTarget.Dock(4), dockCapacity = roomy).dock)
+    }
+
     @Test fun movingChildBetweenFoldersDissolvesSourceAndKeepsOneUniqueMembership() {
         val secondId = "folder:123e4567-e89b-12d3-a456-426614174001"
         val before = HomeLayout(listOf(folderId, secondId), emptyList(), folders = listOf(
@@ -157,5 +180,30 @@ class FolderEditingTest {
         assertEquals(false, canStartFolderWith(layout, "a"))
         assertSame(layout, createFolder(layout, FolderEntry("folder:223e4567-e89b-12d3-a456-426614174000", "New", emptyList()), "x", "a", 1))
         assertEquals(true, canStartFolderWith(layout, "x"))
+    }
+    @Test fun aDockThatCanGrowTakesAnAppCarriedOutOfAFolder() {
+        // Beta 9 on the dev Fold and the emulator: a dock of four apps that could still grow said "Dock full" for an app carried out of a
+        // folder, opened no gap, and the drop then landed anyway. The warning only looked for an empty place, not for room to grow.
+        val layout = HomeLayout(listOf(folderId), listOf("a", "b", "c", "d"), folders = listOf(FolderEntry(folderId, "Folder", listOf("x", "y", "z"))))
+        assertEquals(null, carriedDockRefusal(layout, "x", folderId, capacity = 6))
+        assertEquals(listOf("a", "b", "c", "d", "x"), carriedLayout(layout, "x", folderId, DropTarget.Dock(4), MAX_APP_ROWS, 6).dock)
+        assertEquals("the preview opens a gap where it lands", listOf("a", "x", "b", "c", "d"),
+            carriedLayout(layout, "x", folderId, DropTarget.Dock(1), MAX_APP_ROWS, 6).dock)
+        // A dock already at its most really is full, and the drop agrees.
+        assertEquals(DockRefusal.Full, carriedDockRefusal(layout, "x", folderId, capacity = 4))
+        assertSame(layout, carriedLayout(layout, "x", folderId, DropTarget.Dock(1), MAX_APP_ROWS, 4))
+    }
+
+    @Test fun dockFullAndTheDropAlwaysAgree() {
+        val docks = listOf(listOf("a", "b", "c", "d"), listOf("a", null, "c", "d"), listOf("a", "b", "c", "d", "e", "f"),
+            listOf("a", "b", "c", "d", "e"), listOf(null, null, null, null))
+        for (dock in docks) for (capacity in 4..7) for (fromFolder in listOf(true, false)) {
+            val layout = HomeLayout(listOf(folderId, if (fromFolder) null else "x"), dock,
+                folders = listOf(FolderEntry(folderId, "Folder", if (fromFolder) listOf("x", "y", "z") else listOf("y", "z"))))
+            val source = if (fromFolder) folderId else null
+            val refused = carriedDockRefusal(layout, "x", source, capacity) != null
+            val lands = (0..dock.size).any { carriedLayout(layout, "x", source, DropTarget.Dock(it), MAX_APP_ROWS, capacity) != layout }
+            assertEquals("dock $dock, capacity $capacity, from a folder: $fromFolder", !refused, lands)
+        }
     }
 }

@@ -304,7 +304,7 @@
     <string name="folio_dunes">Folio background</string>
     <string name="all_set">All set</string>
     <string name="no_results_on_this_phone">No results on this phone</string>
-    <string name="no_results_try_web">Try the web search below.</string>
+    <string name="no_results_try_web">Try the web search above.</string>
     <string name="no_results_check_spelling">Check the spelling and try again.</string>
     <string name="add_widgets_for_the_things_you_check_mos">Add widgets for the things you check most.</string>
     <string name="add_widget_2">Add Widget</string>
@@ -487,10 +487,8 @@
     <string name="fold_live_battery_note">Fold Live is a separate app that draws the fold animation itself. It keeps working in the background and uses more battery than Duet.</string>
     <string name="fold_live_synced">Folio is synced with Fold Live</string>
     <string name="fold_live_not_installed">Fold Live is not installed</string>
-    <string name="fold_live_no_access">Fold Live can\'t read Folio\'s Home: it must be signed with the same key as this Folio</string>
+    <string name="fold_live_no_access">Fold Live is set up, but can\'t use pictures of your Folio Home yet, so the fold may not show your Home</string>
     <string name="fold_live_turned_off">Fold Live is installed, but its animation is off: turn it on in Fold Live</string>
-    <string name="home_snapshot_permission_label">Read Folio Home pictures</string>
-    <string name="home_snapshot_permission_description">Lets Fold Live show your Folio Home in its fold animation.</string>
     <string name="save_backup">Save Backup…</string>
     <string name="save_backup_to_files">Save Backup to Files…</string>
     <string name="restore_from_backup">Restore from Backup…</string>
@@ -869,6 +867,7 @@
     <string name="widget_map_page">Page %1$d</string>
     <string name="widget_map_leading_page">Left page</string>
     <string name="widget_map_hint">Drag to move, drag the corner to resize</string>
+    <string name="widget_map_hint_fixed">Drag to move</string>
     <string name="widget_map_fits">Fits on %1$s</string>
     <string name="widget_map_started_elsewhere">%1$s has no room at this size, so this starts on %2$s.</string>
     <string name="widget_map_state">Column %1$d, row %2$d, %3$d wide, %4$d tall</string>
@@ -1287,6 +1286,7 @@
     <string name="trust_and_add">Trust and add</string>
     <string name="trust_the_new_key">Trust the new key</string>
     <string name="paste_the_address_the_publisher_gave_you">Paste the address the publisher gave you. It has to be https, and Folio will show you its key fingerprint before it trusts anything.</string>
+    <string name="a_source_address_has_to_be_https">A source has to use https. Check the address starts with https://.</string>
     <string name="source_updated">%1$s updated</string>
     <string name="source_is_up_to_date">%1$s is up to date</string>
     <string name="source_needs_its_key_checked">%1$s needs its key checked</string>
@@ -1316,6 +1316,17 @@
     <string name="refused">Refused</string>
     <string name="needs_a_newer_folio">Needs a newer Folio</string>
     <string name="featured_style">Featured style</string>
+    <string name="market_look">Look</string>
+    <string name="market_look_classic">Classic</string>
+    <string name="market_look_sileo">Sileo-style</string>
+    <string name="market_look_ios">iOS-style</string>
+    <string name="market_look_material">Material</string>
+    <string name="market_look_classic_detail">The Market as it has always looked.</string>
+    <string name="market_look_sileo_detail">Banners you swipe through, large package cards, and pages that open on a wide picture in the package\'s color.</string>
+    <string name="market_look_ios_detail">Grouped lists, large titles and rounded buttons, in Folio\'s own fonts and icons.</string>
+    <string name="market_look_material_detail">Material cards, tonal buttons and banners, in Folio\'s own colors.</string>
+    <string name="market_full_screen_pages">Full-screen pages</string>
+    <string name="market_full_screen_pages_detail">On a big screen, a package or source fills the Market instead of opening beside the list.</string>
     <string name="show_the_introduction_again">Show the introduction again</string>
     <string name="open_folio_settings">Open Folio Settings</string>
     <string name="your_settings_are_kept">Your settings are kept.</string>
@@ -2240,6 +2251,7 @@
     <string name="compat_works">Works with your Folio</string>
     <string name="compat_works_detail">Folio %1$s has everything it asks for.</string>
     <string name="compat_needs_folio">Needs Folio %1$s</string>
+    <string name="compat_needs_folio_or_later">Needs Folio %1$s or later</string>
     <string name="compat_needs_folio_detail">This phone has Folio %2$s. Update Folio, then it can be installed.</string>
     <string name="compat_kind_detail">It is a kind of package this version of Folio can\'t use yet.</string>
     <string name="compat_features_detail">It uses something this version of Folio doesn\'t have yet.</string>
@@ -2267,6 +2279,8 @@
     <string name="compat_folio_untried_detail">Made for Folio %1$s. You can still get it, and if it makes Folio close, Safe Mode turns it off.</string>
     <string name="compat_breaks">Doesn\'t work with %1$s %2$s</string>
     <string name="compat_breaks_detail">Update %1$s first, then this package.</string>
+    <string name="compat_exclusive_slot">This package requires exclusive-slot support, which this version of Folio doesn\'t support yet.</string>
+    <string name="market_needs_check">Folio needs to check this package before turning it on.</string>
     <string name="roadmap_now">Now</string>
     <string name="roadmap_next">Next</string>
     <string name="roadmap_shipped">Shipped</string>
@@ -3208,6 +3222,7 @@
     <string name="market_problem_unavailable">%1$s needs %2$s, which can\'t be installed: %3$s</string>
     <string name="market_problem_turned_off">%1$s needs %2$s, which is turned off. Turn it back on in Installed first</string>
     <string name="market_problem_conflict">%1$s and %2$s can\'t be on together</string>
+    <string name="market_problem_update_first">Update %1$s first. The installed version doesn\'t work with %2$s.</string>
     <string name="market_problem_cannot_install">%1$s can\'t be installed on this phone</string>
     <string name="market_problem_cycle">%1$s need each other, so Folio can\'t tell which goes on first</string>
     <string name="market_problem_too_deep">%1$s needs a chain of packages too long for Folio to add for you</string>
@@ -3357,4 +3372,14 @@
     <string name="install_bigger_than_said">that download is bigger than the source said</string>
     <string name="install_source_answered_oddly">the source answered oddly</string>
     <string name="market_sources_unreachable">None of your sources could be reached.</string>
+    <string name="update_all_n">Update All (%1$d)</string>
+    <plurals name="update_all_description">
+        <item quantity="one">Update All: puts %1$d update in the queue to review</item>
+        <item quantity="other">Update All: puts %1$d updates in the queue to review</item>
+    </plurals>
+    <string name="update_row_description">%1$s, %2$s to %3$s</string>
+    <string name="update_row_description_changes">%1$s, %2$s to %3$s. %4$s</string>
+    <string name="ignore_updates">Ignore updates</string>
+    <string name="ignore_updates_detail">Its updates stay out of Updates, Update All and automatic updates.</string>
+    <string name="updates_ignored">Updates ignored</string>
 </resources>

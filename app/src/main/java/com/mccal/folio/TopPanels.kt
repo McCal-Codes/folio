@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -815,7 +817,7 @@ private fun SplitClock(modifier: Modifier) {
  * background and a compact menu appears under it (above it when there's no room).
  */
 @Composable
-private fun NotificationOptions(item: NotificationItem, bounds: android.graphics.Rect, onDismiss: () -> Unit) {
+internal fun NotificationOptions(item: NotificationItem, bounds: android.graphics.Rect, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val appear = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -824,9 +826,9 @@ private fun NotificationOptions(item: NotificationItem, bounds: android.graphics
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = androidx.compose.ui.platform.LocalView.current
+        NoSystemDim()
         LaunchedEffect(view) {
             (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
-                w.setDimAmount(0f)
                 // Same full-screen window as the launcher, so the lifted card lines up exactly with the original.
                 androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
                     systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1492,7 +1494,7 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                         // A small bar, as in the editor: two cells wide, with the first two controls beside it.
                         if (focusBesideCount > 0) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                             focusModuleAt(span(2), cell)
-                            allPageControls.take(focusBesideCount).forEach { c -> EditableControl(c, isOn(c), accent(c), cell, edit, onRemove = { changeControls(controlNames - c.name) }, reorder = reorder, onMove = moveControl, onNudge = { by -> changeControls(ccMoveControlBy(controlNames, c.name, by)) }, value = valueOf(c),
+                            allPageControls.take(focusBesideCount).forEach { c -> EditableControl(c, isOn(c), accent(c), cell, edit, removeRoom = gap, onRemove = { changeControls(controlNames - c.name) }, reorder = reorder, onMove = moveControl, onNudge = { by -> changeControls(ccMoveControlBy(controlNames, c.name, by)) }, value = valueOf(c),
                                 settleIndex = if (first) allPageControls.indexOf(c) else -1, panelOpen = panelOpen) { run(c) } }
                         } else if (first && focusOn && plan.focusOnFirst) focusModuleAt(span(2), cell)
                         // Row 3–4 with four columns: the first four small controls (2×2) and brightness + volume sliders
@@ -1504,7 +1506,7 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                                 if (beside.isNotEmpty()) Column(Modifier.width(span(2)), verticalArrangement = Arrangement.spacedBy(gap)) {
                                     beside.chunked(2).forEach { pair ->
                                         Row(Modifier.zIndex(if (reorder?.moving in pair.map { it.name }) 1f else 0f), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                            pair.forEach { c -> EditableControl(c, isOn(c), accent(c), cell, edit, onRemove = { changeControls(controlNames - c.name) }, reorder = reorder, onMove = moveControl, onNudge = { by -> changeControls(ccMoveControlBy(controlNames, c.name, by)) }, value = valueOf(c),
+                                            pair.forEach { c -> EditableControl(c, isOn(c), accent(c), cell, edit, removeRoom = gap, onRemove = { changeControls(controlNames - c.name) }, reorder = reorder, onMove = moveControl, onNudge = { by -> changeControls(ccMoveControlBy(controlNames, c.name, by)) }, value = valueOf(c),
                                                 settleIndex = if (first) beside.indexOf(c) else -1, panelOpen = panelOpen) { run(c) } }
                                         }
                                     }
@@ -1516,7 +1518,7 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                         (if (cols >= 6 || spec.index != plan.sliderPage) pageControls else pageControls.drop(4)).chunked(cols).forEach { row ->
                             // The row holding the control being dragged is drawn above the rows after it.
                             Row(Modifier.zIndex(if (reorder?.moving in row.map { it.name }) 1f else 0f), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                row.forEach { c -> EditableControl(c, isOn(c), accent(c), cell, edit, onRemove = { changeControls(controlNames - c.name) }, reorder = reorder, onMove = moveControl, onNudge = { by -> changeControls(ccMoveControlBy(controlNames, c.name, by)) }, value = valueOf(c),
+                                row.forEach { c -> EditableControl(c, isOn(c), accent(c), cell, edit, removeRoom = gap, onRemove = { changeControls(controlNames - c.name) }, reorder = reorder, onMove = moveControl, onNudge = { by -> changeControls(ccMoveControlBy(controlNames, c.name, by)) }, value = valueOf(c),
                                     settleIndex = if (first) pageControls.indexOf(c) else -1, panelOpen = panelOpen) { run(c) } }
                             }
                         }
@@ -1868,14 +1870,17 @@ private fun Modifier.ccSettleIn(index: Int, open: Boolean, edit: Boolean): Modif
 
 /** A 1×1 control that wiggles with a "–" while editing. */
 @Composable
-private fun EditableControl(control: CcControl, on: Boolean, accent: Color, cell: Dp, edit: HomeEditMode, onRemove: () -> Unit,
+private fun EditableControl(control: CcControl, on: Boolean, accent: Color, cell: Dp, edit: HomeEditMode,
+    /** The gap between controls, which the minus's target may take beside and above this one (see [JiggleRemoveButton]). */
+    removeRoom: Dp = 0.dp, onRemove: () -> Unit,
     reorder: CcReorderState? = null, onMove: (moving: String, target: String) -> Unit = { _, _ -> }, onNudge: (by: Int) -> Unit = {},
     settleIndex: Int = -1, panelOpen: Boolean = true, value: CcValue = CcValue.NONE, onRun: () -> Unit) {
     Box(Modifier.ccSettleIn(settleIndex, panelOpen, edit.active).jiggle(control.name, .6f).then(
         if (reorder != null) Modifier.ccReorderable(control.name, reorder, edit.active, stringResource(R.string.move_control_earlier, stringResource(control.label)),
             stringResource(R.string.move_control_later, stringResource(control.label)), onMove) { onNudge(it) } else Modifier)) {
         SquareToggle(value.icon ?: control.icon(), stringResource(control.label), on, accent, cell, value.caption) { if (!edit.active) onRun() }
-        if (edit.active) JiggleRemoveButton(stringResource(R.string.remove_control, stringResource(control.label)), insetX = (-7).dp, onRemove = onRemove)
+        if (edit.active) JiggleRemoveButton(stringResource(R.string.remove_control, stringResource(control.label)), androidx.compose.ui.unit.DpSize(removeRoom, removeRoom),
+            inset = (REMOVE_BADGE_DP / 2).dp, insetX = (REMOVE_BADGE_DP / 2 - 7).dp, onRemove = onRemove)
     }
 }
 
@@ -1919,11 +1924,34 @@ private fun MediaModule(media: IslandActivity.Media?, modifier: Modifier, cell: 
     Box(modifier) { MediaTile(media, Modifier.fillMaxWidth().height(shown), cell, onOpen, slim = shown < cell * 1.5f) }
 }
 
+/** How see-through Afterglow's Now Playing card may be at most: enough glass to show through, little enough to read as the album's color. */
+internal const val MEDIA_TINT_ALPHA = .85f
+
+/** The contrast white words need on Afterglow's card (WCAG 1.4.3, normal text). */
+private const val MEDIA_TINT_CONTRAST = 4.5f
+
+/**
+ * Afterglow's Now Playing card: the album's own color, not a hint of it. Mixing the color into a Clear tile kept the
+ * tile's low alpha, so the card stayed gray glass while the island's sound bars showed the color. The color is deepened
+ * toward black, a tenth at a time, until white words on it reach 4.5:1, so light artwork (yellow, pastel) keeps the
+ * title readable, and laid at [MEDIA_TINT_ALPHA] or the tile's own alpha if that is higher. The card is see-through, so
+ * the contrast is measured as drawn over plain white, the brightest a wallpaper gets. No artwork color: the tile.
+ */
+internal fun mediaCardColor(tile: Color, accent: Color?): Color {
+    if (accent == null) return tile
+    var card = accent.copy(alpha = maxOf(tile.alpha, MEDIA_TINT_ALPHA))
+    repeat(20) { if (whiteContrast(card.compositeOver(Color.White)) < MEDIA_TINT_CONTRAST) card = mixColor(card, Color.Black, .1f) }
+    return card
+}
+
+/** White's contrast ratio with an opaque [color]. */
+internal fun whiteContrast(color: Color): Float = 1.05f / (color.luminance() + .05f)
+
 /** Now Playing (2×2): album art, title and transport controls; or, [slim], one row with the title alone. */
 @Composable
 internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: Dp, onOpen: () -> Unit, slim: Boolean) {
     val artAccent = if (LocalTintOptions.current.media) rememberAccent(media?.art) else null
-    val tint by androidx.compose.animation.animateColorAsState(mixColor(LocalCcLook.current.tile, artAccent, .45f), label = "music tint")
+    val tint by androidx.compose.animation.animateColorAsState(mediaCardColor(LocalCcLook.current.tile, artAccent), label = "music tint")
     val context = LocalContext.current
     val appLabel = media?.packageName?.let { pkg ->
         remember(pkg) { runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull() }

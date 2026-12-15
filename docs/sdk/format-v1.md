@@ -44,7 +44,7 @@ Limits:
 | `kind` | array of enum | One or more of the kinds below. |
 | `permissions` | array of enum | See [Permissions](#permissions). Empty means "appearance only". |
 | `screens` | array of enum | `cover`, `inner`. Both if omitted. |
-| `depends` | array of string | Package ids, optionally `id (>= 1.2)`. |
+| `depends` | array of string | Package ids, optionally `id (>= 1.2)`. `com.mccal.folio` names Folio itself (0.7.0 beta 9): see [Folio as a package](#folio-as-a-package). |
 | `conflicts` | array of string | Same syntax. |
 | `icon` | path | `assets/icons/cabinet.png`, square, at least 180 px. Resolved against the **source**, not the package (see Pictures). |
 | `depiction` | path | Usually `depiction.json`. |
@@ -52,11 +52,11 @@ Limits:
 | `description` | text | One or two sentences, shown under the name. |
 | `aiAssisted` | object | Set when something helped make the package: `{ "tools": [1 to 5 tool names, 60 characters each], "note"?: text }`. The note says what it did. Folio 0.6.6 skips it; 0.6.7 shows it on the package page and the install sheet. |
 | `provides` *(later)* | array of enum | `iconPack`, `wallpapers`, `widgets`, `folioTheme`: what an external app brings. |
-| `via` *(later)* | array of object | Required with kind `externalApp`: `{ "store": "playStore"\|"fdroid", "id": … }` or `{ "store": "obtainium", "repoUrl": … }`. |
+| `via` *(0.6.6)* | array of object | Required with kind `externalApp`: `{ "store": "playStore"\|"fdroid", "id": … }` or `{ "store": "obtainium", "repoUrl": … }`. |
 | `requires` | object | `{ "features": [capability ids] }`: the Folio capabilities this package configures. See [Capabilities](#capabilities). |
 | `minSdk`, `maxSdk` *(0.7.0)* | integer | Android API levels it works on, 31 to 99. A hard limit. See [Limits and advice](#limits-and-advice). |
 | `maxFolio` *(0.7.0)* | string | The newest Folio release line its author tried, like `0.7`. Advice, never a block. |
-| `slot` *(0.7.0)* | capability id | One package at a time per slot. Must be one of its own `requires.features`. |
+| `slot` *(reserved)* | capability id | Reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it. `folio-pkg validate` reports it as an error. |
 | `breaks` *(0.7.0)* | array of string | Installed versions it doesn't work with, in the `depends` syntax: `com.mccal.folio.harborline (<< 1.1)`. |
 
 **Text values:** any *text* field is either a plain string, or an object of language tags with an `en` fallback:
@@ -80,14 +80,60 @@ the source speaks for what is found later.
   out of the list unless the person asks to see it, because nothing on the phone can change its Android version.
 - **`maxFolio`** is advice. On a newer Folio the page says "Not tried on Folio 0.8 yet" and Get stays: most packages keep
   working, and Package Safe Mode turns one off if it makes Folio close.
-- **`slot`** says "one at a time". Getting a package turns off the other one in the same slot, which stays installed
-  with its settings. `conflicts` keeps its meaning for the rarer "these two can never both be on".
+- **`slot`** is reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it. Every way in says so,
+  in the same words: Get, an update, a file you open, a backup and Folio's own packages. A later Folio will read it as
+  "one at a time": getting a package turns off the other one in the same slot, which stays installed with its settings.
+  Until then, `conflicts` is the way to say "these two can never both be on".
 - **`breaks`** names installed versions this one doesn't work with. Those have to be updated first; Folio never turns a
   package off to make room for one that breaks it.
 - **A package that uses any of these needs `minFolio` 0.7.0 or later.** An older Folio skips a field it doesn't know
   (see [Versioning this format](#versioning-this-format)), so it would install the package while ignoring its limits.
   `folio-pkg validate` refuses one that doesn't.
 - **The access a package needs is never declared.** Folio works it out from `requires.features`.
+
+### Folio as a package
+
+From 0.7.0 beta 9. Folio itself is the package `com.mccal.folio`, so a manifest can name the Folio it needs, betas
+included, which `minFolio` (three numbers) can't:
+
+```json
+"depends": ["com.mccal.folio (>= 0.7.0~beta.9)"]
+```
+
+- **It is provided, not installed.** The running Folio declares it, the way dpkg declares `firmware`. It is never
+  downloaded, listed, stored or removed, and the dependency planner never looks for a listing of it.
+- **Its version is Folio's own in Debian order.** The first `-` becomes `~`, so a prerelease sorts below its release:
+  `0.7.0-beta.9` is `0.7.0~beta.9`, which is below `0.7.0`; `0.6.9-rollback.1` is `0.6.9~rollback.1`; a development
+  build `0.7.0-dev` is `0.7.0~dev`; a hotfix `0.6.9.2` stays as it is. Write betas as `~beta.N`; `folio-pkg` refuses
+  other spellings. Digits compare as numbers, so `~beta.10` is above `~beta.9`.
+- **The id is reserved.** A source that lists a package as `com.mccal.folio`, `com.mccal.folio.dev` or
+  `com.mccal.folio.profile` is claiming to be Folio: the Market refuses it, as it does a claim on a built-in package's id.
+- **What the person sees:** "Needs Folio 0.7.0 beta 9 or later", and Get is off. It is never "install it first".
+- **It works on every kind,** including `externalApp`: an app that hooks into Folio says which Folio it needs, and an older
+  Folio doesn't hand it to Android.
+- **Keep `minFolio`, and while Folio 0.7.0 beta 8 or older matters, also require a capability it doesn't know.** Before
+  beta 9 Folio reads `com.mccal.folio` as a package to install first: it refuses the package safely, but it would let a
+  copy from Folio's tweaks source stand in for a built-in tweak it then can't install. A capability that older Folio
+  doesn't know makes it read the whole manifest as needing a newer Folio instead. `folio-pkg validate` asks for one.
+
+An `externalApp` listing that reads Folio's Home picture link (the `link.homeSnapshot` capability) and needs beta 9:
+
+```json
+{
+  "format": 1,
+  "id": "dev.example.foldlive",
+  "name": "Example Fold Live",
+  "version": "1.0.0",
+  "author": { "name": "Example" },
+  "minFolio": "0.7.0",
+  "section": "apps",
+  "kind": ["externalApp"],
+  "permissions": [],
+  "via": [{ "store": "obtainium", "repoUrl": "https://github.com/example/foldlive" }],
+  "requires": { "features": ["link.homeSnapshot"] },
+  "depends": ["com.mccal.folio (>= 0.7.0~beta.9)"]
+}
+```
 
 **Kinds:**
 
@@ -100,7 +146,7 @@ the source speaks for what is found later.
 | `tweakBundle` | `tweaks.json`: built-in tweak ids and their options | `installTweak` and feature scopes |
 | `settingsSchema` *(reserved)* | `settings.json` (see its schema) | none yet: refused |
 | `script` *(reserved)* | `script.js` | none: refused (see Declarative first) |
-| `externalApp` *(later)* | a `via` list: `playStore`, `fdroid`, `obtainium` | Get opens the store, then Apply |
+| `externalApp` *(0.6.6)* | a `via` list: `playStore`, `fdroid`, `obtainium`, and optionally a downloadable APK in the index | Get opens the store, or with Installing apps on, Folio hands the checked APK to Android |
 | `pageEffect` *(0.6.8)* | `effect.json`: how Home's pages turn as you swipe (see Page effects) | Folio's page-effect engine |
 
 #### Page effects
@@ -249,9 +295,29 @@ Block types:
 - `hero`
 - `screenshots`
 - `markdown`: a safe subset; no HTML or images. Blank lines separate paragraphs, lines starting `- ` are
-  bullets, `**bold**` and `*italic*` are emphasis, and `[words](https://…)` is a link. Anything else -
-  a heading, a table, an unclosed `*`, a link to anything but https - is drawn exactly as it was typed,
-  so a stray marker shows up as a marker instead of swallowing a sentence.
+  bullets, `**bold**` and `*italic*` are emphasis, and `[words](https://…)` is a link. From 0.7.0 beta 9 a page can
+  also use most of what a Reddit post can:
+
+  | You type | You get |
+  |---|---|
+  | `# Title` to `###### Title` | A heading |
+  | `1. First` | A numbered list |
+  | Two spaces before `- ` | A list inside a list, up to three levels in |
+  | `> Words` | A quote; `> > ` is a quote inside it |
+  | `---` on a line of its own | A dividing line |
+  | Three backticks on the lines above and below | A block of code, kept line by line |
+  | `` `words` `` | Code inside a sentence |
+  | `~~words~~` | Struck through |
+  | `^(words)` | Raised, small |
+  | `https://…` | A link, without the brackets |
+  | `\*` | A plain `*`; the same for the other markers |
+
+  A table is a header row, a row of dashes, then the rows, with `|` between cells (`\|` for a bar inside one).
+  `:--`, `:-:` and `--:` in the dashes line a column up left, center or right. No row may have more cells than the header.
+
+  Anything else - HTML, a picture, a Reddit spoiler, an unclosed `*`, a link to anything but https - is drawn as it was
+  typed, so a stray marker shows up as a marker instead of swallowing a sentence. Folio before 0.7.0 beta 9 draws the
+  newer markers as typed too, so a page that uses them looks rough there.
 - `featureList`
 - `compatibility`: `screens`, `notes`, and from 0.7.0 `testedOn` (at most 10 of
   `{ "device": text, "android": API level, "folio": "0.7.0", "date": "2026-10-03" }`, shown as written: Folio checks the
@@ -261,6 +327,10 @@ Block types:
 - `donation`: https only.
 
 Folio adds its own rows for privacy, source, "Built from" and Report.
+
+`tint` is the page's color, and `hero` its picture. In the Market's Sileo-style and Material looks (0.7.0), the page
+opens on the `hero`, wide, under a shade of `tint`, and the body leaves the hero out so it isn't shown twice; without a
+hero the header is the tint alone. In the Classic and iOS-style looks the page is drawn as before.
 
 ## Installing
 
@@ -410,8 +480,8 @@ never goes in a repo.
 
 ### Pictures
 
-Every picture a package names - its `icon`, and a depiction's `hero` and `screenshots` - is a **relative path on the
-source's own host**, resolved against the source's address. `assets/icons/cabinet.png` on
+Every picture a package names - its `icon`, and a depiction's `hero` and `screenshots` - and every banner in the
+index's `banners` is a **relative path on the source's own host**, resolved against the source's address. `assets/icons/cabinet.png` on
 `https://maya.example/folio/` is fetched from `https://maya.example/folio/assets/icons/cabinet.png`.
 
 Two reasons it works that way rather than reading them out of the `.foliopkg`:
@@ -481,12 +551,46 @@ signature. Folio never calls a repository API, which is what keeps it clear of G
 - **`url`, `sha256` and `size` come together**, or not at all. A package built into Folio has none of them, because
   there's nothing to download; a hosted package needs all three, which `folio-pkg index` checks when it builds the list.
 - **Consistency:** the manifest copy must match the manifest inside the downloaded file, or the install fails.
+- **`banners`** *(0.7.0, optional)*: a carousel for the top of the source's page and Featured, as Sileo shows one. See
+  [Banners](#banners) below.
 - **An app's identity:** an `externalApp` listing that Folio may install itself names `signerSha256`, the SHA-256
   digests of the certificates its APK is signed with (lowercase hex, as `apksigner verify --print-certs` prints them),
   and may name `versionCode`, the lowest the APK may have. Before Android's install screen, Folio reads the downloaded
   APK and refuses it unless it is a package named in `via`, at least that versionCode, and signed by a listed key. An
   APK signed with a rotated key (APK Signature Scheme v3) is accepted when its current key is listed. Without
   `signerSha256` Folio doesn't install the app itself on first install, and offers the stores in `via` instead.
+
+### Banners
+
+```json
+"banners": {
+  "itemSize": { "width": 320, "height": 160 },
+  "cornerRadius": 14,
+  "items": [
+    { "image": "assets/banners/cabinet.webp", "title": "Cabinet: a panel on every icon", "package": "com.mccal.folio.cabinet" },
+    { "image": "assets/banners/guide.webp", "title": "How to write a tweak", "url": "https://example.com/guide" }
+  ]
+}
+```
+
+A field of `index.json` rather than a file of its own, so it is covered by the source's signature: `entry.json` pins the
+index by hash and size, and the banners are fetched, cached and kept fresh with it under the same rules (six hours at
+the least, `maxAge` at the most). Modeled on Sileo's `sileo-featured.json`, without its art or its other fields.
+
+- `items`: 1 to 12 banners, in order. Each has an `image` (a picture on the source's own host, see
+  [Pictures](#pictures)), a `title` (text or a localized object, read aloud by TalkBack and drawn on the picture), and
+  exactly one of `package` (a package **this source lists**) or `url` (an https page, opened in the browser).
+- `itemSize` *(optional)*: the banner's shape, `width` 100 to 1200 and `height` 50 to 800. Only the ratio is used, and
+  Folio keeps it between 3:2 and 12:5. Without it a banner is 16:9.
+- `cornerRadius` *(optional)*: 0 to 48 dp. Without it the look decides.
+
+Folio reads banners leniently, because they are decoration: a broken banner is left out and the rest still show, and a
+`banners` field Folio can't read at all shows no carousel. Neither ever turns the source away; both are noted with the
+index's other skipped fields. A banner for a package the source doesn't list is not shown, and `folio-pkg validate`
+reports it, with a missing picture.
+
+The carousel only shows in the Market's Sileo-style and Material looks; Classic and iOS-style keep the `featured` list.
+It never moves by itself: you swipe it.
 
 ### `revoked.json`
 
@@ -553,6 +657,8 @@ A package never adds behavior Folio doesn't already have. When you remove a pack
 | `tweaks.pageEffects.channels` | Page effect channels: curves, drops, turns in the page's plane and outer-edge hinges in `effect.json` | 0.7.0 |
 | `tweaks.foldTransition` | Duet, the fold animation, and its `options` in `tweaks.json` | 0.6.8 |
 | `tweaks.standby2` | StandBy 2: clock looks, Now Playing, Up Next, notification glow and dots, and night mode on top of StandBy | 0.7.0 |
+| `tweaks.standby2.quietStart` | StandBy waits while a video plays beside Home, and opens already dim in a dark room. StandBy 2 1.1.0 requires it, so a Folio from before 0.7.0 beta 9 keeps 1.0.1 | 0.7.0 beta 9 |
+| `link.homeSnapshot` | The Home picture link: pictures of the settled Home and its wallpaper for an app signed with Folio's key (Fold Live), at `<app id>.homesnapshot` | 0.7.0 beta 9 |
 | `island.messages` | Messages in the Dynamic Island | 0.7.x |
 | `focus.modes` | Switching Home Modes / Focus | 0.7.x |
 | `settings.pages` | Settings pages drawn from `settings.json` | 0.7.x |

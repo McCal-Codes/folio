@@ -20,6 +20,54 @@
       "image": "assets/performatively-banner.webp"
     }
   ],
+  "banners": {
+    "itemSize": {
+      "width": 320,
+      "height": 160
+    },
+    "items": [
+      {
+        "image": "assets/heroes/cabinet.webp",
+        "title": "Cabinet",
+        "package": "com.mccal.folio.cabinet"
+      },
+      {
+        "image": "assets/heroes/standby-2.webp",
+        "title": "StandBy 2",
+        "package": "com.mccal.folio.standby-2"
+      },
+      {
+        "image": "assets/heroes/flipbook.webp",
+        "title": "Flipbook",
+        "package": "com.mccal.folio.flipbook"
+      },
+      {
+        "image": "assets/heroes/duet.webp",
+        "title": "Duet",
+        "package": "com.mccal.folio.duet"
+      },
+      {
+        "image": "assets/heroes/harborline.webp",
+        "title": "Harborline",
+        "package": "com.mccal.folio.harborline"
+      },
+      {
+        "image": "assets/heroes/roll-call.webp",
+        "title": "Roll Call",
+        "package": "com.mccal.folio.roll-call"
+      },
+      {
+        "image": "assets/heroes/palette.webp",
+        "title": "Palette",
+        "package": "com.mccal.folio.palette"
+      },
+      {
+        "image": "assets/heroes/colored-albums.webp",
+        "title": "Afterglow",
+        "package": "com.mccal.folio.colored-albums"
+      }
+    ]
+  },
   "packages": [
     {
       "id": "com.mccal.folio.cabinet",

@@ -7,6 +7,8 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import android.view.WindowManager
 import android.graphics.drawable.ColorDrawable
+import android.media.AudioAttributes
+import android.media.AudioManager
 import androidx.compose.ui.platform.ComposeView
 import android.content.pm.ActivityInfo
 import android.hardware.Sensor
@@ -157,6 +159,21 @@ internal fun standByWay(ways: StandByWays, s: StandBySignals): StandByWay? = whe
     else -> null
 }
 
+/**
+ * Whether a video is playing, so StandBy should not come on by itself over it. Home is on screen beside a video in
+ * split screen, a pop-up window or picture-in-picture, and a phone propped up to watch has StandBy's pose.
+ * [musicActive] is `AudioManager.isMusicActive` (something is playing right now) and [contentTypes] are the
+ * `AudioAttributes` content types of the players Android lists; neither needs a permission. Music alone never holds
+ * StandBy back, since StandBy shows Now Playing.
+ */
+internal fun standByVideoPlaying(musicActive: Boolean, contentTypes: Collection<Int>): Boolean =
+    musicActive && AudioAttributes.CONTENT_TYPE_MOVIE in contentTypes
+
+private fun standByVideoPlaying(context: android.content.Context): Boolean = runCatching {
+    val audio = context.getSystemService(AudioManager::class.java) ?: return false
+    standByVideoPlaying(audio.isMusicActive, audio.activePlaybackConfigurations.map { it.audioAttributes.contentType })
+}.getOrDefault(false)
+
 /** Gravity mostly along the phone's x axis, on its side, and every recent reading close to it, still. */
 internal data class MotionState(val sideways: Boolean = false, val still: Boolean = false)
 
@@ -245,9 +262,12 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     // sideways, still half-open), so a bump doesn't hide it; and dismissing holds until then too, so the jiggle of the
     // tap that dismissed it can't bring it straight back.
     LaunchedEffect(ready) { if (!ready) { active = false; dismissed = false } }
+    val context = LocalContext.current
     LaunchedEffect(way, blocked) {
         if (way == null || blocked || dismissed || active) return@LaunchedEffect
         delay(ENTER_DELAY_MS) // only after the phone has been set down, not while folding through
+        // A video beside Home (split screen, pop-up, picture-in-picture) keeps the screen: StandBy waits until it stops.
+        while (standByVideoPlaying(context)) delay(VIDEO_RECHECK_MS)
         shown = way
         active = true
     }
@@ -267,6 +287,15 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         val before = activity?.requestedOrientation
         if (turn) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose { if (turn && before != null) activity.requestedOrientation = before }
+    }
+    // Black behind StandBy while it is up. Home's window is Folio's blue-gray (#567587) when no system wallpaper shows,
+    // and any frame where StandBy's own black isn't drawn yet (a turn, a relayout as the charger goes in) showed it
+    // sweeping in behind the night face (beta 9 QA; WCAG 2.3.1).
+    DisposableEffect(active, activity) {
+        val window = activity?.window
+        val before = window?.decorView?.background
+        if (active) window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+        onDispose { if (active) window?.setBackgroundDrawable(before) }
     }
     BackHandler(active) { active = false; dismissed = true }
     // Home keeps everything else off StandBy while it's up (MainActivity: the island, the headphones card, the setup reminder).
@@ -576,12 +605,16 @@ internal fun rememberBurnInOffset(tick: Long): Pair<androidx.compose.ui.unit.Dp,
 /**
  * Observes `Sensor.TYPE_LIGHT` via [RoomLightTracker] ONLY while StandBy is visible, [enabled] is true
  * (`config.activePackage && config.nightMode == StandByNightMode.ROOM_LIGHT`), and the device offers a light sensor.
- * Returns `null` when disabled or when no light sensor exists so [resolveStandByNight] falls back cleanly.
+ * Returns `null` when disabled or when no light sensor exists so [resolveStandByNight] falls back cleanly. It starts
+ * from the last reading ([roomLightStartsNight]), so a dark room opens StandBy already dim.
  */
 @Composable
 internal fun rememberRoomLightNight(enabled: Boolean, initialNight: Boolean): Boolean? {
     val context = LocalContext.current
-    var roomDark by remember(enabled) { mutableStateOf<Boolean?>(null) }
+    // Start from the last reading Folio heard (Home's StandBy listens while it waits), so the first frame in a dark room
+    // is already the night look instead of the schedule's look dimming once the sensor has spoken.
+    val startNight = remember(enabled) { RoomLightMemory.startsNight(initialNight) }
+    var roomDark by remember(enabled) { mutableStateOf(if (enabled) startNight else null) }
     DisposableEffect(enabled) {
         if (!enabled) {
             roomDark = null
@@ -593,7 +626,7 @@ internal fun rememberRoomLightNight(enabled: Boolean, initialNight: Boolean): Bo
             roomDark = null
             return@DisposableEffect onDispose {}
         }
-        val tracker = RoomLightTracker(initialNight = initialNight)
+        val tracker = RoomLightTracker(initialNight = startNight)
         roomDark = tracker.isNight
         // A steady room sends no new reading, so the change that is waiting out its delay is asked again when the delay ends.
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -611,6 +644,7 @@ internal fun rememberRoomLightNight(enabled: Boolean, initialNight: Boolean): Bo
                 if (event.sensor.type == Sensor.TYPE_LIGHT && event.values.isNotEmpty()) {
                     val nowElapsedMs = android.os.SystemClock.elapsedRealtime()
                     lastLux = event.values[0]
+                    RoomLightMemory.heard(lastLux, nowElapsedMs)
                     roomDark = tracker.onReading(lastLux, nowElapsedMs)
                     handler.removeCallbacks(recheck)
                     tracker.pendingRemainingMs(nowElapsedMs)?.let { handler.postDelayed(recheck, it + 50L) }
@@ -622,10 +656,30 @@ internal fun rememberRoomLightNight(enabled: Boolean, initialNight: Boolean): Bo
         onDispose {
             sensors.unregisterListener(listener)
             handler.removeCallbacks(recheck)
+            RoomLightMemory.stopped(android.os.SystemClock.elapsedRealtime())
             roomDark = null
         }
     }
     return roomDark
+}
+
+/**
+ * The last room light reading in this process, for [roomLightStartsNight]. Not saved: a reading from before Folio
+ * restarted says nothing about the room now. Touched only on the main thread, where the light listeners run.
+ */
+private object RoomLightMemory {
+    var lux = Float.NaN
+    /** When [lux] was last known to be current: its reading, or the moment the last listener stopped. */
+    private var heardAtMs = -1L
+
+    fun heard(lux: Float, atMs: Long) { this.lux = lux; heardAtMs = atMs }
+
+    /** A listener that stops had heard nothing newer, so its last reading was the room until now. */
+    fun stopped(atMs: Long) { if (!lux.isNaN()) heardAtMs = atMs }
+
+    fun startsNight(scheduleNight: Boolean): Boolean =
+        if (heardAtMs < 0L) scheduleNight
+        else roomLightStartsNight(lux, android.os.SystemClock.elapsedRealtime() - heardAtMs, scheduleNight)
 }
 
 /** The clock and what's next, side by side or [stacked]; the same on Home and in the screen saver. */
@@ -2506,6 +2560,17 @@ private fun StandByMonthWidget(
     }
 }
 
+/**
+ * The vitals card's charge color. By day a charger turns it green; at night it stays the night palette's [accent]
+ * whatever the charger does, so plugging in changes the icon's shape and nothing gets brighter on a dim red face
+ * (WCAG 2.3.1, beta 9 QA).
+ */
+internal fun standByVitalsTint(charging: Boolean, night: Boolean, accent: Color, idle: Color): Color = when {
+    night -> accent
+    charging -> FolioColors.GreenLight
+    else -> idle
+}
+
 @Composable
 private fun StandByVitalsWidget(
     status: DeviceStatus,
@@ -2546,7 +2611,7 @@ private fun StandByVitalsWidget(
             Icon(
                 imageVector = if (status.charging) Icons.Rounded.Bolt else Icons.Rounded.Favorite,
                 contentDescription = null,
-                tint = if (status.charging) FolioColors.GreenLight else FolioColors.RedLight,
+                tint = standByVitalsTint(status.charging, night, accentColor, idle = FolioColors.RedLight),
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -2569,7 +2634,7 @@ private fun StandByVitalsWidget(
                         topLeft = Offset(pad, pad)
                     )
                     drawArc(
-                        color = if (status.charging) FolioColors.GreenLight else accentColor,
+                        color = standByVitalsTint(status.charging, night, accentColor, idle = accentColor),
                         startAngle = -90f,
                         sweepAngle = 360f * (batteryPct / 100f),
                         useCenter = false,
@@ -2998,6 +3063,7 @@ private fun InfoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, text
 }
 
 private const val ENTER_DELAY_MS = 2_500L
+private const val VIDEO_RECHECK_MS = 5_000L
 private const val TOUCH_WAKE_HOLD_MS = 8_000L
 
 /** m/s² of gravity along the phone's x axis that counts as on its side: up to about 60° of lean back on a stand. */

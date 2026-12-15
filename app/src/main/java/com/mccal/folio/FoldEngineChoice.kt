@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -45,7 +46,7 @@ internal object FoldEnginePrefs {
 /** Off, Duet and Fold Live as one group of choices; a tap applies it at once. */
 @Composable
 internal fun FoldEngineChoice(selected: FoldEngine, onSelect: (FoldEngine) -> Unit) {
-    Column(Modifier.fillMaxWidth().testTag("fold-engine")) {
+    Column(Modifier.fillMaxWidth().selectableGroup().testTag("fold-engine")) {
         FoldEngine.entries.forEach { engine ->
             val on = engine == selected
             val label = when (engine) {
@@ -69,10 +70,12 @@ internal fun FoldLiveInfo() {
     val context = LocalContext.current.applicationContext
     val resumes = remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) { resumes.intValue++; onPauseOrDispose { } }
-    val sync by produceState(DuoFoldLiveLink.Sync.NOT_INSTALLED, resumes.intValue) {
+    // Null until the first check returns, so the row never shows "not installed" for a moment.
+    val known by produceState<DuoFoldLiveLink.Sync?>(null, resumes.intValue) {
         value = withContext(Dispatchers.IO) { DuoFoldLiveLink.sync(context) }
     }
     CardNote(stringResource(R.string.fold_live_battery_note))
+    val sync = known ?: return
     val ok = sync == DuoFoldLiveLink.Sync.SYNCED
     Row(Modifier.fillMaxWidth().padding(vertical = FolioSpace.SNUG.dp).testTag("fold-live-sync"), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {

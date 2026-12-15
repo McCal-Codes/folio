@@ -144,4 +144,16 @@ class ClockStyleTest {
         json.getJSONObject("bigClockStyles").getJSONObject("3").put("color", 0x33AA77L)
         assertEquals(0xFF33AA77L, decodeLauncherState(json.toString(), legacyRaw = null).bigClockStyles[3]!!.color)
     }
+
+    @Test fun `choosing Custom on the default color starts from the color shown`() {
+        val seeded = BigClockStyle().withCustomColor(Color(0xFF336699))
+        assertEquals("COLOR", seeded.mode)
+        assertEquals(0xFF336699L, seeded.color)
+    }
+
+    @Test fun `choosing Custom keeps a color already picked`() {
+        val picked = BigClockStyle(color = 0xFFAA2200L).withCustomColor(Color(0xFF336699))
+        assertEquals("COLOR", picked.mode)
+        assertEquals(0xFFAA2200L, picked.color)
+    }
 }

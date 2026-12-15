@@ -185,7 +185,10 @@ internal fun DockAppColumn(
                     gap -> Box(Modifier.size(iconSize.dp).testTag("drag-gap-dock-$index")
                         .background(Glass.copy(alpha = .16f), RoundedCornerShape(FolioRadius.CARD.dp))
                         .border(2.dp, Color.White.copy(alpha = .55f), RoundedCornerShape(FolioRadius.CARD.dp)))
-                    previewId == null -> Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    // An empty place shows its "+" only while Home is being edited or something is carried, where it says an app can go
+                    // there; the rest of the time a dock of four with room to spare just looks shorter.
+                    previewId == null && (edit.active || drag.active) ->
+                        Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(24.dp).testTag("dock-empty-$index"))
                 }
             }
             val dockClick = { if (savedApp != null) { if (!edit.active) { if (FolioMotion.v2) launchingSlot = index; onLaunch(savedApp, launchBounds[index]) } } else onChoose(index) }
@@ -213,6 +216,8 @@ internal fun DockAppColumn(
             val renderIndex = previewIndex.takeIf { it >= 0 } ?: savedIndex.takeIf { it >= 0 } ?: return@forEach
             val app = appsById[id] ?: return@forEach
             key(id) {
+                // This app's own place in the dock, measured: the remove target stays inside it (see below).
+                var place by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
                 val animatedOffset by animateIntOffsetAsState(
                     if (horizontal) IntOffset((renderIndex * rowHeightPx).roundToInt(), 0) else IntOffset(0, (renderIndex * rowHeightPx).roundToInt()),
                     animationSpec = if (drag.active) FolioMotion.spring(FolioMotion.Snap, IntOffset(1, 1))
@@ -223,7 +228,13 @@ internal fun DockAppColumn(
                     label = "dock insertion visibility $id", // english-only
                 )
                 Box(Modifier.offset { animatedOffset }.then(if (horizontal) Modifier.fillMaxHeight().width(rowHeight.dp) else Modifier.fillMaxWidth().height(rowHeight.dp)).graphicsLayer { alpha = opacity * drag.landing.cellAlpha(id) }
-                    .testTag("dock-app-$id"), contentAlignment = Alignment.Center) {
+                    .onSizeChanged { place = it }.testTag("dock-app-$id"), contentAlignment = Alignment.Center) {
+                    // The free space beside and above the icon in its own place (each place holds one icon, centered), so the remove
+                    // target never reaches the next app: a Side Bar with more than six places packs them 8 dp apart.
+                    val along = ((rowHeight - iconSize) / 2f).dp
+                    val across = with(density) { ((if (horizontal) place.height else place.width).toDp() - iconSize.dp) / 2 }
+                    val removeRoom = if (horizontal) androidx.compose.ui.unit.DpSize(along, across) else androidx.compose.ui.unit.DpSize(across, along)
+                    val removeInset = dockRemoveInset(removeRoom, horizontal, iconSize)
                     Box(Modifier.size(iconSize.dp).testTag("dock-icon-$id")
                         .onGloballyPositioned { if (savedIndex >= 0) { launchBounds[savedIndex].set(it.boundsInWindow().toAndroidBounds()); IconBounds.update(id, launchBounds[savedIndex]) } }
                         .jiggle(id).foldMotionIcon()) {
@@ -238,7 +249,8 @@ internal fun DockAppColumn(
                             transformOrigin = if (horizontal) androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
                                 else androidx.compose.ui.graphics.TransformOrigin(if (leftHanded) 0f else 1f, .5f)
                         }, shape = RoundedCornerShape(11.dp))
-                        if (edit.active && savedIndex >= 0) JiggleRemoveButton(stringResource(R.string.remove_from_dock, app.label), inset = 6.dp) {
+                        if (edit.active && savedIndex >= 0) JiggleRemoveButton(stringResource(R.string.remove_from_dock, app.label), removeRoom,
+                            inset = removeInset.height, insetX = removeInset.width) {
                             removedIcons?.launch(app, launchBounds[savedIndex], iconSize.dp, 11.dp, false)
                             edit.onRemove(DropTarget.Dock(savedIndex))
                         }
@@ -263,6 +275,8 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
     onLaunchApp: ((AppEntry) -> Unit)? = null,
     /** The minus in the corner while icons wiggle; null outside edit mode. */
     onRemove: (() -> Unit)? = null,
+    /** The free space left of and above the tile that the minus's target may take (see [JiggleRemoveButton]). */
+    removeRoom: androidx.compose.ui.unit.DpSize = androidx.compose.ui.unit.DpSize.Zero,
     onClick: () -> Unit) {
     val counts0 = LocalBadgeCounts.current
     val unread = folder.appIds.mapNotNull { apps[it]?.let(BadgeKey::of) }.distinct().sumOf { counts0[it] ?: 0 }
@@ -330,11 +344,14 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape((size * .24f).dp))
                 .background(tint?.copy(alpha = .78f) ?: Glass.copy(alpha = .72f)).border(1.dp, Color.White.copy(alpha = .55f), RoundedCornerShape((size * .24f).dp))
                 .testTag("folder-drop-${folder.id}")) {
-            folder.appIds.take(4).forEachIndexed { index, id ->
+            // An app being carried out of this folder is under the finger, not in the tile: the tile shows the apps that stay, down to
+            // an empty tile while the last one is carried (the drop then turns it into the app left, or takes it away). A cancel puts it back.
+            val carried = drag.source?.takeIf { drag.moved && it.folderId == folder.id }?.appId
+            folder.appIds.filterNot { it == carried }.take(4).forEachIndexed { index, id ->
                 apps[id]?.let { app ->
                     AppIcon(app, null, Modifier.align(when (index) {
                         0 -> Alignment.TopStart; 1 -> Alignment.TopEnd; 2 -> Alignment.BottomStart; else -> Alignment.BottomEnd
-                    }).padding(5.dp).size((size * .38f).dp).clip(RoundedCornerShape(6.dp)))
+                    }).padding(5.dp).size((size * .38f).dp).clip(RoundedCornerShape(6.dp)).testTag("folder-tile-app-$id"))
                 }
             }
             }
@@ -342,7 +359,7 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
             if (total > 0) IconBadge(total, folderBadge, look.badgeColor.fixed?.let { Color(it) } ?: BadgeRed, look.badgeLook, look.badgeSize.scale, pop = pop)
             // Removing leaves a copy of the tile behind to shrink away (RemovedIcons); the layout itself changes at once.
             val removedIcons = LocalRemovedIcons.current
-            if (onRemove != null) JiggleRemoveButton(stringResource(R.string.remove_folder_from_home, folder.title), onRemove = {
+            if (onRemove != null) JiggleRemoveButton(stringResource(R.string.remove_folder_from_home, folder.title), removeRoom, onRemove = {
                 removedIcons?.launchFolder(RemovedFolder(folder.title, tint, folder.appIds.take(4).mapNotNull { apps[it] }), bounds, size.dp, labels)
                 onRemove()
             })
@@ -375,6 +392,8 @@ private const val UNAVAILABLE_APP_ALPHA = .4f
 @Composable
 internal fun AppTile(app: AppEntry, size: Float, labels: Boolean, modifier: Modifier = Modifier, onClick: (android.graphics.Rect) -> Unit, onLongClick: () -> Unit,
     onRemove: (() -> Unit)? = null,
+    /** The free space left of and above the icon that the minus's target may take (see [JiggleRemoveButton]). */
+    removeRoom: androidx.compose.ui.unit.DpSize = androidx.compose.ui.unit.DpSize.Zero,
     /** How far a folder plate has grown behind this icon, 0 to 1, while another app is held over its middle (FolderOrRoom). */
     plate: (() -> Float)? = null) {
     val appOptionsLabel = stringResource(R.string.app_options)
@@ -435,7 +454,7 @@ internal fun AppTile(app: AppEntry, size: Float, labels: Boolean, modifier: Modi
                     if (!app.available) alpha = UNAVAILABLE_APP_ALPHA
                 }
                 .pressFeedback(pressed || launching, lifted, size * .24f, kind = PressFeedback.Kind.APP), shape = RoundedCornerShape((size * .24f).dp))
-            if (removeIcon != null) JiggleRemoveButton(stringResource(R.string.remove_from_home_2, app.label), onRemove = removeIcon)
+            if (removeIcon != null) JiggleRemoveButton(stringResource(R.string.remove_from_home_2, app.label), removeRoom, onRemove = removeIcon)
         }
         val ink = LocalHomeInk.current
         if (labels) Row(Modifier.padding(top = FolioSpace.TINY.dp), verticalAlignment = Alignment.CenterVertically) {

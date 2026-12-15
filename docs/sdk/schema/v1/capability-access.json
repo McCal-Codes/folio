@@ -17,6 +17,8 @@
     "tweaks.pageEffects.channels": { "needs": "standard" },
     "tweaks.foldTransition": { "needs": "standard" },
     "tweaks.standby2": { "needs": "standard", "betterWith": "notifications" },
+    "tweaks.standby2.quietStart": { "needs": "standard" },
+    "link.homeSnapshot": { "needs": "standard" },
     "island.messages": { "needs": "standard", "betterWith": "accessibility" },
     "focus.modes": { "needs": "standard" },
     "settings.pages": { "needs": "standard" },

@@ -673,9 +673,9 @@ fun LauncherScreen(
             } else rawTarget
         }
     }
+    // The same answer the drop gives (carriedDockRefusal), so "Dock full" never shows for a drop that then lands.
     val blockedDock = drag.moved && target is DropTarget.Dock &&
-        if (drag.source?.folderId != null) state.dock.none { it == null }
-        else drag.source?.appId?.let { !canPlaceInDock(state.layout, it, model.dockCapacity) } == true
+        drag.source?.appId?.let { carriedDockRefusal(state.layout, it, drag.source?.folderId, model.dockCapacity) != null } == true
     val insertionTarget = target.takeIf { drag.moved && !blockedDock }
     LaunchedEffect(drag.active, drag.moved) {
         val source = drag.source
@@ -783,15 +783,15 @@ fun LauncherScreen(
             folderOrRoom && id != null && drag.moved -> when {
                 armedMerge != null -> state.layout
                 insertionTarget is DropTarget.Home && folderDropTarget(id, insertionTarget.index) != null -> state.layout
-                roomTarget is DropTarget.Home || roomTarget is DropTarget.Dock -> dropApp(state.layout, id, roomTarget!!, homeAppRows, model.dockCapacity)
+                roomTarget is DropTarget.Home || roomTarget is DropTarget.Dock -> carriedLayout(state.layout, id, drag.source?.folderId, roomTarget!!, homeAppRows, model.dockCapacity)
                 else -> state.layout
             }
             // The live preview should not ghost-shift neighbors out of the way for a move that will not happen -
             // the target cell's own hover highlight is the only feedback until release, same as a real platform.
             id != null && insertionTarget is DropTarget.Home &&
                 (folderMergeTarget(id, insertionTarget.index) != null || folderDropTarget(id, insertionTarget.index) != null) -> state.layout
-            id != null && insertionTarget is DropTarget.Home -> dropApp(state.layout, id, insertionTarget, homeAppRows, model.dockCapacity)
-            id != null && insertionTarget is DropTarget.Dock -> dropApp(state.layout, id, insertionTarget, homeAppRows, model.dockCapacity)
+            id != null && insertionTarget is DropTarget.Home -> carriedLayout(state.layout, id, drag.source?.folderId, insertionTarget, homeAppRows, model.dockCapacity)
+            id != null && insertionTarget is DropTarget.Dock -> carriedLayout(state.layout, id, drag.source?.folderId, insertionTarget, homeAppRows, model.dockCapacity)
             drag.source?.target is DropTarget.Widget && insertionTarget is DropTarget.Home ->
                 moveWidgetMakingRoom(state.layout, (drag.source!!.target as DropTarget.Widget).index, insertionTarget.index, homeAppRows)
             // Resizing a widget: the apps in the way slide along as the handle moves, like they do while one is dragged.
@@ -836,11 +836,9 @@ fun LauncherScreen(
             !(destination is DropTarget.Home && (folderDropTarget(source.appId, destination.index) != null || mergesAt(source.appId, destination.index) != null))
         val releasedAt = drag.pointer - drag.rootOrigin
         val releaseSpeed = drag.releaseVelocity()
-        val changed = when {
-            source.folderId != null && destination is DropTarget.Folder ->
-                model.addAppToFolder(destination.id, source.appId ?: "")
-            source.folderId != null && destination != null && source.appId != null ->
-                model.removeAppFromFolder(source.folderId, source.appId, destination)
+        // An app carried out of a folder goes where it was let go ([LauncherModel.finishFolderCarry]); after a cancel there is no
+        // destination, so it falls through to the rest, which does nothing without one.
+        val changed = model.finishFolderCarry(source, destination) ?: when {
             destination == DropTarget.Remove -> model.removePlacement(source.target)
             destination is DropTarget.Home && source.target is DropTarget.Widget -> model.moveWidgetTo(source.target.index, destination.index)
             destination is DropTarget.Home && folderDropTarget(source.appId, destination.index) != null ->
@@ -899,9 +897,7 @@ fun LauncherScreen(
         compositingStrategy = if (!hostedDiscover) androidx.compose.ui.graphics.CompositingStrategy.Auto
             else androidx.compose.ui.graphics.CompositingStrategy.Offscreen
         // The 0.6.9 motion pass (MO5): Home steps back a little while a folder is open; not under Reduce Motion.
-        if (FolioMotion.v2 && !dockReduceMotion && FolderOpening.id != null) {
-            val s = FolderOpening.homeScale(FolderOpening.progress); scaleX = s; scaleY = s
-        }
+        FolderOpening.homeScaleNow(FolioMotion.v2, dockReduceMotion).takeIf { it != 1f }?.let { s -> scaleX = s; scaleY = s }
     }.onSizeChanged { LiveDiscover.fullSize = androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }.testTag("launcher-root").onGloballyPositioned { drag.landing.rootInWindow = it.boundsInWindow().topLeft }.homeDragInput(drag,
         enabled = sheet.isEmpty() && !showFirstRun && overlays.menu == null && !resize.active && pager.currentPage >= 0,
         page = pager.currentPage, eligiblePages = eligibleDragPages, onStart = {
@@ -1797,7 +1793,7 @@ fun LauncherScreen(
                             onClear = { model.removePlacement(DropTarget.Dock(dockSlot)) },
                             onLongClick = { overlays.menu = it.id; sheet = "" },
                             canSelect = { canPlaceInDock(state.layout, it.id, model.dockCapacity) }, refusal = { dockRefusal(state.layout, it.id, model.dockCapacity) },
-                            blockedHint = if (state.dock.none { it == null }) stringResource(R.string.dock_full_move_an_app_out_first) else null)
+                            blockedHint = if (state.dock.none { it == null } && state.dock.size >= model.dockCapacity) stringResource(R.string.dock_full_move_an_app_out_first) else null)
                         "pins" -> Column(Modifier.fillMaxHeight(.9f).imePadding()) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.XL.dp), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { sheetExit.closeWithExit { sheet = "" } }) { Text(stringResource(R.string.done)) }
@@ -2267,7 +2263,8 @@ fun LauncherScreen(
             AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
                 .offset {
                     // The landing works in the launcher root's pixels; this copy is drawn in Home's safe-area layer.
-                    val p = drag.inLayer((if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value) + drag.rootOrigin)
+                    val p = drag.inLayer((if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value) + drag.rootOrigin,
+                        FolderOpening.homeScaleNow(FolioMotion.v2, dockReduceMotion))
                     IntOffset(p.x.roundToInt(), p.y.roundToInt())
                 }
                 .size(side)
@@ -2288,7 +2285,9 @@ fun LauncherScreen(
                 val size = 66.dp
                 val px = with(LocalDensity.current) { size.toPx() }
                 AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
-                    .offset { val at = drag.inLayer(drag.pointer); IntOffset((at.x - px / 2).roundToInt(), (at.y - px * .65f).roundToInt()) }
+                    // Home is drawn smaller while a folder it came out of fades (FolderOpening): the copy keeps to the finger all the same.
+                    .offset { val at = drag.inLayer(drag.pointer, FolderOpening.homeScaleNow(FolioMotion.v2, dockReduceMotion))
+                        IntOffset((at.x - px / 2).roundToInt(), (at.y - px * .65f).roundToInt()) }
                     .size(size).shadow(16.dp, RoundedCornerShape(FolioRadius.GROUP.dp)).clip(RoundedCornerShape(FolioRadius.GROUP.dp)).testTag("drag-ghost"))
             }
             drag.source?.appId?.let { state.layout.folder(it) }?.let { folder ->

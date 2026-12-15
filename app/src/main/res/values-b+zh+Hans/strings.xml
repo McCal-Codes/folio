@@ -310,7 +310,7 @@
     <string name="folio_dunes">Folio 背景</string>
     <string name="all_set">一切就绪</string>
     <string name="no_results_on_this_phone">这部手机上没有结果</string>
-    <string name="no_results_try_web">请试试下方的网页搜索。</string>
+    <string name="no_results_try_web">请试试上方的网页搜索。</string>
     <string name="no_results_check_spelling">请检查拼写后重试。</string>
     <string name="add_widgets_for_the_things_you_check_mos">为你最常查看的内容添加小组件。</string>
     <string name="add_widget_2">添加小组件</string>
@@ -493,10 +493,8 @@
     <string name="fold_live_battery_note">Fold Live 是单独的应用，自己绘制折叠动画。它会在后台持续运行，比 Duet 更耗电。</string>
     <string name="fold_live_synced">Folio 已与 Fold Live 同步</string>
     <string name="fold_live_not_installed">未安装 Fold Live</string>
-    <string name="fold_live_no_access">Fold Live 无法读取 Folio 的主屏幕：它必须与此 Folio 使用相同的密钥签名</string>
+    <string name="fold_live_no_access">Fold Live 已就绪，但暂时无法使用 Folio 主屏幕的图片，因此折叠时可能不会显示你的主屏幕</string>
     <string name="fold_live_turned_off">已安装 Fold Live，但其动画已关闭：请在 Fold Live 中开启</string>
-    <string name="home_snapshot_permission_label">读取 Folio 主屏幕图片</string>
-    <string name="home_snapshot_permission_description">让 Fold Live 在折叠动画中显示你的 Folio 主屏幕。</string>
     <string name="save_backup">保存备份…</string>
     <string name="save_backup_to_files">将备份保存到文件…</string>
     <string name="restore_from_backup">从备份恢复…</string>
@@ -875,6 +873,7 @@
     <string name="widget_map_page">第 %1$d 页</string>
     <string name="widget_map_leading_page">左侧页面</string>
     <string name="widget_map_hint">拖动可移动，拖动角可调整大小</string>
+    <string name="widget_map_hint_fixed">拖动可移动</string>
     <string name="widget_map_fits">可放入%1$s</string>
     <string name="widget_map_started_elsewhere">%1$s放不下这个尺寸，因此从%2$s开始。</string>
     <string name="widget_map_state">第%1$d列，第%2$d行，宽%3$d格，高%4$d格</string>
@@ -1274,6 +1273,7 @@
     <string name="trust_and_add">信任并添加</string>
     <string name="trust_the_new_key">信任新密钥</string>
     <string name="paste_the_address_the_publisher_gave_you">粘贴发布者给你的地址。它必须是 https 地址，Folio 会在信任任何内容之前向你显示它的密钥指纹。</string>
+    <string name="a_source_address_has_to_be_https">源必须使用 https。请检查地址是否以 https:// 开头。</string>
     <string name="source_updated">%1$s 已更新</string>
     <string name="source_is_up_to_date">%1$s 已是最新</string>
     <string name="source_needs_its_key_checked">%1$s 需要核对密钥</string>
@@ -1303,6 +1303,17 @@
     <string name="refused">已拒绝</string>
     <string name="needs_a_newer_folio">需要更新版本的 Folio</string>
     <string name="featured_style">“精选”样式</string>
+    <string name="market_look">外观</string>
+    <string name="market_look_classic">经典</string>
+    <string name="market_look_sileo">Sileo 风格</string>
+    <string name="market_look_ios">iOS 风格</string>
+    <string name="market_look_material">Material</string>
+    <string name="market_look_classic_detail">市场一直以来的样子。</string>
+    <string name="market_look_sileo_detail">可滑动浏览的横幅、大号软件包卡片，以及以软件包颜色的宽幅图片开头的页面。</string>
+    <string name="market_look_ios_detail">分组列表、大标题和圆角按钮，使用 Folio 自己的字体和图标。</string>
+    <string name="market_look_material_detail">Material 卡片、色调按钮和横幅，使用 Folio 自己的颜色。</string>
+    <string name="market_full_screen_pages">全屏页面</string>
+    <string name="market_full_screen_pages_detail">在大屏幕上，软件包或来源会占满整个市场，而不是在列表旁打开。</string>
     <string name="show_the_introduction_again">再次显示介绍</string>
     <string name="open_folio_settings">打开 Folio 设置</string>
     <string name="your_settings_are_kept">你的设置已保留。</string>
@@ -2185,6 +2196,7 @@
     <string name="compat_works">适用于你的 Folio</string>
     <string name="compat_works_detail">Folio %1$s 具备它所需的全部功能。</string>
     <string name="compat_needs_folio">需要 Folio %1$s</string>
+    <string name="compat_needs_folio_or_later">需要 Folio %1$s 或更高版本</string>
     <string name="compat_needs_folio_detail">这部手机的 Folio 是 %2$s。更新 Folio 后即可安装。</string>
     <string name="compat_kind_detail">这是此版本 Folio 暂时还无法使用的软件包类型。</string>
     <string name="compat_features_detail">它用到了此版本 Folio 还没有的功能。</string>
@@ -2212,6 +2224,8 @@
     <string name="compat_folio_untried_detail">为 Folio %1$s 制作。你仍然可以获取它；如果它导致 Folio 关闭，安全模式会将它关闭。</string>
     <string name="compat_breaks">与 %1$s %2$s 不兼容</string>
     <string name="compat_breaks_detail">请先更新 %1$s，再安装此软件包。</string>
+    <string name="compat_exclusive_slot">此软件包需要独占槽位支持，但此版本的 Folio 尚不支持。</string>
+    <string name="market_needs_check">Folio 需要先检查此软件包，然后才能将其打开。</string>
     <string name="roadmap_now">现在</string>
     <string name="roadmap_next">接下来</string>
     <string name="roadmap_shipped">已发布</string>
@@ -3129,6 +3143,7 @@
     <string name="market_problem_unavailable">%1$s 需要 %2$s，但它无法安装：%3$s</string>
     <string name="market_problem_turned_off">%1$s 需要 %2$s，但它已关闭。请先在“已安装”中重新开启</string>
     <string name="market_problem_conflict">%1$s 和 %2$s 不能同时开启</string>
+    <string name="market_problem_update_first">请先更新 %1$s。已安装的版本无法与 %2$s 一起使用。</string>
     <string name="market_problem_cannot_install">%1$s 无法安装在这部手机上</string>
     <string name="market_problem_cycle">%1$s 相互依赖，Folio 无法判断先启用哪个</string>
     <string name="market_problem_too_deep">%1$s 需要的软件包链太长，Folio 无法替你添加</string>
@@ -3265,4 +3280,13 @@
     <string name="install_bigger_than_said">该下载内容比来源声明的更大</string>
     <string name="install_source_answered_oddly">来源的响应不正常</string>
     <string name="market_sources_unreachable">无法连接到你的任何来源。</string>
+    <string name="update_all_n">全部更新（%1$d）</string>
+    <plurals name="update_all_description">
+        <item quantity="other">全部更新：将 %1$d 个更新加入队列以供查看</item>
+    </plurals>
+    <string name="update_row_description">%1$s，%2$s 到 %3$s</string>
+    <string name="update_row_description_changes">%1$s，%2$s 到 %3$s。%4$s</string>
+    <string name="ignore_updates">忽略更新</string>
+    <string name="ignore_updates_detail">其更新不会出现在“更新”“全部更新”和自动更新中。</string>
+    <string name="updates_ignored">已忽略更新</string>
 </resources>

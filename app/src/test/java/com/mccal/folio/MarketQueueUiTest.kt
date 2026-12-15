@@ -128,6 +128,12 @@ class MarketQueueUiTest {
         )
         assertEquals("That's more than 16 packages at once. Confirm fewer", say(PlanProblem.TooMany))
         assertEquals("Blur Kit, Dock need each other, so Folio can't tell which goes on first", say(PlanProblem.Cycle(listOf("dev.a.blur", "Dock", "dev.a.blur"))))
+        assertEquals("Update Blur Kit first. The installed version doesn't work with Dock.", say(PlanProblem.UpdateFirst("Blur Kit", "Dock")))
+        val slot = com.mccal.folio.market.CompatCheck.Slot(com.mccal.folio.market.Capability.THEME)
+        assertEquals(
+            "This package requires exclusive-slot support, which this version of Folio doesn't support yet.",
+            say(PlanProblem.CannotInstall("dev.a.dock", "Dock", com.mccal.folio.market.CompatVerdict.CannotInstall(com.mccal.folio.market.CompatReason.EXCLUSIVE_SLOT, slot))),
+        )
     }
 
     @Test fun `the install sheet names what comes along before Get, and Get says how many`() {

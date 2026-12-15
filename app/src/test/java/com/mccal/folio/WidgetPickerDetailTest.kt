@@ -37,6 +37,11 @@ class WidgetPickerDetailLogicTest {
         assertEquals(listOf(WidgetSpan(2, 2)), widgetSizeOptions(fixed, WidgetSpan(2, 2)))
     }
 
+    @Test fun `the map hint only mentions resizing for a widget with more than one size`() {
+        assertEquals(R.string.widget_map_hint, widgetMapHintRes(widgetSizeOptions(free, WidgetSpan(2, 2)).size > 1))
+        assertEquals(R.string.widget_map_hint_fixed, widgetMapHintRes(widgetSizeOptions(fixed, WidgetSpan(2, 2)).size > 1))
+    }
+
     @Test fun `a widget with no limits of its own offers the size it starts at`() {
         assertEquals(listOf(WidgetSpan(4, 2)), widgetSizeOptions(null, WidgetSpan(4, 2)))
     }

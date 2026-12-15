@@ -122,6 +122,9 @@ class StandByScreenSaver : DreamService() {
                 }
             }
         }
+        // The dream's window takes Folio's theme, whose background is blue-gray (#567587): until StandBy's first frame,
+        // or while Android rebuilds the dream (the screen turned, a charger went in), that showed behind the night face.
+        window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         setContentView(content)
     }
 

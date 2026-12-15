@@ -213,7 +213,8 @@ internal fun isPlainSourceUrl(url: String): Boolean {
 
 /** The settings Home saved, cut down to what a backup carries ([SETUP_STATE_KEYS] and [SETUP_SLOT_KEYS]) with the schema. */
 internal fun encodeSetupState(state: LauncherState): JSONObject {
-    val full = encodeLauncherState(state)
+    // The App Library's arrangement rides in the layout part, so it must not raise this section's schema either.
+    val full = encodeLauncherState(state.copy(libraryOrganization = LibraryOrganization()))
     val out = JSONObject().put("schema", full.getInt("schema"))
     full.keys().forEach { key -> if (key in SETUP_STATE_KEYS || key in SETUP_SLOT_KEYS) out.put(key, full.get(key)) }
     out.optString("searchCustomUrl").takeIf { it.isNotEmpty() }?.let { out.put("searchCustomUrl", withoutCredentials(it)) }

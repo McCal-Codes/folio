@@ -58,4 +58,13 @@ class MarketLinkTest {
         // Opened from the app icon or a link there is no page behind it: Back closes the store, as it did.
         assertNull(marketBackTarget(fromSettings = false))
     }
+
+    @Test fun `a link to an added source finds it however the address is written`() {
+        val added = listOf("https://keyd.example/source/", FIRST_PARTY_SOURCE)
+        assertEquals(FIRST_PARTY_SOURCE, addedSourceFor("https://mccal-codes.github.io/folio-tweaks", added))
+        assertEquals(FIRST_PARTY_SOURCE, addedSourceFor("HTTPS://McCal-Codes.github.io/folio-tweaks/", added))
+        assertEquals("https://keyd.example/source/", addedSourceFor("https://keyd.example/source", added))
+        assertNull(addedSourceFor("https://maya.example/folio/", added))
+        assertNull(addedSourceFor("https://mccal-codes.github.io/folio-tweaks/other/", added))
+    }
 }

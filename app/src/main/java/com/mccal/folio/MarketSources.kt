@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import com.mccal.folio.market.FolioCore
 import com.mccal.folio.market.FolioVersion
 import com.mccal.folio.market.HttpClient
 import com.mccal.folio.market.HttpResult
@@ -7,6 +8,7 @@ import com.mccal.folio.market.IndexPackage
 import com.mccal.folio.market.InstallResult
 import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.PackageInstaller
+import com.mccal.folio.market.PackageManifest
 import com.mccal.folio.market.RefreshResult
 import com.mccal.folio.market.RepoClient
 import com.mccal.folio.market.RevocationList
@@ -17,6 +19,7 @@ import com.mccal.folio.market.SourceSnapshot
 import com.mccal.folio.market.normalizeSourceUrl
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A package in the store, with the source it came from. */
@@ -40,7 +43,18 @@ internal data class MarketEntry(
      * nothing says so. Unlike a revocation, it can pass: a later version, or another Folio, may be fine.
      */
     val incompatibleReason: String? = null,
+    /**
+     * The manifest of the version on the phone, when this listing's own couldn't be read (a version that needs a newer
+     * Folio), so the row and page still show its name, icon and author rather than the bare id. Only for show: nothing
+     * is installed or checked from it.
+     */
+    val installedCopy: PackageManifest? = null,
+    /** The installed version's name, for a package installed before Folio kept its manifest. */
+    val installedName: String? = null,
 ) {
+    /** What the store shows about it: the listing's manifest, or [installedCopy]. */
+    val shown: PackageManifest? get() = entry.manifest ?: installedCopy
+
     /**
      * This listing, not just its id: two sources can list one id, and a sheet that looked the id back up got whichever
      * source came first rather than the row that was tapped.
@@ -59,7 +73,7 @@ internal data class MarketEntry(
     }
 
     val id: String get() = entry.id
-    val name: String get() = entry.manifest?.name?.english ?: entry.id
+    val name: String get() = shown?.name?.english ?: installedName ?: entry.id
 }
 
 /**
@@ -74,6 +88,7 @@ private fun firstPartyUpdates(
     fromSources: List<Pair<Source, SourceSnapshot>>,
     folio: FolioVersion?,
     isFirstParty: (Source, SourceSnapshot) -> Boolean,
+    worksHere: ((PackageManifest) -> Boolean)?,
 ): Map<String, Pair<Source, IndexPackage>> {
     val versions = builtIn.associate { it.id to it.version }
     return fromSources.filter { (source, snapshot) -> isFirstParty(source, snapshot) }.flatMap { (source, snapshot) ->
@@ -83,7 +98,7 @@ private fun firstPartyUpdates(
                 snapshot.revokedReason(entry) == null && revocations?.reasonFor(entry.id, entry.version) == null &&
                 (folio == null || snapshot.revocation?.incompatibleReason(entry.id, entry.version, folio) == null) &&
                 entry.installable &&
-                entry.manifest.let { it != null && (folio == null || it.minFolio <= folio) }
+                entry.manifest.let { it != null && (folio == null || it.minFolio <= folio) && (worksHere == null || worksHere(it)) }
         }.map { entry -> entry.id to (source to entry) }
     }.groupBy({ it.first }, { it.second }).mapValues { (_, offers) -> offers.maxBy { it.second.version } }
 }
@@ -113,8 +128,14 @@ internal fun mergeEntries(
      * signed with that key ([isFirstParty]).
      */
     isFirstParty: (Source, SourceSnapshot) -> Boolean = { _, _ -> false },
+    /**
+     * Whether a first-party copy works on this phone, by the same compatibility answer Get reads (capabilities,
+     * `depends` on Folio, Android, conflicts). Null checks only `minFolio`, which only a test does.
+     */
+    worksHere: ((PackageManifest) -> Boolean)? = null,
 ): List<MarketEntry> = buildList {
-    val builtInIds = builtIn.map { it.id }.toSet()
+    // Folio's own ids are reserved like a built-in package's: a source listing `com.mccal.folio` is claiming to be Folio.
+    val builtInIds = builtIn.map { it.id }.toSet() + FolioCore.RESERVED
     // A source Folio's own list has pulled as a whole speaks for nothing: none of its packages can be installed, and it
     // can never stand in for a built-in package, whatever key it was signed with.
     fun pulledSource(source: Source) = revocations?.reasonForSource(source.url)
@@ -123,7 +144,7 @@ internal fun mergeEntries(
     }
     // A source speaks only for its own packages here (ADR 0013): Folio's list for Folio's, each source's for its own.
     fun incompatible(list: RevocationList?, entry: IndexPackage) = folio?.let { list?.incompatibleReason(entry.id, entry.version, it) }
-    val updates = firstPartyUpdates(builtIn, revocations, fromSources, folio, firstParty)
+    val updates = firstPartyUpdates(builtIn, revocations, fromSources, folio, firstParty, worksHere)
     builtIn.forEach {
         val update = updates[it.id]
         if (update != null) {
@@ -224,6 +245,10 @@ internal class MarketSources(
 ) {
     fun sources(): List<Source> = list.added()
 
+    private companion object {
+        val refreshing = kotlinx.coroutines.sync.Mutex()
+    }
+
     /** The cached list for each source, without asking the network. */
     fun cached(): List<SourceStatus> = sources().map { source ->
         SourceStatus(source, client.cachedSnapshot(source.url))
@@ -269,7 +294,11 @@ internal class MarketSources(
         result
     }
 
-    suspend fun refresh(url: String, force: Boolean): RefreshResult = withContext(io) {
+    // One refresh at a time in this process: the Market's check on opening, a Refresh tap and the daily job can
+    // otherwise ask the same source at once and save its state over each other.
+    suspend fun refresh(url: String, force: Boolean): RefreshResult = refreshing.withLock { refreshNow(url, force) }
+
+    private suspend fun refreshNow(url: String, force: Boolean): RefreshResult = withContext(io) {
         // One spelling for the rest of this function. RepoClient and SourceList each normalize again at their own
         // door, so this changes nothing today; it's here so the lookup and the writes can't drift apart later.
         val base = normalizeSourceUrl(url)
@@ -285,6 +314,15 @@ internal class MarketSources(
     /** Asks every source, one at a time so a slow one doesn't hold the others up in parallel connections. */
     suspend fun refreshAll(force: Boolean): Map<String, RefreshResult> = withContext(io) {
         sources().associate { it.url to refresh(it.url, force) }
+    }
+
+    /**
+     * The check when the Market opens: every source whose list is due, under the same every-six-hours limit as the
+     * daily job (never `force`). A source still waiting for the person to confirm its key, and a local development
+     * one, are left for a Refresh tap. A source that can't be reached keeps the list it had ([RefreshResult.Failed.cached]).
+     */
+    suspend fun refreshDue(): Map<String, RefreshResult> = withContext(io) {
+        sources().filter { it.kind != Source.Kind.LOCAL_DEV && client.isPinned(it.url) }.associate { it.url to refresh(it.url, force = false) }
     }
 
     fun forget(url: String) {
