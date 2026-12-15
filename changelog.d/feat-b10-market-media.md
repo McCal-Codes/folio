@@ -6,3 +6,6 @@
 ### Changed
 - **A cleaner page for every tweak:** Pictures come first, quick facts sit in a strip, and Information is a tidy list. Apps you got from the Market are now listed under Installed, and nothing is cut off at large text sizes. <!-- beta 10 -->
 - **Setup mentions the Market:** The last setup page says where to find tweaks. <!-- beta 10 -->
+
+### Fixed
+- **Back closes the Market's sheets:** Back on a sheet like Get now closes the sheet. It used to change the page behind it. <!-- beta 10 -->

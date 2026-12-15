@@ -1,8 +1,16 @@
 package com.mccal.folio
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -60,6 +68,22 @@ class MarketGalleryTest {
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("2 of 3").assertDoesNotExist()
+    }
+
+    @Test fun `a clip fits inside its space, tall or wide`() {
+        val tall = 240f / 384
+        val wide = 16f / 9
+        compose.setContent {
+            androidx.compose.foundation.layout.Column {
+                for ((tag, ratio) in listOf("tall" to tall, "wide" to wide)) {
+                    Box(Modifier.size(300.dp, 400.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fitsInside(ratio).testTag(tag))
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("tall").assertHeightIsEqualTo(400.dp).assertWidthIsEqualTo(250.dp)
+        compose.onNodeWithTag("wide").assertWidthIsEqualTo(300.dp).assertHeightIsEqualTo(168.75.dp)
     }
 
     @Test fun `Back closes the viewer`() {

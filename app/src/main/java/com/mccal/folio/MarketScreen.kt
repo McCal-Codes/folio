@@ -587,8 +587,24 @@ internal fun MarketScreen(
         }
     }
 
+    // Back puts away the sheet on top, the way its Cancel does, before it goes up a page: without this it changed the
+    // page behind the sheet and the sheet stayed (found on the Fold, 15 Dec 2026). Added after the page's own Back, so
+    // it is asked first; the order is the order the sheets are drawn in, last on top.
+    BackHandler(enabled = reviewing || confirming != null || choosing != null || trusting != null || addingSource || importing != null) {
+        when {
+            reviewing -> reviewing = false
+            confirming != null -> confirming = null
+            choosing != null -> choosing = null
+            trusting != null -> trusting = null
+            addingSource -> { addingSource = false; sourceUrlRefused = false }
+            else -> MarketImport.pending = null
+        }
+    }
+
     // A shared folio:// link opens straight on that package, once.
     LaunchedEffect(MarketLink.pending) {
+        // What the link opens would otherwise be behind whichever sheet is open.
+        if (MarketLink.pending != null) { reviewing = false; confirming = null; choosing = null; trusting = null }
         when (val link = MarketLink.pending) {
             is MarketLink.Package -> { tab = MarketTab.PACKAGES; openId = link.id }
             MarketLink.Updates -> tab = MarketTab.INSTALLED
@@ -2313,14 +2329,14 @@ private fun MarketPackagePage(
         val newest = blocks.filterIsInstance<DepictionBlock.Changelog>().flatMap { it.entries }.maxByOrNull { it.version }
         val updating = updateAvailable || appUpdate != null
         if (newest != null && updating) WhatsNewLine(newest.version.text, newest.notes.english)
-        if (heroPath != null && !heroInHeader) {
+        for (picture in bodyHeroes(blocks, heroInHeader)) {
             // A real capture is shown whole, at its own shape, never cropped. How tall it may be follows the pane
             // it is in: about half the width, between a small and a large limit, so the cover, a phone, a
             // half-open screen and the inner screen each get a picture sized for them. A shape that does not
             // fill the pane sits centered with room either side.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val tallest = (maxWidth * 0.5f).coerceIn(140.dp, 340.dp)
-                MarketImage(session, source, heroPath, Modifier.fillMaxWidth().heightIn(min = 100.dp, max = tallest), fit = true)
+                MarketImage(session, source, picture, Modifier.fillMaxWidth().heightIn(min = 100.dp, max = tallest), fit = true)
             }
         }
         if (blocks.none { it is DepictionBlock.Hero || it is DepictionBlock.Screenshots }) NoScreenshots()

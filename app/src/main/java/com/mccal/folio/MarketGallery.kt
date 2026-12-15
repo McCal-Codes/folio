@@ -330,6 +330,12 @@ private fun ViewerVideo(session: MarketSession, source: Source, item: MarketMedi
 }
 
 /**
+ * As large as the space allows at [ratio], and never larger. Not fillMaxWidth first: that fixes the width, so a tall clip
+ * ran over the counter, Close and the play button (found on the Fold's cover, 15 Dec 2026).
+ */
+internal fun Modifier.fitsInside(ratio: Float): Modifier = aspectRatio(ratio)
+
+/**
  * Android's own player on a texture, always muted. Prepared on its own thread; a file over the size or length limits is
  * refused once its real length is known. Released when this leaves the screen.
  */
@@ -388,7 +394,7 @@ private fun VideoSurface(
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().aspectRatio(ratio),
+            modifier = Modifier.fitsInside(ratio),
         )
     }
 }

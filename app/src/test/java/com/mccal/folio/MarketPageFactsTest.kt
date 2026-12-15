@@ -66,4 +66,13 @@ class MarketPageFactsTest {
         compose.onNodeWithTag("source").assertTextContains("Maya").performClick()
         compose.runOnIdle { assertEquals(true, opened) }
     }
+
+    @Test fun `a page with more than one hero keeps every one, unless the look has it in the header`() {
+        val blocks = listOf(
+            com.mccal.folio.market.DepictionBlock.Hero("assets/a.webp"),
+            com.mccal.folio.market.DepictionBlock.Hero("assets/b.webp"),
+        )
+        assertEquals(listOf("assets/a.webp", "assets/b.webp"), bodyHeroes(blocks, heroInHeader = false))
+        assertEquals(emptyList<String>(), bodyHeroes(blocks, heroInHeader = true))
+    }
 }

@@ -156,3 +156,7 @@ internal fun firstSentence(notes: String): String = notes.trim().split(SENTENCE_
 /** "Works on" in words, for a package whose manifest may be missing. */
 @Composable
 internal fun worksOn(devices: Set<Device>?): String = stringResource(worksOnLabel(devices ?: Device.entries.toSet()))
+
+/** Every `hero` picture the body of a page draws, in order: all of them, or none when the look puts the hero in its header. */
+internal fun bodyHeroes(blocks: List<com.mccal.folio.market.DepictionBlock>, heroInHeader: Boolean): List<String> =
+    if (heroInHeader) emptyList() else blocks.filterIsInstance<com.mccal.folio.market.DepictionBlock.Hero>().map { it.image }

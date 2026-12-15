@@ -318,6 +318,47 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("Undo").assertHeightIsAtLeast(48.dp)
     }
 
+    @Test fun `Back closes the Get sheet first, then the page behind it`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.installed().forEach { session.remove(it.id) }
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.setContent {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            MarketScreen(session, emptySet(), onClose = {})
+        }
+        compose.onNodeWithTag("market-tab-packages").performClick()
+        compose.onNodeWithText("Cabinet").performClick()
+        compose.onNodeWithContentDescription("Get Cabinet").performClick()
+        compose.onNodeWithTag("market-install-confirm").assertExists()
+
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("market-install-confirm").assertDoesNotExist()
+        compose.onNodeWithText("INFORMATION").assertExists()
+        assertTrue("Back never installs", session.installed().none { it.id == "com.mccal.folio.cabinet" })
+
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("INFORMATION").assertDoesNotExist()
+    }
+
+    @Test fun `a shared link puts the Get sheet away and opens its own page`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.installed().forEach { session.remove(it.id) }
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-tab-packages").performClick()
+        compose.onNodeWithContentDescription("Get Cabinet").performClick()
+        compose.onNodeWithTag("market-install-confirm").assertExists()
+        compose.runOnUiThread { MarketLink.pending = MarketLink.Package("com.mccal.folio.duet") }
+        compose.waitForIdle()
+        compose.onNodeWithTag("market-install-confirm").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Get Duet").assertExists()
+    }
+
     @Test fun `a message with Undo stays, after Get and after Remove, and a plain one goes away by itself`() {
         val session = session()
         session.prefs.introductionSeen = true
