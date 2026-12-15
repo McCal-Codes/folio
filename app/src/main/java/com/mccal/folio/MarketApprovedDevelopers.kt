@@ -23,6 +23,9 @@ internal object MarketApprovedDevelopers {
     private val appSigners = listOf(
         // Keyd (McCal-Codes/folio-keyd), as its signed source lists it (signerSha256), read 14 Dec 2026.
         "bad8e099557b70c690e71a3fffe13561c8662c20612047ce1e2559a1c14d8441",
+        // Fold Live (3n1r0pia/fold-live), which Folio Community Tweaks lists from its GitHub releases (owner, 15 Dec 2026).
+        // The one certificate Folio already shares its Home picture with; read from the 1.2.1 APK.
+        FoldLiveAccess.FOLD_LIVE.certificateSha256.lowercase(),
     )
 
     /** The release list. */
