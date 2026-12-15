@@ -94,13 +94,12 @@ class FeatureGateTest {
         assertTrue("it is not StandBy's charger gate", FeatureGate.STANDBY_2 != FeatureGate.STANDBY_CHARGING)
     }
 
-    @Test fun `StandBy 2 and the App Library revamp open in beta 8 and the rest of 0_7_0 stays shut`() {
-        assertTrue("StandBy 2 is open to everyone", FeatureGate.STANDBY_2.open)
-        assertTrue("the App Library revamp is open to everyone", FeatureGate.LIBRARY_REVAMP.open)
-        val early = setOf(FeatureGate.STANDBY_2, FeatureGate.LIBRARY_REVAMP)
-        val sameRelease = FeatureGate.entries.filter { it.opensIn == FeatureGate.STANDBY_2.opensIn }
-        assertEquals("only those two opened early", early, sameRelease.filter { it.open }.toSet())
-        assertTrue("the rest of that release still waits", (sameRelease - early).isNotEmpty() && (sameRelease - early).none { it.open })
+    @Test fun `every 0_7_0 gate but Weather is open from beta 10, the release candidate`() {
+        // StandBy 2 and the App Library revamp opened in beta 8; the rest and the Market in beta 10 (McCal, 14 Dec 2026).
+        val release = FeatureGate.entries.filter { it.opensIn == "0.7.0" }
+        assertTrue("the Market is among them", FeatureGate.MARKET in release)
+        assertEquals("only Weather still waits, for the owner to try it", listOf(FeatureGate.WEATHER_WIDGET), release.filter { !it.open })
+        assertTrue("later releases still wait", FeatureGate.entries.filter { SoftwareUpdate.isNewer(it.opensIn, "0.7.0") }.none { it.open })
     }
 
     @Test fun `the Market is the gate it used to be`() {
@@ -123,7 +122,7 @@ class FeatureGateTest {
 
     @Test fun `only the Weather widget is held to Folio Dev today, and Dual-screen fold is still not open to everyone`() {
         // Dual-screen fold was Folio Dev only on 1 Dec 2026; with Home moved to the cover first, supporters on the beta may turn it on.
-        // Weather is free and open source: Folio Dev only until the owner has tried it, then opened to everyone with OPEN_IN_0_7_0.
+        // Weather is free and open source: Folio Dev only until the owner has tried it, then opened to everyone with OPEN_WEATHER.
         assertEquals(listOf(FeatureGate.WEATHER_WIDGET), FeatureGate.entries.filter { it.devOnly })
         assertFalse(FeatureGate.DUAL_SCREEN_FOLD.open)
     }

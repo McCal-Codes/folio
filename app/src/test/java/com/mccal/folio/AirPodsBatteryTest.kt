@@ -285,9 +285,9 @@ class AirPodsBatteryTest {
         assertEquals(states.size - 1, SystemBridge.visibleStates(states, false).size)
     }
 
-    @Test fun `the gate is closed for everyone else until 0_7_0`() {
+    @Test fun `the gate opened for everyone with the rest of 0_7_0 in beta 10`() {
         val gate = FeatureGate.AIRPODS_ROOT
-        assertEquals("2026-10-27", gate.closedSince); assertEquals("0.7.0", gate.opensIn); assertFalse(gate.open)
+        assertEquals("2026-10-27", gate.closedSince); assertEquals("0.7.0", gate.opensIn); assertTrue(gate.open)
     }
 
     @Test fun `root may run only with the gate, system access, no Safe Mode, advanced options and a working root test`() {

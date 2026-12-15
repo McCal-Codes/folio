@@ -1105,12 +1105,15 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         }
                     }
                     // A code is redeemed in one place, Settings > Supporter, and this points at it rather than
-                    // offering a second box that would take the same code for one feature only.
-                    SheetGroupLabel(stringResource(R.string.early_access))
-                    SheetGroup {
-                        IosActionRow(stringResource(R.string.supporter)) { onPage(CustomizationPage.SUPPORTER) }
+                    // offering a second box that would take the same code for one feature only. Once the Market is
+                    // released (0.7.0-beta.10) it is nobody's early access, so the pointer and its note go.
+                    if (!com.mccal.folio.market.MarketFeature.RELEASED) {
+                        SheetGroupLabel(stringResource(R.string.early_access))
+                        SheetGroup {
+                            IosActionRow(stringResource(R.string.supporter)) { onPage(CustomizationPage.SUPPORTER) }
+                        }
+                        CardNote(stringResource(R.string.the_market_is_here_early_for_supporters))
                     }
-                    CardNote(stringResource(R.string.the_market_is_here_early_for_supporters))
                     SheetGroupLabel(stringResource(R.string.installing_apps))
                     var installApps by remember { mutableStateOf(marketPrefs.installApps) }
                     SheetGroup {
