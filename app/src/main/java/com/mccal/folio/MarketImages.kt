@@ -72,16 +72,58 @@ internal object MarketImages {
         }
     }
 
-    /**
-     * The bundled picture at [path] as something that plays, when it is an animated WebP or GIF; null when it is still,
-     * missing, too big or not a picture. A still one goes through [bundled], so a package can ship either.
-     */
-    fun bundledAnimation(read: (String) -> ByteArray?, path: String): android.graphics.drawable.AnimatedImageDrawable? {
-        val bytes = read(path)?.takeIf { it.size <= MAX_ANIMATION_BYTES && isAnimated(it) } ?: return null
-        return runCatching {
-            android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)))
-        }.getOrNull() as? android.graphics.drawable.AnimatedImageDrawable
+    /** A picture ready for the gallery: [still] is what shows (the first frame of a moving one), [moving] the bytes that play. */
+    class Loaded(val still: androidx.compose.ui.graphics.ImageBitmap, val moving: ByteArray?)
+
+    /** The bytes of fetched pictures, so opening the viewer on one the row already showed asks the source for nothing. */
+    private val bytesCache = object : android.util.LruCache<String, ByteArray>(MarketMedia.BYTE_CACHE) {
+        override fun sizeOf(key: String, value: ByteArray) = value.size
     }
+
+    private fun http(context: Context) =
+        UrlHttpClient(allowLocalhost = com.mccal.folio.market.MarketFeature.isDevBuild(context.packageName))
+
+    /** A picture the gallery shows, from the app for Folio's own packages and from the source's host otherwise. Blocking: call off the main thread. */
+    fun load(context: Context, source: Source, read: (String) -> ByteArray?, path: String): Loaded? {
+        val url = urlFor(source, path)
+        val bytes = if (url == null) read(path) else bytesCache[url] ?: (http(context).get(url, MAX_IMAGE_BYTES, null) as? HttpResult.Body)
+            ?.bytes?.also { bytesCache.put(url, it) }
+        bytes ?: return null
+        val still = decodeStill(bytes) ?: return null
+        return Loaded(still, bytes.takeIf(MarketMedia::playsAsAnimation))
+    }
+
+    /** A still decoded at no more than [MarketMedia.MAX_STILL_SIDE]; for a moving picture, its first frame. */
+    fun decodeStill(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+        android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            val (w, h) = MarketMedia.stillTargetSize(info.size.width, info.size.height)
+            if (w != info.size.width) decoder.setTargetSize(w, h)
+        }.asImageBitmap()
+    }.getOrNull()
+
+    /** A fresh drawable for [bytes] that moves; one per view, since a drawable can only belong to one. Null when it won't decode. */
+    fun decodeMoving(bytes: ByteArray): android.graphics.drawable.AnimatedImageDrawable? = runCatching {
+        android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)))
+    }.getOrNull() as? android.graphics.drawable.AnimatedImageDrawable
+
+    /**
+     * A video fetched on request: from the source's own host, at most [MarketMedia.MAX_VIDEO_BYTES], into the cache folder
+     * (Android's player wants a file). Null when it is not on this source, too big, or the host failed. Blocking.
+     */
+    fun fetchVideo(context: Context, source: Source, path: String): java.io.File? {
+        val url = MarketMedia.videoUrl(source, path) ?: return null
+        val dir = java.io.File(context.cacheDir, VIDEO_DIR).apply { mkdirs() }
+        val file = java.io.File(dir, java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(32) + ".mp4")
+        if (file.isFile && MarketMedia.videoFitsLimits(file.length().toInt(), 1)) return file
+        // Old clips go before a new one arrives, so the folder never holds more than a couple.
+        dir.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() }?.dropLast(1)?.forEach { it.delete() }
+        val bytes = (http(context).get(url, MarketMedia.MAX_VIDEO_BYTES, null) as? HttpResult.Body)?.bytes ?: return null
+        if (!MarketMedia.videoFitsLimits(bytes.size, 1)) return null
+        return file.also { it.writeBytes(bytes) }
+    }
+
+    private const val VIDEO_DIR = "market-video"
 
     @Volatile private var loader: ImageLoader? = null
 
@@ -112,6 +154,8 @@ internal object MarketImages {
     fun clear(context: Context) {
         loader(context).memoryCache?.clear()
         runCatching { loader(context).diskCache?.clear() }
+        bytesCache.evictAll()
+        java.io.File(context.cacheDir, VIDEO_DIR).listFiles()?.forEach { it.delete() }
     }
 
     /**

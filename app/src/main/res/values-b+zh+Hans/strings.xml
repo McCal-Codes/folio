@@ -3294,4 +3294,18 @@
     <string name="text_1_s_isn_t_from_an_approved_developer">%1$s 并非来自 Folio 已批准的开发者，因此无法安装。开发者可以在 Folio Dev 中试用自己的作品。</string>
     <string name="not_approved_after_restore">没有已批准的开发者为它签名，因此备份无法将它重新打开。请从 Market 重新获取以打开它。</string>
     <string name="that_app_isn_t_from_an_approved_developer">那个 App 并非来自 Folio 已批准的开发者，因此没有安装任何内容。</string>
+    <string name="market_media_picture">第 %1$d 张，共 %2$d 张图片</string>
+    <plurals name="market_media_video">
+        <item quantity="other">视频，%d 秒</item>
+    </plurals>
+    <string name="market_media_position">%1$d / %2$d</string>
+    <string name="market_media_open">全屏打开</string>
+    <string name="market_media_play_animation">播放动画</string>
+    <string name="market_media_pause_animation">暂停动画</string>
+    <string name="market_media_play_video">播放视频</string>
+    <string name="market_media_pause_video">暂停视频</string>
+    <string name="market_media_downloading">正在下载视频…</string>
+    <string name="market_media_video_failed">无法播放此视频。点按播放可重试。</string>
+    <string name="flipbook_preview_play">播放预览</string>
+    <string name="flipbook_preview_pause">暂停预览</string>
 </resources>

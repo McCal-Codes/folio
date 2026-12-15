@@ -3316,4 +3316,18 @@
     <string name="text_1_s_isn_t_from_an_approved_developer">%1$s은(는) Folio가 승인한 개발자의 패키지가 아니므로 설치할 수 없습니다. 개발자는 Folio Dev에서 자신의 작업을 시험할 수 있습니다.</string>
     <string name="not_approved_after_restore">승인된 개발자가 서명하지 않아 백업에서 다시 켤 수 없었습니다. 켜려면 Market에서 다시 받으세요.</string>
     <string name="that_app_isn_t_from_an_approved_developer">Folio가 승인한 개발자의 앱이 아니어서 설치하지 않았습니다.</string>
+    <string name="market_media_picture">사진 %2$d장 중 %1$d번째</string>
+    <plurals name="market_media_video">
+        <item quantity="other">동영상, %d초</item>
+    </plurals>
+    <string name="market_media_position">%1$d / %2$d</string>
+    <string name="market_media_open">전체 화면으로 열기</string>
+    <string name="market_media_play_animation">애니메이션 재생</string>
+    <string name="market_media_pause_animation">애니메이션 일시정지</string>
+    <string name="market_media_play_video">동영상 재생</string>
+    <string name="market_media_pause_video">동영상 일시정지</string>
+    <string name="market_media_downloading">동영상을 내려받는 중…</string>
+    <string name="market_media_video_failed">이 동영상을 재생할 수 없습니다. 재생을 눌러 다시 시도하세요.</string>
+    <string name="flipbook_preview_play">미리보기 재생</string>
+    <string name="flipbook_preview_pause">미리보기 일시정지</string>
 </resources>

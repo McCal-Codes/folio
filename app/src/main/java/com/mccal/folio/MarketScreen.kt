@@ -2386,12 +2386,7 @@ private fun MarketPackagePage(
                     }
                     if (newest != null) WhatsNewLine(newest.version.text, newest.notes.english)
                 }
-                is DepictionBlock.Screenshots -> Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = FolioSpace.COMPACT.dp),
-                    horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
-                ) {
-                    block.images.forEach { MarketScreenshot(session, source, it, height = 260.dp) }
-                }
+                is DepictionBlock.Screenshots -> MarketGallery(session, source, MarketMedia.items(block), height = 260.dp)
                 is DepictionBlock.Markdown -> MarketPageText(block.text.english, Modifier.padding(bottom = FolioSpace.COMPACT.dp))
                 is DepictionBlock.FeatureList -> Column(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
                     block.items.forEach { Text("· ${it.english}", color = Color.White.copy(alpha = .85f), fontSize = FolioType.SUBHEAD.sp) }
@@ -2651,84 +2646,6 @@ private fun MarketImage(session: MarketSession, source: Source, path: String, mo
                 modifier = imageModifier,
             )
         }
-    }
-}
-
-/**
- * One screenshot, at its own shape. They used to be cropped into a fixed 150 by 260 frame, which only suits a
- * screenshot of a whole phone screen: a keyboard is wider than it is tall, and cropping it lost the keys at both
- * edges. The height is fixed so a row of them lines up, and the width follows the picture, as App Store listings do.
- */
-@Composable
-private fun MarketScreenshot(session: MarketSession, source: Source, path: String, height: androidx.compose.ui.unit.Dp) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val url = remember(source.url, path) { MarketImages.urlFor(source, path) }
-    // A picture that moves plays; one that doesn't is drawn as before. Only a source's own files, not ones fetched.
-    val moving = remember(path, url) { if (url != null) null else MarketImages.bundledAnimation(session.source::asset, path) }
-    if (moving != null) {
-        AnimatedScreenshot(moving, height)
-        return
-    }
-    val bundled = remember(path, url) { if (url != null) null else MarketImages.bundled(session.source::asset, path) }
-    val painter = when {
-        bundled != null -> remember(bundled) { androidx.compose.ui.graphics.painter.BitmapPainter(bundled) }
-        url != null -> coil3.compose.rememberAsyncImagePainter(url, imageLoader = MarketImages.loader(context))
-        else -> null
-    }
-    val size = painter?.intrinsicSize
-    // Until the picture arrives there is no shape to follow, so it holds a phone-shaped space rather than none.
-    val ratio = if (size != null && size != androidx.compose.ui.geometry.Size.Unspecified && size.width > 0f && size.height > 0f) size.width / size.height else 150f / 260f
-    ScreenshotFrame(height, ratio) {
-        painter?.let {
-            androidx.compose.foundation.Image(
-                painter = it,
-                contentDescription = null, // the page's text says what it is; the picture repeats it
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-/** The frame every screenshot sits in, still or moving: a fixed height, the picture's own width, rounded. */
-@Composable
-private fun ScreenshotFrame(height: androidx.compose.ui.unit.Dp, ratio: Float, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
-    Box(
-        modifier.padding(bottom = FolioSpace.COMPACT.dp).height(height).width(height * ratio)
-            .clip(RoundedCornerShape(FolioRadius.ROW.dp)).background(Color.White.copy(alpha = .06f)),
-        content = content,
-    )
-}
-
-/**
- * A screenshot that moves, in the same frame as a still one. It loops while it is on screen, and with Reduce Motion on it
- * stays on its first frame, which is a screenshot like any other.
- */
-@Composable
-private fun AnimatedScreenshot(drawable: android.graphics.drawable.AnimatedImageDrawable, height: androidx.compose.ui.unit.Dp) {
-    val reduceMotion = LocalReduceMotion.current
-    val ratio = if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight else 150f / 260f
-    // A row of screenshots is not lazy, so a clip scrolled out of view is still composed: it only plays while it is on screen.
-    var onScreen by remember { mutableStateOf(true) }
-    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    DisposableEffect(drawable, reduceMotion, onScreen) {
-        drawable.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
-        if (!reduceMotion && onScreen) drawable.start()
-        onDispose { drawable.stop() }
-    }
-    ScreenshotFrame(height, ratio, Modifier.onGloballyPositioned { coordinates ->
-        onScreen = coordinates.isAttached && coordinates.boundsInWindow().let { it.right > 0f && it.left < windowWidth }
-    }) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { context ->
-                android.widget.ImageView(context).apply {
-                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO // the page's text says what it is
-                    setImageDrawable(drawable)
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
     }
 }
 
