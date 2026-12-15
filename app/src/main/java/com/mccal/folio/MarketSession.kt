@@ -44,6 +44,11 @@ internal class MarketSession(
     private val launcher: MarketLauncher,
     /** Where reading, unpacking and applying happen. A test replaces it so it doesn't have to wait on a thread. */
     internal val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * The developers this build installs from: a release Folio's list, none in Folio Dev ([MarketApprovedDevelopers]).
+     * Tests run as Folio Dev, so one that checks the release rule passes the list.
+     */
+    private val developers: com.mccal.folio.market.ApprovedDevelopers? = MarketApprovedDevelopers.forBuild(context.packageName),
 ) {
     private val appContext = context.applicationContext
 
@@ -67,7 +72,10 @@ internal class MarketSession(
     private val folioVersion = FolioVersion.fromAppVersion(WhatsNew.currentVersion(context))
     /** This build as the package `com.mccal.folio`, prerelease included, for a `depends` on Folio ([com.mccal.folio.market.FolioCore]). */
     private val folioPackage = com.mccal.folio.market.FolioCore.version(WhatsNew.currentVersion(context))
-    private val installer = PackageInstaller(store, host, safeMode, folioVersion = folioVersion, androidSdk = android.os.Build.VERSION.SDK_INT, folioPackage = folioPackage)
+    private val installer = PackageInstaller(
+        store, host, safeMode, folioVersion = folioVersion, androidSdk = android.os.Build.VERSION.SDK_INT, folioPackage = folioPackage,
+        developers = developers,
+    )
 
     /** The screens this phone has: both on a foldable, and unknown otherwise, when a package says nothing about them. */
     private val deviceScreens: Set<com.mccal.folio.market.Screen>? =
@@ -223,6 +231,7 @@ internal class MarketSession(
         // The key the source is trusted with now AND the key that signed the copy Folio has: a snapshot accepted under
         // another key stays someone else's even after the source is re-pinned to Folio's key.
         isFirstParty = { source, snapshot -> isFirstParty(source.url, sourceKeys.state(source.url).pinnedKey, snapshot.entry.keyId) },
+        approved = { MarketApprovedDevelopers.listed(developers, it) },
         // The whole compatibility answer, not only minFolio: a copy needing a capability, a Folio beta (`depends` on
         // Folio) or anything else this phone lacks leaves the working built-in package listed.
         worksHere = { manifest -> !com.mccal.folio.market.PackageCompatibility.verdict(compatibility(manifest)).stopsGet },
@@ -256,6 +265,7 @@ internal class MarketSession(
                 appContext.getString(R.string.text_1_s_was_pulled_by_its_source_2_s, entry.name, entry.revokedReason),
             )
         entry.incompatibleReason != null -> incompatible(entry.name, entry.incompatibleReason)
+        entry.notApproved -> notApproved(entry.name)
         // A source claiming an id that belongs to a package inside Folio is claiming to be that package.
         entry.clash == MarketEntry.Impostor.BUILT_IN -> InstallResult.Failed(
             InstallResult.Reason.MISMATCH,
@@ -268,6 +278,12 @@ internal class MarketSession(
             onApplying = { MarketWork.applying() },
         )
     }
+
+    /** The refusal for a listing no approved developer signed ([MarketApprovedDevelopers]), worded the same everywhere. */
+    private fun notApproved(name: String) = InstallResult.Failed(
+        InstallResult.Reason.UNAPPROVED,
+        appContext.getString(R.string.text_1_s_isn_t_from_an_approved_developer, name),
+    )
 
     /** The refusal for a version its source says doesn't work with this Folio (ADR 0013), worded the same everywhere. */
     private fun incompatible(name: String, reason: String) = InstallResult.Failed(
@@ -292,6 +308,7 @@ internal class MarketSession(
     suspend fun installStaged(entry: MarketEntry, bytes: ByteArray): InstallResult = withContext(io) {
         if (entry.revokedReason != null || entry.clash != null) return@withContext InstallResult.Failed(InstallResult.Reason.REVOKED, "that listing can't be installed")
         entry.incompatibleReason?.let { return@withContext incompatible(entry.name, it) }
+        if (entry.notApproved) return@withContext notApproved(entry.name)
         if (sources.isStale(entry.source)) return@withContext InstallResult.Failed(InstallResult.Reason.ARCHIVE, "that source's list is too old to install from, so refresh it first")
         installer.updateKeepingSettings(bytes, expected = entry.entry, origin = InstalledPackage.Origin.FOLIO_SOURCE, sourceUrl = entry.source.url)
     }
@@ -330,6 +347,17 @@ internal class MarketSession(
 
     /** Who signed a package that arrived as a file, for the confirm sheet. Checks nothing else. */
     fun authorOf(pkg: FolioPackage): EarlyAuthor = AuthorTrust(files).checkFiles(pkg.id, pkg.version, pkg.files)
+
+    /**
+     * Whether this build would take [pkg] as far as who signed it goes, for the sheet to say so before Get rather than
+     * after: always in Folio Dev, and otherwise only when an approved developer's signature over these files verifies.
+     * The install checks again on the bytes it applies; this only decides what the sheet offers.
+     */
+    fun approvedFile(pkg: FolioPackage): Boolean {
+        val developers = developers ?: return true
+        val signature = com.mccal.folio.market.AuthorSignature.fromFiles(pkg.files) ?: return false
+        return signature.verifiesFiles(pkg.id, pkg.version, pkg.files) && developers.approvesKey(signature.keyBase64)
+    }
 
     /**
      * Adds tweak [id] the way Settings' Tweak Library does, for an add-on whose host is missing while the host's own
@@ -543,7 +571,8 @@ internal class MarketSession(
         // for itself too: a wallpaper the backup doesn't carry would otherwise stay in the Installed grid.
         return installer.restoreBackup(
             text, offReason, restoreChecks, fromThisPhone = fromThisPhone,
-            uncheckedReason = appContext.getString(R.string.market_needs_check), putLayoutBack = putLayoutBack,
+            uncheckedReason = appContext.getString(R.string.market_needs_check),
+            unapprovedReason = appContext.getString(R.string.not_approved_after_restore), putLayoutBack = putLayoutBack,
         ).also(Diagnostics::marketRestored).also { pruneArt() }
     }
 
@@ -576,6 +605,7 @@ internal class MarketSession(
             sourceLabel = entry.source.label,
             sourceKind = entry.source.kind,
             unavailable = entry.revokedReason ?: entry.incompatibleReason
+                ?: appContext.getString(R.string.not_from_an_approved_developer).takeIf { entry.notApproved }
                 ?: appContext.getString(R.string.text_1_s_offers_this_under_a_name, entry.source.label).takeIf { entry.clash == MarketEntry.Impostor.BUILT_IN }
                 ?: appContext.getString(R.string.market_list_too_old).takeIf { sources.isStale(entry.source) },
         )
@@ -825,6 +855,7 @@ internal class MarketSession(
         val stop = { result: InstallResult -> com.mccal.folio.market.PackageInstaller.StageResult.Stop(result) }
         entry.revokedReason?.let { return stop(InstallResult.Failed(InstallResult.Reason.REVOKED, it)) }
         entry.incompatibleReason?.let { return stop(incompatible(entry.name, it)) }
+        if (entry.notApproved) return stop(notApproved(entry.name))
         if (entry.clash == MarketEntry.Impostor.BUILT_IN) {
             return stop(InstallResult.Failed(InstallResult.Reason.MISMATCH, appContext.getString(R.string.text_1_s_offers_this_under_a_name, entry.source.label)))
         }

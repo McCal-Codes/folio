@@ -3382,4 +3382,9 @@
     <string name="ignore_updates">Ignore updates</string>
     <string name="ignore_updates_detail">Its updates stay out of Updates, Update All and automatic updates.</string>
     <string name="updates_ignored">Updates ignored</string>
+    <string name="not_from_an_approved_developer">Not from an approved developer</string>
+    <string name="get_again">Get Again</string>
+    <string name="text_1_s_isn_t_from_an_approved_developer">%1$s isn\'t from a developer Folio has approved, so it can\'t be installed. Developers can try their own work in Folio Dev.</string>
+    <string name="not_approved_after_restore">No approved developer signed this, so the backup couldn\'t put it back on. Get it again from the Market to turn it on.</string>
+    <string name="that_app_isn_t_from_an_approved_developer">That app isn\'t from a developer Folio has approved, so nothing was installed.</string>
 </resources>

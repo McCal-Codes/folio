@@ -866,6 +866,7 @@ internal fun MarketScreen(
                                 appUpdate = appUpdateFor(shown),
                                 revoked = shown.revokedReason,
                                 incompatible = shown.incompatibleReason,
+                                notApproved = shown.notApproved,
                                 source = shown.source,
                                 showBack = !beside,
                                 // Back from a package opened on a source's page goes to that page, so it says its name.
@@ -988,6 +989,11 @@ internal fun MarketScreen(
                     val signing by produceState<com.mccal.folio.market.AuthorTrust.Result?>(null, pkg.id, pkg.version) {
                         value = withContext(session.io) { session.authorOf(pkg) }
                     }
+                    // A release Folio takes a file only from an approved developer: said here, with Get off, rather
+                    // than after Get. Read off the main thread for the same reason as the signature above.
+                    val approvedFile by produceState<Boolean?>(null, pkg.id, pkg.version) {
+                        value = withContext(session.io) { session.approvedFile(pkg) }
+                    }
                     val importHost = hostFor(pkg.manifest)
                     MarketInstallSheet(
                         manifest = pkg.manifest,
@@ -1017,6 +1023,9 @@ internal fun MarketScreen(
                         host = importHost,
                         onGetHost = { MarketImport.pending = null; importHost?.let { getHost(it.id, it.name) } },
                         checks = session.compatibility(pkg.manifest, pkg.changes),
+                        blocked = if (approvedFile == false) {
+                            listOf(stringResource(R.string.text_1_s_isn_t_from_an_approved_developer, pkg.manifest.name.english))
+                        } else emptyList(),
                     )
                 }
             }
@@ -1733,6 +1742,9 @@ private fun MarketList(
                                         Text(stringResource(R.string.off), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
                                     } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED) {
                                         Text(stringResource(R.string.pulled_by_its_source), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
+                                    } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNAPPROVED) {
+                                        // Try Again can't help: only a signed copy, got again, goes back on.
+                                        Text(stringResource(R.string.not_from_an_approved_developer), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
                                     } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED || session.needsCheck(pkg)) {
                                         Text(stringResource(R.string.market_needs_check), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
                                         // A file names no source, so no list will have it: opening it again is what checks it.
@@ -1833,6 +1845,7 @@ private fun MarketRow(
                         ))
                         entry.revokedReason != null -> entry.revokedReason
                         entry.incompatibleReason != null -> stringResource(R.string.doesn_t_work_with_this_folio_1_s, entry.incompatibleReason)
+                        entry.notApproved -> stringResource(R.string.not_from_an_approved_developer)
                         appUpdate != null -> "${appUpdate.versionName} → ${entry.entry.version}"
                         // A newer version this Folio can't put on: what is on the phone, and the line below says what the newer one needs.
                         update && verdict.stopsGet -> stringResource(R.string.version_1, installed?.version?.text.orEmpty())
@@ -1890,6 +1903,10 @@ private fun MarketRow(
             // Waiting in the queue: said in words, so it isn't Get or Remove a second time.
             !external && MarketQueueHolder.queue.forId(entry.id) != null -> QueuedLabel(MarketQueueHolder.queue.forId(entry.id)!!.op)
             update || appUpdate != null -> MarketActionButton(R.string.update, name, onGet)
+            // A restore held it off for want of an approved developer, and this listing is from one: getting it again
+            // from here is what puts it back on (its page still has Remove).
+            installed?.enabled == false && installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNAPPROVED && !external ->
+                MarketActionButton(R.string.get_again, name, onGet)
             // An app of its own is Get until Android has it, then Open, and Update when its source lists a newer one.
             external ->
                 MarketActionButton(
@@ -2041,6 +2058,19 @@ private fun QueuedLabel(op: com.mccal.folio.market.MarketQueue.Op) {
     )
 }
 
+/** Gets a package a restore held off again from its listing, in the same place and look as [TryAgainButton]. */
+@Composable
+private fun GetAgainButton(name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val described = stringResource(R.string.text_1_s_2_s, stringResource(R.string.get_again), name)
+    Text(
+        stringResource(R.string.get_again),
+        color = LocalAccent.current.ink, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold,
+        modifier = modifier.clip(RoundedCornerShape(FolioRadius.ROW.dp))
+            .clickable(onClick = onClick).heightIn(min = FolioRow.ACTION.dp).wrapContentHeight()
+            .padding(vertical = 11.dp).semantics { contentDescription = described },
+    )
+}
+
 /** Puts back a package Safe Mode turned off. A word under what it's about, with its name for TalkBack as Remove has. */
 @Composable
 private fun TryAgainButton(name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -2069,6 +2099,8 @@ private fun MarketPackagePage(
     revoked: String?,
     /** Why its source says this version doesn't work with this Folio (ADR 0013), or null. */
     incompatible: String? = null,
+    /** True when no approved developer signed this listing, so a release Folio won't install it. */
+    notApproved: Boolean = false,
     source: Source,
     showBack: Boolean,
     backTitle: String? = null,
@@ -2146,6 +2178,12 @@ private fun MarketPackagePage(
                 Text(stringResource(R.string.unavailable), color = FolioColors.Warning, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.doesn_t_work_with_this_folio_1_s, incompatible), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
             }
+            // No approved developer signed it, so a release Folio won't install it: the same place and weight again.
+            // An app already on the phone still opens.
+            notApproved && installed == null && !(external && onPhone != null) -> Column(Modifier.testTag("package-not-approved")) {
+                Text(stringResource(R.string.unavailable), color = FolioColors.Warning, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.text_1_s_isn_t_from_an_approved_developer, name), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
+            }
             MarketWork.busyId == entry.id -> InstallProgress(MarketWork.progress, words = true, name = name)
             justInstalled -> InstallDonePop()
             // An app needing a newer Folio offers neither Get nor Update; one already on the phone still opens.
@@ -2155,7 +2193,7 @@ private fun MarketPackagePage(
             entry.needs.isNotEmpty() && installed == null ->
                 Text(stringResource(R.string.needs_a_newer_folio), color = Color.White.copy(alpha = .55f), fontSize = FolioType.SUBHEAD.sp)
             !external && MarketQueueHolder.queue.forId(entry.id) != null -> QueuedLabel(MarketQueueHolder.queue.forId(entry.id)!!.op)
-            updateAvailable && entry.needs.isEmpty() && !verdict.stopsGet && revoked == null && incompatible == null ->
+            updateAvailable && entry.needs.isEmpty() && !verdict.stopsGet && revoked == null && incompatible == null && !notApproved ->
                 MarketActionButton(R.string.update, name, onGet)
             installed != null -> MarketActionButton(R.string.remove, name, onRemove)
             // Off while the tweak it adds to is missing; the note below says why and offers the tweak.
@@ -2227,6 +2265,7 @@ private fun MarketPackagePage(
                         // Off because Folio refuses it now (a slot): the Compatibility card says why, and Try Again would be refused.
                         // Read for the version on the phone, whatever listing the card below is about.
                         val refused = session.installedChecks(installed).any { it is com.mccal.folio.market.CompatCheck.Slot }
+                        val unapproved = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNAPPROVED
                         val unchecked = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED
                         Text(stringResource(offTitle(installed, refused, explained = !newer, needsCheck = session.needsCheck(installed))), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
                         Text(
@@ -2237,7 +2276,11 @@ private fun MarketPackagePage(
                         // Safe Mode took its changes off Home. This puts them back, for a crash that wasn't its
                         // fault; Remove, below, is the other way out.
                         // Only once its check has been read and nothing refuses it: never offered while that is pending.
-                        if (!pulled && !refused && session.canTryAgain(installed)) TryAgainButton(name, onTryAgain, Modifier.padding(top = FolioSpace.SMALL.dp).testTag("package-try-again"))
+                        if (!pulled && !refused && !unapproved && session.canTryAgain(installed)) TryAgainButton(name, onTryAgain, Modifier.padding(top = FolioSpace.SMALL.dp).testTag("package-try-again"))
+                        // Held off by a restore, and this listing is from an approved developer: get it again here.
+                        if (unapproved && !notApproved && revoked == null && incompatible == null && entry.needs.isEmpty() && !verdict.stopsGet) {
+                            GetAgainButton(name, onGet, Modifier.padding(top = FolioSpace.SMALL.dp).testTag("package-get-again"))
+                        }
                     }
                 }
             }
