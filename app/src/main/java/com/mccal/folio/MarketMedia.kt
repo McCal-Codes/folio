@@ -31,6 +31,16 @@ internal object MarketMedia {
     /** The tallest decoded side of a still picture in the gallery, so a 4 MB source file never becomes a 100 MB bitmap. */
     const val MAX_STILL_SIDE = 2048
 
+    /**
+     * The most pixels a picture may declare, 16 million: a 4K screen's worth and then some, about 64 MB decoded. A file of
+     * a few hundred kilobytes can declare far more, so this is checked on the header ([withinPixelBudget]) before anything
+     * is allocated, for stills, moving pictures, posters and the viewer alike.
+     */
+    const val MAX_PIXELS = 16_000_000L
+
+    /** Whether a picture that declares [width] by [height] may be decoded. The product is a Long, so it cannot overflow an Int. */
+    fun withinPixelBudget(width: Int, height: Int): Boolean = width > 0 && height > 0 && width.toLong() * height.toLong() <= MAX_PIXELS
+
     /** How many fetched pictures' bytes are kept, in total, so the viewer opens on what the row already downloaded. */
     const val BYTE_CACHE = 12 * 1024 * 1024
 

@@ -95,15 +95,26 @@ internal object MarketImages {
 
     /** A still decoded at no more than [MarketMedia.MAX_STILL_SIDE]; for a moving picture, its first frame. */
     fun decodeStill(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
-        android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-            val (w, h) = MarketMedia.stillTargetSize(info.size.width, info.size.height)
-            if (w != info.size.width) decoder.setTargetSize(w, h)
-        }.asImageBitmap()
+        android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)), ::limitDecoding)
+            .asImageBitmap()
     }.getOrNull()
+
+    /**
+     * Runs on the picture's header, before any pixels exist. A picture whose declared size is over [MarketMedia.withinPixelBudget]
+     * is refused here (the exception makes the decode fail like any file that can't be read); one that passes is scaled to
+     * [MarketMedia.stillTargetSize]. The budget is the protection: a target size only scales the output, and an animated
+     * picture may still be decoded at its own size inside, so a small file declaring huge dimensions must never get that far.
+     */
+    private fun limitDecoding(decoder: android.graphics.ImageDecoder, info: android.graphics.ImageDecoder.ImageInfo, @Suppress("UNUSED_PARAMETER") source: android.graphics.ImageDecoder.Source) {
+        val (width, height) = info.size.width to info.size.height
+        if (!MarketMedia.withinPixelBudget(width, height)) throw java.io.IOException("picture is $width by $height, over the pixel budget")
+        val (w, h) = MarketMedia.stillTargetSize(width, height)
+        if (w != width || h != height) decoder.setTargetSize(w, h)
+    }
 
     /** A fresh drawable for [bytes] that moves; one per view, since a drawable can only belong to one. Null when it won't decode. */
     fun decodeMoving(bytes: ByteArray): android.graphics.drawable.AnimatedImageDrawable? = runCatching {
-        android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)))
+        android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)), ::limitDecoding)
     }.getOrNull() as? android.graphics.drawable.AnimatedImageDrawable
 
     /**

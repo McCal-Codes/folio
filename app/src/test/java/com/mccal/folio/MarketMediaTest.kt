@@ -60,6 +60,24 @@ class MarketMediaTest {
         assertFalse("a PNG", MarketMedia.playsAsAnimation(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)))
     }
 
+    @Test fun `a normal picture is within the pixel budget and an oversized one is refused`() {
+        assertTrue(MarketMedia.withinPixelBudget(1080, 2400))
+        assertTrue("4K", MarketMedia.withinPixelBudget(3840, 2160))
+        assertTrue(MarketMedia.withinPixelBudget(4000, 4000))
+        assertFalse(MarketMedia.withinPixelBudget(4001, 4001))
+        assertFalse("a small file can declare this", MarketMedia.withinPixelBudget(30_000, 30_000))
+        assertFalse(MarketMedia.withinPixelBudget(0, 100))
+        assertFalse(MarketMedia.withinPixelBudget(-5, 100))
+    }
+
+    @Test fun `width times height cannot overflow an Int into something small`() {
+        // 65536 * 65536 is 2^32: in Int arithmetic it is 0, which would pass any budget.
+        assertEquals(0, 65536 * 65536)
+        assertFalse(MarketMedia.withinPixelBudget(65536, 65536))
+        assertFalse(MarketMedia.withinPixelBudget(Int.MAX_VALUE, Int.MAX_VALUE))
+        assertFalse(MarketMedia.withinPixelBudget(Int.MAX_VALUE, 2))
+    }
+
     @Test fun `a big still is decoded smaller, a normal one is not touched`() {
         assertEquals(1000 to 2000, MarketMedia.stillTargetSize(1000, 2000))
         val (w, h) = MarketMedia.stillTargetSize(4000, 8000)
