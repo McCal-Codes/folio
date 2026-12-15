@@ -232,6 +232,40 @@ class ApprovedDevelopersTest {
         assertTrue(phone.host.applied.isEmpty())
     }
 
+    @Test fun `a backup that says an unsigned package was pulled can't make it this phone's own`() {
+        // "Pulled" is the file's word too: held as unapproved, and an edited copy of the same backup that has it on
+        // doesn't put it on as this phone's own.
+        val old = Phone(developers = null)
+        old.installer.install(zip(files()), origin = InstalledPackage.Origin.FILE)
+        assertTrue(old.installer.disable(id, "pulled", InstalledPackage.OffCause.PULLED))
+        val backup = old.store.export()
+        val phone = Phone(developers)
+        phone.installer.restoreBackup(backup, "couldn't put it back", unapprovedReason = "not approved") {}!!
+        assertEquals(InstalledPackage.OffCause.UNAPPROVED, phone.store.find(id)?.offCause)
+        val on = org.json.JSONObject(backup).apply {
+            val packages = getJSONArray("packages")
+            for (i in 0 until packages.length()) packages.getJSONObject(i).put("enabled", true)
+        }.toString()
+        phone.installer.restoreBackup(on, "couldn't put it back") {}!!
+        assertFalse(requireNotNull(phone.store.find(id)).enabled)
+        assertTrue(phone.host.applied.isEmpty())
+    }
+
+    @Test fun `a package a restore held off as pulled isn't this phone's own once the pull is lifted`() {
+        val old = Phone(developers = null)
+        old.installer.install(zip(files()), origin = InstalledPackage.Origin.FILE)
+        val backup = old.store.export()
+        val phone = Phone(developers)
+        val pulled = object : PackageInstaller.RestoreChecks {
+            override fun pulled(record: InstalledPackage): String? = "pulled"
+        }
+        phone.installer.restoreBackup(backup, "couldn't put it back", checks = pulled) {}!!
+        assertEquals(InstalledPackage.OffCause.PULLED, phone.store.find(id)?.offCause)
+        phone.installer.restoreBackup(backup, "couldn't put it back") {}!!
+        assertFalse(requireNotNull(phone.store.find(id)).enabled)
+        assertTrue(phone.host.applied.isEmpty())
+    }
+
     @Test fun `a backup's copy under Folio's own name that isn't Folio's copy is held off as unapproved`() {
         val old = Phone(developers = null)
         old.installer.install(zip(files("1.0.1")), origin = InstalledPackage.Origin.FILE)

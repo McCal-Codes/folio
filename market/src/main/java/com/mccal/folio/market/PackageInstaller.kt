@@ -1066,9 +1066,13 @@ class PackageInstaller(
             }
         }
         // One the backup had off is held off the same way: what a backup file says about why it was off (a crash,
-        // say, which offers Try Again) is the file's word, not this phone's.
+        // say, which offers Try Again) is the file's word, not this phone's. So is "pulled": it stays only when a list
+        // this phone trusts says so.
         for (id in unapproved - backup.wasOn.toSet()) {
-            if (store.find(id)?.offCause != InstalledPackage.OffCause.PULLED) {
+            val pulled = store.find(id)?.let(checks::pulled)
+            if (pulled != null) {
+                store.setEnabled(id, enabled = false, reason = pulled, cause = InstalledPackage.OffCause.PULLED)
+            } else {
                 store.setEnabled(id, enabled = false, reason = unapprovedReason, cause = InstalledPackage.OffCause.UNAPPROVED)
             }
         }
@@ -1096,8 +1100,12 @@ class PackageInstaller(
         val own = mine?.records?.firstOrNull { it.id == record.id && it.version == record.version }
             ?.takeIf { changes != null && mine.changes[key] == changes }
             // One a restore here already held off for want of an approved developer is still that: restoring the same
-            // backup again must not make it this phone's own and put it on.
-            ?.takeIf { developers == null || it.offCause != InstalledPackage.OffCause.UNAPPROVED }
+            // backup again must not make it this phone's own and put it on. Nor is one held off as pulled: a restore
+            // holds that before asking for an approved developer, so it never passed that check here.
+            ?.takeIf {
+                developers == null ||
+                    (it.offCause != InstalledPackage.OffCause.UNAPPROVED && it.offCause != InstalledPackage.OffCause.PULLED)
+            }
         if (own != null) return Vetted(record.copy(origin = own.origin, sourceUrl = own.sourceUrl), trusted = true)
         val asFile = record.copy(origin = InstalledPackage.Origin.FILE, sourceUrl = null)
         // A name Folio ships is Folio's: the backup's copy is that package only if it changes exactly what it does.
