@@ -291,6 +291,10 @@ android {
     providers.gradleProperty("folio.labDir").orNull?.let { lab ->
         testOptions.unitTests.all { it.systemProperty("folio.labDir", lab) }
     }
+    // Page effect clips (PageEffectClipsTest) are written only when asked: -Pfolio.clipsDir=<folder>.
+    providers.gradleProperty("folio.clipsDir").orNull?.let { dir ->
+        testOptions.unitTests.all { it.systemProperty("folio.clipsDir", dir) }
+    }
     // The UI matrix writes its PNGs only when asked: ./gradlew :app:testDebugUnitTest --tests "*UiMatrix*" -Pfolio.captureUi
     // (CI does, and uploads them). Without it Roborazzi's capture is a no-op, so the normal run stays fast.
     if (providers.gradleProperty("folio.captureUi").isPresent) {

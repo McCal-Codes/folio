@@ -40,8 +40,11 @@ import kotlin.math.roundToInt
  * changes brightness or colour, only where a page is, and its fastest moment is a page in under two seconds.
  */
 internal object PagePreview {
-    /** One trip there and back. A real swipe takes a third of a second; this is slow enough to read what the effect does. */
-    const val PERIOD_MS = 4800L
+    /**
+     * One trip there and back. A real swipe takes a third of a second; this is slow enough to read what the effect does, and
+     * for the icons sliding past any one spot to stay under the three light-dark flashes a second WCAG 2.3.1 allows.
+     */
+    const val PERIOD_MS = 10_000L
 
     /** The preview's clock when it is still: a quarter of the way round, so the pages are halfway through the turn. */
     const val STILL_CLOCK_MS = PERIOD_MS / 4
