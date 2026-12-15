@@ -281,7 +281,8 @@ This is the package page. It's a list of blocks, and Folio draws every block wit
   "tint": "#D85A30",
   "blocks": [
     { "type": "hero", "image": "assets/hero.webp" },
-    { "type": "screenshots", "images": ["assets/s1.webp", "assets/s2.webp"] },
+    { "type": "screenshots", "images": ["assets/s1.webp", "assets/s2.webp"],
+      "videos": [{ "video": "assets/demo.mp4", "poster": "assets/demo.webp", "seconds": 12 }] },
     { "type": "markdown", "text": "Warm, rounded icons for **2,400** apps." },
     { "type": "featureList", "items": ["Themed icon fallback", "Cover and inner screens"] },
     { "type": "changelog", "entries": [{ "version": "1.2.0", "date": "2026-09-14", "notes": "180 new icons." }] },
@@ -293,7 +294,16 @@ This is the package page. It's a list of blocks, and Folio draws every block wit
 
 Block types:
 - `hero`
-- `screenshots`
+- `screenshots`: the page's media row, `images` first and then, from 0.7.0 beta 10, up to 4 `videos`. A picture may be
+  an animated WebP or a GIF. Each video is `{ "video": "assets/demo.mp4", "poster": "assets/demo.webp", "seconds": 12 }`:
+  an H.264 `.mp4` of at most 8 MB, `seconds` between 1 and 30 and true to the file, and a `poster` picture that is
+  required, so nothing has to be downloaded to see what the clip is. Folio plays a video muted, and downloads nothing
+  of it until the person taps play. At least one image is still required, so a Folio from before beta 10, which reads
+  the block without `videos`, always has something to show.
+  - **Nothing from a source starts by itself.** A moving picture shows its first frame and a clip its poster, each with
+    a play button, and anything playing has a pause button. Only Folio's own packages, inside the app, may start on
+    their own, and never with Reduce Motion on. A moving picture over 1.5 MB is shown as a still.
+  - Tapping an item opens a full-screen viewer to swipe through the row.
 - `markdown`: a safe subset; no HTML or images. Blank lines separate paragraphs, lines starting `- ` are
   bullets, `**bold**` and `*italic*` are emphasis, and `[words](https://…)` is a link. From 0.7.0 beta 9 a page can
   also use most of what a Reddit post can:
@@ -497,7 +507,7 @@ never goes in a repo.
 
 ### Pictures
 
-Every picture a package names - its `icon`, and a depiction's `hero` and `screenshots` - and every banner in the
+Every picture a package names - its `icon`, and a depiction's `hero` and `screenshots` (and a video's `poster`) - and every banner in the
 index's `banners` is a **relative path on the source's own host**, resolved against the source's address. `assets/icons/cabinet.png` on
 `https://maya.example/folio/` is fetched from `https://maya.example/folio/assets/icons/cabinet.png`.
 
@@ -511,6 +521,11 @@ Two reasons it works that way rather than reading them out of the `.foliopkg`:
 
 A publishing tool copies these files out of the package when it packs it, so an author keeps them in one place.
 Folio's own source is inside the app, so it reads them straight from its assets and makes no request at all.
+
+A **video** is a file in the source the same way, at a relative path ending `.mp4`, and is fetched the same way, but
+only after the person taps play. It never goes inside a `.foliopkg` (the zip's list of file kinds is unchanged), so
+`.mp4`, and `.gif` for a moving picture, are allowed in a source and not in a package. `folio-pkg validate` checks that
+the file is there, is H.264, is under 8 MB, and runs as long as `seconds` says.
 
 Folio's own source is in [`source/`](source/), with the app's real themes and tweaks; it's the worked example.
 
@@ -705,7 +720,8 @@ New permissions come with a new format version.
 ## Versioning this format
 
 - **Additive changes** (new optional fields, new kinds or block types) keep `format: 1`. Older Folio versions ignore what they don't know:
-  - An unknown **field** is skipped, and the rest of the file is used.
+  - An unknown **field** is skipped, and the rest of the file is used. This is how `videos` (beta 10) reaches a Folio
+    that predates it: its `screenshots` reader knows `images` only, lists `videos` as ignored and shows the pictures.
   - An unknown **block** in a page is skipped, so the rest of the page still shows.
   - An unknown **kind, permission, section, screen or capability**, or a higher `format`, means the package needs a newer
     Folio. Folio won't install it rather than guess: those values decide what a package may change.
