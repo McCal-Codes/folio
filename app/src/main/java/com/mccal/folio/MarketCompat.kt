@@ -131,6 +131,8 @@ internal fun offTitle(installed: com.mccal.folio.market.InstalledPackage, refuse
     needsCheck -> R.string.market_needs_check
     refused -> if (explained) R.string.off else R.string.compat_exclusive_slot
     installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> R.string.pulled_by_its_source
+    // Not from an approved developer: Try Again can't help, only a signed copy got again.
+    installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNAPPROVED -> R.string.not_from_an_approved_developer
     installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED -> R.string.market_needs_check
     else -> R.string.turned_off_after_a_crash
 }

@@ -444,8 +444,25 @@ base64 - the same as source signatures, and the same reader.
 | No signature, but signed copies were seen before | **Refused** - dropping the signature is how you'd get round it |
 
 So a mirror can carry Sunset Icons and Folio still says **published by maya**; the same mirror cannot change a byte
-of it, and cannot publish its own package under her name. Unsigned packages stay welcome - most first packages are -
-and the store says so plainly rather than implying a guarantee it doesn't have.
+of it, and cannot publish its own package under her name.
+
+#### Approved developers (0.7.0 beta 10)
+
+A release Folio installs only packages an **approved developer** signed. The list of approved author keys, and of
+signing certificates for app packages, ships inside Folio, so approving a developer takes a Folio release. A package
+with no signature, or one signed by a key not on the list, is refused, whichever way it arrives: from a source, as an
+update, in Update All or an automatic update, or as a shared `.foliopkg`. The store marks such a listing
+**Not from an approved developer** before anything is downloaded, and the installer checks the signature on the bytes
+either way.
+
+- **Folio Dev** has no list. Try unsigned work there: add a local source, or open your `.foliopkg`.
+- **Folio's own packages**, the ones inside the app, are part of the signed APK and aren't checked again.
+- **Already installed** packages from a developer who isn't approved keep working, but get no updates.
+- **A backup** carries no signatures, so a release Folio brings a package from another phone's backup back off. Get it
+  again from the Market to turn it on. Packages that were already on this phone come back as they were.
+
+To be approved, sign your packages (above, or `signature.json` below for files) and ask the Folio maintainer to add
+your key.
 
 #### A package shared as a file
 
@@ -628,7 +645,7 @@ isn't turned off.
 |---|---|
 | `folio://source/<url-encoded https URL>` | the Add Source sheet, pre-filled |
 | `folio://package/<id>` | the package page, if a source the user added lists it |
-| a shared `.foliopkg` | the install sheet; unsigned files say "Unknown developer" |
+| a shared `.foliopkg` | the install sheet; unsigned files say "Unknown developer", and a release Folio installs only files an approved developer signed |
 
 ## Capabilities
 

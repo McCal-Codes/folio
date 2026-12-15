@@ -51,6 +51,11 @@ internal data class MarketEntry(
     val installedCopy: PackageManifest? = null,
     /** The installed version's name, for a package installed before Folio kept its manifest. */
     val installedName: String? = null,
+    /**
+     * True when no approved developer signed this listing ([MarketApprovedDevelopers]), so a release Folio won't
+     * install it. Always false in Folio Dev and for Folio's own packages.
+     */
+    val notApproved: Boolean = false,
 ) {
     /** What the store shows about it: the listing's manifest, or [installedCopy]. */
     val shown: PackageManifest? get() = entry.manifest ?: installedCopy
@@ -62,7 +67,7 @@ internal data class MarketEntry(
     val listingKey: String get() = source.url + "\n" + entry.id
 
     /** Whether nothing may install this listing, update included: pulled by its source, or known not to work here. */
-    val unavailable: Boolean get() = revokedReason != null || incompatibleReason != null
+    val unavailable: Boolean get() = revokedReason != null || incompatibleReason != null || notApproved
 
     enum class Impostor {
         /** It claims an id that belongs to a package inside Folio. There's no honest reason to do that. */
@@ -89,6 +94,7 @@ private fun firstPartyUpdates(
     folio: FolioVersion?,
     isFirstParty: (Source, SourceSnapshot) -> Boolean,
     worksHere: ((PackageManifest) -> Boolean)?,
+    approved: (IndexPackage) -> Boolean = { true },
 ): Map<String, Pair<Source, IndexPackage>> {
     val versions = builtIn.associate { it.id to it.version }
     return fromSources.filter { (source, snapshot) -> isFirstParty(source, snapshot) }.flatMap { (source, snapshot) ->
@@ -98,6 +104,8 @@ private fun firstPartyUpdates(
                 snapshot.revokedReason(entry) == null && revocations?.reasonFor(entry.id, entry.version) == null &&
                 (folio == null || snapshot.revocation?.incompatibleReason(entry.id, entry.version, folio) == null) &&
                 entry.installable &&
+                // A copy no approved developer signed can't be got, so it mustn't take the place of Folio's own.
+                approved(entry) &&
                 entry.manifest.let { it != null && (folio == null || it.minFolio <= folio) && (worksHere == null || worksHere(it)) }
         }.map { entry -> entry.id to (source to entry) }
     }.groupBy({ it.first }, { it.second }).mapValues { (_, offers) -> offers.maxBy { it.second.version } }
@@ -133,6 +141,8 @@ internal fun mergeEntries(
      * `depends` on Folio, Android, conflicts). Null checks only `minFolio`, which only a test does.
      */
     worksHere: ((PackageManifest) -> Boolean)? = null,
+    /** Whether a source's listing is an approved developer's ([MarketApprovedDevelopers.listed]). Folio's own always are. */
+    approved: (IndexPackage) -> Boolean = { true },
 ): List<MarketEntry> = buildList {
     // Folio's own ids are reserved like a built-in package's: a source listing `com.mccal.folio` is claiming to be Folio.
     val builtInIds = builtIn.map { it.id }.toSet() + FolioCore.RESERVED
@@ -144,11 +154,11 @@ internal fun mergeEntries(
     }
     // A source speaks only for its own packages here (ADR 0013): Folio's list for Folio's, each source's for its own.
     fun incompatible(list: RevocationList?, entry: IndexPackage) = folio?.let { list?.incompatibleReason(entry.id, entry.version, it) }
-    val updates = firstPartyUpdates(builtIn, revocations, fromSources, folio, firstParty, worksHere)
+    val updates = firstPartyUpdates(builtIn, revocations, fromSources, folio, firstParty, worksHere, approved)
     builtIn.forEach {
         val update = updates[it.id]
         if (update != null) {
-            add(MarketEntry(update.second, update.first))
+            add(MarketEntry(update.second, update.first, notApproved = !approved(update.second)))
         } else {
             add(MarketEntry(it, builtInSource, revocations?.reasonFor(it.id, it.version), incompatibleReason = incompatible(revocations, it)))
         }
@@ -172,7 +182,7 @@ internal fun mergeEntries(
                 (seen[entry.id] ?: 0) > 1 -> MarketEntry.Impostor.ANOTHER_SOURCE
                 else -> null
             }
-            add(MarketEntry(entry, source, reason, unsigned, clash, incompatible(snapshot.revocation, entry)))
+            add(MarketEntry(entry, source, reason, unsigned, clash, incompatible(snapshot.revocation, entry), notApproved = !approved(entry)))
         }
     }
 }
