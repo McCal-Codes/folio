@@ -1236,7 +1236,7 @@
     <string name="market_guide_trust_title">신뢰할 대상은 직접 선택</string>
     <string name="market_guide_trust_body">새 소스는 신뢰하기 전에 키를 보여 줍니다. 그 키가 바뀌면 Folio는 멈추고 다시 물어봅니다.</string>
     <string name="market_guide_others_title">다른 사람의 소스</string>
-    <string name="market_guide_others_body">Folio는 이를 검토하지 않습니다. 각 패키지 페이지에 만든 사람과 변경할 수 있는 항목이 적혀 있습니다.</string>
+    <string name="market_guide_others_body">Folio는 승인한 개발자의 패키지만 설치합니다. 각 패키지 페이지에 만든 사람과 변경할 수 있는 항목이 적혀 있습니다.</string>
     <string name="market_guide_get_title">받기, 업데이트, 실행 취소</string>
     <string name="market_guide_get_body">설치 전에 패키지가 변경할 수 있는 항목을 보고 확인합니다.</string>
     <string name="market_guide_updates_body">새 버전은 설치됨에 표시됩니다. Folio는 하루에 한 번 확인할 수 있으며, 직접 켠 경우에만 대신 업데이트합니다.</string>
@@ -1331,11 +1331,9 @@
     <string name="its_source_pulled_it_1_s">소스에서 배포를 중단했습니다: %1$s</string>
     <string name="built_in">내장</string>
     <string name="information">정보</string>
-    <string name="source_1_s">소스: %1$s</string>
     <string name="built_into_folio">Folio에 내장됨</string>
     <!-- A package's manifest declares aiAssisted: the tag beside its developer, then who helped. %1$s is a list of tool names. -->
     <string name="ai_assisted">AI 지원</string>
-    <string name="made_with_ai_1_s">AI로 제작: %1$s</string>
     <string name="made_with_help_from_ai_1_s">AI의 도움으로 제작: %1$s</string>
     <string name="inside_the_app">앱 내부</string>
     <string name="folio_couldn_t_reach_this_source">이 소스에 연결하지 못했습니다</string>
@@ -1346,7 +1344,6 @@
     <string name="from_this_source">이 소스의 패키지</string>
     <string name="nothing_from_this_source_yet">이 소스의 패키지가 아직 없습니다. 새로고침하거나 주소를 확인하세요.</string>
     <string name="its_source_didn_t_say_how_it_was_built">소스에서 제작 방식을 밝히지 않았습니다</string>
-    <string name="installed_1_s">%1$s 설치됨</string>
     <string name="share">공유</string>
     <string name="report_a_package">패키지 신고</string>
     <string name="no_data_collected">수집하는 데이터 없음</string>
@@ -1388,8 +1385,6 @@
     <string name="installed_from_1_s">%1$s에서 설치됨</string>
     <string name="get_it_on">받을 곳</string>
     <string name="folio_couldn_t_open_1_s_on_this_phone">이 휴대전화에서 %1$s을(를) 열지 못했습니다</string>
-    <string name="get_it_on_1_s">받을 곳: %1$s</string>
-    <string name="on_this_phone_1_s">이 휴대전화에 설치됨: %1$s</string>
     <string name="added_with_your_supporter_code">후원자 코드로 추가됨</string>
     <string name="added_by_folio_for_keyd">Keyd를 위해 Folio가 추가함</string>
     <string name="that_listing_has_no_app_to_download">이 항목에는 다운로드할 앱이 없습니다.</string>
@@ -2794,7 +2789,7 @@
     <string name="island_status_live_off_body">음악 및 실시간 진행 상태를 켜면 음악, 통화, 타이머가 아일랜드에 표시됩니다.</string>
     <string name="island_status_safe_title">안전 모드로 일시 중지됨</string>
     <string name="island_status_safe_body">안전 모드에서는 아일랜드와 독이 홈에만 표시됩니다. 다른 앱 위에서 사용하려면 안전 모드를 끄세요.</string>
-    <string name="package_import_market_off">이 패키지에는 Folio 마켓이 필요하며, 마켓은 서포터 코드로 열립니다.</string>
+    <string name="package_import_market_off">이 버전에서는 Folio Market이 꺼져 있어 이 패키지를 열 수 없습니다.</string>
     <string name="package_import_too_large">파일이 너무 커서 Folio 패키지가 아닙니다.</string>
     <string name="package_import_too_slow">파일을 읽는 데 너무 오래 걸렸습니다. 먼저 휴대전화에 저장해 보세요.</string>
     <string name="storage_this_phone">이 휴대전화</string>
@@ -3073,8 +3068,18 @@
     <string name="cc_rail_mark">%1$s, %2$s</string>
     <string name="market_stat_version">버전</string>
     <string name="market_stat_source">소스</string>
-    <string name="market_stat_works_on">지원 화면</string>
-    <string name="market_cover_and_inner">커버 및 내부</string>
+    <string name="market_stat_works_on">지원 기기</string>
+    <string name="market_works_on_foldables">폴더블</string>
+    <string name="market_works_on_phones">일반 휴대전화</string>
+    <string name="market_works_on_both">휴대전화 및 폴더블</string>
+    <string name="market_fact_category">카테고리</string>
+    <string name="market_fact_license">라이선스</string>
+    <string name="market_fact_built_from">빌드 출처</string>
+    <string name="market_fact_made_with_ai">AI 사용</string>
+    <string name="market_section_layouts">레이아웃</string>
+    <string name="market_section_wallpapers">배경화면</string>
+    <string name="market_section_scripts">스크립트</string>
+    <string name="onboarding_tip_market">트윅은 설정 › Market에 있습니다</string>
     <string name="market_stat_get_on">받을 곳</string>
     <string name="page_overview">페이지 개요</string>
     <string name="page_overview_hint">페이지를 선택하면 홈에 표시됩니다. 길게 누르고 드래그하여 페이지를 옮길 수 있습니다.</string>

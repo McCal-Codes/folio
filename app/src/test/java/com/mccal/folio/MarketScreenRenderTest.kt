@@ -566,6 +566,9 @@ class MarketScreenRenderTest {
         compose.onNodeWithTag("market-tab-packages").performClick()
         compose.onNodeWithContentDescription("Open Keyd").assertExists()
         assertEquals(0, compose.onAllNodesWithText("0.2.0 → 0.3.0").fetchSemanticsNodes().size)
+        // Installed lists it too, though Android has it rather than Folio.
+        compose.onNodeWithTag("market-tab-installed").performClick()
+        compose.onNodeWithContentDescription("Open Keyd").assertExists()
     }
 
     private fun keydOnThePhone(versionName: String) {
