@@ -30,7 +30,7 @@ internal val NotificationItem.bucket: NotificationBucket
  * newest app first. With sections off it is one unlabelled section, which is how Notification Center always looked.
  */
 internal fun sectionNotifications(items: List<NotificationItem>, sections: Boolean): List<Pair<NotificationBucket?, List<List<NotificationItem>>>> {
-    fun byApp(list: List<NotificationItem>) = list.groupBy { it.packageName }.values.sortedByDescending { g -> g.maxOf { it.postTime } }
+    fun byApp(list: List<NotificationItem>) = list.groupBy { it.appKey }.values.sortedByDescending { g -> g.maxOf { it.postTime } }
     if (!sections) return listOf(null to byApp(items))
     return NotificationBucket.entries.mapNotNull { bucket -> items.filter { it.bucket == bucket }.takeIf { it.isNotEmpty() }?.let { bucket to byApp(it) } }
 }

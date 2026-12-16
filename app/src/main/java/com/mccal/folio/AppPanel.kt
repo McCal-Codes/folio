@@ -88,6 +88,16 @@ internal fun rememberPanelActions(app: AppEntry?, openPanel: ((AppEntry) -> Unit
     }
 }
 
+/** The newest three notifications of this very copy of [app]: a work or second copy has the same package name, but not the same messages. */
+internal fun panelNotifications(items: List<NotificationItem>, app: AppEntry): List<NotificationItem> {
+    val key = BadgeKey.of(app.component.packageName, app.user)
+    return items.filter { it.appKey == key }.take(3)
+}
+
+/** What [app] is playing. Android tells Folio only about players in its own profile, so a copy in another one has none to show. */
+internal fun panelMedia(activity: IslandActivity?, app: AppEntry): IslandActivity.Media? =
+    (activity as? IslandActivity.Media)?.takeIf { it.packageName == BadgeKey.of(app.component.packageName, app.user) }
+
 /** iOS-style app panel above the icon: shortcuts, the app's latest notifications and its music controls. */
 @Composable
 internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
@@ -110,8 +120,8 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
     RequestFastFrames(appear.isRunning)
     RegisterOpenWindow(LauncherSheets)
     val actions by produceState(emptyList<QuickAction>(), app.id, app.iconFrom) { value = withContext(Dispatchers.IO) { loadQuickActions(context, app, 4) } }
-    val notifications = IslandListenerService.notifications.collectAsStateWithLifecycle().value.filter { it.packageName == app.component.packageName }.take(3)
-    val media = (IslandListenerService.activity.collectAsStateWithLifecycle().value as? IslandActivity.Media)?.takeIf { it.packageName == app.component.packageName }
+    val notifications = IslandListenerService.notifications.collectAsStateWithLifecycle().value.let { panelNotifications(it, app) }
+    val media = panelMedia(IslandListenerService.activity.collectAsStateWithLifecycle().value, app)
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
