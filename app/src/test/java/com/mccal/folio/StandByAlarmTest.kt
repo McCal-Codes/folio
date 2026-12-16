@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -268,22 +269,31 @@ class StandByAlarmFaceTest {
 
     @After fun quiet() = IslandTester.clear(dev)
 
-    private fun show(config: StandByEffectiveConfig) {
+    private fun show(config: StandByEffectiveConfig, posture: StandByPosture = StandByPosture.LANDSCAPE) {
         compose.setContent {
             CompositionLocalProvider(LocalReduceMotion provides true) {
-                StandByFace(status = DeviceStatus(battery = 83, charging = true), posture = StandByPosture.LANDSCAPE, config = config)
+                StandByFace(status = DeviceStatus(battery = 83, charging = true), posture = posture, config = config)
             }
         }
         IslandTester.alarm(dev)
     }
     private fun shown() = compose.onAllNodesWithTag("standby-alarm").fetchSemanticsNodes().isNotEmpty()
 
-    @Test fun `the half beside the clock becomes the alarm and goes back after it`() {
+    @Test fun `the half under the clock becomes the alarm and goes back after it`() {
         show(StandByEffectiveConfig(activePackage = true, nightMode = StandByNightMode.NEVER))
         compose.waitUntil(5_000) { shown() }
-        assertTrue("the clock keeps its half", compose.onNodeWithTag("standby-alarm").getUnclippedBoundsInRoot().left >= 400.dp)
+        val (alarm, face) = compose.onNodeWithTag("standby-alarm").getUnclippedBoundsInRoot() to compose.onRoot().getUnclippedBoundsInRoot()
+        assertTrue("the clock keeps the upper half: $alarm in $face", alarm.top >= face.height * .45f)
+        assertTrue("in the middle, under the clock: $alarm in $face", alarm.left < face.width * .3f && alarm.right > face.width * .7f)
         IslandTester.clear(dev)
         compose.waitUntil(5_000) { !shown() }
+    }
+
+    @Test fun `an open book keeps the alarm under the clock on one page`() {
+        show(StandByEffectiveConfig(activePackage = true, nightMode = StandByNightMode.NEVER), StandByPosture.BOOK)
+        compose.waitUntil(5_000) { shown() }
+        val (alarm, face) = compose.onNodeWithTag("standby-alarm").getUnclippedBoundsInRoot() to compose.onRoot().getUnclippedBoundsInRoot()
+        assertTrue("$alarm in $face", alarm.right <= face.width * .5f && alarm.top >= face.height * .4f)
     }
 
     @Test fun `StandBy without its package stays as it was`() {

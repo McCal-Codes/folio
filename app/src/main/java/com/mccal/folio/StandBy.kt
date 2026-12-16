@@ -22,6 +22,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -1160,11 +1161,14 @@ private fun StandByFaceContent(
                 onSwipe = swipeClock,
             )
         }
-        // The half beside or below the clock: what it always shows, or the controls while the clock is being edited.
-        val otherHalf = @Composable { half: Modifier, usual: @Composable () -> Unit ->
-            Crossfade(ringing to editing, half, FolioMotion.fade(LocalReduceMotion.current, 200), label = "standByEdit") { (rings, controls) ->
+        // The half beside or below the clock: what it always shows, a ringing alarm, or the controls while the clock is being edited.
+        val alarmPanel = @Composable { rings: RingingAlarm, half: Modifier ->
+            StandByAlarmPanel(rings, locked, night, ink, soft, cardBg, half) { onAlarmPress(rings.key); IslandListenerService.alarmAction(context, rings, it) }
+        }
+        val otherHalf = @Composable { half: Modifier, alarm: RingingAlarm?, usual: @Composable () -> Unit ->
+            Crossfade(alarm to editing, half, FolioMotion.fade(LocalReduceMotion.current, 200), label = "standByEdit") { (rings, controls) ->
                 if (rings != null) {
-                    StandByAlarmPanel(rings, locked, night, ink, soft, cardBg, Modifier.fillMaxSize()) { onAlarmPress(rings.key); IslandListenerService.alarmAction(context, rings, it) }
+                    alarmPanel(rings, Modifier.fillMaxSize())
                 } else if (controls) {
                     val styleOf = { look: StandByClockLook ->
                         StandByProfiles.style(chosen + StandByProfiles.pickClock(posture, look), posture, config.clockLook, config.clockColor)
@@ -1177,6 +1181,7 @@ private fun StandByFaceContent(
                 }
             }
         }
+        val ringFade = FolioMotion.fade(LocalReduceMotion.current, 200)
         when (posture) {
             StandByPosture.TABLETOP -> Column(dimmedModifier) {
                 Column(
@@ -1194,7 +1199,7 @@ private fun StandByFaceContent(
                         StandByStatusChips(status, ink, soft, config.showChargingLine)
                     }
                 }
-                otherHalf(Modifier.weight(1f).fillMaxWidth().padding(top = creasePadding)) {
+                otherHalf(Modifier.weight(1f).fillMaxWidth().padding(top = creasePadding), ringing) {
                     Column(
                         Modifier
                             .fillMaxSize()
@@ -1209,18 +1214,32 @@ private fun StandByFaceContent(
             }
             StandByPosture.BOOK, StandByPosture.TENT, StandByPosture.LANDSCAPE -> if (posture == StandByPosture.TENT && squarish) Column(dimmedModifier) {
                 clock(Modifier.weight(1f).fillMaxWidth().padding(top = FolioSpace.LARGE.dp))
-                otherHalf(Modifier.weight(1f).fillMaxWidth()) {
+                otherHalf(Modifier.weight(1f).fillMaxWidth(), ringing) {
                     StandByInfo(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, Modifier.fillMaxSize())
                 }
-            } else Row(dimmedModifier) {
-                clock(Modifier.weight(1f).fillMaxHeight().padding(end = creasePadding))
-                otherHalf(Modifier.weight(1f).fillMaxHeight().padding(start = creasePadding)) {
-                    StandByInfo(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, Modifier.fillMaxSize())
+            } else AnimatedContent(
+                ringing,
+                transitionSpec = { fadeIn(ringFade) togetherWith fadeOut(ringFade) },
+                contentKey = { it != null },
+                label = "standByRinging",
+            ) { rings ->
+                // A ringing alarm goes under the clock on every face. An open book keeps both on one page, clear of the crease.
+                if (rings != null && posture != StandByPosture.BOOK) Column(dimmedModifier) {
+                    clock(Modifier.weight(1f).fillMaxWidth().padding(top = FolioSpace.LARGE.dp))
+                    alarmPanel(rings, Modifier.weight(1f).fillMaxWidth())
+                } else Row(dimmedModifier) {
+                    Column(Modifier.weight(1f).fillMaxHeight().padding(end = creasePadding)) {
+                        clock(Modifier.weight(1f).fillMaxWidth())
+                        if (rings != null) alarmPanel(rings, Modifier.weight(1f).fillMaxWidth())
+                    }
+                    otherHalf(Modifier.weight(1f).fillMaxHeight().padding(start = creasePadding), null) {
+                        StandByInfo(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, Modifier.fillMaxSize())
+                    }
                 }
             }
             StandByPosture.PORTRAIT -> Column(dimmedModifier) {
                 clock(Modifier.weight(1f).fillMaxWidth())
-                otherHalf(Modifier.weight(1f).fillMaxWidth()) {
+                otherHalf(Modifier.weight(1f).fillMaxWidth(), ringing) {
                     StandByInfo(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, Modifier.fillMaxSize())
                 }
             }
