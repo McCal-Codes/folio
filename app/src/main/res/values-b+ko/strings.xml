@@ -3072,6 +3072,9 @@
     <string name="market_works_on_foldables">폴더블</string>
     <string name="market_works_on_phones">일반 휴대전화</string>
     <string name="market_works_on_both">휴대전화 및 폴더블</string>
+    <string name="market_stat_needs">필요한 도구</string>
+    <string name="market_stat_works_with">함께 쓸 수 있는 도구</string>
+    <string name="market_access_either">%1$s 또는 %2$s</string>
     <string name="market_fact_category">카테고리</string>
     <string name="market_fact_license">라이선스</string>
     <string name="market_fact_built_from">빌드 출처</string>

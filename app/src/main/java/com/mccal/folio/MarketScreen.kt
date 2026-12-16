@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.withContext
@@ -1482,10 +1483,17 @@ private fun MarketList(
     // An app of its own opens its store instead, so Update All counts and queues the packages.
     val updateAll = remember(packageUpdates) { updateAllChanges(packageUpdates) }
     val waiting = entries.filter { offers[it] == UpdateOffer.NEEDS_NEWER_FOLIO || offers[it] == UpdateOffer.CANNOT }.toSet()
+    // What the chips under the search offer: only tools that something listed here uses.
+    val accessNames = com.mccal.folio.market.AccessTool.entries.associateWith { stringResource(accessLabel(it)) }
+    val accessUsed = remember(entries) { entries.flatMap { it.entry.manifest?.systemAccess?.all.orEmpty() }.toSortedSet().toList() }
     // Browse (Packages) can be searched; the other tabs show what they always did.
     val shown = when (tab) {
         MarketTab.FEATURED -> entries
-        MarketTab.PACKAGES -> entries.filter { marketMatches(it.name, it.id, it.entry.manifest?.author?.name?.english, it.entry.manifest?.section?.id, query) }
+        MarketTab.PACKAGES -> entries.filter { found ->
+            val manifest = found.entry.manifest
+            marketMatches(found.name, found.id, manifest?.author?.name?.english, manifest?.section?.id, query,
+                access = manifest?.systemAccess?.all.orEmpty().flatMap { listOf(it.id, accessNames.getValue(it)) })
+        }
         MarketTab.INSTALLED -> entries.filter { it.id in installed || it in appsOnPhone } - updates.toSet()
         MarketTab.SOURCES, MarketTab.SETTINGS -> emptyList()
     }
@@ -1522,7 +1530,10 @@ private fun MarketList(
             }
         }
         if (tab == MarketTab.PACKAGES) item(key = "search") {
-            MarketSearchField(query, onQuery, Modifier.padding(bottom = FolioSpace.COMPACT.dp))
+            Column(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+                MarketSearchField(query, onQuery)
+                if (accessUsed.isNotEmpty()) MarketAccessChips(accessUsed.map(accessNames::getValue), query, onQuery)
+            }
         }
         if (marketAllUnreachable(statuses) && tab != MarketTab.SOURCES && tab != MarketTab.SETTINGS) item(key = "all-unreachable") {
             FolioEmptyState(stringResource(R.string.market_sources_unreachable), Modifier.padding(vertical = FolioSpace.LARGE.dp), primary = Color.White, secondary = FolioGlass.secondary,
@@ -2314,6 +2325,7 @@ private fun MarketPackagePage(
                 if (external) PageFact(stringResource(R.string.market_stat_get_on), getOn)
                 else PageFact(stringResource(R.string.market_stat_version), (installed?.version ?: entry.version).text),
                 PageFact(stringResource(R.string.market_stat_works_on), works),
+                *accessFacts(shown?.systemAccess).toTypedArray(),
                 category?.let { PageFact(stringResource(R.string.market_fact_category), it) },
                 size?.let { PageFact(stringResource(R.string.size), it) },
                 PageFact(stringResource(R.string.market_stat_source), source.label),
@@ -2449,6 +2461,7 @@ private fun MarketPackagePage(
                 size?.let { PageFact(stringResource(R.string.size), it) },
                 category?.let { PageFact(stringResource(R.string.market_fact_category), it) },
                 PageFact(stringResource(R.string.market_stat_works_on), works, tag = "package-works-on"),
+                *accessFacts(shown?.systemAccess).toTypedArray(),
                 if (external) PageFact(stringResource(R.string.market_stat_get_on), getOn) else null,
                 shown?.license?.let { PageFact(stringResource(R.string.market_fact_license), it) },
                 // The source's name leads to the source, the way it does in Cydia and Sileo: a package is listed
@@ -2910,12 +2923,24 @@ internal object MarketBack {
     const val SHRINK = .1f
 }
 
-/** Whether a package belongs in Browse for [query]: every word typed appears in its name, id, author or section, ignoring case. A blank query matches all. */
-internal fun marketMatches(name: String, id: String, author: String?, section: String?, query: String): Boolean {
+/** Whether a package belongs in Browse for [query]: every word typed appears in its name, id, author, section or the [access] it uses, ignoring case. A blank query matches all. */
+internal fun marketMatches(name: String, id: String, author: String?, section: String?, query: String, access: List<String> = emptyList()): Boolean {
     val words = query.trim().lowercase().split(" ").filter { it.isNotEmpty() }
     if (words.isEmpty()) return true
-    val haystack = listOfNotNull(name, id, author, section).joinToString(" ").lowercase()
+    val haystack = (listOfNotNull(name, id, author, section) + access).joinToString(" ").lowercase()
     return words.all { it in haystack }
+}
+
+/** Under the search: All, and one chip for each of [tools] a listed package uses. A chip types its word in the search. */
+@Composable
+internal fun MarketAccessChips(tools: List<String>, query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.FlowRow(modifier.fillMaxWidth().padding(top = FolioSpace.TINY.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+        val all = stringResource(R.string.all)
+        for (word in listOf("") + tools) {
+            IosChip(query.trim().equals(word, ignoreCase = true), { onQuery(word) }, label = { Text(word.ifEmpty { all }) },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("market-chip-${word.ifEmpty { "all" }}"))
+        }
+    }
 }
 
 /** The search box at the top of Browse, drawn like the Add a Control search so the two read as one kind of field. */

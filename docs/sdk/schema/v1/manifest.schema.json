@@ -167,6 +167,35 @@
         ]
       }
     },
+    "systemAccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Shizuku or root, when the package uses either. needs: it doesn't work without one of these. supports: it does more with one. Folio shows this and grants nothing.",
+      "properties": {
+        "needs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "shizuku",
+              "root"
+            ]
+          }
+        },
+        "supports": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "shizuku",
+              "root"
+            ]
+          }
+        }
+      }
+    },
     "depends": {
       "type": "array",
       "items": {
