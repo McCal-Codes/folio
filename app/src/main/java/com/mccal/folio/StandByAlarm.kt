@@ -130,6 +130,17 @@ private const val SUNRISE_MS = 15 * 60_000L
 internal const val SUNRISE_HOLD_MS = 30_000L
 internal const val SUNRISE_FADE_MS = 1_500
 
+/** How far the sunrise is up now, 0 to 1, or 0 when it is [on] no longer. [tick] is the minute, which is as often as it moves. */
+@androidx.compose.runtime.Composable
+internal fun rememberStandBySunrise(on: Boolean, tick: Any?, alarm: Long?, ringing: RingingAlarm?): Float {
+    // The alarm it is rising for, until it has rung: Android forgets it a moment before the clock app rings.
+    val risingFor = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
+    androidx.compose.runtime.LaunchedEffect(tick, alarm, ringing != null) {
+        risingFor.value = standBySunriseFor(System.currentTimeMillis(), alarm, risingFor.value, ringing != null)
+    }
+    return if (on) standBySunrise(System.currentTimeMillis(), alarm, risingFor.value, ringing) else 0f
+}
+
 /**
  * The alarm the sunrise rises for: the next one, except just after [before]'s own time, when Android already names a later alarm
  * (tomorrow's) but this one hasn't started ringing yet. None once it rings.

@@ -1,5 +1,8 @@
 package com.mccal.folio
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.runtime.CompositionLocalProvider
 import android.app.Activity
 import android.app.Presentation
 import android.os.Bundle
@@ -363,7 +366,17 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     // Stillness only decides when StandBy comes on. Once up it stays while its way is ready (still plugged in, still
     // sideways, still half-open), so a bump doesn't hide it; and dismissing holds until then too, so the jiggle of the
     // tap that dismissed it can't bring it straight back.
-    LaunchedEffect(ready) { if (!ready) { active = false; dismissed = false } }
+    // Turned over into a tent while both screens are on, StandBy stays: the inside lights the table and the cover has the clock. Its way
+    // in is gone by then (nothing is half open), so it lasts as long as the pose. Leaving it holds until the phone is picked up.
+    val activity = androidx.activity.compose.LocalActivity.current
+    val cover = remember { mutableStateOf(false) }
+    var leftTent by remember { mutableStateOf(false) }
+    val insideDown = rememberInsideFacesDown(activity, watch = (active && cover.value) || leftTent)
+    val tentLight = active && cover.value && insideDown && TweakOptions.on(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentLight")
+    val lamp = rememberTentLamp(tentLight, config)
+    LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
+    LaunchedEffect(ready, tentLight, leftTent) { if (!ready && !tentLight) { active = false; if (!leftTent) dismissed = false } }
+    val leave = { leftTent = tentLight; active = false; dismissed = true }
     val context = LocalContext.current
     LaunchedEffect(way, blocked) {
         if (way == null || blocked || dismissed || active) return@LaunchedEffect
@@ -380,12 +393,11 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         }
     }
     val view = LocalView.current
-    val awake = active && standByHoldsScreen(shown, status.charging)
+    val awake = active && if (tentLight) lamp.lit && tentLightHoldsScreen(status.charging, status.battery) else standByHoldsScreen(shown, status.charging)
     DisposableEffect(awake) { view.keepScreenOn = awake; onDispose { view.keepScreenOn = false } }
     // On the cover, StandBy is sideways even when Home doesn't turn (auto-rotate off): ask for landscape while it's up.
     // Android honors that below 600 dp; the inner screen has the fold to lay out by instead. A stand that holds the phone
     // upright keeps it upright.
-    val activity = androidx.activity.compose.LocalActivity.current
     val turn = active && shown != StandByWay.HALF_OPEN && !upright
     DisposableEffect(turn) {
         val before = activity?.requestedOrientation
@@ -401,7 +413,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         if (active) window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
         onDispose { if (active) window?.setBackgroundDrawable(before) }
     }
-    BackHandler(active) { active = false; dismissed = true }
+    BackHandler(active) { leave() }
     // Home keeps everything else off StandBy while it's up (MainActivity: the island, the headphones card, the setup reminder).
     DisposableEffect(active) { onShowing(active); onDispose { if (active) onShowing(false) } }
 
@@ -438,39 +450,6 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         }
     }
 
-    val ambientController = remember(activity) {
-        if (activity != null) {
-            runCatching { androidx.window.area.WindowAreaController.getOrCreate() }.getOrNull()
-        } else null
-    }
-
-    LaunchedEffect(active, wantAmbient, ambientClockInk, ambientNight, activity, ambientController, config.steadyClock) {
-        if (!active || !wantAmbient || activity == null || ambientController == null) return@LaunchedEffect
-        // The rear screen has one presentation at a time, and Home's dual-screen fold asks for the same one: StandBy claims it here (ending the
-        // fold's, if one is up) and gives it back when the glow is no longer wanted, closing its own session rather than leaving it to Android.
-        val glow = StandByRearGlow { context -> AmbientScreenGlow(ambientClockInk, ambientNight, config.steadyClock, reduceMotionEnabled(context)) }
-        try {
-            ambientController.windowAreaInfos.collect { infos ->
-                val rearInfo = infos.firstOrNull { it.type == androidx.window.area.WindowAreaInfo.Type.TYPE_REAR_FACING }
-                val capability = rearInfo?.getCapability(androidx.window.area.WindowAreaCapability.Operation.OPERATION_PRESENT_ON_AREA)
-                if (capability != null && capability.status == androidx.window.area.WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE &&
-                    RearPresentation.claim(RearPresentation.Holder.STANDBY)) {
-                    val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
-                    ambientController.presentContentOnWindowArea(
-                        rearInfo.token,
-                        activity,
-                        executor,
-                        glow,
-                    )
-                }
-            }
-        } catch (_: Throwable) {
-        } finally {
-            glow.close()
-            RearPresentation.release(RearPresentation.Holder.STANDBY)
-        }
-    }
-
     val reduceMotion = LocalReduceMotion.current
     val cfg = LocalConfiguration.current
     val hinge = LocalHinge.current
@@ -492,33 +471,81 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val enterTransition = if (reduceMotion) androidx.compose.animation.EnterTransition.None else fadeIn(tween(StandBySafetyCaps.ENTER_FADE_MS))
     val exitTransition = if (reduceMotion) androidx.compose.animation.ExitTransition.None else fadeOut(tween(StandBySafetyCaps.EXIT_FADE_MS))
 
+    val dismissModifier = if (config.tapEmptySpaceCloses) {
+        Modifier.clickable(remember { MutableInteractionSource() }, null) { leave() }
+    } else {
+        Modifier.keepTouches()
+    }
+    val pressed = remember(active) { mutableStateOf(emptySet<String>()) }
+    val face = @Composable { at: StandByPosture, inside: Modifier ->
+        Box(Modifier.fillMaxSize().background(Color.Black).then(dismissModifier)) {
+            StandByFace(
+                status = status,
+                posture = at,
+                modifier = Modifier.fillMaxSize().then(inside).offset(dx, dy),
+                config = config,
+                locked = false,
+                onDismiss = leave,
+                onRingPress = { pressed.value = pressed.value + it },
+            )
+        }
+    }
     AnimatedVisibility(active, enter = enterTransition, exit = exitTransition) {
-        val dismissModifier = if (config.tapEmptySpaceCloses) {
-            Modifier.clickable(remember { MutableInteractionSource() }, null) { active = false; dismissed = true }
-        } else {
-            Modifier.keepTouches()
+        face(posture, Modifier.safeDrawingPadding())
+        // Over the face rather than instead of it, so a clock being edited is still there when the phone comes back up. It keeps the
+        // table's touches to itself.
+        AnimatedVisibility(tentLight, enter = enterTransition, exit = exitTransition) {
+            TentLight(lamp, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion, Modifier.keepTouches())
         }
-        val pressed = remember { mutableStateOf(emptySet<String>()) }
-        val face = @Composable { inside: Modifier ->
-            Box(Modifier.fillMaxSize().background(Color.Black).then(dismissModifier)) {
-                StandByFace(
-                    status = status,
-                    posture = posture,
-                    modifier = Modifier.fillMaxSize().then(inside).offset(dx, dy),
-                    config = config,
-                    locked = false,
-                    onDismiss = { active = false; dismissed = true },
-                    onRingPress = { pressed.value = pressed.value + it },
-                )
-            }
-        }
-        face(Modifier.safeDrawingPadding())
         // A ringing alarm or call is part of StandBy: the same face goes over Android's own pop-up for it, unless it ignores its buttons.
         val alarm = IslandListenerService.ringing.collectAsStateWithLifecycle().value?.key
         val call = IslandListenerService.activity.collectAsStateWithLifecycle().value as? IslandActivity.Call
-        val ringing = if (config.activePackage) standByRingsOnTop(alarm, call) else null
+        val ringing = if (config.activePackage && !tentLight) standByRingsOnTop(alarm, call) else null
         val ignored = rememberAlarmIgnored(ringing, pressed)
-        StandByOnTop(rememberStandByOnTop(active, homeIsResumed(), ringing != null && !ignored)) { insets -> face(Modifier.padding(insets)) }
+        StandByOnTop(rememberStandByOnTop(active, homeIsResumed(), ringing != null && !ignored)) { insets -> face(posture, Modifier.padding(insets)) }
+    }
+
+    StandByOtherScreen(active && wantAmbient, activity, onUp = { cover.value = it }) { context ->
+        Crossfade(tentLight, animationSpec = FolioMotion.fade(reduceMotion, POSTURE_FADE_MS), label = "cover in a tent") { clock ->
+            // The cover has no crease of its own to lay out around.
+            if (clock) CompositionLocalProvider(LocalHinge provides null) { face(StandByPosture.TENT, Modifier.safeDrawingPadding()) }
+            else AmbientScreenGlow(ambientClockInk, ambientNight, config.steadyClock, reduceMotionEnabled(context))
+        }
+    }
+}
+
+/**
+ * Keeps [content] on the cover while [want] and Android allows it there. The rear screen has one presentation at a time, and Home's
+ * dual-screen fold asks for the same one: StandBy claims it here (ending the fold's, if one is up) and gives it back when it is no
+ * longer wanted, closing its own session rather than leaving it to Android. One session lasts throughout, whatever it shows: in a
+ * tent Android would not start another. [onUp] says when the cover has it.
+ */
+@OptIn(androidx.window.core.ExperimentalWindowApi::class)
+@Composable
+private fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boolean) -> Unit, content: @Composable (android.content.Context) -> Unit) {
+    val shown by rememberUpdatedState(content)
+    val parent = rememberCompositionContext()
+    val controller = remember(activity) {
+        if (activity != null) runCatching { androidx.window.area.WindowAreaController.getOrCreate() }.getOrNull() else null
+    }
+    LaunchedEffect(want, activity, controller) {
+        if (!want || activity == null || controller == null) return@LaunchedEffect
+        val glow = StandByRearGlow(parent, onUp) { shown(it) }
+        try {
+            controller.windowAreaInfos.collect { infos ->
+                val rearInfo = infos.firstOrNull { it.type == androidx.window.area.WindowAreaInfo.Type.TYPE_REAR_FACING }
+                val capability = rearInfo?.getCapability(androidx.window.area.WindowAreaCapability.Operation.OPERATION_PRESENT_ON_AREA)
+                if (capability != null && capability.status == androidx.window.area.WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE &&
+                    RearPresentation.claim(RearPresentation.Holder.STANDBY)) {
+                    val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
+                    glow.ask { controller.presentContentOnWindowArea(rearInfo.token, activity, executor, glow) }
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            glow.close()
+            RearPresentation.release(RearPresentation.Holder.STANDBY)
+        }
     }
 }
 
@@ -528,12 +555,28 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
  * ("the specified display can not be found", a crash on a Fold8, 15 Dec 2026). The glow is an extra, so it gives up quietly.
  */
 @OptIn(androidx.window.core.ExperimentalWindowApi::class)
-internal class StandByRearGlow(private val content: @Composable (android.content.Context) -> Unit) : androidx.window.area.WindowAreaPresentationSessionCallback {
+internal class StandByRearGlow(
+    private val parent: androidx.compose.runtime.CompositionContext? = null,
+    private val onUp: (Boolean) -> Unit = {},
+    private val content: @Composable (android.content.Context) -> Unit,
+) : androidx.window.area.WindowAreaPresentationSessionCallback {
     // A window on the rear display has no activity behind it, so the glow brings its own lifecycle
     // (without one, Compose throws "ViewTreeLifecycleOwner not found" when the view attaches).
     private var owner: OverlayOwner? = null
     private var session: androidx.window.area.WindowAreaSessionPresenter? = null
     private var closed = false
+    private var asked = false
+    private var asks = 0
+
+    /**
+     * Asks Android for the cover, once at a time. A Fold8 says the cover is free twice in a row and throws at a second ask
+     * ("one is already active"), which used to end the session the first one got. A session that keeps ending is let go.
+     */
+    fun ask(present: () -> Unit) {
+        if (asked || asks >= MAX_ASKS) return
+        asked = true; asks++
+        try { present() } catch (_: RuntimeException) { asked = false }
+    }
 
     override fun onSessionStarted(session: androidx.window.area.WindowAreaSessionPresenter) {
         this.session = session
@@ -543,8 +586,10 @@ internal class StandByRearGlow(private val content: @Composable (android.content
             session.setContentView(ComposeView(session.context).apply {
                 setViewTreeLifecycleOwner(glowOwner)
                 setViewTreeSavedStateRegistryOwner(glowOwner)
+                this@StandByRearGlow.parent?.let { setParentCompositionContext(it) }
                 setContent { content(session.context) }
             })
+            onUp(true)
         }.onFailure { end() }
     }
 
@@ -558,8 +603,12 @@ internal class StandByRearGlow(private val content: @Composable (android.content
         val ending = session
         session = null
         owner?.stop(); owner = null
+        asked = false
+        onUp(false)
         runCatching { ending?.close() }
     }
+
+    private companion object { const val MAX_ASKS = 4 }
 }
 
 /**
@@ -1028,10 +1077,7 @@ private fun StandByFaceContent(
         ?.takeUnless { locked && it.needsUnlock }
     val alarm = remember(tick) { UpNext.nextAlarm(context) }
     val nowMs = System.currentTimeMillis()
-    // The alarm the sunrise is rising for, until it has rung: Android forgets it a moment before the clock app rings.
-    var sunriseFor by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(tick, alarm, ringing != null) { sunriseFor = standBySunriseFor(System.currentTimeMillis(), alarm, sunriseFor, ringing != null) }
-    val sunrise = if (config.sunriseBeforeAlarm) standBySunrise(nowMs, alarm, sunriseFor, ringing) else 0f
+    val sunrise = rememberStandBySunrise(config.sunriseBeforeAlarm, tick, alarm, ringing)
     val sunriseProgress by androidx.compose.animation.core.animateFloatAsState(sunrise, FolioMotion.fade(LocalReduceMotion.current, SUNRISE_FADE_MS), label = "sunrise")
 
     val clockInk = if (sunriseProgress > 0f) androidx.compose.ui.graphics.lerp(baseClockColor, FolioColors.StandBySunrise, sunriseProgress) else baseClockColor
