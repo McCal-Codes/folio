@@ -487,18 +487,24 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         val dismissModifier = if (config.tapEmptySpaceCloses) {
             Modifier.clickable(remember { MutableInteractionSource() }, null) { active = false; dismissed = true }
         } else {
-            Modifier
+            Modifier.keepTouches()
         }
-        Box(Modifier.fillMaxSize().background(Color.Black).then(dismissModifier)) {
-            StandByFace(
-                status = status,
-                posture = posture,
-                modifier = Modifier.fillMaxSize().safeDrawingPadding().offset(dx, dy),
-                config = config,
-                locked = false,
-                onDismiss = { active = false; dismissed = true },
-            )
+        val face = @Composable { inside: Modifier ->
+            Box(Modifier.fillMaxSize().background(Color.Black).then(dismissModifier)) {
+                StandByFace(
+                    status = status,
+                    posture = posture,
+                    modifier = Modifier.fillMaxSize().then(inside).offset(dx, dy),
+                    config = config,
+                    locked = false,
+                    onDismiss = { active = false; dismissed = true },
+                )
+            }
         }
+        face(Modifier.safeDrawingPadding())
+        // A ringing alarm is part of StandBy: the same face goes over Android's own pop-up for it.
+        val ringing = config.activePackage && IslandListenerService.ringing.collectAsStateWithLifecycle().value != null
+        StandByOnTop(rememberStandByOnTop(active, homeIsResumed(), ringing)) { insets -> face(Modifier.padding(insets)) }
     }
 }
 
@@ -982,14 +988,16 @@ private fun StandByFaceContent(
     val soft = if (night) palette.soft else Color.White.copy(alpha = .6f)
     val creasePadding = if (posture.hasCrease) FolioSpace.LARGE.dp else 0.dp
 
+    // Ringing now: the half beside the clock becomes its Snooze and Stop, whatever else was there.
+    val ringing = (if (config.activePackage) IslandListenerService.ringing.collectAsStateWithLifecycle().value else null)
+        ?.takeUnless { locked && it.needsUnlock }
     val alarm = remember(tick) { UpNext.nextAlarm(context) }
     val nowMs = System.currentTimeMillis()
-    val sunriseProgress = if (config.sunriseBeforeAlarm && alarm != null) {
-        val diffMs = alarm - nowMs
-        if (diffMs in 0..(15 * 60 * 1000L)) {
-            1f - (diffMs.toFloat() / (15 * 60 * 1000f))
-        } else 0f
-    } else 0f
+    // The alarm the sunrise is rising for, until it has rung: Android forgets it a moment before the clock app rings.
+    var sunriseFor by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(tick, alarm, ringing != null) { sunriseFor = standBySunriseFor(System.currentTimeMillis(), alarm, sunriseFor, ringing != null) }
+    val sunrise = if (config.sunriseBeforeAlarm) standBySunrise(nowMs, alarm, sunriseFor, ringing) else 0f
+    val sunriseProgress by androidx.compose.animation.core.animateFloatAsState(sunrise, FolioMotion.fade(LocalReduceMotion.current, SUNRISE_FADE_MS), label = "sunrise")
 
     val clockInk = if (sunriseProgress > 0f) androidx.compose.ui.graphics.lerp(baseClockColor, FolioColors.StandBySunrise, sunriseProgress) else baseClockColor
 
@@ -1045,6 +1053,7 @@ private fun StandByFaceContent(
         }
     }
     val effectiveNightPct = when {
+        night && ringing != null -> ALARM_NIGHT_PERCENT
         night && config.activePackage && config.nightBrightnessPercent == 0 && touchAwake -> 60
         night && config.activePackage && sunriseProgress > 0f -> maxOf(config.nightBrightnessPercent, (sunriseProgress * 70).toInt())
         else -> config.nightBrightnessPercent
@@ -1147,8 +1156,10 @@ private fun StandByFaceContent(
         }
         // The half beside or below the clock: what it always shows, or the controls while the clock is being edited.
         val otherHalf = @Composable { half: Modifier, usual: @Composable () -> Unit ->
-            Crossfade(editing, half, FolioMotion.fade(LocalReduceMotion.current, 200), label = "standByEdit") { controls ->
-                if (controls) {
+            Crossfade(ringing to editing, half, FolioMotion.fade(LocalReduceMotion.current, 200), label = "standByEdit") { (rings, controls) ->
+                if (rings != null) {
+                    StandByAlarmPanel(rings, locked, night, ink, soft, cardBg, Modifier.fillMaxSize()) { IslandListenerService.alarmAction(context, rings, it) }
+                } else if (controls) {
                     val styleOf = { look: StandByClockLook ->
                         StandByProfiles.style(chosen + StandByProfiles.pickClock(posture, look), posture, config.clockLook, config.clockColor)
                     }
@@ -1215,8 +1226,8 @@ private fun StandByFaceContent(
         )
         // Close is part of the face, so it takes the night colors, dims with it and moves with the burn-in shift ([modifier]).
         // At 0% night brightness it goes dark too: a touch wakes the face first, rather than closing StandBy unseen.
-        // While the clock is being edited, Cancel and Done take its corner.
-        if (onDismiss != null && !config.tapEmptySpaceCloses && nightDimAlpha > 0f && !editing) {
+        // While the clock is being edited, Cancel and Done take its corner, and while an alarm rings, its buttons do. Back still closes.
+        if (onDismiss != null && !config.tapEmptySpaceCloses && nightDimAlpha > 0f && !editing && ringing == null) {
             Box(modifier.graphicsLayer { alpha = nightDimAlpha }) {
                 Box(
                     Modifier
@@ -1239,6 +1250,12 @@ private fun StandByFaceContent(
         }
     }
 }
+
+/**
+ * Nothing under this can be touched through it: a hold or a drag on an empty part of StandBy used to reach the Home Screen behind.
+ * Compose looks no further than the first layer that listens, so listening is enough, and StandBy's own buttons still get their touches.
+ */
+private fun Modifier.keepTouches() = pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
 
 /** Draws its content at [percent] of its own size, but never larger than the room it has, whatever was asked. */
 private fun Modifier.clockSize(percent: Int) = layout { measurable, constraints ->

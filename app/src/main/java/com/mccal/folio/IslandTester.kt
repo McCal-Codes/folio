@@ -45,6 +45,10 @@ object IslandTester {
     /** The made-up activity, when one is set. */
     val fake: StateFlow<IslandActivity?> = fakeFlow.asStateFlow()
 
+    /** The made-up alarm's key: its buttons only clear it. */
+    internal const val ALARM_KEY = "tester-alarm"
+    private val fakeAlarm = MutableStateFlow<RingingAlarm?>(null)
+
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var timeout: Job? = null
     private var pending: Job? = null
@@ -55,6 +59,21 @@ object IslandTester {
     /** The island shows [fake] when one is set, else the [real] activity. */
     fun overlay(real: StateFlow<IslandActivity?>, scope: CoroutineScope): StateFlow<IslandActivity?> =
         combine(real, fakeFlow) { r, f -> f ?: r }.stateIn(scope, SharingStarted.Eagerly, fakeFlow.value ?: real.value)
+
+    /** The same for a ringing alarm, which only StandBy shows. */
+    internal fun overlayAlarm(real: StateFlow<RingingAlarm?>): StateFlow<RingingAlarm?> =
+        combine(real, fakeAlarm) { r, f -> f ?: r }
+            .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, fakeAlarm.value ?: real.value)
+
+    /** A made-up ringing alarm for StandBy, without any sound, for [FAKE_MS]. Does nothing outside Folio Dev. */
+    fun alarm(context: Context): Boolean {
+        if (!DevBuild.isDevApp(context)) return false
+        clearNow()
+        fakeAlarm.value = RingingAlarm(ALARM_KEY, context.packageName, "Example alarm", // english-only
+            listOf(AlarmButton(0, "Snooze", snooze = true), AlarmButton(1, "Stop", snooze = false)), shownLocked = true) // english-only
+        timeout = scope.launch { delay(FAKE_MS); clearNow() }
+        return true
+    }
 
     /** Shows [activity] for [FAKE_MS], replacing any earlier one. Does nothing outside Folio Dev. */
     fun show(context: Context, activity: IslandActivity): Boolean {
@@ -88,6 +107,7 @@ object IslandTester {
     private fun clearNow() {
         timeout?.cancel(); timeout = null
         fakeFlow.value = null
+        fakeAlarm.value = null
         releaseSession()
     }
 
@@ -188,6 +208,7 @@ internal fun IslandTesterCard(onClose: () -> Unit) {
         IosActionRow("Incoming call") { go { IslandTester.incomingCall(context) } } // english-only
         IosActionRow("Ongoing call") { go { IslandTester.ongoingCall(context) } } // english-only
         IosActionRow("Timer (countdown)") { go { IslandTester.countdown(context) } } // english-only
+        IosActionRow("Ringing alarm (in StandBy, silent)") { go { IslandTester.alarm(context) } } // english-only
         IosActionRow("Navigation") { go { IslandTester.navigation(context) } } // english-only
         IosActionRow("Progress (40%)") { go { IslandTester.progress(context) } } // english-only
         IosActionRow("Music") { go { IslandTester.music(context) } } // english-only

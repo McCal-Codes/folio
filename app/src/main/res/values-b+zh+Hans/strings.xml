@@ -3333,4 +3333,6 @@
     <string name="market_media_video_failed">无法播放此视频。点按播放可重试。</string>
     <string name="flipbook_preview_play">播放预览</string>
     <string name="flipbook_preview_pause">暂停预览</string>
+    <string name="alarm_snooze">稍后提醒</string>
+    <string name="alarm_stop">停止</string>
 </resources>

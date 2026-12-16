@@ -194,6 +194,8 @@ class IslandListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = publish()
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) {
         publish()
+        // An alarm doesn't wait for the next pass: StandBy should be over Android's pop-up before it has slid in.
+        if (AlarmControls.isRinging(sbn.packageName, sbn.notification)) workerHandler.post { ringingMutable.value = runCatching { currentRinging() }.getOrNull() }
         if (Messaging.isMessage(sbn.notification)) workerHandler.post { runCatching { announceMessage(sbn, rankingMap) } }
         else if (isAlert(sbn)) workerHandler.post { runCatching { announceAlert(sbn, rankingMap) } }
     }
@@ -305,6 +307,7 @@ class IslandListenerService : NotificationListenerService() {
         val ongoing = runCatching { currentOngoing() }.getOrNull()
         timerMutable.value = (ongoing as? IslandActivity.Timer) ?: runCatching { currentTimer() }.getOrNull()
         mutable.value = ongoing ?: media ?: runCatching { currentProgress() }.getOrNull()
+        ringingMutable.value = runCatching { currentRinging() }.getOrNull()
         notificationsMutable.value = runCatching { currentNotifications() }.getOrDefault(emptyList())
         runCatching { rememberMessageChannels() }
     }
@@ -424,6 +427,16 @@ class IslandListenerService : NotificationListenerService() {
                 n.`when`, n.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN), sbn.key)
         }
         return null
+    }
+
+    /** The alarm, or the timer that ran out, that started ringing last. */
+    private fun currentRinging(): RingingAlarm? {
+        val sbn = runCatching { activeNotifications }.getOrNull().orEmpty()
+            .filter { it.packageName != packageName && AlarmControls.isRinging(it.packageName, it.notification) }.maxByOrNull { it.postTime } ?: return null
+        val n = sbn.notification
+        return RingingAlarm(sbn.key, sbn.packageName, n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+            AlarmControls.ringing(sbn.packageName, n, getString(R.string.alarm_snooze), getString(R.string.alarm_stop)),
+            shownLocked = n.visibility == Notification.VISIBILITY_PUBLIC)
     }
 
     private fun currentTimer(): IslandActivity.Timer? {
@@ -563,6 +576,15 @@ class IslandListenerService : NotificationListenerService() {
             // Answering usually opens the in-call screen, so allow it to start from here.
             return sendAllowingLaunch(context, intent)
         }
+        /** Presses one of a ringing alarm's own buttons; false if the alarm or that button is gone. */
+        internal fun alarmAction(context: Context, alarm: RingingAlarm, button: AlarmButton): Boolean {
+            if (alarm.key == IslandTester.ALARM_KEY) { IslandTester.clear(context); return true }
+            val n = find(alarm.key)?.notification ?: return false
+            if (button.index >= 0) return sendAllowingLaunch(context, AlarmControls.intent(n, button))
+            // Asked for only while that same alarm still rings, so nothing else is snoozed or stopped.
+            if (!AlarmControls.isSamsungRinging(alarm.packageName, n)) return false
+            return runCatching { context.startActivity(AlarmControls.samsungRequest(snooze = button.index == AlarmControls.SAMSUNG_SNOOZE)) }.isSuccess
+        }
         /** Quick reply through the app's own reply action; false if the notification or action is gone. */
         fun reply(context: Context, key: String, text: String): Boolean =
             find(key)?.notification?.let(Messaging::replyAction)?.let { Messaging.sendReply(context, it, text) } == true
@@ -597,12 +619,17 @@ class IslandListenerService : NotificationListenerService() {
         val timer: StateFlow<IslandActivity.Timer?> = PrivateRecording.redact(ScreenshotMode.hide(timerMutable.asStateFlow(), null)) { current, swapped ->
             current?.let { redactActivity(it, swapped[it.packageName], PrivateRecording.neutral(it.packageName, swapped)) as? IslandActivity.Timer }
         }
+        private val ringingMutable = MutableStateFlow<RingingAlarm?>(null)
+        /** The alarm ringing now, for StandBy 2's own Snooze and Stop. */
+        internal val ringing: StateFlow<RingingAlarm?> = PrivateRecording.redact(ScreenshotMode.hide(
+            IslandTester.overlayAlarm(ringingMutable.asStateFlow()), null)) { current, _ -> current?.copy(title = "") }
         val connected = MutableStateFlow(false)
         /** Don't keep other apps' content (the island, the Music widget's track, notifications) once access is gone or the service ends. */
         internal fun clearPublished() {
             mutable.value = null
             mediaMutable.value = null
             timerMutable.value = null
+            ringingMutable.value = null
             notificationsMutable.value = emptyList()
         }
         private const val PUBLISH_COALESCE_MS = 120L
