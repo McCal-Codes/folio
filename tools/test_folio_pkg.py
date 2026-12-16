@@ -2,6 +2,7 @@ import importlib.util
 import json
 import pathlib
 import shutil
+import struct
 import tempfile
 import unittest
 
@@ -199,6 +200,86 @@ class BannersTest(unittest.TestCase):
             index["banners"]["items"][0]["image"] = "assets/heroes/nothing.webp"
         self.assertEqual(self.check(link), [])
         self.assertEqual(len(self.check(missing)), 1)
+
+
+def mp4(seconds, avc=True, sound=False, padding=0):
+    """The smallest thing the checker reads: a movie header with a length, a track name, and some bytes."""
+    mvhd = b"mvhd" + struct.pack(">B3xIIII", 0, 0, 0, 1000, int(seconds * 1000)) + bytes(80)
+    body = (b"avc1" if avc else b"") + (b"soun" if sound else b"") + bytes(padding)
+    return struct.pack(">I", 8 + len(mvhd)) + mvhd + body
+
+
+class VideosTest(unittest.TestCase):
+    """The media row's videos (0.7.0 beta 10): files on the source, named by the page, held to what the phone plays."""
+
+    def check(self, change=None, clip=None, poster=True, name="assets/demo.mp4", seconds=12):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = pathlib.Path(tmp) / "source"
+            shutil.copytree(SOURCE, copy)
+            depiction = copy / "packages/cabinet/depiction.json"
+            page = json.loads(depiction.read_text(encoding="utf-8"))
+            block = next(b for b in page["blocks"] if b["type"] == "screenshots")
+            block["videos"] = [{"video": name, "poster": "assets/home-clear.webp" if poster else "assets/none.webp", "seconds": seconds}]
+            if change:
+                change(block)
+            depiction.write_text(json.dumps(page), encoding="utf-8")
+            if clip is not None:
+                (copy / "assets").mkdir(exist_ok=True)
+                (copy / "assets/demo.mp4").write_bytes(clip)
+            report = pkg.Report()
+            pkg.check_source(copy, pkg.SchemaSet(pkg.SCHEMA_DIR), report)
+            return report
+
+    def test_a_short_h264_clip_with_a_poster_passes(self):
+        report = self.check(clip=mp4(12))
+        self.assertEqual(report.errors, [])
+
+    def test_the_length_must_match_the_page(self):
+        self.assertEqual(len(self.check(clip=mp4(25)).errors), 1)
+
+    def test_a_clip_over_the_limit_is_an_error(self):
+        self.assertTrue(any("at most 30" in e for e in self.check(clip=mp4(45), seconds=30).errors))
+
+    def test_too_big_is_an_error(self):
+        self.assertTrue(any("MB" in e for e in self.check(clip=mp4(12, padding=pkg.MAX_VIDEO_BYTES)).errors))
+
+    def test_it_must_be_h264(self):
+        self.assertTrue(any("H.264" in e for e in self.check(clip=mp4(12, avc=False)).errors))
+
+    def test_sound_is_a_warning_only(self):
+        report = self.check(clip=mp4(12, sound=True))
+        self.assertEqual(report.errors, [])
+        self.assertTrue(any("sound" in w for w in report.warnings))
+
+    def test_a_missing_file_or_poster_is_an_error(self):
+        self.assertTrue(any("not there" in e for e in self.check(clip=None).errors))
+        self.assertTrue(any("none.webp" in e for e in self.check(clip=mp4(12), poster=False).errors))
+
+    def test_an_address_or_another_extension_is_an_error(self):
+        self.assertNotEqual(self.check(clip=mp4(12), name="https://other.example/v.mp4").errors, [])
+        self.assertNotEqual(self.check(clip=mp4(12), name="assets/demo.webm").errors, [])
+
+    def test_the_schema_limits_apply(self):
+        def many(block):
+            block["videos"] = block["videos"] * 5
+        self.assertNotEqual(self.check(many, clip=mp4(12)).errors, [])
+        self.assertNotEqual(self.check(clip=mp4(12), seconds=31).errors, [])
+
+    def test_a_video_is_allowed_in_a_source_and_never_in_a_package(self):
+        self.assertIn(".mp4", pkg.SOURCE_SUFFIXES)
+        self.assertNotIn(".mp4", pkg.PACKAGE_SUFFIXES)
+        self.assertNotIn(".gif", pkg.PACKAGE_SUFFIXES)
+        self.assertIn(".gif", pkg.PICTURE_SUFFIXES)
+
+    def test_a_moving_picture_over_the_limit_is_a_warning(self):
+        gif = b"GIF89a" + bytes(pkg.MAX_MOVING_PICTURE + 10)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "m.gif").write_bytes(gif)
+            report = pkg.Report()
+            pkg.check_picture(root, "m.gif", "page", report)
+            self.assertEqual(report.errors, [])
+            self.assertTrue(any("shows a moving picture still" in w for w in report.warnings))
 
 
 if __name__ == "__main__":

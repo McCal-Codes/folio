@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -159,7 +161,7 @@ internal fun MarketLookPicker(look: MarketLook, onLook: (MarketLook) -> Unit, mo
         }
         Text(
             stringResource(look.description), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
-            modifier = Modifier.padding(horizontal = FolioSpace.TINY.dp, vertical = FolioSpace.SMALL.dp),
+            modifier = Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp),
         )
     }
 }
@@ -402,14 +404,19 @@ internal fun MarketLookAction(label: String, described: String, style: MarketLoo
         return
     }
     val accent = LocalAccent.current.ink
-    Box(Modifier.heightIn(min = FolioRow.ACTION.dp), contentAlignment = Alignment.Center) {
+    // The whole 48 dp box is the button, wider and taller than the pill it draws.
+    Box(
+        Modifier.heightIn(min = FolioRow.ACTION.dp).widthIn(min = FolioRow.ACTION.dp).clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = described },
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
             label,
             color = accent.copy(alpha = if (enabled) 1f else .4f), fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = if (enabled) .12f else .06f))
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .heightIn(min = FolioRow.ACTION.dp - 12.dp).padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SNUG.dp)
-                .semantics { contentDescription = described },
+                // The pill is taller than its word, which would otherwise sit at the top of it.
+                .wrapContentHeight(),
         )
     }
 }
