@@ -53,4 +53,29 @@ class StandByRearGlowTest {
         glow.close()
         assertEquals(1, session.closes)
     }
+
+    @Test fun `it says when the cover has it, and when the cover is gone`() {
+        val said = mutableListOf<Boolean>()
+        val glow = StandByRearGlow(onUp = { said += it }) { }
+        glow.onSessionStarted(Session())
+        assertEquals(listOf(true), said)
+        glow.onSessionEnded(null)
+        assertEquals(false, said.last())
+    }
+
+    @Test fun `the cover is asked for once at a time, and not forever`() {
+        var asks = 0
+        glow.ask { asks++ }
+        glow.ask { asks++; error("one is already active") }
+        assertEquals("Android says twice that the cover is free", 1, asks)
+        val session = Session()
+        glow.onSessionStarted(session)
+        assertEquals(1, session.shown)
+        assertEquals("still up", 0, session.closes)
+        glow.onSessionEnded(null)
+        glow.ask { asks++; error("not now") }
+        assertEquals("free again after it ended", 2, asks)
+        repeat(9) { glow.ask { asks++; error("not now") } }
+        assertEquals(4, asks)
+    }
 }

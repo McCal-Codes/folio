@@ -1697,6 +1697,7 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.standby_standing_as_a_tent to CustomizationPage.FOLD,
     R.string.standby_while_charging_on_its_side to CustomizationPage.FOLD,
     R.string.standby2_customize to CustomizationPage.FOLD,
+    R.string.standby2_tent_light to CustomizationPage.FOLD,
     R.string.stay_awake_on_the_cover_screen to CustomizationPage.FOLD,
     R.string.text_color to CustomizationPage.WALLPAPER,
     R.string.wallpaper_moves_with_pages to CustomizationPage.WALLPAPER,
@@ -2121,6 +2122,9 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
                             { model.setTweakOption(tweak.id, option.id, it) }, tag = tag, enabled = on)
                     }
                 }
+            }
+            if (tweak.id == STANDBY2_ID && sectionRes == R.string.standby2_tent_light) {
+                CardNote(stringResource(R.string.standby2_tent_light_note))
             }
             if (tweak.id == STANDBY2_ID && sectionRes == R.string.standby2_night_mode) {
                 CardNote(stringResource(R.string.standby2_night_brightness_note))

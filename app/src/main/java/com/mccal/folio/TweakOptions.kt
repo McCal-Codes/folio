@@ -88,6 +88,23 @@ internal object TweakOptions {
             TweakOption.Toggle("steady", R.string.standby2_steady, on = true, section = R.string.look),
             TweakOption.Choice("player", R.string.standby2_now_playing, listOf(
                 "card" to R.string.standby2_card, "compact" to R.string.standby2_compact, "off" to R.string.off), "card", section = R.string.look),
+            TweakOption.Toggle("tentLight", R.string.standby2_tent_on, on = true, section = R.string.standby2_tent_light),
+            TweakOption.Choice("tentColor", R.string.standby2_tent_color, listOf(
+                "clock" to R.string.standby2_tent_color_clock,
+                "warm" to R.string.standby2_color_warm,
+                "white" to R.string.standby2_color_white,
+                "amber" to R.string.standby2_color_amber,
+                "coral" to R.string.standby2_color_coral,
+                "mint" to R.string.standby2_color_mint,
+                "cyan" to R.string.standby2_color_blue,
+                "purple" to R.string.standby2_color_purple,
+            ), "clock", section = R.string.standby2_tent_light),
+            TweakOption.Choice("tentBrightness", R.string.standby2_tent_brightness, listOf(
+                "20" to R.string.standby2_bright_20, "40" to R.string.standby2_bright_40, "60" to R.string.standby2_bright_60,
+                "80" to R.string.standby2_bright_80, "100" to R.string.standby2_bright_100), "100", section = R.string.standby2_tent_light),
+            TweakOption.Choice("tentOff", R.string.standby2_tent_off, listOf(
+                "0" to R.string.never, "15" to R.string.standby2_tent_off_15, "30" to R.string.standby2_tent_off_30,
+                "60" to R.string.standby2_tent_off_60, "120" to R.string.standby2_tent_off_120), "0", section = R.string.standby2_tent_light),
             TweakOption.Toggle("upNext", R.string.standby2_up_next, on = true, section = R.string.standby2_cards),
             TweakOption.Toggle("timers", R.string.standby2_timers, on = true, section = R.string.standby2_cards),
             TweakOption.Choice("notif", R.string.standby2_glow_dots, listOf(
