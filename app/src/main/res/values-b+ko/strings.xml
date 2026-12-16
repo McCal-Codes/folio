@@ -1015,6 +1015,9 @@
     <string name="charger_connected">충전기 연결</string>
     <string name="bluetooth_headphones_or_speaker_connects">Bluetooth 헤드폰 또는 스피커 연결</string>
     <string name="headphones_plugged_in">유선 헤드폰 연결</string>
+    <string name="phone_opened">휴대전화를 펼쳤을 때</string>
+    <string name="phone_left_half_open">휴대전화를 반쯤 펼쳐 두었을 때</string>
+    <string name="phone_closed">휴대전화를 접었을 때</string>
     <string name="control_center">제어 센터</string>
     <string name="open_notification_center">알림 센터 열기</string>
     <string name="open_control_center">제어 센터 열기</string>

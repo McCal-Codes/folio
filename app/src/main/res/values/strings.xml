@@ -1010,6 +1010,9 @@
     <string name="charger_connected">Charger connected</string>
     <string name="bluetooth_headphones_or_speaker_connects">Bluetooth headphones or speaker connects</string>
     <string name="headphones_plugged_in">Headphones plugged in</string>
+    <string name="phone_opened">Phone opened</string>
+    <string name="phone_left_half_open">Phone left half open</string>
+    <string name="phone_closed">Phone closed</string>
     <string name="control_center">Control Center</string>
     <string name="open_notification_center">Open Notification Center</string>
     <string name="open_control_center">Open Control Center</string>

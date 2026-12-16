@@ -1016,6 +1016,9 @@
     <string name="charger_connected">已连接充电器</string>
     <string name="bluetooth_headphones_or_speaker_connects">蓝牙耳机或扬声器连接时</string>
     <string name="headphones_plugged_in">已插入耳机</string>
+    <string name="phone_opened">手机展开时</string>
+    <string name="phone_left_half_open">手机保持半开时</string>
+    <string name="phone_closed">手机合上时</string>
     <string name="control_center">控制中心</string>
     <string name="open_notification_center">打开通知中心</string>
     <string name="open_control_center">打开控制中心</string>

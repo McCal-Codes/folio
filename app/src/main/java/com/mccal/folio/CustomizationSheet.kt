@@ -557,7 +557,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     }
                     if (page == CustomizationPage.GESTURES) SettingsCard(stringResource(R.string.actions)) {
                         CardNote(stringResource(R.string.pick_what_gestures_and_events_do_activat))
-                        FolioTrigger.entries.forEach { trigger ->
+                        val hingeContext = androidx.compose.ui.platform.LocalContext.current
+                        val folds = remember { FoldEvents.available(hingeContext) }
+                        FolioTrigger.entries.filter { it.fold == null || folds }.forEach { trigger ->
                             val current = FolioAction.entries.firstOrNull { it.name == state.triggerActions[trigger.name] } ?: FolioAction.NONE
                             IosMenuRow(stringResource(trigger.label), FolioAction.entries.map { it to stringResource(it.label) }, current, { model.setTriggerAction(trigger, it) }, tag = "trigger-${trigger.name.lowercase()}")
                         }
