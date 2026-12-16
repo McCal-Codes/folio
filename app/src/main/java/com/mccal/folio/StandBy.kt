@@ -489,6 +489,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         } else {
             Modifier.keepTouches()
         }
+        val pressed = remember { mutableStateOf<String?>(null) }
         val face = @Composable { inside: Modifier ->
             Box(Modifier.fillMaxSize().background(Color.Black).then(dismissModifier)) {
                 StandByFace(
@@ -498,13 +499,15 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
                     config = config,
                     locked = false,
                     onDismiss = { active = false; dismissed = true },
+                    onAlarmPress = { pressed.value = it },
                 )
             }
         }
         face(Modifier.safeDrawingPadding())
-        // A ringing alarm is part of StandBy: the same face goes over Android's own pop-up for it.
-        val ringing = config.activePackage && IslandListenerService.ringing.collectAsStateWithLifecycle().value != null
-        StandByOnTop(rememberStandByOnTop(active, homeIsResumed(), ringing)) { insets -> face(Modifier.padding(insets)) }
+        // A ringing alarm is part of StandBy: the same face goes over Android's own pop-up for it, unless the alarm ignores its buttons.
+        val ringing = if (config.activePackage) IslandListenerService.ringing.collectAsStateWithLifecycle().value?.key else null
+        val ignored = rememberAlarmIgnored(ringing, pressed)
+        StandByOnTop(rememberStandByOnTop(active, homeIsResumed(), ringing != null && !ignored)) { insets -> face(Modifier.padding(insets)) }
     }
 }
 
@@ -939,6 +942,8 @@ internal fun StandByFace(
     config: StandByEffectiveConfig = StandByEffectiveConfig.LEGACY_0_6_9,
     locked: Boolean = false,
     onDismiss: (() -> Unit)? = null,
+    /** Gets the ringing alarm's key when one of its buttons is pressed. */
+    onAlarmPress: (String) -> Unit = {},
 ) {
     // A glance surface of fixed layout (the clock, the day header): it follows the font size only up to the glance cap, as Home's cards do.
     val density = LocalDensity.current
@@ -946,7 +951,7 @@ internal fun StandByFace(
         LocalStandBySteady provides config.steadyClock,
         LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE)),
     ) {
-        StandByFaceContent(status, posture, modifier, config, locked, onDismiss)
+        StandByFaceContent(status, posture, modifier, config, locked, onDismiss, onAlarmPress)
     }
 }
 
@@ -958,6 +963,7 @@ private fun StandByFaceContent(
     config: StandByEffectiveConfig,
     locked: Boolean,
     onDismiss: (() -> Unit)?,
+    onAlarmPress: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val tick by rememberMinuteTick()
@@ -1158,7 +1164,7 @@ private fun StandByFaceContent(
         val otherHalf = @Composable { half: Modifier, usual: @Composable () -> Unit ->
             Crossfade(ringing to editing, half, FolioMotion.fade(LocalReduceMotion.current, 200), label = "standByEdit") { (rings, controls) ->
                 if (rings != null) {
-                    StandByAlarmPanel(rings, locked, night, ink, soft, cardBg, Modifier.fillMaxSize()) { IslandListenerService.alarmAction(context, rings, it) }
+                    StandByAlarmPanel(rings, locked, night, ink, soft, cardBg, Modifier.fillMaxSize()) { onAlarmPress(rings.key); IslandListenerService.alarmAction(context, rings, it) }
                 } else if (controls) {
                     val styleOf = { look: StandByClockLook ->
                         StandByProfiles.style(chosen + StandByProfiles.pickClock(posture, look), posture, config.clockLook, config.clockColor)

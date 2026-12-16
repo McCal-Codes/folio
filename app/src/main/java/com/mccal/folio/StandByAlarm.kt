@@ -57,36 +57,50 @@ internal data class RingingAlarm(val key: String, val packageName: String, val t
  * Samsung's Clock is different (seen on a Fold, 16 Dec 2026): it rings in a window of its own, and its notification, there only while
  * the alarm rings, has no buttons and doesn't ask for the whole screen. Its text says "Select to cancel", but a tap only opens the
  * Clock's alarm page. The Clock does answer Android's own requests to snooze and to dismiss an alarm, so those stand in for the buttons.
+ * A timer that ran out rings the same way, and answers the request to dismiss a timer.
  */
 internal object AlarmControls {
     private const val SAMSUNG_CLOCK = "com.sec.android.app.clockpackage"
-    /** Its alarms only. A timer that ran out may share the rest, and can't be snoozed. */
+    /** What tells its alarms from its timers: a timer that ran out has no group, and this channel. */
     private const val SAMSUNG_ALARMS = "ALARM_GROUP_KEY"
+    private const val SAMSUNG_FIRING = "notification_channel_firing_alarm_and_timer_in_dex"
     const val SAMSUNG_SNOOZE = -1
     const val SAMSUNG_STOP = -2
+    const val SAMSUNG_TIMER_STOP = -3
 
     /** What Folio presses, and the words for an app that has none of its own. */
     fun ringing(packageName: String, n: Notification, snooze: String, stop: String): List<AlarmButton> = when {
         isRinging(n) -> buttons(n)
-        isSamsungRinging(packageName, n) -> listOf(AlarmButton(SAMSUNG_SNOOZE, snooze, true), AlarmButton(SAMSUNG_STOP, stop, false))
+        isSamsungTimer(packageName, n) -> listOf(AlarmButton(SAMSUNG_TIMER_STOP, stop, false))
+        isSamsungAlarm(packageName, n) -> listOf(AlarmButton(SAMSUNG_SNOOZE, snooze, true), AlarmButton(SAMSUNG_STOP, stop, false))
         else -> emptyList()
     }
 
-    fun isRinging(packageName: String, n: Notification): Boolean = isRinging(n) || isSamsungRinging(packageName, n)
+    fun isRinging(packageName: String, n: Notification): Boolean = isRinging(n) || isSamsungAlarm(packageName, n) || isSamsungTimer(packageName, n)
 
     /** A snoozed or upcoming alarm isn't held up by a running service, and has a Dismiss button. */
-    fun isSamsungRinging(packageName: String, n: Notification): Boolean =
-        packageName == SAMSUNG_CLOCK && n.category == Notification.CATEGORY_ALARM && n.group == SAMSUNG_ALARMS &&
-            n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 && n.actions.isNullOrEmpty()
+    private fun isSamsungAlarm(packageName: String, n: Notification): Boolean = isSamsungFiring(packageName, n) && n.group == SAMSUNG_ALARMS
+
+    /** A timer that ran out. While it only counts down, the Clock's notification is another one, with buttons and no category. */
+    private fun isSamsungTimer(packageName: String, n: Notification): Boolean = isSamsungFiring(packageName, n) && n.group == null && n.channelId == SAMSUNG_FIRING
+
+    private fun isSamsungFiring(packageName: String, n: Notification): Boolean = packageName == SAMSUNG_CLOCK && n.category == Notification.CATEGORY_ALARM &&
+        n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 && n.actions.isNullOrEmpty()
 
     /**
-     * Android's request to snooze or dismiss the alarm ringing now. Without "skip", the Clock opens its list of alarms over StandBy.
-     * "Next" means the one ringing, or the next one when none is, so it must only be sent while [isSamsungRinging].
+     * Android's request for what rings now, or null when [n] no longer offers [button]. Without "skip", the Clock opens its own page over
+     * StandBy. "Next" means the alarm ringing, or the next one when none is: sent for a timer, or too late, it would turn off tomorrow's alarm.
      */
-    fun samsungRequest(snooze: Boolean): Intent = Intent(if (snooze) AlarmClock.ACTION_SNOOZE_ALARM else AlarmClock.ACTION_DISMISS_ALARM)
-        .setPackage(SAMSUNG_CLOCK).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-        .apply { if (!snooze) putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_NEXT) }
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+    fun samsungRequest(packageName: String, n: Notification, button: AlarmButton): Intent? {
+        if (ringing(packageName, n, "", "").none { it.index == button.index }) return null
+        val request = when (button.index) {
+            SAMSUNG_SNOOZE -> Intent(AlarmClock.ACTION_SNOOZE_ALARM)
+            SAMSUNG_STOP -> Intent(AlarmClock.ACTION_DISMISS_ALARM).putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_NEXT)
+            SAMSUNG_TIMER_STOP -> Intent(AlarmClock.ACTION_DISMISS_TIMER)
+            else -> return null
+        }
+        return request.setPackage(SAMSUNG_CLOCK).putExtra(AlarmClock.EXTRA_SKIP_UI, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+    }
 
     private const val MOST_BUTTONS = 3
     private const val STAYS = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR or Notification.FLAG_FOREGROUND_SERVICE
