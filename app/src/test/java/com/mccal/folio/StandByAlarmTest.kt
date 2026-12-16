@@ -71,8 +71,8 @@ class AlarmControlsTest {
 
     private val clock = "com.sec.android.app.clockpackage"
     /** As Samsung's Clock posted it on a Fold: no buttons, no full screen, and held by its service. A tap opens the Clock's alarm page. */
-    private fun samsung(group: String = "ALARM_GROUP_KEY", service: Boolean = true, vararg actions: Notification.Action) =
-        Notification.Builder(context, "firing").setCategory(Notification.CATEGORY_ALARM).setOngoing(true).setGroup(group).setContentIntent(tap("cancel"))
+    private fun samsung(group: String? = "ALARM_GROUP_KEY", service: Boolean = true, channel: String = "firing", vararg actions: Notification.Action) =
+        Notification.Builder(context, channel).setCategory(Notification.CATEGORY_ALARM).setOngoing(true).setGroup(group).setContentIntent(tap("cancel"))
             .apply { actions.forEach(::addAction) }.build().apply { if (service) flags = flags or Notification.FLAG_FOREGROUND_SERVICE }
 
     @Test fun `Samsung's Clock has no buttons of its own, so it gets Snooze and Stop`() {
@@ -88,18 +88,37 @@ class AlarmControlsTest {
     @Test fun `only Samsung's Clock, only an alarm, and only while it rings`() {
         assertFalse(AlarmControls.isRinging("com.example.clock", samsung()))
         assertFalse("snoozed", AlarmControls.isRinging(clock, samsung(service = false, actions = arrayOf(action("Dismiss")))))
-        assertFalse("a timer", AlarmControls.isRinging(clock, samsung(group = "TIMER")))
+        assertFalse("another group", AlarmControls.isRinging(clock, samsung(group = "OTHER")))
+        assertFalse("another channel", AlarmControls.isRinging(clock, samsung(group = null)))
         assertEquals(emptyList<AlarmButton>(), AlarmControls.ringing("com.example.clock", samsung(), "Snooze", "Stop"))
     }
 
-    @Test fun `both requests go to Samsung's Clock only, and ask it to stay out of sight`() {
-        val snooze = AlarmControls.samsungRequest(snooze = true)
-        val stop = AlarmControls.samsungRequest(snooze = false)
+    /** As it was on a Fold, 16 Dec 2026, while a timer that ran out rang. */
+    private fun samsungTimer() = samsung(group = null, channel = "notification_channel_firing_alarm_and_timer_in_dex")
+    private fun button(index: Int) = AlarmButton(index, "", false)
+
+    @Test fun `a Samsung timer that ran out gets Stop alone`() {
+        assertTrue(AlarmControls.isRinging(clock, samsungTimer()))
+        assertEquals(listOf(AlarmButton(AlarmControls.SAMSUNG_TIMER_STOP, "Stop", false)), AlarmControls.ringing(clock, samsungTimer(), "Snooze", "Stop"))
+        assertEquals("android.intent.action.DISMISS_TIMER", AlarmControls.samsungRequest(clock, samsungTimer(), button(AlarmControls.SAMSUNG_TIMER_STOP))?.action)
+    }
+
+    @Test fun `a timer is never answered with an alarm's request, which would turn off the next alarm`() {
+        assertNull(AlarmControls.samsungRequest(clock, samsungTimer(), button(AlarmControls.SAMSUNG_STOP)))
+        assertNull(AlarmControls.samsungRequest(clock, samsungTimer(), button(AlarmControls.SAMSUNG_SNOOZE)))
+        assertNull(AlarmControls.samsungRequest(clock, samsung(), button(AlarmControls.SAMSUNG_TIMER_STOP)))
+        assertNull("no longer ringing", AlarmControls.samsungRequest(clock, samsung(service = false), button(AlarmControls.SAMSUNG_STOP)))
+    }
+
+    @Test fun `every request goes to Samsung's Clock only, and asks it to stay out of sight`() {
+        val snooze = AlarmControls.samsungRequest(clock, samsung(), button(AlarmControls.SAMSUNG_SNOOZE))!!
+        val stop = AlarmControls.samsungRequest(clock, samsung(), button(AlarmControls.SAMSUNG_STOP))!!
+        val timer = AlarmControls.samsungRequest(clock, samsungTimer(), button(AlarmControls.SAMSUNG_TIMER_STOP))!!
         assertEquals("android.intent.action.SNOOZE_ALARM", snooze.action)
         assertEquals("android.intent.action.DISMISS_ALARM", stop.action)
         // Without this the Clock asks which alarm is meant when there is more than one.
         assertEquals("android.next", stop.getStringExtra(android.provider.AlarmClock.EXTRA_ALARM_SEARCH_MODE))
-        listOf(snooze, stop).forEach {
+        listOf(snooze, stop, timer).forEach {
             assertEquals(clock, it.`package`)
             assertTrue(it.getBooleanExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false))
         }
@@ -272,6 +291,16 @@ class StandByAlarmFaceTest {
         compose.waitUntil(5_000) { IslandListenerService.ringing.value != null }
         compose.waitForIdle()
         assertFalse(shown())
+    }
+
+    @Test fun `the test alarm that ignores its buttons rings on after Stop`() {
+        show(StandByEffectiveConfig(activePackage = true, nightMode = StandByNightMode.NEVER))
+        IslandTester.alarm(dev, answers = false)
+        compose.waitUntil(5_000) { IslandListenerService.ringing.value?.key == IslandTester.DEAF_KEY }
+        compose.waitUntil(5_000) { shown() }
+        compose.onNodeWithText("Stop").performClick()
+        compose.waitForIdle()
+        assertTrue(shown())
     }
 
     @Test fun `a public build can't be given a made-up alarm`() {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,9 @@ import kotlinx.coroutines.delay
 /** How long StandBy stays on top after the alarm ends, while Android's pop-up slides away under it. */
 internal const val STANDBY_COVER_LINGER_MS = 900L
 
+/** How long a clock app gets to answer Snooze or Stop before its own pop-up is uncovered. Samsung's took under a second on a Fold. */
+internal const val ALARM_ANSWER_MS = 3_000L
+
 /**
  * Whether StandBy should be on top of Android's pop-ups. Only while it is up, in front ([resumed]: never over a clock app's own
  * screen, or any other app) and an alarm rings, and a moment after.
@@ -40,6 +44,22 @@ internal fun rememberStandByOnTop(active: Boolean, resumed: Boolean, ringing: Bo
         if (ringing) held = true else { delay(STANDBY_COVER_LINGER_MS); held = false }
     }
     return active && resumed && (ringing || held)
+}
+
+/**
+ * Whether the alarm ringing now went on after its button was pressed here. Then StandBy must get out of the way: Android's pop-up for
+ * it, hidden under StandBy, is the only other way to silence it. [ringing] and [pressed] are alarm keys. Only the newest of several
+ * alarms is shown, so what each one did is kept until nothing rings: one that ignored its button may be shown again after another.
+ */
+@Composable
+internal fun rememberAlarmIgnored(ringing: String?, pressed: MutableState<Set<String>>): Boolean {
+    var ignored by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(ringing, pressed.value) {
+        // A snoozed alarm rings again under the same key: the old press doesn't count for it.
+        if (ringing == null) { pressed.value = emptySet(); ignored = emptySet() }
+        else if (ringing in pressed.value && ringing !in ignored) { delay(ALARM_ANSWER_MS); ignored = ignored + ringing }
+    }
+    return ringing != null && ringing in ignored
 }
 
 /** Home is the app in front: not behind another app, a lock screen or a dark screen. */

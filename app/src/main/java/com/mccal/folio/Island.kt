@@ -579,11 +579,12 @@ class IslandListenerService : NotificationListenerService() {
         /** Presses one of a ringing alarm's own buttons; false if the alarm or that button is gone. */
         internal fun alarmAction(context: Context, alarm: RingingAlarm, button: AlarmButton): Boolean {
             if (alarm.key == IslandTester.ALARM_KEY) { IslandTester.clear(context); return true }
+            if (alarm.key == IslandTester.DEAF_KEY) return false
             val n = find(alarm.key)?.notification ?: return false
             if (button.index >= 0) return sendAllowingLaunch(context, AlarmControls.intent(n, button))
-            // Asked for only while that same alarm still rings, so nothing else is snoozed or stopped.
-            if (!AlarmControls.isSamsungRinging(alarm.packageName, n)) return false
-            return runCatching { context.startActivity(AlarmControls.samsungRequest(snooze = button.index == AlarmControls.SAMSUNG_SNOOZE)) }.isSuccess
+            // Asked for only while that same alarm or timer still rings, so nothing else is snoozed or stopped.
+            val request = AlarmControls.samsungRequest(alarm.packageName, n, button) ?: return false
+            return runCatching { context.startActivity(request) }.isSuccess
         }
         /** Quick reply through the app's own reply action; false if the notification or action is gone. */
         fun reply(context: Context, key: String, text: String): Boolean =

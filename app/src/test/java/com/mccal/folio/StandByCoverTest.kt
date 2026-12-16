@@ -61,6 +61,64 @@ class StandByCoverTest {
         assertFalse(onTop)
     }
 
+    private var alarm by mutableStateOf<String?>(null)
+    private val pressed = mutableStateOf(emptySet<String>())
+    private fun press(key: String) { pressed.value = pressed.value + key }
+    private fun watchPresses() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val ignored = rememberAlarmIgnored(alarm, pressed)
+            onTop = rememberStandByOnTop(true, true, alarm != null && !ignored)
+        }
+        compose.mainClock.advanceTimeBy(STANDBY_COVER_LINGER_MS + 100)
+    }
+    private val uncovered = ALARM_ANSWER_MS + STANDBY_COVER_LINGER_MS + 200
+
+    @Test fun `an alarm that rings on after its button was pressed gets its own pop-up back, until it ends`() {
+        watchPresses()
+        alarm = "a"; settle(uncovered)
+        assertTrue("nothing pressed yet", onTop)
+        press("a"); settle(ALARM_ANSWER_MS / 2)
+        assertTrue("time to answer", onTop)
+        settle(uncovered)
+        assertFalse(onTop)
+        alarm = null; settle()
+        assertFalse("not back over the pop-up as it leaves", onTop)
+        alarm = "b"; settle()
+        assertTrue("the next alarm starts afresh", onTop)
+    }
+
+    @Test fun `a snoozed alarm ringing again under the same key isn't taken for one that ignored Snooze`() {
+        watchPresses()
+        alarm = "a"; settle()
+        press("a"); settle(ALARM_ANSWER_MS / 3)
+        alarm = null; settle()
+        alarm = "a"; settle(uncovered)
+        assertTrue(onTop)
+    }
+
+    @Test fun `one that ignored its button stays uncovered when another rings in between`() {
+        watchPresses()
+        alarm = "a"; settle()
+        press("a"); settle(uncovered)
+        assertFalse(onTop)
+        alarm = "b"; settle()
+        assertTrue("the other one has its own buttons", onTop)
+        press("b"); settle(ALARM_ANSWER_MS / 3)
+        alarm = "a"; settle(STANDBY_COVER_LINGER_MS + 200)
+        assertFalse("a still rings and still can't be stopped here", onTop)
+    }
+
+    @Test fun `a press still waiting for its answer isn't forgotten when another rings in between`() {
+        watchPresses()
+        alarm = "a"; settle()
+        press("a"); settle(ALARM_ANSWER_MS / 3)
+        alarm = "b"; settle()
+        press("b"); settle(ALARM_ANSWER_MS / 3)
+        alarm = "a"; settle(uncovered)
+        assertFalse(onTop)
+    }
+
     @Test fun `without the gestures service nothing is drawn and the pop-up shows`() {
         assertNull(SystemShadeAccessibilityService.drawOnTop { error("no view is made") })
     }
