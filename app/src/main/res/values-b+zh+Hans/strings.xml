@@ -3050,6 +3050,9 @@
     <string name="market_works_on_foldables">折叠屏手机</string>
     <string name="market_works_on_phones">普通手机</string>
     <string name="market_works_on_both">普通手机和折叠屏手机</string>
+    <string name="market_stat_needs">需要</string>
+    <string name="market_stat_works_with">可配合使用</string>
+    <string name="market_access_either">%1$s 或 %2$s</string>
     <string name="market_fact_category">类别</string>
     <string name="market_fact_license">许可证</string>
     <string name="market_fact_built_from">构建自</string>

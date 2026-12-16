@@ -45,6 +45,7 @@ Limits:
 | `permissions` | array of enum | See [Permissions](#permissions). Empty means "appearance only". |
 | `screens` | array of enum | `cover`, `inner`. Both if omitted. |
 | `devices` *(0.7.0 beta 10)* | array of enum | `foldable`, `phone`: what the page's "Works on" says. Leave it out and Folio works it out: a package that uses the fold (`tweaks.foldTransition`, `fold.state`) or only the inner screen is for foldables, anything else for both. It never blocks an install: a value this Folio doesn't know is skipped, and an older Folio skips the field. |
+| `systemAccess` *(0.7.0 beta 10)* | object | `{ "needs"?: […], "supports"?: […] }`, each a list of `shizuku` and `root`. `needs`: it doesn't work without one of these, and any one is enough. `supports`: it does more with one. The page says so, and Packages can show only the packages that use either. It grants nothing and never blocks an install: a value this Folio doesn't know is skipped, and an older Folio skips the field. |
 | `depends` | array of string | Package ids, optionally `id (>= 1.2)`. `com.mccal.folio` names Folio itself (0.7.0 beta 9): see [Folio as a package](#folio-as-a-package). |
 | `conflicts` | array of string | Same syntax. |
 | `icon` | path | `assets/icons/cabinet.png`, square, at least 180 px. Resolved against the **source**, not the package (see Pictures). |

@@ -32,8 +32,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mccal.folio.market.AccessTool
 import com.mccal.folio.market.Device
 import com.mccal.folio.market.Section
+import com.mccal.folio.market.SystemAccess
 
 /** One fact on a package page: what it is, and its value. [onClick] when the value leads somewhere. */
 internal data class PageFact(val label: String, val value: String, val tag: String? = null, val onClick: (() -> Unit)? = null)
@@ -156,6 +158,24 @@ internal fun firstSentence(notes: String): String = notes.trim().split(SENTENCE_
 /** "Works on" in words, for a package whose manifest may be missing. */
 @Composable
 internal fun worksOn(devices: Set<Device>?): String = stringResource(worksOnLabel(devices ?: Device.entries.toSet()))
+
+@StringRes
+internal fun accessLabel(tool: AccessTool): Int = when (tool) {
+    AccessTool.SHIZUKU -> R.string.bridge_way_shizuku
+    AccessTool.ROOT -> R.string.bridge_way_root
+}
+
+/** "Needs: Shizuku or Root" and "Works with: Root", for a package that uses either. Nothing for one that doesn't. */
+@Composable
+internal fun accessFacts(access: SystemAccess?): List<PageFact> {
+    val either = stringResource(R.string.market_access_either)
+    val names = AccessTool.entries.associateWith { stringResource(accessLabel(it)) }
+    fun said(tools: Set<AccessTool>) = tools.sorted().map(names::getValue).reduceOrNull { a, b -> either.format(a, b) }
+    return listOfNotNull(
+        said(access?.needs.orEmpty())?.let { PageFact(stringResource(R.string.market_stat_needs), it, tag = "package-needs") },
+        said(access?.supports.orEmpty())?.let { PageFact(stringResource(R.string.market_stat_works_with), it, tag = "package-works-with") },
+    )
+}
 
 /** Every `hero` picture the body of a page draws, in order: all of them, or none when the look puts the hero in its header. */
 internal fun bodyHeroes(blocks: List<com.mccal.folio.market.DepictionBlock>, heroInHeader: Boolean): List<String> =

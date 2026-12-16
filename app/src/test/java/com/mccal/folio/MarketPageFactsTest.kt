@@ -1,14 +1,19 @@
 package com.mccal.folio
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.mccal.folio.market.AccessTool
 import com.mccal.folio.market.Device
 import com.mccal.folio.market.Section
+import com.mccal.folio.market.SystemAccess
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -55,6 +60,25 @@ class MarketPageFactsTest {
         assertEquals("Needs Folio 0.7.0.", firstSentence("Needs Folio 0.7.0. The rest is unchanged."))
         assertEquals("One line with no end", firstSentence(" One line with no end "))
         assertEquals("첨째。", firstSentence("첨째。둘째。"))
+    }
+
+    @Test fun `a page says what a package needs, and what it can use`() {
+        val shown = mutableListOf<Pair<String, String>>()
+        compose.setContent {
+            listOf(null, SystemAccess(), SystemAccess(needs = setOf(AccessTool.ROOT, AccessTool.SHIZUKU)), SystemAccess(supports = setOf(AccessTool.ROOT)))
+                .forEach { access -> accessFacts(access).forEach { shown += it.label to it.value } }
+        }
+        compose.runOnIdle { assertEquals(listOf("Needs" to "Shizuku or Root", "Works with" to "Root"), shown.distinct()) }
+    }
+
+    @Test fun `a chip types its word, and All clears it`() {
+        var query by androidx.compose.runtime.mutableStateOf("shizuku")
+        compose.setContent { MarketAccessChips(listOf("Shizuku", "Root"), query, { query = it }) }
+        compose.onNodeWithTag("market-chip-Shizuku").assertIsSelected()
+        compose.onNodeWithTag("market-chip-Root").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals("Root", query) }
+        compose.onNodeWithTag("market-chip-all").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals("", query) }
     }
 
     @Test fun `each row of the list is one node with its label and value`() {

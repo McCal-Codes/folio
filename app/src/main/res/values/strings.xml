@@ -3127,6 +3127,9 @@
     <string name="market_works_on_foldables">Foldables</string>
     <string name="market_works_on_phones">Regular phones</string>
     <string name="market_works_on_both">Phones and foldables</string>
+    <string name="market_stat_needs">Needs</string>
+    <string name="market_stat_works_with">Works with</string>
+    <string name="market_access_either">%1$s or %2$s</string>
     <string name="market_fact_category">Category</string>
     <string name="market_fact_license">License</string>
     <string name="market_fact_built_from">Built from</string>
