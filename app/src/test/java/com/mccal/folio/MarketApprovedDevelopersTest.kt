@@ -35,6 +35,7 @@ class MarketApprovedDevelopersTest {
     )
     private val keydCert = "bad8e099557b70c690e71a3fffe13561c8662c20612047ce1e2559a1c14d8441"
     private val foldLiveCert = "77bf4f5e1c2f6725dc982df9d5a90914844f3466367e72066d9785f2866b06f8"
+    private val shizukuCert = "268b5590e868fb08bae7e0ac413564cd1ff88f5ccff74af9dbd0dc918e30db30"
 
     private val builtIn: List<IndexPackage> = run {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
@@ -76,11 +77,11 @@ class MarketApprovedDevelopersTest {
         assertEquals(MarketApprovedDevelopers.release, MarketApprovedDevelopers.forBuild("com.mccal.folio"))
     }
 
-    @Test fun `the release list holds Folio Community Tweaks' key and the certificates of Keyd and Fold Live, and nothing else`() {
+    @Test fun `the release list holds Folio Community Tweaks' key and the certificates of Keyd, Fold Live and Shizuku, and nothing else`() {
         val release = MarketApprovedDevelopers.release
         assertTrue(release.approvesKey(FIRST_PARTY_SOURCE_KEY))
         assertEquals(1, release.keys.size)
-        assertEquals(setOf(keydCert, foldLiveCert), release.appSigners)
+        assertEquals(setOf(keydCert, foldLiveCert, shizukuCert), release.appSigners)
     }
 
     @Test fun `a listing is marked by who signed it, and an app by its certificates`() {
@@ -90,12 +91,18 @@ class MarketApprovedDevelopersTest {
         assertFalse(MarketApprovedDevelopers.listed(release, theirs("dev.someone.c", key = null)))
         assertTrue(MarketApprovedDevelopers.listed(release, app(keydCert)))
         assertTrue(MarketApprovedDevelopers.listed(release, app(foldLiveCert)))
+        assertTrue(MarketApprovedDevelopers.listed(release, app(shizukuCert)))
         assertFalse(MarketApprovedDevelopers.listed(release, app("d".repeat(64))))
         assertFalse(MarketApprovedDevelopers.listed(release, app()))
         // An app is judged by its certificates, not an author key it happens to carry.
         assertFalse(MarketApprovedDevelopers.listed(release, app().copy(signedBy = AuthorSignature(FIRST_PARTY_SOURCE_KEY, "c2lnbmF0dXJl"))))
         // Folio Dev takes anything.
         assertTrue(MarketApprovedDevelopers.listed(null, theirs("dev.someone.c", key = null)))
+    }
+
+    @Test fun `an app Folio may install is not one it shares its Home picture with`() {
+        assertEquals(listOf(FoldLiveAccess.FOLD_LIVE), FoldLiveAccess.TRUSTED)
+        assertFalse(FoldLiveAccess.trusted("moe.shizuku.privileged.api", signedWith = { _, _ -> true }, signedLikeFolio = { false }))
     }
 
     @Test fun `the store marks unapproved listings unavailable, and never Folio's own`() {

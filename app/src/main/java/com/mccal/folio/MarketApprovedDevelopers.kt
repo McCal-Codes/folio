@@ -26,6 +26,9 @@ internal object MarketApprovedDevelopers {
         // Fold Live (3n1r0pia/fold-live), which Folio Community Tweaks lists from its GitHub releases (owner, 15 Dec 2026).
         // The one certificate Folio already shares its Home picture with; read from the 1.2.1 APK.
         FoldLiveAccess.FOLD_LIVE.certificateSha256.lowercase(),
+        // Shizuku (RikkaApps/Shizuku), which Fold Live needs and Folio Community Tweaks lists from its GitHub releases
+        // (owner, 15 Dec 2026). Read from the 13.6.0 APK. Being here lets Folio install it and nothing more.
+        "268b5590e868fb08bae7e0ac413564cd1ff88f5ccff74af9dbd0dc918e30db30",
     )
 
     /** The release list. */
