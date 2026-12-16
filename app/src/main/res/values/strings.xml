@@ -3015,6 +3015,7 @@
     <string name="standby2_posture_tent">Tent</string>
     <string name="standby2_posture_landscape">Landscape</string>
     <string name="standby2_posture_portrait">Portrait</string>
+    <string name="standby2_hold_to_customize">Hold the clock to customize</string>
     <string name="standby2_unlock_to_customize">Unlock to customize</string>
     <string name="standby2_own_digits">This clock draws its own digits</string>
     <string name="standby2_every_posture">A clock or color chosen here goes to every posture. To change just one, hold the clock while StandBy is showing.</string>

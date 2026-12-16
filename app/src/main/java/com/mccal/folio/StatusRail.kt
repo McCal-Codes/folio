@@ -436,7 +436,7 @@ fun StatusRail(
                         // an airplane in Airplane Mode, or a slowly sweeping fan while there's no connection at all.
                         val offline = !status.wifiConnected && cellularVisual !is CellularSignalVisual.Available && !status.airplane
                         // With Reduce Motion, a still fan with a slash instead.
-                        val sweep = if (offline && style.glyph == StatusGlyph.RING && !LocalReduceMotion.current) rememberInfiniteTransition(label = "no connection")
+                        val sweep = if (offline && style.glyph == StatusGlyph.RING && !LocalReduceMotion.current && !LocalHomeHidden.current.value) rememberInfiniteTransition(label = "no connection")
                             .animateFloat(0f, 1f, infiniteRepeatable(tween(2_400, easing = LinearEasing)), label = "sweep") else null
                         Canvas(Modifier.fillMaxSize()) {
                             val w = size.width
@@ -493,7 +493,7 @@ fun StatusRail(
                         val arcColor by animateColorAsState(batteryColor,
                             if (still) snap() else tween(FolioMotion.GAUGE_MS), label = "gauge color") // english-only
                         val searching = !status.wifiConnected && cellularVisual !is CellularSignalVisual.Available && !status.airplane
-                        val sweep = if (searching && !still) rememberInfiniteTransition(label = "no connection") // english-only
+                        val sweep = if (searching && !still && !LocalHomeHidden.current.value) rememberInfiniteTransition(label = "no connection") // english-only
                             .animateFloat(0f, 1f, infiniteRepeatable(tween(2_400, easing = LinearEasing)), label = "sweep") else null // english-only
                         Canvas(Modifier.fillMaxSize()) {
                             val w = size.width
@@ -770,7 +770,9 @@ private fun setFrameRate(view: android.view.View, rate: Float?) {
 private class RingMotion(val breath: State<Float>?, val drift: State<Float>?)
 
 @Composable
-private fun rememberRingMotion(charging: Boolean, level: Int?, still: Boolean): RingMotion {
+private fun rememberRingMotion(charging: Boolean, level: Int?, reduced: Boolean): RingMotion {
+    // Behind StandBy the drift went on all night, redrawing the whole screen 60 times a second for nobody.
+    val still = reduced || LocalHomeHidden.current.value
     val breath = if (!charging && (level ?: 100) < 10 && !still) rememberInfiniteTransition(label = "low breath")
         .animateFloat(.5f, 1f, infiniteRepeatable(tween(1_600, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "breath") else null // english-only
     val drift = if (charging && !still) rememberInfiniteTransition(label = "charge drift")

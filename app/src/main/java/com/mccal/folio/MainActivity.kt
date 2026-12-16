@@ -415,6 +415,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val iconTint = if (state.iconTintFromWallpaper) wallpaperIconTint(wallpaperTone)?.toLong()?.and(0xFFFFFFFFL) ?: state.iconTint else state.iconTint
+            val homeHidden = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalWallpaperTone provides wallpaperTone,
                 LocalGlassLook provides GlassLook(state.widgetGlass, state.glassOutline),
@@ -428,6 +429,7 @@ class MainActivity : ComponentActivity() {
                 LocalDeviceStatus provides deviceStatus,
                 LocalReduceMotion provides reduceMotion,
                 LocalHomeCovered provides homeCovered,
+                LocalHomeHidden provides homeHidden,
                 LocalHinge provides rememberHinge(this@MainActivity),
                 // Tablets and desktop windows draw Folio proportionally larger instead of a phone-sized layout lost in a
                 // big window; phones and foldables stay at exactly the system density (see uiScale).
@@ -507,6 +509,11 @@ class MainActivity : ComponentActivity() {
                     onCover = !androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout(),
                 )
                 val standByShowing = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                // Hidden once StandBy has finished fading in, and back the moment it starts to leave.
+                androidx.compose.runtime.LaunchedEffect(standByShowing.value) {
+                    if (standByShowing.value) kotlinx.coroutines.delay(StandBySafetyCaps.ENTER_FADE_MS + 100L)
+                    homeHidden.value = standByShowing.value
+                }
                 val halfOpenPose = rememberHalfOpenPose(this@MainActivity, leaningToo = state.standBy)
                 val hinge = androidx.compose.runtime.remember { hasHinge(this@MainActivity) }
                 val standByWays = StandByWays(

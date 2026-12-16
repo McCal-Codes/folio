@@ -2938,6 +2938,7 @@
     <string name="standby2_posture_tent">帐篷</string>
     <string name="standby2_posture_landscape">横向</string>
     <string name="standby2_posture_portrait">纵向</string>
+    <string name="standby2_hold_to_customize">按住时钟即可自定义</string>
     <string name="standby2_unlock_to_customize">解锁后即可自定义</string>
     <string name="standby2_own_digits">此时钟使用自己的数字样式</string>
     <string name="standby2_every_posture">在此选择的时钟和颜色会应用到所有姿态。如只想更改一种姿态，请在待机显示时按住时钟。</string>
