@@ -35,6 +35,25 @@ throwaway ids were deleted and the rule is this table.
 The baseline profile is the one exception: `:baselineprofile` needs its own id to drive the app under test. Uninstall
 it when a run is finished, since it is rebuilt whenever the next run needs it.
 
+## Starting the test states from a PC
+
+The `fast` and `debug` builds listen for two adb commands, so the Island tester states and the "New build" page do not
+need the tap path through Settings. The receiver is not in the release build, and it only accepts senders that hold
+`android.permission.DUMP`, which the adb shell has.
+
+```bash
+# any state on the Island tester page, or clear
+adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.ISLAND --es kind countdown
+
+# mark this build's "New build" page as seen
+adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.MARK_SEEN
+```
+
+Kinds: `incoming-call`, `ongoing-call`, `countdown`, `alarm`, `alarm-deaf`, `navigation`, `progress`, `music`,
+`message`, `other-app`, `long-message`, `notice`, `notice-undo`, `charging`, `silent-on`, `silent-off`, `focus`,
+`bluetooth`, `clear`. An unknown kind logs the list under the tag `FolioDevCommands`. The states clear themselves
+after a minute, as on the tester page.
+
 ## Making the key, once
 
 ```bash

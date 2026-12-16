@@ -276,9 +276,9 @@ android {
     }
     // "fast" uses release's no-op tracing/diagnostic sources.
     sourceSets {
-        getByName("fast") { kotlin.directories.add("src/release/java"); res.directories.add("src/dev/res") }
+        getByName("fast") { kotlin.directories.add("src/release/java"); kotlin.directories.add("src/dev/java"); res.directories.add("src/dev/res") }
         // Folio Dev (debug and fast builds) gets an amber icon so it's easy to tell apart from the release.
-        getByName("debug") { res.directories.add("src/dev/res") }
+        getByName("debug") { kotlin.directories.add("src/dev/java"); res.directories.add("src/dev/res") }
         getByName("main") {
             assets.srcDir(layout.buildDirectory.dir("generated/changelog").get().asFile)
             assets.srcDir(layout.buildDirectory.dir("generated/market").get().asFile)
