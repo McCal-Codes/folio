@@ -60,6 +60,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -71,6 +72,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -647,25 +649,30 @@ internal val STANDBY_CLOCK_STYLES = listOf(
     StandByClockLook.MINIMAL to R.string.standby2_clock_minimal,
 )
 
+/** Moves of the second hand in a second, like a mechanical watch. It used to move with every frame, up to 120 a second, all day. */
+internal const val SECOND_HAND_BEATS = 8
+
+/** Where the second hand is at [millis], in degrees, on its last whole beat. */
+internal fun secondHandAngle(millis: Long): Float = (millis % 60_000) * SECOND_HAND_BEATS / 1000 * (6f / SECOND_HAND_BEATS)
+
+/** Milliseconds from [millis] to the second hand's next beat. */
+internal fun untilNextBeat(millis: Long): Long = (1000L / SECOND_HAND_BEATS).let { it - millis % it }
+
 /**
- * 120Hz continuous sweeping second hand angle for analog clocks during daytime.
- * Automatically halts when night mode or reduce motion is active to eliminate GPU wakeups.
+ * The second hand's angle by day, or null where a clock shows none: at night and with Reduce Motion nothing wakes the screen.
+ * Read it only while drawing, so a beat redraws the dial and nothing else. The frame wait stops it while StandBy is out of sight.
  */
 @Composable
-internal fun rememberContinuousSecondAngle(night: Boolean): Float {
-    val reduceMotion = LocalReduceMotion.current
-    if (night || reduceMotion) return 0f
-    var timeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+internal fun rememberSecondHand(night: Boolean): State<Float>? {
+    if (night || LocalReduceMotion.current) return null
+    val angle = remember { mutableFloatStateOf(secondHandAngle(System.currentTimeMillis())) }
     LaunchedEffect(Unit) {
         while (isActive) {
-            withFrameMillis {
-                timeMillis = System.currentTimeMillis()
-            }
+            withFrameMillis { angle.floatValue = secondHandAngle(System.currentTimeMillis()) }
+            delay(untilNextBeat(System.currentTimeMillis()))
         }
     }
-    val sec = (timeMillis / 1000) % 60
-    val millis = timeMillis % 1000
-    return (sec + millis / 1000f) * 6f
+    return angle
 }
 
 /**
@@ -990,9 +997,17 @@ private fun StandByFaceContent(
 
     // At night the big clock stays a dim color, which is enough at its size; the smaller text uses brighter hues that
     // reach the 4.5:1 small text needs (it was 2.2:1), so the date, chips and cards stay readable in the dark.
-    val baseClockColor = if (night) palette.clock else standByClockColor(style.color)
-    val ink = if (night) palette.text else Color.White
-    val soft = if (night) palette.soft else Color.White.copy(alpha = .6f)
+    // StandBy 2 fades between the two: slowly into the night, and quickly back when a light comes on.
+    val reduceMotion = LocalReduceMotion.current
+    val nightness by animateFloatAsState(
+        if (night) 1f else 0f,
+        FolioMotion.fade(reduceMotion || !config.activePackage, if (night) NIGHT_COMES_MS else NIGHT_GOES_MS),
+        label = "nightness",
+    )
+    fun dayOrNight(day: Color, dark: Color) = androidx.compose.ui.graphics.lerp(day, dark, nightness)
+    val baseClockColor = dayOrNight(standByClockColor(style.color), palette.clock)
+    val ink = dayOrNight(Color.White, palette.text)
+    val soft = dayOrNight(Color.White.copy(alpha = .6f), palette.soft)
     val creasePadding = if (posture.hasCrease) FolioSpace.LARGE.dp else 0.dp
 
     // Ringing now: the half beside the clock becomes its Snooze and Stop, whatever else was there.
@@ -1018,6 +1033,7 @@ private fun StandByFaceContent(
     val holdClock = {
         if (canEditClock()) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            StandByHoldHint.learned(context)
             draft = emptyMap()
         } else if (locked && phoneIsLocked(context)) {
             unlockHint = true
@@ -1066,6 +1082,19 @@ private fun StandByFaceContent(
         else -> config.nightBrightnessPercent
     }
     val nightDimAlpha = if (night && config.activePackage) (effectiveNightPct / 100f).coerceIn(0f, 1f) else 1f
+
+    // Nothing on the clock shows that it can be held, so StandBy says so once each of the first few times it starts.
+    var holdHint by remember { mutableStateOf(false) }
+    var holdHintDone by remember { mutableStateOf(false) }
+    val roomForHint = config.activePackage && !editing && ringing == null && nightDimAlpha > 0f
+    LaunchedEffect(roomForHint) {
+        holdHint = false
+        if (!roomForHint || holdHintDone) return@LaunchedEffect
+        delay(HOLD_HINT_AFTER_MS)
+        if (!canEditClock()) return@LaunchedEffect
+        holdHintDone = true
+        if (StandByHoldHint.take(context)) { holdHint = true; delay(HOLD_HINT_MS); holdHint = false }
+    }
     val touchWakeModifier = if (night && config.activePackage && config.nightBrightnessPercent == 0) {
         Modifier.pointerInput(Unit) {
             awaitEachGesture {
@@ -1076,7 +1105,10 @@ private fun StandByFaceContent(
     } else {
         Modifier
     }
-    val dimmedModifier = modifier.then(touchWakeModifier).graphicsLayer { alpha = nightDimAlpha }
+    // What is drawn follows [nightDimAlpha] with a fade. A touch, an alarm, the sunrise and the day bring the light back quickly.
+    val dimsSlowly = night && !touchAwake && ringing == null && sunriseProgress == 0f
+    val shownAlpha by animateFloatAsState(nightDimAlpha, FolioMotion.fade(reduceMotion, if (dimsSlowly) NIGHT_COMES_MS else NIGHT_GOES_MS), label = "nightDim")
+    val dimmedModifier = modifier.then(touchWakeModifier).graphicsLayer { alpha = shownAlpha }
 
     val sessionStartMs = remember { System.currentTimeMillis() }
     val lockScreenShowNotifs = remember(locked, tick) {
@@ -1134,7 +1166,7 @@ private fun StandByFaceContent(
         }
     }
 
-    val cardBg = if (night) palette.card else FolioColors.SecondaryBackground
+    val cardBg = dayOrNight(FolioColors.SecondaryBackground, palette.card)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // A Flip's cover screen is nearly square: side by side, each half would be too narrow for a clock.
@@ -1155,7 +1187,7 @@ private fun StandByFaceContent(
                 cardBg = cardBg,
                 modifier = half,
                 editing = editing,
-                unlockHint = unlockHint,
+                hint = when { unlockHint -> StandByClockHint.UNLOCK; holdHint -> StandByClockHint.HOLD; else -> null },
                 hintInk = ink,
                 onHold = holdClock.takeIf { config.activePackage },
                 onSwipe = swipeClock,
@@ -1193,10 +1225,11 @@ private fun StandByFaceContent(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    clock(Modifier.fillMaxWidth().then(if (editing) Modifier.weight(1f) else Modifier))
+                    // The chips get their room first, so the clock has the same size and place whatever they show.
+                    clock(Modifier.weight(1f, fill = editing).fillMaxWidth())
                     if (!editing) {
                         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-                        StandByStatusChips(status, ink, soft, config.showChargingLine)
+                        StandByStatusChips(status, ink, soft, config.showChargingLine, keepRoom = true)
                     }
                 }
                 otherHalf(Modifier.weight(1f).fillMaxWidth().padding(top = creasePadding), ringing) {
@@ -1253,7 +1286,7 @@ private fun StandByFaceContent(
         // At 0% night brightness it goes dark too: a touch wakes the face first, rather than closing StandBy unseen.
         // While the clock is being edited, Cancel and Done take its corner, and while an alarm rings, its buttons do. Back still closes.
         if (onDismiss != null && !config.tapEmptySpaceCloses && nightDimAlpha > 0f && !editing && ringing == null) {
-            Box(modifier.graphicsLayer { alpha = nightDimAlpha }) {
+            Box(modifier.graphicsLayer { alpha = shownAlpha }) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
@@ -1301,6 +1334,29 @@ private fun phoneIsLocked(context: android.content.Context): Boolean {
     return keyguard.isKeyguardLocked || keyguard.isDeviceLocked
 }
 
+/** What the clock can say under itself, for a moment. */
+private enum class StandByClockHint(val icon: androidx.compose.ui.graphics.vector.ImageVector, val text: Int) {
+    UNLOCK(Icons.Rounded.Lock, R.string.standby2_unlock_to_customize),
+    HOLD(Icons.Rounded.TouchApp, R.string.standby2_hold_to_customize),
+}
+
+/** How often StandBy has said that its clock can be held. It stops after [TIMES], or as soon as someone holds it. */
+internal object StandByHoldHint {
+    const val TIMES = 3
+
+    private fun prefs(context: android.content.Context) = context.getSharedPreferences(SettingKeys.PREFS, 0)
+
+    /** Whether to say it now. Counts it if so. */
+    fun take(context: android.content.Context): Boolean {
+        val said = prefs(context).getInt(SettingKeys.STANDBY_HOLD_HINTS, 0)
+        if (said >= TIMES) return false
+        prefs(context).edit().putInt(SettingKeys.STANDBY_HOLD_HINTS, said + 1).apply()
+        return true
+    }
+
+    fun learned(context: android.content.Context) = prefs(context).edit().putInt(SettingKeys.STANDBY_HOLD_HINTS, TIMES).apply()
+}
+
 /**
  * The clock, large. Holding it ([onHold], null when it can't be changed at all) starts editing; while [editing] a sideways swipe
  * is the next or the previous clock. Sideways, because a swipe up leaves the screen saver.
@@ -1315,7 +1371,7 @@ private fun BigClock(
     cardBg: Color,
     modifier: Modifier,
     editing: Boolean,
-    unlockHint: Boolean,
+    hint: StandByClockHint?,
     hintInk: Color,
     onHold: (() -> Unit)?,
     onSwipe: (Int) -> Unit,
@@ -1370,8 +1426,11 @@ private fun BigClock(
         ) {
             StandByClockDrawing(style, now, ink, soft, night, cardBg)
         }
+        // What it said stays while it fades out.
+        var said by remember { mutableStateOf(StandByClockHint.HOLD) }
+        if (hint != null) said = hint
         AnimatedVisibility(
-            visible = unlockHint,
+            visible = hint != null,
             modifier = Modifier.align(Alignment.BottomCenter).padding(FolioSpace.MEDIUM.dp),
             enter = fadeIn(FolioMotion.fade(LocalReduceMotion.current, 250)),
             exit = fadeOut(FolioMotion.fade(LocalReduceMotion.current, 200)),
@@ -1385,8 +1444,8 @@ private fun BigClock(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
             ) {
-                Icon(Icons.Rounded.Lock, null, tint = hintInk, modifier = Modifier.size(16.dp))
-                Text(stringResource(R.string.standby2_unlock_to_customize), color = hintInk, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
+                Icon(said.icon, null, tint = hintInk, modifier = Modifier.size(16.dp))
+                Text(stringResource(said.text), color = hintInk, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -1479,15 +1538,15 @@ private fun StandByClockDrawing(style: StandByStyle, now: LocalDateTime, ink: Co
 
 @Composable
 private fun AnalogClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolean, modifier: Modifier) {
-    val reduceMotion = LocalReduceMotion.current
-    val secAngle = if (!night && !reduceMotion) rememberContinuousSecondAngle(night) else 0f
+    val secondHand = rememberSecondHand(night)
     val min = now.minute
     val hour = now.hour % 12
-    val minAngle = (min + secAngle / 360f) * 6f
-    val hourAngle = (hour + minAngle / 360f) * 30f
 
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.size(180.dp)) {
+            val secAngle = secondHand?.value ?: 0f
+            val minAngle = (min + secAngle / 360f) * 6f
+            val hourAngle = (hour + minAngle / 360f) * 30f
             val center = Offset(size.width / 2f, size.height / 2f)
             val radius = size.minDimension / 2f - 6f
 
@@ -1541,7 +1600,7 @@ private fun AnalogClock(now: LocalDateTime, ink: Color, soft: Color, night: Bool
             )
 
             // Second hand (daytime only)
-            if (!night && !reduceMotion) {
+            if (secondHand != null) {
                 val secRad = Math.toRadians(secAngle.toDouble() - 90.0)
                 val secLen = radius * 0.85f
                 drawLine(
@@ -1800,16 +1859,16 @@ private fun StandBySunriseOverlay(progress: Float) {
 
 @Composable
 private fun NumeralsClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolean, modifier: Modifier) {
-    val reduceMotion = LocalReduceMotion.current
-    val secAngle = if (!night && !reduceMotion) rememberContinuousSecondAngle(night) else 0f
+    val secondHand = rememberSecondHand(night)
     val min = now.minute
     val hour = now.hour % 12
-    val minAngle = (min + secAngle / 360f) * 6f
-    val hourAngle = (hour + minAngle / 360f) * 30f
     val textMeasurer = rememberTextMeasurer()
 
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.size(190.dp)) {
+            val secAngle = secondHand?.value ?: 0f
+            val minAngle = (min + secAngle / 360f) * 6f
+            val hourAngle = (hour + minAngle / 360f) * 30f
             val center = Offset(size.width / 2f, size.height / 2f)
             val radius = size.minDimension / 2f - 6.dp.toPx()
 
@@ -1880,7 +1939,7 @@ private fun NumeralsClock(now: LocalDateTime, ink: Color, soft: Color, night: Bo
             )
 
             // Second hand (daytime only)
-            if (!night && !reduceMotion) {
+            if (secondHand != null) {
                 val secRad = Math.toRadians(secAngle.toDouble() - 90.0)
                 val secLen = radius * 0.80f
                 drawLine(
@@ -2302,7 +2361,7 @@ private fun StandByInfo(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StandByStatusChips(status: DeviceStatus, ink: Color, soft: Color, showChargingLine: Boolean = false) {
+private fun StandByStatusChips(status: DeviceStatus, ink: Color, soft: Color, showChargingLine: Boolean = false, keepRoom: Boolean = false) {
     val context = LocalContext.current
     val tick by rememberMinuteTick()
     val alarm = remember(tick) { UpNext.nextAlarm(context) }
@@ -2329,8 +2388,9 @@ private fun StandByStatusChips(status: DeviceStatus, ink: Color, soft: Color, sh
                 InfoChip(Icons.Rounded.Alarm, t.format(DateTimeFormatter.ofPattern(pattern)), ink, soft)
             }
         }
-        chargeLine?.let { line ->
-            Text(line, color = soft, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // With [keepRoom] the line's place stays when there is nothing to say, so the clock above doesn't move as it comes and goes.
+        (chargeLine ?: "".takeIf { keepRoom && showChargingLine })?.let { line ->
+            Text(line, if (line.isEmpty()) Modifier.clearAndSetSemantics { } else Modifier, color = soft, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -3153,6 +3213,14 @@ private const val TOUCH_WAKE_HOLD_MS = 8_000L
 private const val EDIT_IDLE_MS = 120_000L
 /** How long "Unlock to customize" stays after a locked phone's clock was held. */
 private const val UNLOCK_HINT_MS = 3_000L
+
+/** The hint to hold the clock: once StandBy has settled, and for long enough to read. */
+internal const val HOLD_HINT_AFTER_MS = 1_500L
+internal const val HOLD_HINT_MS = 5_000L
+
+/** Into the night colors and brightness, slowly enough not to notice, and back, quickly enough to be of use. */
+internal const val NIGHT_COMES_MS = 1_800
+internal const val NIGHT_GOES_MS = 400
 /** How far a finger goes sideways, in dp, for the next clock. A long swipe goes through several. */
 private const val SWIPE_STEP = 72
 
