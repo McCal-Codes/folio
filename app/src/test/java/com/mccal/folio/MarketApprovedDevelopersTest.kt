@@ -34,6 +34,7 @@ class MarketApprovedDevelopersTest {
         KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair().public.encoded,
     )
     private val keydCert = "bad8e099557b70c690e71a3fffe13561c8662c20612047ce1e2559a1c14d8441"
+    private val foldLiveCert = "77bf4f5e1c2f6725dc982df9d5a90914844f3466367e72066d9785f2866b06f8"
 
     private val builtIn: List<IndexPackage> = run {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
@@ -75,11 +76,11 @@ class MarketApprovedDevelopersTest {
         assertEquals(MarketApprovedDevelopers.release, MarketApprovedDevelopers.forBuild("com.mccal.folio"))
     }
 
-    @Test fun `the release list holds Folio Community Tweaks' key and Keyd's certificate, and nothing else`() {
+    @Test fun `the release list holds Folio Community Tweaks' key and the certificates of Keyd and Fold Live, and nothing else`() {
         val release = MarketApprovedDevelopers.release
         assertTrue(release.approvesKey(FIRST_PARTY_SOURCE_KEY))
         assertEquals(1, release.keys.size)
-        assertEquals(setOf(keydCert), release.appSigners)
+        assertEquals(setOf(keydCert, foldLiveCert), release.appSigners)
     }
 
     @Test fun `a listing is marked by who signed it, and an app by its certificates`() {
@@ -88,6 +89,7 @@ class MarketApprovedDevelopersTest {
         assertFalse(MarketApprovedDevelopers.listed(release, theirs("dev.someone.b", strangerKey)))
         assertFalse(MarketApprovedDevelopers.listed(release, theirs("dev.someone.c", key = null)))
         assertTrue(MarketApprovedDevelopers.listed(release, app(keydCert)))
+        assertTrue(MarketApprovedDevelopers.listed(release, app(foldLiveCert)))
         assertFalse(MarketApprovedDevelopers.listed(release, app("d".repeat(64))))
         assertFalse(MarketApprovedDevelopers.listed(release, app()))
         // An app is judged by its certificates, not an author key it happens to carry.
