@@ -417,26 +417,6 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
                 locked = false,
                 onDismiss = { active = false; dismissed = true },
             )
-            if (!config.tapEmptySpaceCloses) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .safeDrawingPadding()
-                        .padding(FolioSpace.MEDIUM.dp)
-                        .minimumInteractiveComponentSize()
-                        .size(FolioTouch.MIN.dp)
-                        .clip(CircleShape)
-                        .clickable { active = false; dismissed = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.standby2_close),
-                        tint = Color.White.copy(alpha = 0.6f),
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
         }
     }
 }
@@ -885,9 +865,23 @@ private fun StandByFaceContent(
 
     val clockInk = if (sunriseProgress > 0f) androidx.compose.ui.graphics.lerp(baseClockColor, FolioColors.StandBySunrise, sunriseProgress) else baseClockColor
 
-    if (editingClock) {
-        BackHandler { editingClock = false }
+    // The screen saver's window has no activity behind it, so there may be no Back to hear: Done leaves there.
+    SafeBackHandler(editingClock) { editingClock = false }
+    // [locked] is how the screen saver says "may be showing over the lock screen", so there the lock itself is asked, and asked
+    // again at every change: a phone can lock while its clock is being edited. A locked phone never changes its clock.
+    fun canEditClock() = !night && config.activePackage && !(locked && phoneIsLocked(context))
+    val enterClockEdit = { if (canEditClock()) editingClock = true }
+    val changeClock = { option: String, value: String, show: () -> Unit ->
+        if (canEditClock()) {
+            show()
+            FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, option, value)
+        } else {
+            editingClock = false
+        }
     }
+    val changeClockLook = { look: StandByClockLook -> changeClock("clock", look.name.lowercase()) { activeLook = look } }
+    val changeClockColor = { color: String -> changeClock("clockColor", color) { activeColorName = color } }
+    LaunchedEffect(tick, night) { if (editingClock && !canEditClock()) editingClock = false }
 
     // Night brightness 0 means "black until you touch it" (docs/plan-standby-2.md §3 & §7).
     var touchWakeTrigger by remember { mutableIntStateOf(0) }
@@ -1000,19 +994,9 @@ private fun StandByFaceContent(
                         cardBg = cardBg,
                         modifier = Modifier.fillMaxWidth(),
                         isEditing = editingClock,
-                        onEnterEdit = {
-                            if (!night && config.activePackage) {
-                                editingClock = true
-                            }
-                        },
-                        onLookChanged = { newLook ->
-                            activeLook = newLook
-                            FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clock", newLook.name.lowercase())
-                        },
-                        onColorChanged = { newColor ->
-                            activeColorName = newColor
-                            FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clockColor", newColor)
-                        },
+                        onEnterEdit = enterClockEdit,
+                        onLookChanged = changeClockLook,
+                        onColorChanged = changeClockColor,
                         activeColorName = activeColorName,
                         onDone = { editingClock = false },
                     )
@@ -1044,19 +1028,9 @@ private fun StandByFaceContent(
                     cardBg = cardBg,
                     modifier = Modifier.weight(1f).fillMaxHeight().padding(end = creasePadding),
                     isEditing = editingClock,
-                    onEnterEdit = {
-                        if (!night && config.activePackage) {
-                            editingClock = true
-                        }
-                    },
-                    onLookChanged = { newLook ->
-                        activeLook = newLook
-                        FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clock", newLook.name.lowercase())
-                    },
-                    onColorChanged = { newColor ->
-                        activeColorName = newColor
-                        FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clockColor", newColor)
-                    },
+                    onEnterEdit = enterClockEdit,
+                    onLookChanged = changeClockLook,
+                    onColorChanged = changeClockColor,
                     activeColorName = activeColorName,
                     onDone = { editingClock = false },
                 )
@@ -1072,19 +1046,9 @@ private fun StandByFaceContent(
                     cardBg = cardBg,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     isEditing = editingClock,
-                    onEnterEdit = {
-                        if (!night && config.activePackage) {
-                            editingClock = true
-                        }
-                    },
-                    onLookChanged = { newLook ->
-                        activeLook = newLook
-                        FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clock", newLook.name.lowercase())
-                    },
-                    onColorChanged = { newColor ->
-                        activeColorName = newColor
-                        FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clockColor", newColor)
-                    },
+                    onEnterEdit = enterClockEdit,
+                    onLookChanged = changeClockLook,
+                    onColorChanged = changeClockColor,
                     activeColorName = activeColorName,
                     onDone = { editingClock = false },
                 )
@@ -1096,7 +1060,36 @@ private fun StandByFaceContent(
             mode = config.notifMode,
             night = night,
         )
+        // Close is part of the face, so it takes the night colors, dims with it and moves with the burn-in shift ([modifier]).
+        // At 0% night brightness it goes dark too: a touch wakes the face first, rather than closing StandBy unseen.
+        if (onDismiss != null && !config.tapEmptySpaceCloses && nightDimAlpha > 0f) {
+            Box(modifier.graphicsLayer { alpha = nightDimAlpha }) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(FolioSpace.MEDIUM.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(FolioTouch.MIN.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.standby2_close),
+                        tint = soft,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
     }
+}
+
+/** Whether the phone is locked right now. Unknown counts as locked. */
+private fun phoneIsLocked(context: android.content.Context): Boolean {
+    val keyguard = context.getSystemService(android.app.KeyguardManager::class.java) ?: return true
+    return keyguard.isKeyguardLocked || keyguard.isDeviceLocked
 }
 
 @Composable
@@ -2481,6 +2474,9 @@ private fun StandByUpNextCard(
     }
 }
 
+/** Today's number on the month card: black reads on every clock color and every night ink, where white fell to 1.1:1. */
+internal val STANDBY_TODAY_TEXT = Color.Black
+
 @Composable
 private fun StandByMonthWidget(
     now: LocalDateTime,
@@ -2546,7 +2542,7 @@ private fun StandByMonthWidget(
                             if (isValid) {
                                 Text(
                                     dayNum.toString(),
-                                    color = if (isToday) (if (night) Color.Black else Color.White) else (if (col == 0 || col == 6) soft.copy(alpha = standByNightTextAlpha(night, 0.5f)) else ink),
+                                    color = if (isToday) STANDBY_TODAY_TEXT else (if (col == 0 || col == 6) soft.copy(alpha = standByNightTextAlpha(night, 0.5f)) else ink),
                                     fontSize = dayGridSize,
                                     fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                                     textAlign = TextAlign.Center
