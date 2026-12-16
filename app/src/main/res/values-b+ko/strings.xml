@@ -1902,6 +1902,7 @@
     <string name="do_not_disturb_on_2">방해 금지 켜짐</string>
     <string name="do_not_disturb_off_2">방해 금지 꺼짐</string>
     <string name="incoming_call">수신 전화</string>
+    <string name="end_call">종료</string>
     <string name="previous">이전</string>
     <string name="play">재생</string>
     <string name="pause">일시 정지</string>

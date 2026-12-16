@@ -61,6 +61,16 @@ class StandByCoverTest {
         assertFalse(onTop)
     }
 
+    @Test fun `a call goes on top only when StandBy has all its buttons and nothing else rings`() {
+        val call = IslandActivity.Call("phone", "Alex Example", null, null, "call", incoming = true, canAnswer = true, canDecline = true)
+        assertEquals("call", standByRingsOnTop(null, call))
+        assertEquals("alarm", standByRingsOnTop("alarm", null))
+        assertEquals("alarm", standByRingsOnTop("alarm", call.copy(incoming = false)))
+        assertEquals(null, standByRingsOnTop("alarm", call))
+        assertEquals(null, standByRingsOnTop(null, call.copy(canDecline = false)))
+        assertEquals(null, standByRingsOnTop(null, call.copy(incoming = false)))
+    }
+
     private var alarm by mutableStateOf<String?>(null)
     private val pressed = mutableStateOf(emptySet<String>())
     private fun press(key: String) { pressed.value = pressed.value + key }

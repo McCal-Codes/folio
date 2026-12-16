@@ -34,8 +34,18 @@ internal const val STANDBY_COVER_LINGER_MS = 900L
 internal const val ALARM_ANSWER_MS = 3_000L
 
 /**
+ * The key of what rings and has all its buttons in StandBy, or null when Android's own pop-up must stay in view: for a call that
+ * can't be answered and declined from here, and when an alarm and a call ring at once, since StandBy shows only one of them.
+ */
+internal fun standByRingsOnTop(alarm: String?, call: IslandActivity.Call?): String? = when {
+    call?.incoming != true -> alarm
+    alarm != null -> null
+    else -> call.key.takeIf { call.canAnswer && call.canDecline }
+}
+
+/**
  * Whether StandBy should be on top of Android's pop-ups. Only while it is up, in front ([resumed]: never over a clock app's own
- * screen, or any other app) and an alarm rings, and a moment after.
+ * screen, or any other app) and an alarm or a call rings, and a moment after.
  */
 @Composable
 internal fun rememberStandByOnTop(active: Boolean, resumed: Boolean, ringing: Boolean): Boolean {

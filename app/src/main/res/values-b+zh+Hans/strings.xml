@@ -1876,6 +1876,7 @@
     <string name="do_not_disturb_on_2">勿扰模式已开启</string>
     <string name="do_not_disturb_off_2">勿扰模式已关闭</string>
     <string name="incoming_call">来电</string>
+    <string name="end_call">挂断</string>
     <string name="previous">上一首</string>
     <string name="play">播放</string>
     <string name="pause">暂停</string>
