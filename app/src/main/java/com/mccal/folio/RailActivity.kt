@@ -362,7 +362,7 @@ private fun RailCallButtons(call: IslandActivity.Call) {
         } else {
             if (call.canMute) RailCallButton(Icons.Rounded.MicOff, stringResource(R.string.mute), grey) { act(CallControls.Kind.MUTE) }
             if (call.canSpeaker) RailCallButton(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.speaker), grey) { act(CallControls.Kind.SPEAKER) }
-            if (call.canHangUp) RailCallButton(Icons.Rounded.CallEnd, "End", red) { act(CallControls.Kind.HANG_UP) }
+            if (call.canHangUp) RailCallButton(Icons.Rounded.CallEnd, stringResource(R.string.end_call), red) { act(CallControls.Kind.HANG_UP) }
         }
     }
 }

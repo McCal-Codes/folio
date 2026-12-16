@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -49,15 +48,15 @@ class StandByLaptopPlayerTest {
         }
         repeat(20) { if (compose.onAllNodesWithContentDescription("Pause").fetchSemanticsNodes().isEmpty()) compose.mainClock.advanceTimeByFrame() }
     }
-    private fun pressable(button: String) = compose.onNodeWithContentDescription(button).getUnclippedBoundsInRoot()
+    private fun pressable(button: String) = compose.onNodeWithContentDescription(button).placed()
 
     private fun fits() {
-        val face = compose.onRoot().getUnclippedBoundsInRoot()
+        val face = compose.onRoot().placed()
         val (back, play, next) = listOf("Previous track", "Pause", "Next track").map(::pressable)
         assertTrue("Play is big: $play", play.width >= 88.dp && play.height >= 88.dp)
         assertTrue("skipping is big: $back $next", back.width >= 72.dp && next.width >= 72.dp)
         assertTrue("apart from each other: $back $play $next", back.right <= play.left && play.right <= next.left)
-        val song = compose.onNodeWithText("Example Song", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val song = compose.onNodeWithText("Example Song", useUnmergedTree = true).placed()
         assertTrue("all of it is on the flat half: $song to $play in $face", song.top >= face.height / 2 && play.bottom <= face.height)
     }
 
@@ -72,7 +71,8 @@ class StandByLaptopPlayerTest {
 
     @Test fun `the one-line player stays one line`() {
         play(StandByPosture.TABLETOP, StandByPlayerStyle.COMPACT)
-        assertEquals(48.dp, pressable("Pause").width)
+        // It grows a little with its room, but doesn't turn into the large player.
+        assertTrue(pressable("Pause").width in 48.dp..60.dp)
     }
 
     @Test fun `setting the phone down presses nothing`() {

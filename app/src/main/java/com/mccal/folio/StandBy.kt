@@ -9,6 +9,7 @@ import android.view.WindowManager
 import android.graphics.drawable.ColorDrawable
 import android.media.AudioAttributes
 import android.media.AudioManager
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.ui.platform.ComposeView
 import android.content.pm.ActivityInfo
 import android.hardware.Sensor
@@ -16,6 +17,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -89,6 +92,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import androidx.compose.foundation.border
 import androidx.compose.ui.text.TextStyle
@@ -502,13 +507,15 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
                     config = config,
                     locked = false,
                     onDismiss = { active = false; dismissed = true },
-                    onAlarmPress = { pressed.value = pressed.value + it },
+                    onRingPress = { pressed.value = pressed.value + it },
                 )
             }
         }
         face(Modifier.safeDrawingPadding())
-        // A ringing alarm is part of StandBy: the same face goes over Android's own pop-up for it, unless the alarm ignores its buttons.
-        val ringing = if (config.activePackage) IslandListenerService.ringing.collectAsStateWithLifecycle().value?.key else null
+        // A ringing alarm or call is part of StandBy: the same face goes over Android's own pop-up for it, unless it ignores its buttons.
+        val alarm = IslandListenerService.ringing.collectAsStateWithLifecycle().value?.key
+        val call = IslandListenerService.activity.collectAsStateWithLifecycle().value as? IslandActivity.Call
+        val ringing = if (config.activePackage) standByRingsOnTop(alarm, call) else null
         val ignored = rememberAlarmIgnored(ringing, pressed)
         StandByOnTop(rememberStandByOnTop(active, homeIsResumed(), ringing != null && !ignored)) { insets -> face(Modifier.padding(insets)) }
     }
@@ -953,16 +960,18 @@ internal fun StandByFace(
     config: StandByEffectiveConfig = StandByEffectiveConfig.LEGACY_0_6_9,
     locked: Boolean = false,
     onDismiss: (() -> Unit)? = null,
-    /** Gets the ringing alarm's key when one of its buttons is pressed. */
-    onAlarmPress: (String) -> Unit = {},
+    /** Gets the key of the ringing alarm or call when one of its buttons is pressed. */
+    onRingPress: (String) -> Unit = {},
 ) {
     // A glance surface of fixed layout (the clock, the day header): it follows the font size only up to the glance cap, as Home's cards do.
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalStandBySteady provides config.steadyClock,
+        LocalStandBySized provides config.activePackage,
+        LocalStandByRingPress provides onRingPress,
         LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE)),
     ) {
-        StandByFaceContent(status, posture, modifier, config, locked, onDismiss, onAlarmPress)
+        StandByFaceContent(status, posture, modifier, config, locked, onDismiss, onRingPress)
     }
 }
 
@@ -974,7 +983,7 @@ private fun StandByFaceContent(
     config: StandByEffectiveConfig,
     locked: Boolean,
     onDismiss: (() -> Unit)?,
-    onAlarmPress: (String) -> Unit,
+    onRingPress: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val tick by rememberMinuteTick()
@@ -1078,8 +1087,11 @@ private fun StandByFaceContent(
             touchAwake = false
         }
     }
+    // A call that rings brings the light back too, so its buttons can be seen.
+    val callRings = remember { IslandListenerService.activity.map { (it as? IslandActivity.Call)?.incoming == true }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(false).value && config.activePackage
     val effectiveNightPct = when {
-        night && ringing != null -> ALARM_NIGHT_PERCENT
+        night && (ringing != null || callRings) -> ALARM_NIGHT_PERCENT
         night && config.activePackage && config.nightBrightnessPercent == 0 && touchAwake -> 60
         night && config.activePackage && sunriseProgress > 0f -> maxOf(config.nightBrightnessPercent, (sunriseProgress * 70).toInt())
         else -> config.nightBrightnessPercent
@@ -1089,7 +1101,7 @@ private fun StandByFaceContent(
     // Nothing on the clock shows that it can be held, so StandBy says so once each of the first few times it starts.
     var holdHint by remember { mutableStateOf(false) }
     var holdHintDone by remember { mutableStateOf(false) }
-    val roomForHint = config.activePackage && !editing && ringing == null && nightDimAlpha > 0f
+    val roomForHint = config.activePackage && !editing && ringing == null && !callRings && nightDimAlpha > 0f
     LaunchedEffect(roomForHint) {
         holdHint = false
         if (!roomForHint || holdHintDone) return@LaunchedEffect
@@ -1109,7 +1121,7 @@ private fun StandByFaceContent(
         Modifier
     }
     // What is drawn follows [nightDimAlpha] with a fade. A touch, an alarm, the sunrise and the day bring the light back quickly.
-    val dimsSlowly = night && !touchAwake && ringing == null && sunriseProgress == 0f
+    val dimsSlowly = night && !touchAwake && ringing == null && !callRings && sunriseProgress == 0f
     val shownAlpha by animateFloatAsState(nightDimAlpha, FolioMotion.fade(reduceMotion, if (dimsSlowly) NIGHT_COMES_MS else NIGHT_GOES_MS), label = "nightDim")
     val dimmedModifier = modifier.then(touchWakeModifier).graphicsLayer { alpha = shownAlpha }
 
@@ -1199,7 +1211,7 @@ private fun StandByFaceContent(
         }
         // The half beside or below the clock: what it always shows, a ringing alarm, or the controls while the clock is being edited.
         val alarmPanel = @Composable { rings: RingingAlarm, half: Modifier ->
-            StandByAlarmPanel(rings, locked, night, ink, soft, cardBg, half) { onAlarmPress(rings.key); IslandListenerService.alarmAction(context, rings, it) }
+            StandByAlarmPanel(rings, locked, night, ink, soft, cardBg, half) { onRingPress(rings.key); IslandListenerService.alarmAction(context, rings, it) }
         }
         val otherHalf = @Composable { half: Modifier, alarm: RingingAlarm?, usual: @Composable () -> Unit ->
             Crossfade(alarm to editing, half, FolioMotion.fade(LocalReduceMotion.current, 200), label = "standByEdit") { (rings, controls) ->
@@ -1242,14 +1254,7 @@ private fun StandByFaceContent(
                     }
                 }
                 otherHalf(Modifier.weight(1f).fillMaxWidth().padding(top = creasePadding), ringing) {
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = FolioSpace.XXL.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp, Alignment.CenterVertically),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
+                    StandByRoom(Modifier.fillMaxSize(), FolioSpace.MEDIUM) {
                         StandByCards(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, flatHalf = true)
                     }
                 }
@@ -2364,15 +2369,43 @@ private fun StandByInfo(
     onDismiss: (() -> Unit)?,
     modifier: Modifier,
 ) {
-    Column(
-        modifier.padding(FolioSpace.XXL.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    StandByRoom(modifier.padding(vertical = FolioSpace.XXL.dp), FolioSpace.COMFY) {
         StandByStatusChips(status, ink, soft, config.showChargingLine)
         StandByCards(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss)
     }
 }
+
+/** How much larger than on a Fold's outside screen everything beside the clock may get on a larger one. */
+internal const val STANDBY_ROOM_MAX = 1.5f
+
+/**
+ * How much larger to draw what is beside the clock, for a half of [width] by [height] dp. The sizes in the code are right for half
+ * of a Fold's outside screen; a larger half gets larger cards, with their text and buttons, and never smaller ones.
+ */
+internal fun standByRoomScale(width: Float, height: Float): Float = minOf(width / 450f, height / 320f).coerceIn(1f, STANDBY_ROOM_MAX)
+
+/** The half beside or below the clock: centered, scrolling when it must, and drawn to the size of the room it has. */
+@Composable
+private fun StandByRoom(modifier: Modifier, gap: Int, content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(modifier) {
+        val density = LocalDensity.current
+        val scale = if (LocalStandBySized.current) standByRoomScale(maxWidth.value, maxHeight.value) else 1f
+        CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, density.fontScale)) {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = FolioSpace.XXL.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content,
+            )
+        }
+    }
+}
+
+/** Only StandBy 2 sizes its cards to the screen; the first StandBy stays as it was. */
+private val LocalStandBySized = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** Told the key of a ringing call when one of its buttons is pressed. */
+private val LocalStandByRingPress = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -2432,6 +2465,8 @@ private fun StandByCards(
     val activity = IslandListenerService.activity.collectAsStateWithLifecycle().value
     val media = IslandListenerService.media.collectAsStateWithLifecycle().value ?: (activity as? IslandActivity.Media)
     val timer = IslandListenerService.timer.collectAsStateWithLifecycle().value ?: (activity as? IslandActivity.Timer)
+    val call = (activity as? IslandActivity.Call)?.takeIf { config.activePackage }
+    // A call has the place of the player and the cards below until it ends.
     val showMedia = !lockHide && media != null && config.playerStyle != StandByPlayerStyle.OFF
 
     if (config.timersBesideMedia && timer != null && !lockHide) {
@@ -2442,31 +2477,41 @@ private fun StandByCards(
     val next by produceState<UpNextEvent?>(null, tick, lockHide) {
         value = if (lockHide) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { UpNext.events(context, limit = 1).firstOrNull() }
     }
-    if (!showMedia && config.upNext && !lockHide) {
-        StandByWidgetCarousel(
-            now = now,
-            status = status,
-            next = next,
-            ink = ink,
-            soft = soft,
-            cardBg = cardBg,
-            accentColor = if (night) soft else standByClockColor(config.clockColor),
-            night = night,
-        )
-    }
-
-    if (showMedia && media != null) {
-        val openMediaAction: (() -> Unit)? = if (!locked && onDismiss != null) {
-            {
-                IslandListenerService.open(context, media)
-                onDismiss()
+    // What it said stays while it fades out.
+    val lastCall = remember { mutableStateOf(call) }
+    if (call != null) lastCall.value = call
+    val fade = FolioMotion.fade(LocalReduceMotion.current, 200)
+    AnimatedContent(call != null, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) using null }, contentAlignment = Alignment.Center, label = "standByCall") { inCall ->
+        val shown = lastCall.value
+        if (inCall && shown != null) { StandByCallCard(shown, named = !lockHide, ink, soft, cardBg, night); return@AnimatedContent }
+        Column(verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!showMedia && config.upNext && !lockHide) {
+                StandByWidgetCarousel(
+                    now = now,
+                    status = status,
+                    next = next,
+                    ink = ink,
+                    soft = soft,
+                    cardBg = cardBg,
+                    accentColor = if (night) soft else standByClockColor(config.clockColor),
+                    night = night,
+                )
             }
-        } else null
-        when (config.playerStyle) {
-            StandByPlayerStyle.CARD -> StandByCleanPlayerCard(media, ink, soft, cardBg, night, config.nightColor, openMediaAction, flatHalf)
-            StandByPlayerStyle.COMPACT -> StandByCompactPlayerRow(media, ink, soft, cardBg, night, config.nightColor, openMediaAction)
-            StandByPlayerStyle.LEGACY_SLAB -> StandByLegacyMediaSlab(media, ink, soft, cardBg, night)
-            StandByPlayerStyle.OFF -> Unit
+
+            if (showMedia && media != null) {
+                val openMediaAction: (() -> Unit)? = if (!locked && onDismiss != null) {
+                    {
+                        IslandListenerService.open(context, media)
+                        onDismiss()
+                    }
+                } else null
+                when (config.playerStyle) {
+                    StandByPlayerStyle.CARD -> StandByCleanPlayerCard(media, ink, soft, cardBg, night, config.nightColor, openMediaAction, flatHalf)
+                    StandByPlayerStyle.COMPACT -> StandByCompactPlayerRow(media, ink, soft, cardBg, night, config.nightColor, openMediaAction)
+                    StandByPlayerStyle.LEGACY_SLAB -> StandByLegacyMediaSlab(media, ink, soft, cardBg, night)
+                    StandByPlayerStyle.OFF -> Unit
+                }
+            }
         }
     }
 
@@ -2919,6 +2964,37 @@ private fun StandByEdgeGlow(
                 size = size.copy(width = band),
             )
         }
+    }
+}
+
+/** Who is calling, with the call's buttons large enough for a nightstand. On a locked phone that hides notifications it doesn't say who ([named]). */
+@Composable
+private fun StandByCallCard(call: IslandActivity.Call, named: Boolean, ink: Color, soft: Color, cardBg: Color, night: Boolean) {
+    Column(
+        Modifier
+            .widthIn(max = 420.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(FolioRadius.PANEL.dp))
+            .background(cardBg)
+            // A miss between the buttons must not close StandBy.
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(FolioSpace.LARGE.dp)
+            .testTag("standby-call"),
+        verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
+            // At night a photo or an app's icon would be the brightest thing in the room.
+            if (named && !night) CallAvatar(call, 48.dp) else CircleGlyph(Icons.Rounded.Call, ink, 48.dp)
+            Column(Modifier.weight(1f)) {
+                val state = stringResource(if (call.incoming) R.string.incoming_call else R.string.island_call)
+                Text(if (named) call.title else state, Modifier.semantics { heading() }, color = ink, fontSize = FolioType.TITLE3.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!call.incoming) Chronometer(remember(call.key) { call.since ?: System.currentTimeMillis() }, false, soft, FolioType.CALLOUT.sp)
+                else if (named) Text(state, color = soft, fontSize = FolioType.SUBHEAD.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val pressed = LocalStandByRingPress.current
+        CallButtons(call, 64.dp, nightInk = ink.takeIf { night }) { pressed(call.key) }
     }
 }
 
