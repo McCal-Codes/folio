@@ -157,11 +157,11 @@ internal const val ALARM_NIGHT_PERCENT = 100
 /** The card's corner is its buttons' corner plus the space between them, so the two curves run together. */
 private const val ALARM_CARD_RADIUS = FolioRadius.CARD + FolioSpace.LARGE
 
-/** Below this height the buttons sit side by side: a Flip's cover, or a small phone with larger text. */
+/** Below this height the buttons sit side by side: any phone on its side, and a Flip's cover. */
 private const val ALARM_ROW_BELOW = 260
 
 /**
- * A ringing alarm, in the half beside the clock: what rings, a large Snooze, and Stop under it. It fills the half, because it is
+ * A ringing alarm, in the half under the clock: what rings, a large Snooze, and Stop after it. It fills the half, because it is
  * pressed half asleep and without looking. Touches between the buttons do nothing, so a miss doesn't close StandBy. The card is
  * solid, so the sunrise behind it can't wash out the words.
  */
