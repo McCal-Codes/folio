@@ -582,6 +582,22 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("https://maya.example/folio/").assertExists()
     }
 
+    @Test fun `two sources list one package, and each row opens its own source's page`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        addCachedSource("https://first.example/folio/", "First", mayaIndex())
+        addCachedSource("https://second.example/folio/", "Second", mayaIndex())
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-tab-sources").performClick()
+        compose.onNodeWithText("Second").performClick()
+        compose.onNodeWithText("Sunset Icons").performClick()
+        // The page is the second source's: its Show source row leads back there, not to the first.
+        compose.onNodeWithTag("package-show-source", useUnmergedTree = true).performScrollTo().performClick()
+        compose.onNodeWithText("https://second.example/folio/").assertExists()
+        compose.onNodeWithText("https://first.example/folio/").assertDoesNotExist()
+    }
+
     @Test fun `an app with a newer listing than the copy on the phone says Update, with both versions`() {
         val session = session()
         session.prefs.introductionSeen = true

@@ -154,6 +154,7 @@ internal fun MarketScreen(
 
     // Saveable, so folding, rotating or leaving and coming back keeps the tab and the package that was open.
     var tab by rememberSaveable { mutableStateOf(MarketTab.FEATURED) }
+    // The open package: a listing's key for a row that was tapped, or a plain id where only that is known ([listingFor]).
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     /** The source whose page is open, by address. Folio's own uses [BUILT_IN_SOURCE_URL]. */
     var openSourceUrl by rememberSaveable { mutableStateOf<String?>(null) }
@@ -692,7 +693,7 @@ internal fun MarketScreen(
         // The sidebar is already one of the window's panes, so the Settings tab gets what's left of them.
         val settingsMost = if (tabs == TabPlacement.SIDEBAR) settingsColumnsBesideSidebar(maxWidth.value) else 3
         val packages = entries.map { it.entry }
-        val open = openId?.let { id -> entries.firstOrNull { it.id == id } }
+        val open = openId?.let(entries::listingFor)
         val folioBeta = remember(returns) { SoftwareUpdate.betaSourceReady(context) }
         val betaOpen = folioBeta && tab == MarketTab.SOURCES && open == null && openSourceUrl == FOLIO_BETA_SOURCE_URL
         // A source's page, when one is open and no package is open in front of it. Only on the Sources tab: the
@@ -737,7 +738,7 @@ internal fun MarketScreen(
                             },
                             entries = entries,
                             installed = installed,
-                            openId = openId,
+                            openKey = open?.listingKey,
                             busyId = busyId,
                             style = style,
                             onStyle = { chosen -> style = chosen; session.prefs.featuredStyle = chosen },
@@ -777,7 +778,7 @@ internal fun MarketScreen(
             // The panes for one package (or none), so a look can animate from the list to a page and back: the outgoing
             // side has to keep drawing what it showed. Classic calls it straight, with what is open now.
             val panes: @Composable (String?) -> Unit = { shownId ->
-                val shown = shownId?.let { id -> entries.firstOrNull { it.id == id } }
+                val shown = shownId?.let(entries::listingFor)
                 val shownBeta = folioBeta && tab == MarketTab.SOURCES && shown == null && openSourceUrl == FOLIO_BETA_SOURCE_URL
                 val shownSource = sourcePageFor(shown)
                 Row(Modifier.fillMaxSize()) {
@@ -828,7 +829,7 @@ internal fun MarketScreen(
                                             // What this source lists, and only that: a banner can't open another source's package.
                                             packages = if (builtInPage) sourceIndex.packages else statusOpen?.snapshot?.usablePackages.orEmpty(),
                                             style = look,
-                                            onOpenPackage = { openId = it },
+                                            onOpenPackage = { id -> openId = listingKey(sourceOpen.url, id) },
                                             onOpenLink = { openMarketLink(context, it) },
                                             picture = { path, modifier -> MarketImage(session, sourceOpen, path, modifier, framed = false) },
                                             modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp),
@@ -844,7 +845,7 @@ internal fun MarketScreen(
                                         installedAll = installed,
                                         busy = entry.id == busyId,
                                         selected = false,
-                                        onOpen = { openId = entry.id },
+                                        onOpen = { openId = entry.listingKey },
                                         onGet = { onExternalOrConfirm(entry) },
                                         onRemove = { remove(entry.id, entry.name) },
                                         inset = inset,
@@ -859,7 +860,7 @@ internal fun MarketScreen(
                                             installedAll = installed,
                                             busy = entry.id == busyId,
                                             selected = false,
-                                            onOpen = { openId = entry.id },
+                                            onOpen = { openId = entry.listingKey },
                                             onGet = { onExternalOrConfirm(entry) },
                                             onRemove = { remove(entry.id, entry.name) },
                                             inset = FolioSpace.COMFY.dp,
@@ -1432,7 +1433,7 @@ private fun MarketList(
     folioBeta: Boolean,
     entries: List<MarketEntry>,
     installed: Map<String, InstalledPackage>,
-    openId: String?,
+    openKey: String?,
     busyId: String?,
     style: FeaturedStyle,
     onStyle: (FeaturedStyle) -> Unit,
@@ -1512,8 +1513,8 @@ private fun MarketList(
             busy = entry.id == busyId,
             update = entry in waiting,
             held = tab == MarketTab.INSTALLED && entry.id in held && installed[entry.id] != null,
-            selected = entry.id == openId,
-            onOpen = { onOpen(entry.id) },
+            selected = entry.listingKey == openKey,
+            onOpen = { onOpen(entry.listingKey) },
             onGet = { onGet(entry) },
             onRemove = { onRemove(entry.id, entry.name) },
             inset = inset,
@@ -1615,8 +1616,8 @@ private fun MarketList(
                         installedAll = installed,
                         busy = entry.id == busyId,
                         update = true,
-                        selected = entry.id == openId,
-                        onOpen = { onOpen(entry.id) },
+                        selected = entry.listingKey == openKey,
+                        onOpen = { onOpen(entry.listingKey) },
                         onGet = { onGet(entry) },
                         onRemove = { onRemove(entry.id, entry.name) },
                         inset = inset,
@@ -1633,8 +1634,8 @@ private fun MarketList(
                             installedAll = installed,
                             busy = entry.id == busyId,
                             update = true,
-                            selected = entry.id == openId,
-                            onOpen = { onOpen(entry.id) },
+                            selected = entry.listingKey == openKey,
+                            onOpen = { onOpen(entry.listingKey) },
                             onGet = { onGet(entry) },
                             onRemove = { onRemove(entry.id, entry.name) },
                         )
@@ -1696,8 +1697,8 @@ private fun MarketList(
                                         busy = entry.id == busyId,
                                         update = entry in waiting,
                                         held = tab == MarketTab.INSTALLED && entry.id in held && installed[entry.id] != null,
-                                        selected = entry.id == openId,
-                                        onOpen = { onOpen(entry.id) },
+                                        selected = entry.listingKey == openKey,
+                                        onOpen = { onOpen(entry.listingKey) },
                                         onGet = { onGet(entry) },
                                         onRemove = { onRemove(entry.id, entry.name) },
                                     )
