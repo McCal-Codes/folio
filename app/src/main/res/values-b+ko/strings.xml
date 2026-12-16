@@ -3355,4 +3355,6 @@
     <string name="market_media_video_failed">이 동영상을 재생할 수 없습니다. 재생을 눌러 다시 시도하세요.</string>
     <string name="flipbook_preview_play">미리보기 재생</string>
     <string name="flipbook_preview_pause">미리보기 일시정지</string>
+    <string name="alarm_snooze">다시 울림</string>
+    <string name="alarm_stop">중지</string>
 </resources>

@@ -3427,4 +3427,6 @@
     <string name="market_media_video_failed">This video could not be played. Tap play to try again.</string>
     <string name="flipbook_preview_play">Play preview</string>
     <string name="flipbook_preview_pause">Pause preview</string>
+    <string name="alarm_snooze">Snooze</string>
+    <string name="alarm_stop">Stop</string>
 </resources>

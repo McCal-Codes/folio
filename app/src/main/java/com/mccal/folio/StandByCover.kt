@@ -1,0 +1,84 @@
+package com.mccal.folio
+
+import android.graphics.PixelFormat
+import android.view.WindowManager
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.delay
+
+/** How long StandBy stays on top after the alarm ends, while Android's pop-up slides away under it. */
+internal const val STANDBY_COVER_LINGER_MS = 900L
+
+/**
+ * Whether StandBy should be on top of Android's pop-ups. Only while it is up, in front ([resumed]: never over a clock app's own
+ * screen, or any other app) and an alarm rings, and a moment after.
+ */
+@Composable
+internal fun rememberStandByOnTop(active: Boolean, resumed: Boolean, ringing: Boolean): Boolean {
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(ringing) {
+        if (ringing) held = true else { delay(STANDBY_COVER_LINGER_MS); held = false }
+    }
+    return active && resumed && (ringing || held)
+}
+
+/** Home is the app in front: not behind another app, a lock screen or a dark screen. */
+@Composable
+internal fun homeIsResumed(): Boolean = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+
+/**
+ * Android always pops a ringing alarm up over the app in front, and no app can turn another's pop-up off. So while [show] is true,
+ * StandBy draws the same face once more in a window of Folio's gestures service, which sits above pop-ups. The pop-up itself is left
+ * alone underneath: should Folio stop, it is still there to silence the alarm. Without the service nothing is drawn and the pop-up shows.
+ *
+ * [content] gets Home's own insets, so nothing moves when the window comes and goes.
+ */
+@Composable
+internal fun StandByOnTop(show: Boolean, content: @Composable (PaddingValues) -> Unit) {
+    val home = LocalView.current
+    val parent = rememberCompositionContext()
+    val insets by rememberUpdatedState(WindowInsets.safeDrawing.asPaddingValues())
+    val face by rememberUpdatedState(content)
+    DisposableEffect(show) {
+        val remove = if (!show) null else SystemShadeAccessibilityService.drawOnTop { service ->
+            ComposeView(service).apply {
+                setViewTreeLifecycleOwner(home.findViewTreeLifecycleOwner())
+                setViewTreeSavedStateRegistryOwner(home.findViewTreeSavedStateRegistryOwner())
+                setParentCompositionContext(parent)
+                setContent { face(insets) }
+            }
+        }
+        onDispose { remove?.invoke() }
+    }
+}
+
+/** The whole display, under the camera and the bars too. Not focusable, so Back still goes to Home. */
+internal fun standByOnTopParams(): WindowManager.LayoutParams = WindowManager.LayoutParams(
+    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+    PixelFormat.OPAQUE,
+).apply {
+    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    title = "Folio StandBy" // english-only
+}
