@@ -58,10 +58,10 @@ internal data class TweakFeature(
  * by id even if this build would not offer it, or removing that package could not find what to put back. This is the
  * list a person is shown, which is the table minus anything whose gate is still shut. Without it a gated tweak would
  * sit in the Tweak Library with a switch that does nothing, because the gate is checked again where the effect is
- * actually drawn.
+ * actually drawn. Duet, the fold animation, is left out on a phone that doesn't fold.
  */
 internal fun visibleTweaks(context: android.content.Context): List<TweakFeature> =
-    TweakFeatures.filter { it.gate == null || it.gate.isOpen(context) }
+    TweakFeatures.filter { (it.gate == null || it.gate.isOpen(context)) && (it.id != DUET_ID || phoneFolds(context)) }
 
 internal val TweakFeatures = listOf(
     TweakFeature("appPanels", "Cabinet", "Velox by Phillip Tennen", // english-only

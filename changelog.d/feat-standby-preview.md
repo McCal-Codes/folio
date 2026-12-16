@@ -1,0 +1,2 @@
+### Added
+- **See StandBy before you stand it up:** StandBy 2's settings show your clock and colors on a phone that folds into each pose. It is drawn with your own phone's shape, corners and camera. Pick a pose, the time of day and what is on it, or drag the phone to look around it. It stays in view while you scroll, and turns to show the setting you change. See it full screen opens StandBy itself. A phone that doesn't fold is offered only the poses it has. <!-- beta 10 -->

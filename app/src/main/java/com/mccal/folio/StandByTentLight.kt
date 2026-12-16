@@ -110,12 +110,21 @@ internal fun tentLightShown(lamp: TentLamp, nightness: Float, nightColor: Color)
 
 private const val TENT_LIGHT_AT_NIGHT = .45f
 
+internal fun tentLightOn(config: StandByEffectiveConfig): Boolean = TweakOptions.on(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentLight")
+
+/** The light as it is set, with none of its time gone. */
+internal fun tentLampOf(config: StandByEffectiveConfig): TentLamp {
+    val options = mapOf(STANDBY2_ID to config.saved)
+    val clock = StandByProfiles.style(config.saved, StandByPosture.TENT, config.clockLook, config.clockColor).color
+    return TentLamp(tentLightColor(TweakOptions.value(options, STANDBY2_ID, "tentColor"), clock),
+        (TweakOptions.value(options, STANDBY2_ID, "tentBrightness").toIntOrNull() ?: 100) / 100f)
+}
+
 /** The lamp while [on], from StandBy 2's settings. Its time starts over each time the phone is put down as a tent. */
 @Composable
 internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig): TentLamp {
     val context = LocalContext.current
-    val options = mapOf(STANDBY2_ID to config.saved)
-    val minutes = TweakOptions.value(options, STANDBY2_ID, "tentOff").toIntOrNull() ?: 0
+    val minutes = TweakOptions.value(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentOff").toIntOrNull() ?: 0
     var left by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(on, minutes) {
         left = 1f
@@ -125,9 +134,7 @@ internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig): Tent
     val tick by rememberMinuteTick()
     val ringing = IslandListenerService.ringing.collectAsStateWithLifecycle().value.takeIf { on }
     val sunrise = rememberStandBySunrise(on && config.sunriseBeforeAlarm, tick, remember(tick, on) { if (on) UpNext.nextAlarm(context) else null }, ringing)
-    val clock = StandByProfiles.style(config.saved, StandByPosture.TENT, config.clockLook, config.clockColor).color
-    val color = tentLightColor(TweakOptions.value(options, STANDBY2_ID, "tentColor"), clock)
-    return TentLamp(color, (TweakOptions.value(options, STANDBY2_ID, "tentBrightness").toIntOrNull() ?: 100) / 100f, left, sunrise)
+    return tentLampOf(config).copy(left = left, sunrise = sunrise)
 }
 
 /** The whole inner screen as a lamp: one even, steady color. */

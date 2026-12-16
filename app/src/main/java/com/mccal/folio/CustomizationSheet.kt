@@ -188,10 +188,10 @@ internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS
  * [columns] is 1 on the phone and while the list slides over the page.
  */
 @androidx.annotation.StringRes
-internal fun settingsBackLabel(page: CustomizationPage, columns: Int): Int? = when {
+internal fun settingsBackLabel(page: CustomizationPage, columns: Int, folds: Boolean = true): Int? = when {
     page == CustomizationPage.OVERVIEW -> null
     columns >= 3 || (columns == 2 && page.parent == CustomizationPage.OVERVIEW) -> null
-    else -> page.parent.title
+    else -> page.parent.titleOn(folds)
 }
 
 /**
@@ -232,13 +232,16 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
         tweakId = tweak.id
         onPage(if (tweak.id in state.installedTweaks) CustomizationPage.TWEAK else CustomizationPage.LIBRARY_TWEAK)
     }
+    // What needs a fold or an inner screen is left out on a phone without one (FoldOnly.kt).
+    val folds = rememberPhoneFolds()
+    val inner = rememberHasInnerScreen()
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     var namingBackup by remember { mutableStateOf(false) }
     val title = when (page) {
         CustomizationPage.FOCUS_MODE -> state.focusModes.firstOrNull { it.id == focusId }?.name
         CustomizationPage.TWEAK, CustomizationPage.LIBRARY_TWEAK, CustomizationPage.FOLD_TWEAK -> TweakFeatures.firstOrNull { it.id == tweakId }?.name
         else -> null
-    } ?: stringResource(page.title)
+    } ?: stringResource(page.titleOn(rememberPhoneFolds()))
     // Reopening Settings lands where it was, scrolled the same. Back lands where the page it returns to was left;
     // any other page opens at its top.
     val scroll = remember { SettingsScroll(page, SettingsMemory.bodyScroll) }
@@ -291,7 +294,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         TweakRow(Icons.Rounded.DarkMode, FolioColors.Value.Indigo, stringResource(R.string.focus), "customization-focus",
                             state.focusModes.firstOrNull { it.id == state.activeFocus }?.name, selected = pick(CustomizationPage.FOCUS), chevron = !sidebar) { onPage(CustomizationPage.FOCUS) }
                         MenuDivider()
-                        TweakRow(Icons.Rounded.Devices, FolioColors.Value.Pink, stringResource(R.string.fold_displays), "customization-fold", selected = pick(CustomizationPage.FOLD), chevron = !sidebar) { onPage(CustomizationPage.FOLD) }
+                        TweakRow(Icons.Rounded.Devices, FolioColors.Value.Pink, stringResource(CustomizationPage.FOLD.titleOn(rememberPhoneFolds())), "customization-fold", selected = pick(CustomizationPage.FOLD), chevron = !sidebar) { onPage(CustomizationPage.FOLD) }
                         MenuDivider()
                         TweakRow(Icons.Rounded.TouchApp, FolioColors.Value.Orange, stringResource(R.string.side_key), "customization-side-key", selected = pick(CustomizationPage.SIDE_KEY), chevron = !sidebar) { onPage(CustomizationPage.SIDE_KEY) }
                         MenuDivider()
@@ -585,9 +588,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             LaunchedEffect(Unit) { DiscoverAvailability.refresh(probeContext) }
                             if (discoverRefused) CardNote(stringResource(R.string.discover_refused_note), modifier = Modifier.testTag("discover-refused-note"))
                         }
-                            SettingsReveal(state.leftPage == "TODAY") { IosMenuRow(stringResource(R.string.when_unfolded), listOf("PAGE" to stringResource(R.string.swipe_to_it), "BESIDE" to stringResource(R.string.beside_home), "OFF" to stringResource(R.string.none)),
+                            SettingsReveal(state.leftPage == "TODAY" && inner) { IosMenuRow(stringResource(R.string.when_unfolded), listOf("PAGE" to stringResource(R.string.swipe_to_it), "BESIDE" to stringResource(R.string.beside_home), "OFF" to stringResource(R.string.none)),
                                 state.todayUnfolded, model::setTodayUnfolded, tag = "today-unfolded") }
-                            SettingsReveal(state.leftPage == "TODAY", note = true) { CardNote(when (state.todayUnfolded) {
+                            SettingsReveal(state.leftPage == "TODAY" && inner, note = true) { CardNote(when (state.todayUnfolded) {
                                 "BESIDE" -> stringResource(R.string.like_ipad_today_view_stays_on_the_left_o)
                                 "OFF" -> stringResource(R.string.no_today_view_while_unfolded_it_s_still)
                                 else -> stringResource(R.string.swipe_right_from_your_first_home_page_to)
@@ -757,8 +760,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             // A pill over a full-screen film or game is in the way, so it steps aside by default.
                             SettingsReveal(state.islandEverywhere) { SettingsSwitch(stringResource(R.string.hide_in_full_screen), state.islandHideFullScreen, model::setIslandHideFullScreen, "island-hide-full-screen-switch") }
                             SettingsReveal(state.islandEverywhere) { SettingsSwitch(stringResource(R.string.hide_in_landscape), state.islandHideLandscape, model::setIslandHideLandscape, "island-hide-landscape-switch") }
-                                SettingsReveal((state.islandEverywhere) && (state.islandHideLandscape)) { SettingsSwitch(stringResource(R.string.also_on_the_unfolded_screen), state.islandHideLandscapeInner, model::setIslandHideLandscapeInner, "island-hide-landscape-inner-switch") }
-                                SettingsReveal((state.islandEverywhere) && (state.islandHideLandscape), note = true) { CardNote(stringResource(R.string.the_unfolded_screen_is_always_wider_than_tall)) }
+                                SettingsReveal(state.islandEverywhere && state.islandHideLandscape && inner) { SettingsSwitch(stringResource(R.string.also_on_the_unfolded_screen), state.islandHideLandscapeInner, model::setIslandHideLandscapeInner, "island-hide-landscape-inner-switch") }
+                                SettingsReveal(state.islandEverywhere && state.islandHideLandscape && inner, note = true) { CardNote(stringResource(R.string.the_unfolded_screen_is_always_wider_than_tall)) }
                             SettingsReveal(state.islandEverywhere, note = true) { CardNote(stringResource(R.string.the_island_comes_back_as_soon_as_the_app)) }
                         SettingsSwitch(stringResource(R.string.dock_handle_on_the_rail_edge), state.dockEverywhere, { on ->
                             model.setDockEverywhere(on); if (on && !SystemShadeAccessibilityService.isConnected()) onShadeSetup()
@@ -770,7 +773,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     // What Folio has learned about how fast you fold (it adapts the animation to this).
                     val foldPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("folio", 0)
                     var learned by remember { mutableStateOf(foldPrefs.getFloat("fold_open_ms", 520f) to foldPrefs.getFloat("fold_close_ms", 650f)) }
-                    SettingsCard(stringResource(R.string.your_fold_timing)) {
+                    if (folds) SettingsCard(stringResource(R.string.your_fold_timing)) {
                         Text(stringResource(R.string.unfold_about_1_ms_fold_about_2_ms, learned.first.toInt(), learned.second.toInt()),
                             style = MaterialTheme.typography.bodyLarge)
                         CardAction(stringResource(R.string.reset_fold_timing), onClick = {
@@ -782,7 +785,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     // Duo Fold Live on: Folio's fold effect and stay-awake helper are paused (DuoFoldLiveLink); say so here.
                     val duoFoldLive = DuoFoldLiveLink.rememberActive().value
                     // The fold animation is Off, the Duet tweak (its styles and sliders live on its own page) or the separate Fold Live app.
-                    SettingsCard(stringResource(R.string.fold_animation)) {
+                    if (folds) SettingsCard(stringResource(R.string.fold_animation)) {
                         val duetOn = DUET_ID in state.installedTweaks && state.foldEffect
                         var liveChosen by remember { mutableStateOf(FoldEnginePrefs.liveChosen(sheetContext)) }
                         val engine = if (duetOn) FoldEngine.DUET else if (liveChosen) FoldEngine.FOLD_LIVE else FoldEngine.OFF
@@ -844,7 +847,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         if (saverSetup) StandByScreenSaverAlert(onOpen = { saverSetup = false; openScreenSaverSettings(sheetContext) },
                             onCancel = { saverSetup = false })
                     }
-                    SettingsCard(stringResource(R.string.closing_from_home)) {
+                    if (folds) SettingsCard(stringResource(R.string.closing_from_home)) {
                         SettingsSwitch(stringResource(R.string.stay_awake_on_the_cover_screen), state.stayAwakeOnFold, model::setStayAwakeOnFold, "fold-awake-switch")
                         CardNote(stringResource(R.string.samsung_locks_the_phone_when_you_fold_on))
                         if (duoFoldLive) CardNote(stringResource(R.string.duo_fold_live_handles_folds))
@@ -1209,12 +1212,12 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 CustomizationPage.FOCUS -> FocusListPage(state, model) { focusId = it; onPage(CustomizationPage.FOCUS_MODE) }
                 CustomizationPage.FOCUS_MODE -> state.focusModes.firstOrNull { it.id == focusId }?.let { FocusModePage(it, state, model) }
                     ?: LaunchedEffect(Unit) { onPage(CustomizationPage.FOCUS) }
-                CustomizationPage.TWEAK, CustomizationPage.LIBRARY_TWEAK, CustomizationPage.FOLD_TWEAK -> TweakFeatures.firstOrNull { it.id == tweakId }?.let { tweak -> TweakPage(tweak, state, model, backgrounds.previewBitmap) }
+                CustomizationPage.TWEAK, CustomizationPage.LIBRARY_TWEAK, CustomizationPage.FOLD_TWEAK -> TweakFeatures.firstOrNull { it.id == tweakId }?.let { tweak -> TweakPage(tweak, state, model, scroll.stateFor(page), backgrounds.previewBitmap) }
                     ?: LaunchedEffect(Unit) { onPage(CustomizationPage.TWEAKS) }
             }
     }
     if (!split) Column(Modifier.fillMaxSize().padding(horizontal = FolioSpace.LARGE.dp)) {
-        SettingsNavBar(settingsBackLabel(page, columns = 1)?.let { stringResource(it) }, onBack, onClose)
+        SettingsNavBar(settingsBackLabel(page, columns = 1, rememberPhoneFolds())?.let { stringResource(it) }, onBack, onClose)
         if (page != CustomizationPage.OVERVIEW) SettingsLargeTitle(title)
         SettingsPageTransition(page, slide = true, scroll::stateFor, Modifier.weight(1f).fillMaxWidth()) { pageContent(it) }
     } else {
@@ -1271,7 +1274,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
             if (threeColumns) {
                 Column(Modifier.width(middleWidth).fillMaxHeight().padding(horizontal = FolioSpace.XL.dp)) {
                     Spacer(Modifier.height(44.dp))
-                    SettingsLargeTitle(stringResource(page.parent.title))
+                    SettingsLargeTitle(stringResource(page.parent.titleOn(rememberPhoneFolds())))
                     Column(Modifier.weight(1f).edgeFade(middleScroll).verticalScroll(middleScroll).padding(bottom = FolioSpace.XL.dp),
                         verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) { pageContent(page.parent) }
                 }
@@ -1281,7 +1284,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 // With the list Back would return to still on screen there's nothing for Back to reveal, so the bar keeps
                 // only Done. Otherwise every page but the first gets a way back, named for where it goes, not only the
                 // sidebar button, which doesn't read as one.
-                SettingsNavBar(settingsBackLabel(page, columns)?.let { stringResource(it) }, onBack, onClose,
+                SettingsNavBar(settingsBackLabel(page, columns, rememberPhoneFolds())?.let { stringResource(it) }, onBack, onClose,
                     leading = if (tiled) null else ({ SidebarButton { sidebarOpen = !sidebarOpen } }))
                 if (page != CustomizationPage.OVERVIEW) SettingsLargeTitle(title)
                 SettingsPageTransition(page, slide = !threeColumns, scroll::stateFor, Modifier.weight(1f).fillMaxWidth(),
@@ -1402,8 +1405,8 @@ private fun LauncherHelp(
         HelpTip(Icons.Rounded.SwipeDown, FolioColors.Value.RedLight, stringResource(R.string.notifications_control_center), stringResource(R.string.pull_down_from_the_top_left_or_top_right))
         MenuDivider()
         HelpTip(Icons.Rounded.Circle, FolioColors.Value.SecondaryBackground, stringResource(R.string.dynamic_island), stringResource(R.string.tap_it_for_details_hold_and_drag_to_move))
-        MenuDivider()
-        HelpTip(Icons.Rounded.Devices, FolioColors.Value.Pink, stringResource(R.string.folding), stringResource(R.string.folio_fades_between_screens_and_keeps_th))
+        if (rememberPhoneFolds()) MenuDivider()
+        if (rememberPhoneFolds()) HelpTip(Icons.Rounded.Devices, FolioColors.Value.Pink, stringResource(R.string.folding), stringResource(R.string.folio_fades_between_screens_and_keeps_th))
     }
     SheetGroup {
         IosActionRow(stringResource(R.string.add_widget_to_this_page_2), "help-add-widget", onClick = onAddWidget)
@@ -1868,6 +1871,9 @@ internal val SettingsEntries: List<Triple<Int, Int?, CustomizationPage>> = Setti
  * until it applies. Settings search and Spotlight both start from this, so neither offers a row that is not on the page.
  */
 internal fun availableSettingsEntries(context: android.content.Context): List<Triple<Int, Int?, CustomizationPage>> {
+    val folds = phoneFolds(context)
+    val hinge = hasHinge(context)
+    val inner = hasInnerScreen(context)
     // Widget Size is gone from Settings while widgets fill exactly two rows (WIDGETS_FILL_ROWS), so it isn't offered as a result.
     return SettingsEntries.filter { it.first != R.string.widget_size || !FeatureGate.WIDGETS_FILL_ROWS.isOpen(context) }
             // Storage is held back for supporters and Folio Dev (FeatureGate.STORAGE), so search doesn't offer it to anyone else.
@@ -1880,6 +1886,8 @@ internal fun availableSettingsEntries(context: android.content.Context): List<Tr
             .filter { it.first != R.string.island_advanced || FeatureGate.ISLAND_ADVANCED.isOpen(context) }
             // Hinge detents are on the Fold page only while their gate is open, so search only finds them then.
             .filter { it.first != R.string.hinge_detents || FeatureGate.HINGE_DETENTS.isOpen(context) }
+            // Nothing that needs a fold or an inner screen on a phone without one (FoldOnly.kt).
+            .filter { settingFits(it.first, it.third, folds, hinge, inner) }
             // The deeper Control Center rows are on the page only while their gate is open, so search only finds them then.
             .filter { it.first !in CC_SETTINGS_V2_ROWS || FeatureGate.CC_SETTINGS_V2.isOpen(context) }
             // The motion switch is only on the page while the pass is on trial, so search only finds it then.
@@ -1903,7 +1911,7 @@ internal fun folioSettingHits(context: android.content.Context, query: String): 
         val name = resources.getString(title)
         if (!settingsMatches(query, name, keywords?.let(resources::getString).orEmpty())) return@mapNotNull null
         // Whatever it is, it says which page it is on; only a page found by its own name has no "where". Settings scrolls to it only when it is a row.
-        val where = resources.getString(page.title).takeIf { it != name }
+        val where = resources.getString(page.titleOn(phoneFolds(context))).takeIf { it != name }
         FolioSettingHit(name, where, page, name.takeIf { isRowEntry(title, keywords) && where != null })
     }.sortedBy { it.where != null }
 }
@@ -1944,7 +1952,7 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
         results.forEachIndexed { index, found ->
             if (index > 0) MenuDivider()
             // A page found by its own name needs no "where": it is the page.
-            val where = if (found.row) stringResource(found.page.title).takeIf { it != found.title } else null
+            val where = if (found.row) stringResource(found.page.titleOn(rememberPhoneFolds())).takeIf { it != found.title } else null
             SettingsSearchRow(found.title, where) { onOpen(found.page, found.title.takeIf { found.row && where != null }) }
         }
         // A tweak says it's a tweak, since its name alone ("Cabinet", "Palette") doesn't say where it lives.
@@ -2047,7 +2055,8 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
  * effects, Duet's look, [TweakOptions]), where it runs, then About with Reset and Remove. Everything that depends on
  * the switch is dimmed while it is off ([tweakDependentAlpha]).
  */
-@Composable private fun TweakPage(tweak: TweakFeature, state: LauncherState, model: LauncherModel, previewBitmap: android.graphics.Bitmap? = null) {
+@Composable private fun TweakPage(tweak: TweakFeature, state: LauncherState, model: LauncherModel, scroll: androidx.compose.foundation.ScrollState,
+    previewBitmap: android.graphics.Bitmap? = null) {
     TweakPageHeader(tweak)
     // Not installed yet: just what it does and Get, like a package page. Its settings appear once it's installed.
     if (tweak.id !in state.installedTweaks) {
@@ -2067,9 +2076,10 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
     if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect)
     // Duet's look, only while it's on, like the fold settings always were.
     if (tweak.id == DUET_ID && on) DuetSettings(state, model, previewBitmap)
-    if (tweak.id == STANDBY2_ID && on) StandByVisualSettings(state, model)
+    if (tweak.id == STANDBY2_ID && on) StandByVisualSettings(state, model, scroll)
     TweakOptionsCard(tweak, state, model, on)
-    SettingsCard(stringResource(R.string.use_on)) {
+    // One screen has nothing to choose between, unless a backup from a phone with two brought a choice along.
+    if (rememberHasInnerScreen() || FolioScreen.entries.any { FeatureScopes.value(state.featureScopes, tweak.id, it) != ScopeValue.DEFAULT }) SettingsCard(stringResource(R.string.use_on)) {
         Column(Modifier.alpha(tweakDependentAlpha(on))) {
             FolioScreen.entries.forEach { screen ->
                 val value = FeatureScopes.value(state.featureScopes, tweak.id, screen)
@@ -2106,8 +2116,12 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
         }
         list
     }
+    val pageContext = androidx.compose.ui.platform.LocalContext.current
+    val hinge = remember { hasHinge(pageContext) }
     for ((sectionRes, items) in groups) {
         if (tweak.id == STANDBY2_ID && sectionRes == R.string.look) continue
+        // StandBy sees a tent by the hinge's angle, so its light needs the sensor.
+        if (sectionRes == R.string.standby2_tent_light && !hinge) continue
         val cardTitle = sectionRes?.let { stringResource(it) } ?: stringResource(R.string.options)
         SettingsCard(cardTitle) {
             Column(Modifier.alpha(tweakDependentAlpha(on))) {
@@ -2274,7 +2288,7 @@ internal fun focusRowStatus(context: android.content.Context, mode: FocusMode, o
     val triggersOpen = rememberGateOpen(FeatureGate.FOCUS_TRIGGERS)
     if (triggersOpen) SettingsCard(stringResource(R.string.focus_also_turn_on_when)) {
         val triggers = mode.triggers
-        SettingsSwitch(stringResource(R.string.focus_trigger_folding), triggers.fold != null,
+        if (rememberPhoneFolds() || triggers.fold != null) SettingsSwitch(stringResource(R.string.focus_trigger_folding), triggers.fold != null,
             { on -> model.updateFocusMode(mode.copy(triggers = triggers.copy(fold = if (on) FoldState.UNFOLDED else null))) }, "focus-trigger-fold")
         triggers.fold?.let { chosen ->
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
@@ -2702,227 +2716,14 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
 }
 
 @Composable
-private fun StandByVisualSettings(state: LauncherState, model: LauncherModel) {
+private fun StandByVisualSettings(state: LauncherState, model: LauncherModel, scroll: androidx.compose.foundation.ScrollState) {
     val haptic = LocalHapticFeedback.current
     val currentLookStr = TweakOptions.value(state.tweakOptions, STANDBY2_ID, "clock").ifEmpty { "thin" }
     val currentColorStr = TweakOptions.value(state.tweakOptions, STANDBY2_ID, "clockColor").ifEmpty { "white" }
     val clockColor = standByClockColor(currentColorStr)
 
-    // 1. Live StandBy Preview Card
-    SettingsCard(stringResource(R.string.standby2_preview)) {
-        var previewWidget by remember { mutableIntStateOf(0) }
-        val previewOuterShape = RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)
-        val previewMiniShape = RoundedCornerShape(FolioRadius.ROW.dp)
-        val previewFlipShape = RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)
-        val previewNeonShape = RoundedCornerShape(FolioRadius.CONTROL.dp)
-        val previewNixieShape = RoundedCornerShape(FolioRadius.SEGMENT.dp)
-        val thumbCardShape = RoundedCornerShape(FolioRadius.CARD.dp)
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(previewOuterShape)
-                .background(FolioColors.StandByBg)
-                .border(
-                    androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))
-                        )
-                    ),
-                    previewOuterShape
-                )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            val scale = (maxWidth.value / 340f).coerceIn(0.72f, 1.15f)
-            val previewH = (124.dp * scale).coerceIn(105.dp, 140.dp)
-            val fs7 = (7 * scale).sp
-            val fs8 = (8 * scale).sp
-            val fs9 = (9 * scale).sp
-            val fs10 = (10 * scale).sp
-            val fs12 = (12 * scale).sp
-            val fs14 = (14 * scale).sp
-            val fs16 = (16 * scale).sp
-            val fs17 = (17 * scale).sp
-            val fs18 = (18 * scale).sp
-            val fs20 = (20 * scale).sp
-            val fs22 = (22 * scale).sp
-            val fs26 = (26 * scale).sp
-            val fs28 = (28 * scale).sp
-            val fs30 = (30 * scale).sp
-
-            Row(
-                modifier = Modifier.fillMaxWidth().height(previewH),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Left half: Clock Face
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when (currentLookStr) {
-                        "bold" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("10:09", color = clockColor, fontSize = fs28, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                            Text("Mon, Oct 24", color = Color.White.copy(alpha = 0.6f), fontSize = fs10, fontWeight = FontWeight.Medium, maxLines = 1) // english-only
-                        }
-                        "analog" -> Box(Modifier.size((58 * scale).dp), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val c = Offset(size.width / 2f, size.height / 2f)
-                                val r = size.minDimension / 2f - 2.dp.toPx()
-                                drawCircle(color = Color.White.copy(alpha = 0.2f), radius = r, center = c, style = Stroke(width = 2.dp.toPx()))
-                                for (i in 0 until 12) {
-                                    val rad = Math.toRadians((i * 30.0) - 90.0)
-                                    val len = if (i % 3 == 0) 5.dp.toPx() else 2.5.dp.toPx()
-                                    val startX = (c.x + (r - len) * Math.cos(rad)).toFloat()
-                                    val startY = (c.y + (r - len) * Math.sin(rad)).toFloat()
-                                    val endX = (c.x + (r - 1.dp.toPx()) * Math.cos(rad)).toFloat()
-                                    val endY = (c.y + (r - 1.dp.toPx()) * Math.sin(rad)).toFloat()
-                                    drawLine(color = clockColor, start = Offset(startX, startY), end = Offset(endX, endY), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                                }
-                                val hrRad = Math.toRadians((10 + 9 / 60.0) * 30.0 - 90.0)
-                                val minRad = Math.toRadians((9 + 0 / 60.0) * 6.0 - 90.0)
-                                drawLine(color = clockColor, start = c, end = c + Offset((r * 0.5f * Math.cos(hrRad)).toFloat(), (r * 0.5f * Math.sin(hrRad)).toFloat()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                                drawLine(color = clockColor, start = c, end = c + Offset((r * 0.75f * Math.cos(minRad)).toFloat(), (r * 0.75f * Math.sin(minRad)).toFloat()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                                drawCircle(color = clockColor, radius = 2.dp.toPx(), center = c)
-                            }
-                        }
-                        "numerals" -> Box(Modifier.size((58 * scale).dp), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val c = Offset(size.width / 2f, size.height / 2f)
-                                val r = size.minDimension / 2f - 2.dp.toPx()
-                                drawCircle(color = Color.White.copy(alpha = 0.2f), radius = r, center = c, style = Stroke(width = 2.dp.toPx()))
-                                val hrRad = Math.toRadians((10 + 9 / 60.0) * 30.0 - 90.0)
-                                val minRad = Math.toRadians((9 + 0 / 60.0) * 6.0 - 90.0)
-                                drawLine(color = clockColor, start = c, end = c + Offset((r * 0.5f * Math.cos(hrRad)).toFloat(), (r * 0.5f * Math.sin(hrRad)).toFloat()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                                drawLine(color = clockColor, start = c, end = c + Offset((r * 0.75f * Math.cos(minRad)).toFloat(), (r * 0.75f * Math.sin(minRad)).toFloat()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                                drawCircle(color = clockColor, radius = 2.dp.toPx(), center = c)
-                            }
-                            Text("12", color = clockColor, fontSize = fs7, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
-                            Text("6", color = clockColor, fontSize = fs7, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp))
-                        }
-                        "flip" -> Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size((30 * scale).dp, (36 * scale).dp).clip(previewFlipShape).background(FolioColors.StandByCardDark), contentAlignment = Alignment.Center) {
-                                Text("10", color = clockColor, fontSize = fs17, fontWeight = FontWeight.Bold)
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black.copy(alpha = 0.8f)))
-                            }
-                            Text(":", color = Color.White.copy(alpha = 0.6f), fontSize = fs14, fontWeight = FontWeight.Bold)
-                            Box(Modifier.size((30 * scale).dp, (36 * scale).dp).clip(previewFlipShape).background(FolioColors.StandByCardDark), contentAlignment = Alignment.Center) {
-                                Text("09", color = clockColor, fontSize = fs17, fontWeight = FontWeight.Bold)
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black.copy(alpha = 0.8f)))
-                            }
-                        }
-                        "world" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("10:09", color = clockColor, fontSize = fs22, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-                            Text(stringResource(R.string.standby2_utc), color = Color.White.copy(alpha = 0.5f), fontSize = fs8, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                        "stack" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("10", color = clockColor, fontSize = fs20, fontWeight = FontWeight.Black, lineHeight = fs20)
-                            Text("09", color = clockColor.copy(alpha = 0.8f), fontSize = fs20, fontWeight = FontWeight.Black, lineHeight = fs20)
-                        }
-                        "words" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("TEN", color = clockColor, fontSize = fs14, fontWeight = FontWeight.Bold)
-                            Text("PAST TEN", color = Color.White.copy(alpha = 0.6f), fontSize = fs10, fontWeight = FontWeight.Medium)
-                        }
-                        "neon" -> Box(
-                            Modifier.clip(previewNeonShape).background(FolioColors.StandByNeonBg)
-                                .border(1.dp, clockColor.copy(alpha = 0.6f), previewNeonShape)
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("10:09", color = clockColor, fontSize = fs20, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                        }
-                        "solar" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Canvas(Modifier.size((42 * scale).dp, (20 * scale).dp)) {
-                                drawArc(color = clockColor, startAngle = 180f, sweepAngle = 180f, useCenter = false, style = Stroke(width = 2.dp.toPx()))
-                                drawCircle(color = FolioColors.StandBySolarYellow, radius = 3.dp.toPx(), center = Offset(size.width * 0.65f, size.height * 0.4f))
-                            }
-                            Text("10:09", color = clockColor, fontSize = fs14, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                        }
-                        "nixie" -> Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size((22 * scale).dp, (38 * scale).dp).clip(previewNixieShape).background(FolioColors.StandByNixieGlass).border(0.5.dp, FolioColors.StandByNixieGlow.copy(alpha = 0.6f), previewNixieShape), contentAlignment = Alignment.Center) {
-                                Text("10", color = FolioColors.StandBySolarSun, fontSize = fs14, fontWeight = FontWeight.Bold)
-                            }
-                            Text(":", color = FolioColors.StandByNixieGlow, fontSize = fs12, fontWeight = FontWeight.Bold)
-                            Box(Modifier.size((22 * scale).dp, (38 * scale).dp).clip(previewNixieShape).background(FolioColors.StandByNixieGlass).border(0.5.dp, FolioColors.StandByNixieGlow.copy(alpha = 0.6f), previewNixieShape), contentAlignment = Alignment.Center) {
-                                Text("09", color = FolioColors.StandBySolarSun, fontSize = fs14, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        "minimal" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("10", color = clockColor, fontSize = fs26, fontWeight = FontWeight.ExtraLight)
-                            Box(Modifier.width(1.dp).height((20 * scale).dp).background(Color.White.copy(alpha = 0.35f)))
-                            Text("09", color = clockColor.copy(alpha = 0.75f), fontSize = fs26, fontWeight = FontWeight.ExtraLight)
-                        }
-                        else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("10:09", color = clockColor, fontSize = fs30, fontWeight = FontWeight.Thin, maxLines = 1, softWrap = false)
-                            Text("Mon, Oct 24", color = Color.White.copy(alpha = 0.6f), fontSize = fs10, fontWeight = FontWeight.Medium, maxLines = 1)
-                        }
-                    }
-                }
-
-                Box(Modifier.width(1.dp).height((65 * scale).dp).background(Color.White.copy(alpha = 0.12f)))
-
-                // Right half: Interactive Mini Widget Preview (tap to cycle)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            previewWidget = (previewWidget + 1) % 3
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth(0.94f)
-                            .clip(previewMiniShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .padding((7 * scale).dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        when (previewWidget) {
-                            1 -> {
-                                // Mini Month Grid
-                                Text("OCT 2026", color = clockColor, fontSize = fs9, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                                    listOf("S", "M", "T", "W", "T", "F", "S").forEach {
-                                        Text(it, color = Color.White.copy(alpha = 0.4f), fontSize = fs7)
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                                    listOf("21", "22", "23", "24", "25", "26", "27").forEach { d ->
-                                        val isToday = d == "24"
-                                        Box(Modifier.size((14 * scale).dp).then(if (isToday) Modifier.background(clockColor, CircleShape) else Modifier), contentAlignment = Alignment.Center) {
-                                            Text(d, color = if (isToday) Color.Black else Color.White, fontSize = fs7, fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal)
-                                        }
-                                    }
-                                }
-                            }
-                            2 -> {
-                                // Battery & Vitals
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.battery), color = clockColor, fontSize = fs9, fontWeight = FontWeight.Bold)
-                                    Text("⚡", fontSize = fs10)
-                                }
-                                Text("94%", color = FolioColors.GreenLight, fontSize = fs18, fontWeight = FontWeight.Bold)
-                                Text(stringResource(R.string.standby2_ram_avail, "4.2 GB"), color = Color.White.copy(alpha = 0.5f), fontSize = fs8)
-                            }
-                            else -> {
-                                // Up Next
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Box(Modifier.size((5 * scale).dp).background(FolioColors.RedLight, CircleShape))
-                                    Text("10:30 AM", color = FolioColors.RedLight, fontSize = fs8, fontWeight = FontWeight.Bold) // english-only
-                                }
-                                Text(stringResource(R.string.standby2_sample_event), color = Color.White, fontSize = fs10, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(stringResource(R.string.standby2_sample_location), color = Color.White.copy(alpha = 0.5f), fontSize = fs8)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // 1. StandBy as it is set, drawn by StandBy itself. On a screen it is turned off for, too.
+    StandByPreviewArea(resolveStandByConfig(state, gateOpen = true).copy(activePackage = true), scroll)
 
     // 2. Visual Clock Styles Carousel
     val styles = listOf(
@@ -3228,7 +3029,7 @@ internal fun unlockHiddenApps(context: android.content.Context, onUnlocked: () -
     model: LauncherModel, homePage: Int, onEditPins: () -> Unit) {
     val screen = if (!wide) LayoutScreen.COVER else if (upright && state.portrait != null) LayoutScreen.INNER_UPRIGHT else LayoutScreen.INNER
     val p = state.presetFor(screen)
-    IosSegmented(listOf(false to stringResource(R.string.cover), true to stringResource(R.string.inner)), wide, onWide, Modifier.padding(vertical = FolioSpace.TINY.dp), tag = "layout-screen")
+    if (wide || rememberHasInnerScreen()) IosSegmented(listOf(false to stringResource(R.string.cover), true to stringResource(R.string.inner)), wide, onWide, Modifier.padding(vertical = FolioSpace.TINY.dp), tag = "layout-screen")
     if (wide) {
         // The upright inner screen can have a layout of its own; until it does, it shares the inner one.
         if (state.portrait != null) IosSegmented(listOf(false to stringResource(R.string.sideways), true to stringResource(R.string.upright)), upright, onUpright,
