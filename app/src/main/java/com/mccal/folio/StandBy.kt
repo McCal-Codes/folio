@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -89,6 +90,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.window.layout.FoldingFeature
@@ -104,6 +106,7 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /** Half-open pose from Jetpack WindowManager: null when flat or closed. */
 @Composable
@@ -870,7 +873,13 @@ private fun StandByFaceContent(
     // [locked] is how the screen saver says "may be showing over the lock screen", so there the lock itself is asked, and asked
     // again at every change: a phone can lock while its clock is being edited. A locked phone never changes its clock.
     fun canEditClock() = !night && config.activePackage && !(locked && phoneIsLocked(context))
-    val enterClockEdit = { if (canEditClock()) editingClock = true }
+    val haptic = LocalHapticFeedback.current
+    val enterClockEdit = {
+        if (canEditClock()) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            editingClock = true
+        }
+    }
     val changeClock = { option: String, value: String, show: () -> Unit ->
         if (canEditClock()) {
             show()
@@ -1086,6 +1095,17 @@ private fun StandByFaceContent(
     }
 }
 
+/** Draws its content smaller, as a whole, when it is taller than the room it has. Never larger. */
+private fun Modifier.shrinkToHeight() = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    val fit = if (constraints.hasBoundedHeight && placeable.height > constraints.maxHeight) constraints.maxHeight / placeable.height.toFloat() else 1f
+    val width = (placeable.width * fit).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+    val height = (placeable.height * fit).roundToInt()
+    layout(width, height) {
+        placeable.placeWithLayer((width - placeable.width) / 2, (height - placeable.height) / 2) { scaleX = fit; scaleY = fit }
+    }
+}
+
 /** Whether the phone is locked right now. Unknown counts as locked. */
 private fun phoneIsLocked(context: android.content.Context): Boolean {
     val keyguard = context.getSystemService(android.app.KeyguardManager::class.java) ?: return true
@@ -1115,13 +1135,12 @@ private fun BigClock(
         label = "editScale"
     )
 
+    // The swipe outlives a change of clock, so it asks for the clock shown now rather than the one it started on.
+    val shownLook by rememberUpdatedState(clockLook)
     val editGestureModifier = if (!isEditing && onEnterEdit != null && !night) {
         Modifier.pointerInput(Unit) {
             detectTapGestures(
-                onLongPress = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onEnterEdit()
-                }
+                onLongPress = { onEnterEdit() }
             )
         }
     } else if (isEditing && onLookChanged != null) {
@@ -1137,13 +1156,13 @@ private fun BigClock(
                     if (totalDrag < -60f) {
                         totalDrag = 0f
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == clockLook }
+                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == shownLook }
                         val nextIdx = if (idx >= 0) (idx + 1) % STANDBY_CLOCK_STYLES.size else 0
                         onLookChanged(STANDBY_CLOCK_STYLES[nextIdx].first)
                     } else if (totalDrag > 60f) {
                         totalDrag = 0f
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == clockLook }
+                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == shownLook }
                         val prevIdx = if (idx >= 0) (idx - 1 + STANDBY_CLOCK_STYLES.size) % STANDBY_CLOCK_STYLES.size else 0
                         onLookChanged(STANDBY_CLOCK_STYLES[prevIdx].first)
                     }
@@ -1227,6 +1246,9 @@ private fun BigClock(
 
             Box(
                 modifier = Modifier
+                    // While editing, the controls are measured first and the clock shrinks into what is left. Measured in order,
+                    // a tall clock pushed Done off the end, and in the screen saver Done is the only way out of editing.
+                    .then(if (isEditing) Modifier.weight(1f, fill = false).shrinkToHeight() else Modifier)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale

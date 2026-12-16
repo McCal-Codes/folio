@@ -4,16 +4,32 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
 import android.service.dreams.DreamService
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -80,13 +96,21 @@ class StandByLockedEditTest {
 
     @Before fun standBy2() = saveStandBy2()
 
+    private val buzzes = mutableListOf<HapticFeedbackType>()
+    private val haptic = object : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) { buzzes += hapticFeedbackType }
+    }
+
     private fun show() = compose.setContent {
-        StandByFace(
-            status = DeviceStatus(battery = 83, charging = true),
-            posture = StandByPosture.LANDSCAPE,
-            config = StandByEffectiveConfig(activePackage = true, nightMode = StandByNightMode.NEVER),
-            locked = true, // what the screen saver passes, locked or not
-        )
+        // Reduce Motion: a swipe can land on a clock whose second hand sweeps forever, and the test would wait for it.
+        CompositionLocalProvider(LocalHapticFeedback provides haptic, LocalReduceMotion provides true) {
+            StandByFace(
+                status = DeviceStatus(battery = 83, charging = true),
+                posture = StandByPosture.LANDSCAPE,
+                config = StandByEffectiveConfig(activePackage = true, nightMode = StandByNightMode.NEVER),
+                locked = true, // what the screen saver passes, locked or not
+            )
+        }
     }
     private fun hold() = compose.onRoot().performTouchInput { longClick(clock()) }
 
@@ -97,11 +121,25 @@ class StandByLockedEditTest {
         compose.onNodeWithText("Done").assertExists()
     }
 
-    @Test fun `holding the clock on a locked phone does nothing`() {
+    @Test fun `holding the clock on a locked phone does nothing, not even a buzz`() {
         lockPhone(true)
         show()
         hold()
         compose.onNodeWithText("Done").assertDoesNotExist()
+        assertEquals(emptyList<HapticFeedbackType>(), buzzes)
+    }
+
+    @Test fun `each swipe moves on to the next clock`() {
+        lockPhone(false)
+        show()
+        hold()
+        fun swipeUp() = compose.onRoot().performTouchInput {
+            down(clock())
+            repeat(5) { moveBy(Offset(0f, -18f)) }
+            up()
+        }
+        val swiped = List(3) { swipeUp(); compose.waitForIdle(); savedClock() }
+        assertEquals(STANDBY_CLOCK_STYLES.drop(1).take(3).map { it.first.name.lowercase() }, swiped)
     }
 
     @Test fun `a phone that locks while the clock is being edited keeps its clock`() {
@@ -117,5 +155,55 @@ class StandByLockedEditTest {
         }
         assertEquals(before, savedClock())
         compose.onNodeWithText("Done").assertDoesNotExist()
+    }
+}
+
+/** Done is the only way out of editing in the screen saver, so every clock leaves room for it, on the cover screen too. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w900dp-h900dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class StandByEditRoomTest {
+    @get:Rule val compose = createComposeRule()
+
+    private data class Shape(val name: String, val width: Int, val height: Int, val posture: StandByPosture)
+
+    @Test fun `Done keeps its full size under every clock`() {
+        saveStandBy2()
+        lockPhone(false)
+        val shapes = listOf(
+            Shape("cover", 411, 650, StandByPosture.PORTRAIT),
+            Shape("cover on its side", 650, 380, StandByPosture.LANDSCAPE),
+            Shape("half folded", 720, 700, StandByPosture.TABLETOP),
+        )
+        var shown by mutableStateOf(shapes.first() to StandByClockLook.THIN)
+        compose.setContent {
+            val (shape, look) = shown
+            key(shown) {
+                // Reduce Motion: the analog clock's second hand sweeps forever, and the test would wait for it.
+                CompositionLocalProvider(LocalReduceMotion provides true) {
+                    Box(Modifier.size(shape.width.dp, shape.height.dp).testTag("face")) {
+                        StandByFace(
+                            status = DeviceStatus(battery = 83, charging = true),
+                            posture = shape.posture,
+                            config = StandByEffectiveConfig(activePackage = true, nightMode = StandByNightMode.NEVER, clockLook = look),
+                        )
+                    }
+                }
+            }
+        }
+        val problems = mutableListOf<String>()
+        for (shape in shapes) for ((look, _) in STANDBY_CLOCK_STYLES) {
+            shown = shape to look
+            compose.waitForIdle()
+            compose.onNodeWithTag("face").performTouchInput {
+                longClick(if (shape.posture == StandByPosture.LANDSCAPE) Offset(width * .25f, height * .5f) else Offset(width * .5f, height * .25f))
+            }
+            compose.waitForIdle()
+            val done = compose.onNodeWithText("Done").getUnclippedBoundsInRoot()
+            val room = if (shape.posture == StandByPosture.LANDSCAPE) shape.height else shape.height / 2
+            val height = (done.bottom - done.top).value
+            if (height < 26f || done.bottom.value > room + 1f) problems += "${shape.name}, $look: %.0f dp tall, ends at %.0f of $room".format(height, done.bottom.value)
+        }
+        assertTrue(problems.joinToString("\n", prefix = "\n"), problems.isEmpty())
     }
 }
