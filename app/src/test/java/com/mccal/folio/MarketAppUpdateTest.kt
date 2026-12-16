@@ -70,6 +70,7 @@ class MarketAppUpdateTest {
         assertTrue(MarketAppUpdate.isNewer(v("0.3.0"), "0.2.0"))
         assertTrue(MarketAppUpdate.isNewer(v("0.10.0"), "0.9.3"))
         assertTrue("Fold Live names its version this way", MarketAppUpdate.isNewer(v("1.3.0"), "1.2.1 Folio edition"))
+        assertTrue("Shizuku puts its build after it", MarketAppUpdate.isNewer(v("13.7.0"), "13.6.0.r1086.2650830c"))
     }
 
     @Test fun `a pre-release comes before its release, the way an app's versionName means it`() {
@@ -86,6 +87,7 @@ class MarketAppUpdateTest {
         assertFalse(MarketAppUpdate.isNewer(v("0.3.0"), "v0.3.0"))
         assertFalse("build metadata isn't a version of its own", MarketAppUpdate.isNewer(v("0.3.0"), "0.3.0+abc123"))
         assertFalse("nor are words after it", MarketAppUpdate.isNewer(v("1.2.1"), "1.2.1 Folio edition"))
+        assertFalse("nor is a build after it", MarketAppUpdate.isNewer(v("13.6.0"), "13.6.0.r1086.2650830c"))
     }
 
     @Test fun `a version Folio can't read is left alone`() {
