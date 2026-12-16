@@ -147,7 +147,8 @@ object IslandTester {
             override fun onPause() = setPlaying(s, false)
         })
         s.isActive = true
-        val media =IslandActivity.Media(context.packageName, "Example Song", "Example Artist", icon(context), true, s.sessionToken) // english-only
+        val media =IslandActivity.Media(context.packageName, "Example Song", "Example Artist", icon(context), true, s.sessionToken, // english-only
+            durationMs = 180_000L, positionMs = 30_000L)
         media.controller = MediaController(context, s.sessionToken)
         show(context, media) // releases any earlier session first
         session = s
