@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -89,6 +90,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.window.layout.FoldingFeature
@@ -104,6 +106,7 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /** Half-open pose from Jetpack WindowManager: null when flat or closed. */
 @Composable
@@ -417,26 +420,6 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
                 locked = false,
                 onDismiss = { active = false; dismissed = true },
             )
-            if (!config.tapEmptySpaceCloses) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .safeDrawingPadding()
-                        .padding(FolioSpace.MEDIUM.dp)
-                        .minimumInteractiveComponentSize()
-                        .size(FolioTouch.MIN.dp)
-                        .clip(CircleShape)
-                        .clickable { active = false; dismissed = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.standby2_close),
-                        tint = Color.White.copy(alpha = 0.6f),
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
         }
     }
 }
@@ -885,9 +868,29 @@ private fun StandByFaceContent(
 
     val clockInk = if (sunriseProgress > 0f) androidx.compose.ui.graphics.lerp(baseClockColor, FolioColors.StandBySunrise, sunriseProgress) else baseClockColor
 
-    if (editingClock) {
-        BackHandler { editingClock = false }
+    // The screen saver's window has no activity behind it, so there may be no Back to hear: Done leaves there.
+    SafeBackHandler(editingClock) { editingClock = false }
+    // [locked] is how the screen saver says "may be showing over the lock screen", so there the lock itself is asked, and asked
+    // again at every change: a phone can lock while its clock is being edited. A locked phone never changes its clock.
+    fun canEditClock() = !night && config.activePackage && !(locked && phoneIsLocked(context))
+    val haptic = LocalHapticFeedback.current
+    val enterClockEdit = {
+        if (canEditClock()) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            editingClock = true
+        }
     }
+    val changeClock = { option: String, value: String, show: () -> Unit ->
+        if (canEditClock()) {
+            show()
+            FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, option, value)
+        } else {
+            editingClock = false
+        }
+    }
+    val changeClockLook = { look: StandByClockLook -> changeClock("clock", look.name.lowercase()) { activeLook = look } }
+    val changeClockColor = { color: String -> changeClock("clockColor", color) { activeColorName = color } }
+    LaunchedEffect(tick, night) { if (editingClock && !canEditClock()) editingClock = false }
 
     // Night brightness 0 means "black until you touch it" (docs/plan-standby-2.md §3 & §7).
     var touchWakeTrigger by remember { mutableIntStateOf(0) }
@@ -1000,19 +1003,9 @@ private fun StandByFaceContent(
                         cardBg = cardBg,
                         modifier = Modifier.fillMaxWidth(),
                         isEditing = editingClock,
-                        onEnterEdit = {
-                            if (!night && config.activePackage) {
-                                editingClock = true
-                            }
-                        },
-                        onLookChanged = { newLook ->
-                            activeLook = newLook
-                            FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clock", newLook.name.lowercase())
-                        },
-                        onColorChanged = { newColor ->
-                            activeColorName = newColor
-                            FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clockColor", newColor)
-                        },
+                        onEnterEdit = enterClockEdit,
+                        onLookChanged = changeClockLook,
+                        onColorChanged = changeClockColor,
                         activeColorName = activeColorName,
                         onDone = { editingClock = false },
                     )
@@ -1044,19 +1037,9 @@ private fun StandByFaceContent(
                     cardBg = cardBg,
                     modifier = Modifier.weight(1f).fillMaxHeight().padding(end = creasePadding),
                     isEditing = editingClock,
-                    onEnterEdit = {
-                        if (!night && config.activePackage) {
-                            editingClock = true
-                        }
-                    },
-                    onLookChanged = { newLook ->
-                        activeLook = newLook
-                        FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clock", newLook.name.lowercase())
-                    },
-                    onColorChanged = { newColor ->
-                        activeColorName = newColor
-                        FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clockColor", newColor)
-                    },
+                    onEnterEdit = enterClockEdit,
+                    onLookChanged = changeClockLook,
+                    onColorChanged = changeClockColor,
                     activeColorName = activeColorName,
                     onDone = { editingClock = false },
                 )
@@ -1072,19 +1055,9 @@ private fun StandByFaceContent(
                     cardBg = cardBg,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     isEditing = editingClock,
-                    onEnterEdit = {
-                        if (!night && config.activePackage) {
-                            editingClock = true
-                        }
-                    },
-                    onLookChanged = { newLook ->
-                        activeLook = newLook
-                        FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clock", newLook.name.lowercase())
-                    },
-                    onColorChanged = { newColor ->
-                        activeColorName = newColor
-                        FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, "clockColor", newColor)
-                    },
+                    onEnterEdit = enterClockEdit,
+                    onLookChanged = changeClockLook,
+                    onColorChanged = changeClockColor,
                     activeColorName = activeColorName,
                     onDone = { editingClock = false },
                 )
@@ -1096,7 +1069,47 @@ private fun StandByFaceContent(
             mode = config.notifMode,
             night = night,
         )
+        // Close is part of the face, so it takes the night colors, dims with it and moves with the burn-in shift ([modifier]).
+        // At 0% night brightness it goes dark too: a touch wakes the face first, rather than closing StandBy unseen.
+        if (onDismiss != null && !config.tapEmptySpaceCloses && nightDimAlpha > 0f) {
+            Box(modifier.graphicsLayer { alpha = nightDimAlpha }) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(FolioSpace.MEDIUM.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(FolioTouch.MIN.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.standby2_close),
+                        tint = soft,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
     }
+}
+
+/** Draws its content smaller, as a whole, when it is taller than the room it has. Never larger. */
+private fun Modifier.shrinkToHeight() = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    val fit = if (constraints.hasBoundedHeight && placeable.height > constraints.maxHeight) constraints.maxHeight / placeable.height.toFloat() else 1f
+    val width = (placeable.width * fit).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+    val height = (placeable.height * fit).roundToInt()
+    layout(width, height) {
+        placeable.placeWithLayer((width - placeable.width) / 2, (height - placeable.height) / 2) { scaleX = fit; scaleY = fit }
+    }
+}
+
+/** Whether the phone is locked right now. Unknown counts as locked. */
+private fun phoneIsLocked(context: android.content.Context): Boolean {
+    val keyguard = context.getSystemService(android.app.KeyguardManager::class.java) ?: return true
+    return keyguard.isKeyguardLocked || keyguard.isDeviceLocked
 }
 
 @Composable
@@ -1122,13 +1135,12 @@ private fun BigClock(
         label = "editScale"
     )
 
+    // The swipe outlives a change of clock, so it asks for the clock shown now rather than the one it started on.
+    val shownLook by rememberUpdatedState(clockLook)
     val editGestureModifier = if (!isEditing && onEnterEdit != null && !night) {
         Modifier.pointerInput(Unit) {
             detectTapGestures(
-                onLongPress = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onEnterEdit()
-                }
+                onLongPress = { onEnterEdit() }
             )
         }
     } else if (isEditing && onLookChanged != null) {
@@ -1144,13 +1156,13 @@ private fun BigClock(
                     if (totalDrag < -60f) {
                         totalDrag = 0f
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == clockLook }
+                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == shownLook }
                         val nextIdx = if (idx >= 0) (idx + 1) % STANDBY_CLOCK_STYLES.size else 0
                         onLookChanged(STANDBY_CLOCK_STYLES[nextIdx].first)
                     } else if (totalDrag > 60f) {
                         totalDrag = 0f
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == clockLook }
+                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == shownLook }
                         val prevIdx = if (idx >= 0) (idx - 1 + STANDBY_CLOCK_STYLES.size) % STANDBY_CLOCK_STYLES.size else 0
                         onLookChanged(STANDBY_CLOCK_STYLES[prevIdx].first)
                     }
@@ -1234,6 +1246,9 @@ private fun BigClock(
 
             Box(
                 modifier = Modifier
+                    // While editing, the controls are measured first and the clock shrinks into what is left. Measured in order,
+                    // a tall clock pushed Done off the end, and in the screen saver Done is the only way out of editing.
+                    .then(if (isEditing) Modifier.weight(1f, fill = false).shrinkToHeight() else Modifier)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -2481,6 +2496,9 @@ private fun StandByUpNextCard(
     }
 }
 
+/** Today's number on the month card: black reads on every clock color and every night ink, where white fell to 1.1:1. */
+internal val STANDBY_TODAY_TEXT = Color.Black
+
 @Composable
 private fun StandByMonthWidget(
     now: LocalDateTime,
@@ -2546,7 +2564,7 @@ private fun StandByMonthWidget(
                             if (isValid) {
                                 Text(
                                     dayNum.toString(),
-                                    color = if (isToday) (if (night) Color.Black else Color.White) else (if (col == 0 || col == 6) soft.copy(alpha = standByNightTextAlpha(night, 0.5f)) else ink),
+                                    color = if (isToday) STANDBY_TODAY_TEXT else (if (col == 0 || col == 6) soft.copy(alpha = standByNightTextAlpha(night, 0.5f)) else ink),
                                     fontSize = dayGridSize,
                                     fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                                     textAlign = TextAlign.Center
