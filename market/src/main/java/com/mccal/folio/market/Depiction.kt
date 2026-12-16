@@ -12,9 +12,14 @@ data class Depiction(val tint: Int?, val blocks: List<DepictionBlock>) {
         const val MAX_BLOCKS = 40
         const val MAX_MARKDOWN = 4000
         const val MAX_SCREENSHOTS = 10
+        /** Videos beside the pictures (0.7.0 beta 10). Few, because each one is a download the person chooses to make. */
+        const val MAX_VIDEOS = 4
+        /** The longest a clip may run, in whole seconds: a demo of a gesture, not a film. */
+        const val MAX_VIDEO_SECONDS = 30
         const val MAX_FEATURES = 12
         const val MAX_CHANGELOG = 50
         private val TINT = Regex("^#[0-9A-Fa-f]{6}\\z")
+        private val VIDEO_PATH = Regex("^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+\\.mp4\\z", RegexOption.IGNORE_CASE)
         private val DATE = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}\\z")
 
         fun parse(text: String): ParseResult<Depiction> {
@@ -36,9 +41,16 @@ data class Depiction(val tint: Int?, val blocks: List<DepictionBlock>) {
             fun fields(vararg keys: String) = parent.child(json, at, setOf("type", *keys))
             return when (type) {
                 "hero" -> fields("image").string("image", true, SAFE_PATH, MAX_PATH, PATH_RULE)?.let(DepictionBlock::Hero)
-                "screenshots" -> fields("images").strings("images", true, 1, MAX_SCREENSHOTS) { value, itemAt ->
-                    parent.checkString(value, itemAt, SAFE_PATH, MAX_PATH, PATH_RULE)
-                }?.let(DepictionBlock::Screenshots)
+                "screenshots" -> {
+                    // `videos` is newer than `images`: a Folio from before it skips the field and shows the pictures.
+                    val s = fields("images", "videos")
+                    val images = s.strings("images", true, 1, MAX_SCREENSHOTS) { value, itemAt ->
+                        parent.checkString(value, itemAt, SAFE_PATH, MAX_PATH, PATH_RULE)
+                    }
+                    val videos = readVideos(s)
+                    // A malformed video is an error like a malformed picture path, so an author sees it when publishing.
+                    images?.let { DepictionBlock.Screenshots(it, videos.orEmpty()) }
+                }
                 "markdown" -> fields("text").text("text", true, MAX_MARKDOWN)?.let(DepictionBlock::Markdown)
                 "featureList" -> readFeatures(fields("items"))?.let(DepictionBlock::FeatureList)
                 "compatibility" -> {
@@ -59,6 +71,17 @@ data class Depiction(val tint: Int?, val blocks: List<DepictionBlock>) {
                 }
                 "donation" -> fields("url").string("url", true, HTTPS_URL, MAX_URL, URL_RULE)?.let(DepictionBlock::Donation)
                 else -> null.also { p.ignored += "$at (${type.take(40)} block)" }
+            }
+        }
+
+        private fun readVideos(f: Fields): List<DepictionVideo>? {
+            val items = f.objects("videos", false, maxItems = MAX_VIDEOS) ?: return null
+            return items.mapNotNull { (i, json) ->
+                val v = f.child(json, "${f.where("videos")}[$i]", setOf("video", "poster", "seconds"))
+                val video = v.string("video", true, VIDEO_PATH, MAX_PATH, "must be a relative path to an .mp4 file")
+                val poster = v.string("poster", true, SAFE_PATH, MAX_PATH, PATH_RULE)
+                val seconds = v.long("seconds", true, 1L..MAX_VIDEO_SECONDS.toLong())?.toInt()
+                if (video != null && poster != null && seconds != null) DepictionVideo(video, poster, seconds) else null
             }
         }
 
@@ -108,7 +131,8 @@ data class Depiction(val tint: Int?, val blocks: List<DepictionBlock>) {
 
 sealed interface DepictionBlock {
     data class Hero(val image: String) : DepictionBlock
-    data class Screenshots(val images: List<String>) : DepictionBlock
+    /** The media row: [images] first, then [videos]. A page may list no video at all, as every page did before beta 10. */
+    data class Screenshots(val images: List<String>, val videos: List<DepictionVideo> = emptyList()) : DepictionBlock
 
     /** Folio's safe Markdown subset: paragraphs, bold, italic, lists and links. HTML and images are shown as text. */
     data class Markdown(val text: LocalizedText) : DepictionBlock
@@ -127,6 +151,13 @@ sealed interface DepictionBlock {
     data class Link(val title: LocalizedText, val url: String) : DepictionBlock
     data class Donation(val url: String) : DepictionBlock
 }
+
+/**
+ * A short, silent clip: [video] is an `.mp4` (H.264) on the source's own host, [poster] the picture shown until the person
+ * taps play (required, so nothing has to be downloaded to see what it is), and [seconds] its length, which the page promises
+ * and Folio holds the file to.
+ */
+data class DepictionVideo(val video: String, val poster: String, val seconds: Int)
 
 /** One phone the author tried a package on. [android] is the API level; [date] is `yyyy-mm-dd`. */
 data class TestedOn(val device: LocalizedText, val android: Int, val folio: FolioVersion, val date: String)

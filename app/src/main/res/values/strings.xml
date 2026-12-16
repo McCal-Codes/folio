@@ -1235,7 +1235,7 @@
     <string name="market_guide_trust_title">You choose who to trust</string>
     <string name="market_guide_trust_body">A new source shows its key before you trust it. If that key ever changes, Folio stops and asks you again.</string>
     <string name="market_guide_others_title">Other people\'s sources</string>
-    <string name="market_guide_others_body">Folio doesn\'t review them. Each package page says who made it and what it may change.</string>
+    <string name="market_guide_others_body">Folio installs only from developers it has approved. Each package page says who made it and what it may change.</string>
     <string name="market_guide_get_title">Get, update, undo</string>
     <string name="market_guide_get_body">Before anything installs, you see what the package may change, then you confirm.</string>
     <string name="market_guide_updates_body">Newer versions show up in Installed. Folio can check once a day, and updates for you only if you turn that on.</string>
@@ -1333,11 +1333,9 @@
     <string name="its_source_pulled_it_1_s">Its source pulled it: %1$s</string>
     <string name="built_in">Built in</string>
     <string name="information">Information</string>
-    <string name="source_1_s">Source: %1$s</string>
     <string name="built_into_folio">Built into Folio</string>
     <!-- A package's manifest declares aiAssisted: the tag beside its developer, then who helped. %1$s is a list of tool names. -->
     <string name="ai_assisted">AI-assisted</string>
-    <string name="made_with_ai_1_s">Made with AI: %1$s</string>
     <string name="made_with_help_from_ai_1_s">Made with help from AI: %1$s</string>
     <string name="inside_the_app">Inside the app</string>
     <string name="folio_couldn_t_reach_this_source">Folio couldn\'t reach this source</string>
@@ -1348,7 +1346,6 @@
     <string name="from_this_source">From this source</string>
     <string name="nothing_from_this_source_yet">Nothing from this source yet. Refresh it, or check the address.</string>
     <string name="its_source_didn_t_say_how_it_was_built">Its source didn\'t say how it was built</string>
-    <string name="installed_1_s">Installed %1$s</string>
     <string name="share">Share</string>
     <string name="report_a_package">Report a package</string>
     <string name="no_data_collected">No data collected</string>
@@ -1390,8 +1387,6 @@
     <string name="installed_from_1_s">Installed from %1$s</string>
     <string name="get_it_on">Get it on</string>
     <string name="folio_couldn_t_open_1_s_on_this_phone">Folio couldn\'t open %1$s on this phone</string>
-    <string name="get_it_on_1_s">Get it on: %1$s</string>
-    <string name="on_this_phone_1_s">On this phone: %1$s</string>
     <string name="added_with_your_supporter_code">Added with your supporter code</string>
     <string name="added_by_folio_for_keyd">Added by Folio, for Keyd</string>
     <string name="that_listing_has_no_app_to_download">That listing has no app to download.</string>
@@ -2844,7 +2839,7 @@
     <string name="island_status_live_off_body">Turn on Music and live progress to see music, calls and timers in the island.</string>
     <string name="island_status_safe_title">Paused by Safe Mode</string>
     <string name="island_status_safe_body">Safe Mode keeps the island and dock on Home only. Turn Safe Mode off to use them over other apps.</string>
-    <string name="package_import_market_off">This package needs Folio\'s Market, which opens with a supporter code.</string>
+    <string name="package_import_market_off">Folio\'s Market is off in this version, so it can\'t open this package.</string>
     <string name="package_import_too_large">That file is too large to be a Folio package.</string>
     <string name="package_import_too_slow">Reading that file took too long. Try saving it to your phone first.</string>
     <string name="storage_this_phone">This phone</string>
@@ -3129,7 +3124,17 @@
     <string name="market_stat_version">Version</string>
     <string name="market_stat_source">Source</string>
     <string name="market_stat_works_on">Works on</string>
-    <string name="market_cover_and_inner">Cover and inner</string>
+    <string name="market_works_on_foldables">Foldables</string>
+    <string name="market_works_on_phones">Regular phones</string>
+    <string name="market_works_on_both">Phones and foldables</string>
+    <string name="market_fact_category">Category</string>
+    <string name="market_fact_license">License</string>
+    <string name="market_fact_built_from">Built from</string>
+    <string name="market_fact_made_with_ai">Made with AI</string>
+    <string name="market_section_layouts">Layouts</string>
+    <string name="market_section_wallpapers">Wallpapers</string>
+    <string name="market_section_scripts">Scripts</string>
+    <string name="onboarding_tip_market">Find tweaks in Settings › Market</string>
     <string name="market_stat_get_on">Get it on</string>
     <string name="page_overview">Page overview</string>
     <string name="page_overview_hint">Tick a page to show it on Home. Hold and drag a page to move it.</string>
@@ -3387,4 +3392,19 @@
     <string name="text_1_s_isn_t_from_an_approved_developer">%1$s isn\'t from a developer Folio has approved, so it can\'t be installed. Developers can try their own work in Folio Dev.</string>
     <string name="not_approved_after_restore">No approved developer signed this, so the backup couldn\'t put it back on. Get it again from the Market to turn it on.</string>
     <string name="that_app_isn_t_from_an_approved_developer">That app isn\'t from a developer Folio has approved, so nothing was installed.</string>
+    <string name="market_media_picture">Picture %1$d of %2$d</string>
+    <plurals name="market_media_video">
+        <item quantity="one">Video, %d second</item>
+        <item quantity="other">Video, %d seconds</item>
+    </plurals>
+    <string name="market_media_position">%1$d of %2$d</string>
+    <string name="market_media_open">Open full screen</string>
+    <string name="market_media_play_animation">Play animation</string>
+    <string name="market_media_pause_animation">Pause animation</string>
+    <string name="market_media_play_video">Play video</string>
+    <string name="market_media_pause_video">Pause video</string>
+    <string name="market_media_downloading">Downloading video…</string>
+    <string name="market_media_video_failed">This video could not be played. Tap play to try again.</string>
+    <string name="flipbook_preview_play">Play preview</string>
+    <string name="flipbook_preview_pause">Pause preview</string>
 </resources>

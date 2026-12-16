@@ -26,6 +26,7 @@ import json
 import os
 import pathlib
 import re
+import struct
 import sys
 import time
 import zipfile
@@ -61,8 +62,11 @@ ACCESS = _load_access()
 # The extensions a source or a package may contain. Anything else is rejected on sight by the phone, so it is an
 # error here. `.sig` and `.pub` belong to a source rather than a package.
 PACKAGE_SUFFIXES = {".json", ".png", ".webp", ".jpg", ".jpeg", ".js"}
-SOURCE_SUFFIXES = PACKAGE_SUFFIXES | {".sig", ".pub", ".foliopkg"}
-PICTURE_SUFFIXES = {".png", ".webp", ".jpg", ".jpeg"}
+# A video is a file on a source's own host, named by a page and fetched when someone taps play. It never goes inside a
+# .foliopkg, so PACKAGE_SUFFIXES stays as it was for every Folio that reads one.
+SOURCE_SUFFIXES = PACKAGE_SUFFIXES | {".sig", ".pub", ".foliopkg", ".gif", ".mp4"}
+# A page's pictures. A .gif may move, like an animated .webp; it is fetched from the source, never read from a package.
+PICTURE_SUFFIXES = {".png", ".webp", ".jpg", ".jpeg", ".gif"}
 # Read but refused (format-v1): no Folio installs a package of one. The app's list is PackageKind.reserved.
 RESERVED_KINDS = ("settingsSchema", "script")
 
@@ -71,6 +75,11 @@ MAX_ZIP_UNCOMPRESSED = 50 * 1024 * 1024
 MAX_ZIP_ENTRIES = 500
 BIG_PICTURE = 1024 * 1024        # a warning: the store shows these before anything is installed
 HUGE_PICTURE = 4 * 1024 * 1024   # an error: nobody should download this for a thumbnail
+# What the phone holds a moving picture to (MarketImages.MAX_ANIMATION_BYTES); over it, it is shown as a still.
+MAX_MOVING_PICTURE = 1_500_000
+# What the phone holds a video to (MarketMedia.MAX_VIDEO_BYTES, Depiction.MAX_VIDEO_SECONDS). Over either, it won't play.
+MAX_VIDEO_BYTES = 8 * 1024 * 1024
+MAX_VIDEO_SECONDS = 30
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?$")
 
@@ -332,6 +341,14 @@ def inside(root: pathlib.Path, named: str, report: Report, where: str) -> pathli
     return None
 
 
+def is_moving(picture: pathlib.Path) -> bool:
+    """Whether a picture may move: a GIF, or a WebP whose header sets the animation flag (MarketImages.isAnimated)."""
+    head = picture.read_bytes()[:24]
+    if head[:4] == b"GIF8":
+        return True
+    return head[:4] == b"RIFF" and head[8:12] == b"WEBP" and head[12:16] == b"VP8X" and len(head) > 20 and bool(head[20] & 0x02)
+
+
 def check_picture(root: pathlib.Path, named: str, where: str, report: Report) -> None:
     """Pictures are relative paths on the source's own host, and a phone downloads them before installing anything."""
     if named.startswith("/") or named.startswith("http://") or named.startswith("https://"):
@@ -349,10 +366,60 @@ def check_picture(root: pathlib.Path, named: str, where: str, report: Report) ->
         report.error(f"{where}: {named} is named but not there")
         return
     size = picture.stat().st_size
+    if size > MAX_MOVING_PICTURE and is_moving(picture):
+        report.warn(f"{where}: {named} is {size // 1024} KB; over {MAX_MOVING_PICTURE // 1000} KB the phone shows a moving picture still")
     if size > HUGE_PICTURE:
         report.error(f"{where}: {named} is {size // 1024 // 1024} MB; the store shows this before anything is installed")
     elif size > BIG_PICTURE:
         report.warn(f"{where}: {named} is {size // 1024} KB; it is downloaded just to show the package")
+
+
+def mp4_seconds(data: bytes) -> float | None:
+    """The length in the file's movie header (mvhd), or None when there isn't one this can read."""
+    at = data.find(b"mvhd")
+    if at < 4 or len(data) < at + 24:
+        return None
+    version = data[at + 4]
+    try:
+        if version == 0:
+            timescale, duration = struct.unpack(">II", data[at + 16:at + 24])
+        else:
+            timescale = struct.unpack(">I", data[at + 24:at + 28])[0]
+            duration = struct.unpack(">Q", data[at + 28:at + 36])[0]
+    except struct.error:
+        return None
+    return duration / timescale if timescale else None
+
+
+def check_video(root: pathlib.Path, video: dict, where: str, report: Report) -> None:
+    """A video on a page: a small H.264 .mp4 that is as long as the page says, with a poster that is a real picture."""
+    named = video.get("video", "")
+    check_picture(root, video.get("poster", ""), f"{where}: poster", report)
+    if named.startswith(("/", "http://", "https://")) or ".." in pathlib.PurePosixPath(named).parts:
+        report.error(f"{where}: {named} must be a path inside the source, not an address")
+        return
+    if pathlib.PurePosixPath(named).suffix.lower() != ".mp4":
+        report.error(f"{where}: {named} is not an .mp4 file")
+        return
+    file = root / named
+    if not file.is_file():
+        report.error(f"{where}: {named} is named but not there")
+        return
+    data = file.read_bytes()
+    if len(data) > MAX_VIDEO_BYTES:
+        report.error(f"{where}: {named} is {len(data) // 1024} KB; Folio plays at most {MAX_VIDEO_BYTES // 1024 // 1024} MB")
+    if b"avc1" not in data:
+        report.error(f"{where}: {named} is not H.264 (no avc1 track); older phones cannot play anything else")
+    if b"soun" in data:
+        report.warn(f"{where}: {named} has a sound track; Folio plays it muted, so it only adds download size")
+    length = mp4_seconds(data)
+    if length is None:
+        report.warn(f"{where}: {named}: could not read its length to check it against seconds")
+    else:
+        if length > MAX_VIDEO_SECONDS + 1:
+            report.error(f"{where}: {named} runs {length:.0f} seconds; Folio plays at most {MAX_VIDEO_SECONDS}")
+        elif abs(length - video.get("seconds", length)) > 1.5:
+            report.error(f"{where}: {named} runs {length:.0f} seconds but the page says {video.get('seconds')}")
 
 
 # What Folio clamps each channel's values to (PageEffectChannels.Channel), and what channels need from the manifest.
@@ -577,6 +644,9 @@ def check_package(folder: pathlib.Path, source_root: pathlib.Path, schemas: Sche
                 if block.get("type") == "screenshots":
                     for picture in block.get("images", []):
                         check_picture(source_root, picture, spot, report)
+                    for j, video in enumerate(block.get("videos", [])):
+                        if isinstance(video, dict):
+                            check_video(source_root, video, f"{spot}.videos[{j}]", report)
     check_fallback(manifest, depiction, f"{name}/manifest.json", report)
 
     for extra, schema_name in (("tweaks.json", "tweaks.schema.json"), ("settings.json", "settings.schema.json")):

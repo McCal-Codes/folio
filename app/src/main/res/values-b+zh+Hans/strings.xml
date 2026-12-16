@@ -1231,7 +1231,7 @@
     <string name="market_guide_trust_title">信任谁由你决定</string>
     <string name="market_guide_trust_body">新源在你信任之前会显示它的密钥。如果密钥发生变化，Folio 会停下来再次询问你。</string>
     <string name="market_guide_others_title">他人的源</string>
-    <string name="market_guide_others_body">Folio 不会审核它们。每个软件包页面都写明了作者以及它可以更改什么。</string>
+    <string name="market_guide_others_body">Folio 只安装其已批准的开发者的软件包。每个软件包页面都写明了作者以及它可以更改什么。</string>
     <string name="market_guide_get_title">获取、更新、撤销</string>
     <string name="market_guide_get_body">安装前，你会先看到软件包可以更改什么，然后再确认。</string>
     <string name="market_guide_updates_body">新版本会显示在“已安装”中。Folio 可以每天检查一次，只有在你开启后才会替你更新。</string>
@@ -1320,10 +1320,8 @@
     <string name="its_source_pulled_it_1_s">它的源已将其撤下：%1$s</string>
     <string name="built_in">内置</string>
     <string name="information">信息</string>
-    <string name="source_1_s">源：%1$s</string>
     <string name="built_into_folio">内置于 Folio</string>
     <string name="ai_assisted">AI 辅助</string>
-    <string name="made_with_ai_1_s">借助 AI 制作：%1$s</string>
     <string name="made_with_help_from_ai_1_s">在 AI 帮助下制作：%1$s</string>
     <string name="inside_the_app">在 App 内</string>
     <string name="folio_couldn_t_reach_this_source">Folio 无法连接到这个源</string>
@@ -1334,7 +1332,6 @@
     <string name="from_this_source">来自这个源</string>
     <string name="nothing_from_this_source_yet">这个源还没有内容。请刷新，或检查地址。</string>
     <string name="its_source_didn_t_say_how_it_was_built">它的源没有说明它是如何构建的</string>
-    <string name="installed_1_s">已安装 %1$s</string>
     <string name="share">分享</string>
     <string name="report_a_package">报告软件包</string>
     <string name="no_data_collected">未收集数据</string>
@@ -1376,8 +1373,6 @@
     <string name="installed_from_1_s">安装自 %1$s</string>
     <string name="get_it_on">获取途径</string>
     <string name="folio_couldn_t_open_1_s_on_this_phone">Folio 无法在这部手机上打开 %1$s</string>
-    <string name="get_it_on_1_s">获取途径：%1$s</string>
-    <string name="on_this_phone_1_s">在这部手机上：%1$s</string>
     <string name="added_with_your_supporter_code">通过你的支持者代码添加</string>
     <string name="added_by_folio_for_keyd">由 Folio 为 Keyd 添加</string>
     <string name="that_listing_has_no_app_to_download">那个条目没有可下载的 App。</string>
@@ -2772,7 +2767,7 @@
     <string name="island_status_live_off_body">开启“音乐和实时进度”后，音乐、通话和计时器会显示在灵动岛中。</string>
     <string name="island_status_safe_title">已被安全模式暂停</string>
     <string name="island_status_safe_body">安全模式下，灵动岛和程序坞只在主屏幕显示。关闭安全模式后即可在其他应用上方使用。</string>
-    <string name="package_import_market_off">此包需要 Folio 市场，市场需使用支持者代码开启。</string>
+    <string name="package_import_market_off">此版本未开启 Folio Market，因此无法打开这个软件包。</string>
     <string name="package_import_too_large">该文件太大，不是 Folio 软件包。</string>
     <string name="package_import_too_slow">读取该文件用时过长。请先将其保存到手机上。</string>
     <string name="storage_this_phone">此手机</string>
@@ -3052,7 +3047,17 @@
     <string name="market_stat_version">版本</string>
     <string name="market_stat_source">来源</string>
     <string name="market_stat_works_on">适用于</string>
-    <string name="market_cover_and_inner">外屏和内屏</string>
+    <string name="market_works_on_foldables">折叠屏手机</string>
+    <string name="market_works_on_phones">普通手机</string>
+    <string name="market_works_on_both">普通手机和折叠屏手机</string>
+    <string name="market_fact_category">类别</string>
+    <string name="market_fact_license">许可证</string>
+    <string name="market_fact_built_from">构建自</string>
+    <string name="market_fact_made_with_ai">使用 AI 制作</string>
+    <string name="market_section_layouts">布局</string>
+    <string name="market_section_wallpapers">壁纸</string>
+    <string name="market_section_scripts">脚本</string>
+    <string name="onboarding_tip_market">在“设置 › Market”中查找插件</string>
     <string name="market_stat_get_on">获取渠道</string>
     <string name="page_overview">页面概览</string>
     <string name="page_overview_hint">勾选页面即可在主屏幕上显示。按住并拖动页面可调整顺序。</string>
@@ -3294,4 +3299,18 @@
     <string name="text_1_s_isn_t_from_an_approved_developer">%1$s 并非来自 Folio 已批准的开发者，因此无法安装。开发者可以在 Folio Dev 中试用自己的作品。</string>
     <string name="not_approved_after_restore">没有已批准的开发者为它签名，因此备份无法将它重新打开。请从 Market 重新获取以打开它。</string>
     <string name="that_app_isn_t_from_an_approved_developer">那个 App 并非来自 Folio 已批准的开发者，因此没有安装任何内容。</string>
+    <string name="market_media_picture">第 %1$d 张，共 %2$d 张图片</string>
+    <plurals name="market_media_video">
+        <item quantity="other">视频，%d 秒</item>
+    </plurals>
+    <string name="market_media_position">%1$d / %2$d</string>
+    <string name="market_media_open">全屏打开</string>
+    <string name="market_media_play_animation">播放动画</string>
+    <string name="market_media_pause_animation">暂停动画</string>
+    <string name="market_media_play_video">播放视频</string>
+    <string name="market_media_pause_video">暂停视频</string>
+    <string name="market_media_downloading">正在下载视频…</string>
+    <string name="market_media_video_failed">无法播放此视频。点按播放可重试。</string>
+    <string name="flipbook_preview_play">播放预览</string>
+    <string name="flipbook_preview_pause">暂停预览</string>
 </resources>

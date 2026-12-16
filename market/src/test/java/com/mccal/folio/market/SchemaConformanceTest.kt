@@ -183,6 +183,7 @@ class SchemaConformanceTest {
         assertEquals(items("kind"), PackageKind.entries.map { it.id }.toSet())
         assertEquals(items("permissions"), PackagePermission.entries.map { it.id }.toSet())
         assertEquals(items("screens"), Screen.entries.map { it.id }.toSet())
+        assertEquals(items("devices"), Device.entries.map { it.id }.toSet())
         assertEquals(items("provides"), Provides.entries.map { it.id }.toSet())
         assertEquals(props.getJSONObject("section").getJSONArray("enum").strings(), Section.entries.map { it.id }.toSet())
         assertEquals(

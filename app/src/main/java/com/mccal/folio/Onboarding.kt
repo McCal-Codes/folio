@@ -212,6 +212,7 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                         val tips = listOf(
                             Icons.Rounded.TouchApp to context.getString(R.string.onboarding_tip_hold_app),
                             Icons.Rounded.Search to context.getString(R.string.swipe_down_on_home_for_spotlight),
+                            Icons.Rounded.Storefront to context.getString(R.string.onboarding_tip_market),
                             Icons.Rounded.Settings to context.getString(R.string.onboarding_tip_settings),
                             Icons.Rounded.SwipeUp to context.getString(
                                 if (NavigationTip.of(remember(tick) { gestureNavigation(context) }) == NavigationTip.GESTURES) R.string.onboarding_tip_nav_gestures
