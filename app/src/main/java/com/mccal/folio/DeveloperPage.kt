@@ -27,7 +27,8 @@ private object DeveloperText {
  * this visit. Leaving the page puts the warning back, so they are never on display by accident.
  */
 @Composable
-internal fun DeveloperPage(onShowBuild: () -> Unit, onClose: () -> Unit) {
+internal fun DeveloperPage(onShowBuild: () -> Unit, onClose: () -> Unit,
+    standBy: StandByWays = StandByWays(halfOpen = false, charging = false, tent = false), stands: List<StandAngle> = emptyList()) {
     var enabled by remember { mutableStateOf(false) }
     if (enabled) {
         SettingsCard(DeveloperText.BUILD_GROUP) {
@@ -40,6 +41,8 @@ internal fun DeveloperPage(onShowBuild: () -> Unit, onClose: () -> Unit) {
         Text(DeveloperText.WARNING, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("developer-warning"))
         CardAction(DeveloperText.ENABLE, Modifier.fillMaxWidth().testTag("developer-enable"), onClick = { enabled = true })
     }
+    // Reads sensors while it is open and changes nothing, so it needs no warning either.
+    FoldReadoutCard(standBy, stands)
     // Made-up island activity only; it changes nothing on the phone, so it needs no warning.
     IslandTesterCard(onClose)
 }

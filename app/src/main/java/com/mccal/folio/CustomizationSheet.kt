@@ -822,15 +822,12 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     }
                     // What StandBy is waiting for, live, so a phone that never shows it can say why.
                     if (standByOffered.isNotEmpty()) {
-                        val standByConfig = resolveStandByConfig(state, rememberGateOpen(FeatureGate.STANDBY_2),
+                        val standByWays = standByWaysFrom(sheetContext, state, standByMoreOpen, rememberGateOpen(FeatureGate.STANDBY_2),
                             onCover = !androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout())
                         val checkActivity = sheetContext.asActivity()
-                        if (checkActivity != null) StandByReadinessCard(checkActivity, StandByWays(
-                            halfOpen = StandByWay.HALF_OPEN in standByOffered && state.standBy,
-                            charging = StandByWay.CHARGING in standByOffered && state.standByCharging,
-                            tent = StandByWay.TENT in standByOffered && state.standByTent,
-                            offCharger = standByConfig.activePackage && standByConfig.offCharger))
+                        if (checkActivity != null) StandByReadinessCard(checkActivity, standByWays, state.standByStands)
                     }
+                    if (StandByWay.CHARGING in standByOffered) StandByStandsCard(state.standByStands, model::setStandByStands)
                     // StandBy over the lock screen is Android's screen saver set to Folio StandBy: Folio can't choose
                     // it, so the row says whether it's chosen and the setup alert says where to choose it.
                     if (standByMoreOpen) {
@@ -1202,7 +1199,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 // The real apps for the same reason: in Screenshot Mode the editor should name the apps it changes.
                 CustomizationPage.LIBRARY_CATEGORIES -> LibraryCategoriesPage(state.libraryOrganization, model)
                 CustomizationPage.ICON_ACTIONS -> IconActionsSettingsPage(model.state.collectAsStateWithLifecycle().value.apps, state.iconActions, model::setIconActions, model::setAllIconActions)
-                CustomizationPage.DEVELOPER -> DeveloperPage(onShowBuild = { onClose(); DevBuild.reopen.intValue++ }, onClose = onClose)
+                CustomizationPage.DEVELOPER -> DeveloperPage(onShowBuild = { onClose(); DevBuild.reopen.intValue++ }, onClose = onClose,
+                    standBy = standByWaysFrom(sheetContext, state, rememberGateOpen(FeatureGate.STANDBY_CHARGING), rememberGateOpen(FeatureGate.STANDBY_2),
+                        onCover = !androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout()), stands = state.standByStands)
                 CustomizationPage.PERMISSIONS -> PermissionsPage(isDefaultHome, onMakeDefault, onShadeSetup)
                 CustomizationPage.THEMES -> ThemesPage(state, model, backgrounds.previewBitmap)
                 CustomizationPage.FOCUS -> FocusListPage(state, model) { focusId = it; onPage(CustomizationPage.FOCUS_MODE) }

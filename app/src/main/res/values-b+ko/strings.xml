@@ -184,6 +184,17 @@
     <string name="standby_check_plugged">충전기 연결됨</string>
     <string name="standby_check_unplugged">충전기 연결 안 됨</string>
     <string name="standby_check_sideways">옆으로 눕힘</string>
+    <string name="standby_check_sideways_or_stand">옆으로 눕힘 또는 내 거치대 위</string>
+    <string name="standby_stand_title">내 거치대</string>
+    <string name="standby_stand_teach">스탠바이에 거치대 알려주기</string>
+    <string name="standby_stand_listening">휴대폰을 거치대에 올리고 손을 떼세요. 완료되면 진동합니다.</string>
+    <string name="standby_stand_row">거치대 %1$d, 뒤로 %2$d° 기울어짐</string>
+    <string name="standby_stand_forget">지우기</string>
+    <string name="standby_stand_saved">저장했습니다. 이제 이 각도에서 스탠바이가 시작됩니다.</string>
+    <string name="standby_stand_flat">너무 평평해서 저장하지 않았습니다. 아무 테이블에서나 스탠바이가 시작될 수 있습니다.</string>
+    <string name="standby_stand_known">이 각도에서는 이미 스탠바이가 시작되므로 저장할 것이 없습니다.</string>
+    <string name="standby_stand_unsettled">휴대폰이 멈추지 않아 저장하지 않았습니다. 다시 시도하세요.</string>
+    <string name="standby_stand_note">충전 중 옆으로 눕히면 스탠바이가 이미 시작됩니다. 거치대가 휴대폰을 세로로 또는 다른 각도로 잡아 준다면 여기에서 한 번 알려주세요. 각도만 저장됩니다.</string>
     <string name="standby_check_still">내려놓아 움직이지 않음</string>
     <string name="standby_check_half_open">반쯤 열어 내려놓음</string>
     <string name="standby_check_on_cover">접힌 상태, 커버 화면</string>

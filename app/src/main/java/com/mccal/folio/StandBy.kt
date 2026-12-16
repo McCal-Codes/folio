@@ -172,7 +172,7 @@ private fun hingeListener(onAngle: (Float) -> Unit) = object : SensorEventListen
 }
 
 /** How much gravity may wander, in m/s², for a half-open phone to count as set down rather than held. */
-private const val LEANING_STILL = .2f
+internal const val LEANING_STILL = .2f
 
 /** How StandBy came on. It decides the layout and what ends it. */
 internal enum class StandByWay { HALF_OPEN, CHARGING, TENT }
@@ -184,6 +184,17 @@ internal data class StandByWays(
     val tent: Boolean,
     val offCharger: Boolean = false,
 )
+
+/** The ways that are on for this phone: the switches, the gates and whether it has a hinge, as Home works them out. */
+internal fun standByWaysFrom(context: android.content.Context, state: LauncherState, chargingOpen: Boolean, standBy2Open: Boolean, onCover: Boolean): StandByWays {
+    val offered = standByWaysOffered(hasHinge(context), chargingOpen)
+    val config = resolveStandByConfig(state, standBy2Open, onCover = onCover)
+    return StandByWays(
+        halfOpen = StandByWay.HALF_OPEN in offered && state.standBy,
+        charging = StandByWay.CHARGING in offered && state.standByCharging,
+        tent = StandByWay.TENT in offered && state.standByTent,
+        offCharger = config.activePackage && config.offCharger)
+}
 
 /**
  * What the phone is doing, as far as an app can tell. [hingeHalfway] is the public hinge sensor at its middle step: a
@@ -201,7 +212,12 @@ internal data class StandBySignals(
     val batteryLevel: Int? = null,
     /** A phone that folds across its short side ([FlipPhone]). Its tent stands upright, where a Fold's lies on its side. */
     val flip: Boolean = false,
-)
+    /** Set down at an angle the person taught StandBy ([StandAngles]). It stands in for [sideways], on a charger and off it. */
+    val onStand: Boolean = false,
+) {
+    /** Set down the way StandBy starts by itself: on its side, or on a stand it was taught. */
+    val propped: Boolean get() = sideways || onStand
+}
 
 /**
  * Whether StandBy should be on, and why, or null.
@@ -215,8 +231,8 @@ internal data class StandBySignals(
  */
 internal fun standByWay(ways: StandByWays, s: StandBySignals): StandByWay? = when {
     ways.halfOpen && s.halfOpen -> StandByWay.HALF_OPEN
-    ways.charging && s.plugged && s.sideways && s.still -> StandByWay.CHARGING
-    ways.offCharger && !s.plugged && s.sideways && s.still && (s.batteryLevel == null || s.batteryLevel >= 20) -> StandByWay.CHARGING
+    ways.charging && s.plugged && s.propped && s.still -> StandByWay.CHARGING
+    ways.offCharger && !s.plugged && s.propped && s.still && (s.batteryLevel == null || s.batteryLevel >= 20) -> StandByWay.CHARGING
     ways.tent && s.onCover && !s.halfOpen && (s.tentState ?: s.hingeHalfway) && (s.sideways || s.flip) && s.still -> StandByWay.TENT
     else -> null
 }
@@ -237,7 +253,7 @@ private fun standByVideoPlaying(context: android.content.Context): Boolean = run
 }.getOrDefault(false)
 
 /** Gravity mostly along the phone's x axis, on its side, and every recent reading close to it, still. */
-internal data class MotionState(val sideways: Boolean = false, val still: Boolean = false)
+internal data class MotionState(val sideways: Boolean = false, val still: Boolean = false, val onStand: Boolean = false)
 
 /**
  * On its side and still, from accelerometer readings.
@@ -245,10 +261,15 @@ internal data class MotionState(val sideways: Boolean = false, val still: Boolea
  * Sideways is gravity mostly along the phone's x axis, as nightstand (MIT) tests it, so it holds whether or not the
  * screen turned with the phone, and up to about 60° of lean on a stand. Still is every reading of the last [windowMs]
  * within [tolerance] of their average, which nightstand and StandBy-Android don't check: a phone held sideways on a
- * cable hasn't been set down.
+ * cable hasn't been set down. A taught stand ([stands]) asks for the steadier [LEANING_STILL] first, since a phone is often
+ * held upright to read; after that only a change of angle ends it.
  */
-internal class StillnessTracker(private val windowMs: Long = 2_500, private val tolerance: Float = .6f) {
+internal class StillnessTracker(private val windowMs: Long = 2_500, private val tolerance: Float = .6f, private val stands: List<StandAngle> = emptyList()) {
     private val samples = ArrayDeque<FloatArray>()
+    private var onStand = false
+
+    /** The way gravity pulled over the last [windowMs], or null before the first reading. */
+    var average: StandAngle? = null; private set
 
     fun add(x: Float, y: Float, z: Float, timeMs: Long): MotionState {
         samples.addLast(floatArrayOf(x, y, z, timeMs.toFloat()))
@@ -257,11 +278,14 @@ internal class StillnessTracker(private val windowMs: Long = 2_500, private val 
         val mx = samples.sumOf { it[0].toDouble() }.toFloat() / n
         val my = samples.sumOf { it[1].toDouble() }.toFloat() / n
         val mz = samples.sumOf { it[2].toDouble() }.toFloat() / n
-        val settled = timeMs - samples.first()[3] >= windowMs * .8f && samples.all {
+        fun settled(within: Float) = timeMs - samples.first()[3] >= windowMs * .8f && samples.all {
             val dx = it[0] - mx; val dy = it[1] - my; val dz = it[2] - mz
-            dx * dx + dy * dy + dz * dz <= tolerance * tolerance
+            dx * dx + dy * dy + dz * dz <= within * within
         }
-        return MotionState(sideways = kotlin.math.abs(mx) >= SIDEWAYS_GRAVITY && kotlin.math.abs(mx) > 2 * kotlin.math.abs(my), still = settled)
+        average = StandAngle.of(mx, my, mz)
+        onStand = stands.isNotEmpty() && StandAngles.on(stands, average, already = onStand) && (onStand || settled(LEANING_STILL))
+        return MotionState(sideways = kotlin.math.abs(mx) >= SIDEWAYS_GRAVITY && kotlin.math.abs(mx) > 2 * kotlin.math.abs(my),
+            still = settled(tolerance), onStand = onStand)
     }
 }
 
@@ -271,7 +295,8 @@ internal class StillnessTracker(private val windowMs: Long = 2_500, private val 
  * is worked out apart from these ([rememberHalfOpenPose]).
  */
 @Composable
-internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugged: Boolean, halfOpen: Boolean, batteryLevel: Int? = null): StandBySignals {
+internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugged: Boolean, halfOpen: Boolean, batteryLevel: Int? = null,
+    stands: List<StandAngle> = emptyList()): StandBySignals {
     val onCover = !LocalConfiguration.current.fitsRegularHomeLayout()
     val started = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
     val wantMotion = started && ((ways.charging && plugged) || ways.offCharger || (ways.tent && onCover))
@@ -287,9 +312,9 @@ internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugg
     val wantHinge = wantTentState && tentState == null
     var motion by remember { mutableStateOf(MotionState()) }
     var hinge by remember { mutableStateOf<Float?>(null) }
-    DisposableEffect(wantMotion, wantHinge) {
+    DisposableEffect(wantMotion, wantHinge, stands) {
         val sensors = activity.getSystemService(SensorManager::class.java)
-        val tracker = StillnessTracker()
+        val tracker = StillnessTracker(stands = stands)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 when (event.sensor.type) {
@@ -308,7 +333,7 @@ internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugg
     }
     return StandBySignals(halfOpen = halfOpen, plugged = plugged, sideways = motion.sideways, still = motion.still,
         hingeHalfway = hingeIsHalfway(hinge), onCover = onCover, tentState = tentState, batteryLevel = batteryLevel,
-        flip = rememberFlipPhone(activity, halfOpen && onCover))
+        flip = rememberFlipPhone(activity, halfOpen && onCover), onStand = motion.onStand)
 }
 
 /**
@@ -323,6 +348,9 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     var active by remember { mutableStateOf(false) }
     var dismissed by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<StandByWay?>(null) }
+    // Started on a taught stand that doesn't lie on its side: decided as it comes on, so picking the phone up can't turn it.
+    var upright by remember { mutableStateOf(false) }
+    val uprightNow by rememberUpdatedState(signals.onStand && !signals.sideways)
     // Stillness only decides when StandBy comes on. Once up it stays while its way is ready (still plugged in, still
     // sideways, still half-open), so a bump doesn't hide it; and dismissing holds until then too, so the jiggle of the
     // tap that dismissed it can't bring it straight back.
@@ -334,6 +362,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         // A video beside Home (split screen, pop-up, picture-in-picture) keeps the screen: StandBy waits until it stops.
         while (standByVideoPlaying(context)) delay(VIDEO_RECHECK_MS)
         shown = way
+        upright = uprightNow
         active = true
     }
     LaunchedEffect(way, active) {
@@ -345,9 +374,10 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val awake = active && standByHoldsScreen(shown, status.charging)
     DisposableEffect(awake) { view.keepScreenOn = awake; onDispose { view.keepScreenOn = false } }
     // On the cover, StandBy is sideways even when Home doesn't turn (auto-rotate off): ask for landscape while it's up.
-    // Android honors that below 600 dp; the inner screen has the fold to lay out by instead.
+    // Android honors that below 600 dp; the inner screen has the fold to lay out by instead. A stand that holds the phone
+    // upright keeps it upright.
     val activity = androidx.activity.compose.LocalActivity.current
-    val turn = active && shown != StandByWay.HALF_OPEN
+    val turn = active && shown != StandByWay.HALF_OPEN && !upright
     DisposableEffect(turn) {
         val before = activity?.requestedOrientation
         if (turn) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE

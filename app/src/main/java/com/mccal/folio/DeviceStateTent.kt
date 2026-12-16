@@ -16,10 +16,10 @@ import java.util.concurrent.Executor
  */
 internal object DeviceStateTent {
     /** True for a state named TENT, false for any other named state, null when [state] says nothing readable. */
-    fun isTent(state: Any?): Boolean? {
-        val name = NAME.find(state?.toString() ?: return null)?.groupValues?.get(1) ?: return null
-        return name.equals("TENT", ignoreCase = true)
-    }
+    fun isTent(state: Any?): Boolean? = name(state)?.equals("TENT", ignoreCase = true)
+
+    /** The state's own name, like TENT or OPENED, or null when [state] says nothing readable. */
+    fun name(state: Any?): String? = NAME.find(state?.toString() ?: return null)?.groupValues?.get(1)
 
     private val NAME = Regex("name='([A-Za-z_]+)'")
 
@@ -36,8 +36,11 @@ internal object DeviceStateTent {
     }
 }
 
-/** Listens while StandBy could use it. [onTent] is called on the main thread; null means the service is not usable here. */
-internal class DeviceStateWatcher(private val context: Context, private val onTent: (Boolean?) -> Unit) {
+/**
+ * Listens while StandBy could use it. [onTent] is called on the main thread; null means the service is not usable here.
+ * [onName] gets the state's own name, for the developer Fold page.
+ */
+internal class DeviceStateWatcher(private val context: Context, private val onName: (String?) -> Unit = {}, private val onTent: (Boolean?) -> Unit) {
     private var manager: Any? = null
     private var callback: Any? = null
     private var unregister: Method? = null
@@ -47,7 +50,10 @@ internal class DeviceStateWatcher(private val context: Context, private val onTe
         try {
             val service = context.getSystemService("device_state") ?: return unusable("no device_state service")
             val type = Class.forName("android.hardware.devicestate.DeviceStateManager\$DeviceStateCallback")
-            val proxy = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { p, method, args -> DeviceStateTent.invoke(onTent, p, method.name, args) }
+            val proxy = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { p, method, args ->
+                if (method.name == "onDeviceStateChanged") onName(DeviceStateTent.name(args?.firstOrNull()))
+                DeviceStateTent.invoke(onTent, p, method.name, args)
+            }
             val main = Handler(Looper.getMainLooper())
             service.javaClass.getMethod("registerCallback", Executor::class.java, type).invoke(service, Executor { main.post(it) }, proxy)
             unregister = service.javaClass.getMethod("unregisterCallback", type)

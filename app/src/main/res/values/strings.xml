@@ -179,6 +179,17 @@
     <string name="standby_check_plugged">Plugged in</string>
     <string name="standby_check_unplugged">Not plugged in</string>
     <string name="standby_check_sideways">On its side</string>
+    <string name="standby_check_sideways_or_stand">On its side or on your stand</string>
+    <string name="standby_stand_title">Your stand</string>
+    <string name="standby_stand_teach">Teach StandBy your stand</string>
+    <string name="standby_stand_listening">Put the phone on its stand and let go. It buzzes when it’s done.</string>
+    <string name="standby_stand_row">Stand %1$d, leaning back %2$d°</string>
+    <string name="standby_stand_forget">Forget</string>
+    <string name="standby_stand_saved">Saved. StandBy starts at this angle now.</string>
+    <string name="standby_stand_flat">That’s too flat to save. StandBy would start on any table.</string>
+    <string name="standby_stand_known">StandBy already starts at this angle, so there’s nothing to save.</string>
+    <string name="standby_stand_unsettled">The phone didn’t settle, so nothing was saved. Try again.</string>
+    <string name="standby_stand_note">StandBy already starts on its side while charging. If your stand holds the phone upright or at another angle, teach it here once. Only the angle is kept.</string>
     <string name="standby_check_still">Set down and still</string>
     <string name="standby_check_half_open">Half-open and set down</string>
     <string name="standby_check_on_cover">Folded, on the cover screen</string>

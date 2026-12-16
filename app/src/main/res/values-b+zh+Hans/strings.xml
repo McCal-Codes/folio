@@ -186,6 +186,17 @@
     <string name="standby_check_plugged">已接充电器</string>
     <string name="standby_check_unplugged">未接充电器</string>
     <string name="standby_check_sideways">横放</string>
+    <string name="standby_check_sideways_or_stand">横放或放在你的支架上</string>
+    <string name="standby_stand_title">你的支架</string>
+    <string name="standby_stand_teach">让待机显示记住你的支架</string>
+    <string name="standby_stand_listening">把手机放到支架上并松手。完成时会振动。</string>
+    <string name="standby_stand_row">支架 %1$d，后仰 %2$d°</string>
+    <string name="standby_stand_forget">移除</string>
+    <string name="standby_stand_saved">已保存。现在待机显示会在这个角度启动。</string>
+    <string name="standby_stand_flat">太平了，没有保存。否则放在任何桌面上都会启动待机显示。</string>
+    <string name="standby_stand_known">待机显示在这个角度本来就会启动，无需保存。</string>
+    <string name="standby_stand_unsettled">手机没有静止下来，未保存。请重试。</string>
+    <string name="standby_stand_note">充电时横放手机，待机显示本来就会启动。如果你的支架让手机竖着或处于其他角度，在这里记录一次即可。只保存角度。</string>
     <string name="standby_check_still">已放下且静止</string>
     <string name="standby_check_half_open">半开并放下</string>
     <string name="standby_check_on_cover">已折叠，在外屏上</string>

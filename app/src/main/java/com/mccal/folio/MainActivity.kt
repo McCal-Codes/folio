@@ -515,7 +515,8 @@ class MainActivity : ComponentActivity() {
                     tent = standByMore && state.standByTent && hinge,
                     offCharger = standByConfig.activePackage && standByConfig.offCharger,
                 )
-                val standBySignals = rememberStandBySignals(this@MainActivity, standByWays, deviceStatus.charging, halfOpenPose != null, batteryLevel = deviceStatus.battery)
+                val standBySignals = rememberStandBySignals(this@MainActivity, standByWays, deviceStatus.charging, halfOpenPose != null, batteryLevel = deviceStatus.battery,
+                    stands = state.standByStands)
                 StandByOverlay(standByWay(standByWays, standBySignals), standByWay(standByWays, standBySignals.copy(still = true)) != null,
                     halfOpenPose, blocked = overlayOpen, status = deviceStatus, onShowing = { standByShowing.value = it }, config = standByConfig, signals = standBySignals)
                 LockCover(lockCoverVisible.value && state.lockCover) { lockCoverVisible.value = false }
