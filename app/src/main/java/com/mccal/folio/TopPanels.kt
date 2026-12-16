@@ -297,12 +297,12 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
     val now = displayNow(tick)
     val clock = if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
     var expandedGroup by remember { mutableStateOf<String?>(null) }
-    // Axon-style: a row of app icons above the list; tap one to show just that app, tap again for all.
+    // A row of app icons above the list ([NotificationAppRow]): tap one to show just that app, then All or the same one for all.
     var filterApp by remember { mutableStateOf<String?>(null) }
-    val allGroups = remember(items) { items.groupBy { it.packageName }.values.sortedByDescending { g -> g.maxOf { it.postTime } } }
-    LaunchedEffect(allGroups) { if (filterApp != null && allGroups.none { it.first().packageName == filterApp }) filterApp = null }
+    val allGroups = remember(items) { items.groupBy { it.appKey }.values.sortedByDescending { g -> g.maxOf { it.postTime } } }
+    LaunchedEffect(allGroups) { if (filterApp != null && allGroups.none { it.first().appKey == filterApp }) filterApp = null }
     var quietOpen by remember { mutableStateOf(false) }
-    val sectioned = remember(items, filterApp, sections) { sectionNotifications(items.filter { filterApp == null || it.packageName == filterApp }, sections) }
+    val sectioned = remember(items, filterApp, sections) { sectionNotifications(items.filter { filterApp == null || it.appKey == filterApp }, sections) }
     // With the preview pane, a tap picks the notification the pane shows; the newest one shown is picked until then, and when the picked one
     // goes (cleared, or filtered out by the app row) the pane moves to the newest one left rather than going blank.
     var pickedKey by remember { mutableStateOf<String?>(null) }
@@ -355,24 +355,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                 modifier = Modifier.fillMaxWidth().padding(vertical = FolioSpace.XXL.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             else -> {
             val appRow: @Composable () -> Unit = {
-            if (allGroups.size > 1 && LocalTintOptions.current.notificationAppRow) androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp),
-                contentPadding = PaddingValues(horizontal = FolioSpace.TINY.dp)) {
-                items(allGroups, key = { it.first().packageName }) { group ->
-                    val first = group.first()
-                    val selected = filterApp == first.packageName
-                    Box(Modifier.size(FolioTouch.MIN.dp).clip(RoundedCornerShape(13.dp))
-                        .background(if (selected) Color.White.copy(alpha = .3f) else Color.Transparent)
-                        .clickable(onClickLabel = stringResource(R.string.show_notifications, first.appLabel)) { filterApp = if (selected) null else first.packageName }
-                        .padding(5.dp)) {
-                        first.icon?.let { Image(it.asImageBitmap(), first.appLabel, Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp))
-                            .graphicsLayer { alpha = if (filterApp == null || selected) 1f else .45f }) }
-                        if (group.size > 1) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).heightIn(min = 16.dp).widthIn(min = 16.dp)
-                            .background(FolioColors.RedLight, CircleShape).padding(horizontal = FolioSpace.TINY.dp), contentAlignment = Alignment.Center) {
-                            Text("${group.size}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, lineHeight = 12.sp)
-                        }
-                    }
-                }
-            }
+            if (allGroups.size > 1 && LocalTintOptions.current.notificationAppRow) NotificationAppRow(allGroups, filterApp) { filterApp = it }
             }
             val list: @Composable ColumnScope.() -> Unit = {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -396,7 +379,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                     }), settle()) { if (bucket == NotificationBucket.QUIET) PanelPill(stringResource(R.string.show_less)) { quietOpen = false } }
                   }
                 bucketGroups.forEach { group ->
-                    val pkg = group.first().packageName
+                    val pkg = group.first().appKey
                     val expanded = !grouped || expandedGroup == pkg || group.size == 1
                     if (expanded) {
                         if (group.size > 1) item("$bucket-$pkg-header") {

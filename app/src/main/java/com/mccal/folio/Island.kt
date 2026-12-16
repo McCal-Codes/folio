@@ -364,7 +364,7 @@ class IslandListenerService : NotificationListenerService() {
                     android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_AMBIENT
                 )) != 0
             val silenced = ranked && (!ranking.matchesInterruptionFilter() || ranking.isSuspended || suppressedVisual)
-            NotificationItem(sbn.key, sbn.packageName, appLabel(sbn.packageName), appIcon(sbn.packageName),
+            NotificationItem(sbn.key, sbn.packageName, appLabel(sbn.packageName, sbn.user), appIcon(sbn.packageName, sbn.user),
                 extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
                 (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString(),
                 sbn.postTime, sbn.isClearable, n.contentIntent,
@@ -556,6 +556,28 @@ class IslandListenerService : NotificationListenerService() {
     private fun appLabel(pkg: String): String = labelCache.get(pkg) ?: runCatching {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg).also { labelCache.put(pkg, it) }
+
+    /** The icon of [user]'s copy of the app. Android marks one in another profile, as on Home, so the two can be told apart. */
+    private fun appIcon(pkg: String, user: android.os.UserHandle): Bitmap? {
+        val key = BadgeKey.of(pkg, user)
+        if (key == pkg) return appIcon(pkg)
+        return iconCache.get(key) ?: runCatching {
+            packageManager.getUserBadgedIcon(otherCopy(pkg, user)?.loadIcon(packageManager) ?: packageManager.getApplicationIcon(pkg), user).toBitmap(96, 96)
+        }.getOrNull()?.also { iconCache.put(key, it) }
+    }
+
+    /** The name of [user]'s copy of the app, in Android's own words for the profile ("Work Messages"). */
+    private fun appLabel(pkg: String, user: android.os.UserHandle): String {
+        val key = BadgeKey.of(pkg, user)
+        if (key == pkg) return appLabel(pkg)
+        return labelCache.get(key) ?: runCatching {
+            packageManager.getUserBadgedLabel(otherCopy(pkg, user)?.loadLabel(packageManager) ?: appLabel(pkg), user).toString()
+        }.getOrDefault(pkg).also { labelCache.put(key, it) }
+    }
+
+    /** An app that may be installed only in another profile, where the package manager doesn't look. */
+    private fun otherCopy(pkg: String, user: android.os.UserHandle) =
+        runCatching { getSystemService(android.content.pm.LauncherApps::class.java).getApplicationInfo(pkg, 0, user) }.getOrNull()
 
     companion object {
         /** An unchanged notification re-posted within this time stays in Notification Center without popping up again. */

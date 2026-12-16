@@ -645,6 +645,9 @@ internal object BadgeKey {
     fun of(app: AppEntry): String = of(app.packageName, app.user)
 }
 
+/** The app a notification belongs to, its profile included: what Notification Center, Roll Call and Cabinet group and match by. */
+internal val NotificationItem.appKey: String get() = BadgeKey.of(packageName, user)
+
 internal object BadgeClears {
     /**
      * Keys of the notifications that were showing when Clear Badge was tapped. An app updating one of those (a download
