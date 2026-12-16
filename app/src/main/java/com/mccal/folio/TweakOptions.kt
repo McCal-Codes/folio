@@ -124,11 +124,18 @@ internal object TweakOptions {
 
     /** [options] with one value changed. An unknown option or value changes nothing; the default is stored as nothing. */
     fun set(options: Map<String, Map<String, String>>, tweakId: String, optionId: String, value: String): Map<String, Map<String, String>> {
+        // A posture's own clock is stored even when it matches the tweak's, so it outlasts a change there ([StandByProfiles]).
+        if (isPostureValue(tweakId, optionId, value)) return options + (tweakId to options[tweakId].orEmpty() + (optionId to value))
         val option = option(tweakId, optionId) ?: return options
         if (!isValid(option, value)) return options
-        val mine = options[tweakId].orEmpty().let { if (value == option.default) it - optionId else it + (optionId to value) }
+        val before = options[tweakId].orEmpty().let { if (tweakId == STANDBY2_ID) StandByProfiles.afterChangeInSettings(it, optionId) else it }
+        val mine = before.let { if (value == option.default) it - optionId else it + (optionId to value) }
         return if (mine.isEmpty()) options - tweakId else options + (tweakId to mine)
     }
+
+    /** [options] with each of [changes] made by [set]. */
+    fun change(options: Map<String, Map<String, String>>, tweakId: String, changes: Map<String, String>): Map<String, Map<String, String>> =
+        changes.entries.fold(options) { all, (id, value) -> set(all, tweakId, id, value) }
 
     /** [options] with everything for [tweakId] swapped for [values] (what a package restore puts back), kept to what this build knows. */
     fun replace(options: Map<String, Map<String, String>>, tweakId: String, values: Map<String, String>): Map<String, Map<String, String>> =
@@ -136,8 +143,11 @@ internal object TweakOptions {
 
     /** Only what this build knows: a save from a newer Folio may name an option or a value that is not here. */
     fun cleaned(options: Map<String, Map<String, String>>): Map<String, Map<String, String>> =
-        options.mapValues { (tweak, values) -> values.filter { (id, value) -> option(tweak, id)?.let { isValid(it, value) } == true } }
+        options.mapValues { (tweak, values) -> values.filter { (id, value) -> option(tweak, id)?.let { isValid(it, value) } ?: isPostureValue(tweak, id, value) } }
             .filterValues { it.isNotEmpty() }
+
+    private fun isPostureValue(tweakId: String, id: String, value: String) =
+        tweakId == STANDBY2_ID && StandByProfiles.isPostureOption(id) && StandByProfiles.isValid(id, value)
 
     private fun isValid(option: TweakOption, value: String) = when (option) {
         is TweakOption.Toggle -> value == ON || value == OFF

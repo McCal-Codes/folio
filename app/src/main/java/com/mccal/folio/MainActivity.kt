@@ -507,7 +507,7 @@ class MainActivity : ComponentActivity() {
                     onCover = !androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout(),
                 )
                 val standByShowing = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                val halfOpenPose = rememberHalfOpenPose(this@MainActivity)
+                val halfOpenPose = rememberHalfOpenPose(this@MainActivity, leaningToo = state.standBy)
                 val hinge = androidx.compose.runtime.remember { hasHinge(this@MainActivity) }
                 val standByWays = StandByWays(
                     halfOpen = state.standBy && hinge,
@@ -517,7 +517,7 @@ class MainActivity : ComponentActivity() {
                 )
                 val standBySignals = rememberStandBySignals(this@MainActivity, standByWays, deviceStatus.charging, halfOpenPose != null, batteryLevel = deviceStatus.battery)
                 StandByOverlay(standByWay(standByWays, standBySignals), standByWay(standByWays, standBySignals.copy(still = true)) != null,
-                    halfOpenPose, blocked = overlayOpen, status = deviceStatus, onShowing = { standByShowing.value = it }, config = standByConfig)
+                    halfOpenPose, blocked = overlayOpen, status = deviceStatus, onShowing = { standByShowing.value = it }, config = standByConfig, signals = standBySignals)
                 LockCover(lockCoverVisible.value && state.lockCover) { lockCoverVisible.value = false }
                 // Simple Mode: nothing appears by itself over Simple Home. Held, not marked seen, so each still shows after.
                 val simpleQuiet = state.simple != null

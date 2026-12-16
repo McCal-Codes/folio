@@ -60,6 +60,8 @@ internal data class StandByPostureSignals(
     val tentState: Boolean? = null,
     /** True when accelerometer gravity is predominantly along the device X axis (sideways) vs Y/Z (tabletop/upright). */
     val sidewaysGravity: Boolean = false,
+    /** A phone that folds across its short side ([FlipPhone]): both of its screens are phone-sized, so size can't tell them apart. */
+    val flip: Boolean = false,
 )
 
 /**
@@ -68,13 +70,20 @@ internal data class StandByPostureSignals(
 internal fun resolveStandByPosture(s: StandByPostureSignals): StandByPosture {
     val regularWindow = fitsRegularHomeLayout(s.widthDp, s.heightDp, s.classScale)
     val onCover = !regularWindow
-    val isTent = onCover && (s.way == StandByWay.TENT || (s.tentState ?: s.hingeHalfway))
-    if (isTent && s.widthDp >= s.heightDp) return StandByPosture.TENT
 
-    // 1. Explicit WindowManager Half-Open fold orientation (Home overlay)
+    // 1. Explicit WindowManager Half-Open fold orientation (Home overlay). A fold in the window means the inside screen, never a tent.
     if (s.halfOpenVerticalCrease != null) {
         return if (s.halfOpenVerticalCrease) StandByPosture.BOOK else StandByPosture.TABLETOP
     }
+    // A half-folded Flip on its inside screen, in the screen saver: standing like a laptop, or on its side like a book.
+    val insideFlip = s.flip && onCover && maxOf(s.widthDp, s.heightDp) * s.classScale >= FLIP_INSIDE_MIN_DP
+    if (insideFlip && s.hingeHalfway && s.tentState != true) {
+        return if (s.widthDp >= s.heightDp) StandByPosture.BOOK else StandByPosture.TABLETOP
+    }
+    val isTent = onCover && !insideFlip && (s.way == StandByWay.TENT || (s.tentState ?: s.hingeHalfway))
+    // A Flip's cover screen is nearly square and stands upright in a tent, so there "wider than tall" says nothing.
+    if (isTent && (s.flip || s.widthDp >= s.heightDp)) return StandByPosture.TENT
+
     if (regularWindow && s.way == StandByWay.HALF_OPEN) {
         return if (s.hingeSpansPx.isNotEmpty() || s.sidewaysGravity) StandByPosture.BOOK else StandByPosture.TABLETOP
     }
@@ -89,6 +98,9 @@ internal fun resolveStandByPosture(s: StandByPostureSignals): StandByPosture {
     // 3. Flat / standard window geometry fallback (ADP-4, ADP-15)
     return if (s.widthDp >= s.heightDp) StandByPosture.LANDSCAPE else StandByPosture.PORTRAIT
 }
+
+/** A Flip's inside screen is far longer than this and its cover screen well under it, in dp. */
+private const val FLIP_INSIDE_MIN_DP = 640f
 
 internal enum class StandByClockLook { THIN, BOLD, ANALOG, NUMERALS, FLIP, WORLD, SOLAR, WORDS, STACK, NEON, NIXIE, MINIMAL }
 internal enum class StandByPlayerStyle { LEGACY_SLAB, CARD, COMPACT, OFF }
@@ -118,6 +130,8 @@ internal data class StandByEffectiveConfig(
     val ambientLamp: Boolean = true,
     /** Keep the clock and glow still. On by default; off lets the colon, neon, nixie and glow loops run (day only, never under Reduce Motion). */
     val steadyClock: Boolean = true,
+    /** The tweak's saved options, which hold each posture's own clock ([StandByProfiles]). */
+    val saved: Map<String, String> = emptyMap(),
 ) {
     companion object {
         val LEGACY_0_6_9 = StandByEffectiveConfig()
@@ -141,6 +155,7 @@ internal fun resolveStandByConfig(
     sunriseBeforeAlarm: Boolean = true,
     ambientLamp: Boolean = true,
     steadyClock: Boolean = true,
+    saved: Map<String, String> = emptyMap(),
 ): StandByEffectiveConfig {
     if (!gateOpen || !packageInstalled || !packageEnabled) return StandByEffectiveConfig.LEGACY_0_6_9
     return StandByEffectiveConfig(
@@ -160,6 +175,7 @@ internal fun resolveStandByConfig(
         sunriseBeforeAlarm = sunriseBeforeAlarm,
         ambientLamp = ambientLamp,
         steadyClock = steadyClock,
+        saved = saved,
     )
 }
 
@@ -233,6 +249,7 @@ internal fun resolveStandByConfig(
         sunriseBeforeAlarm = sunrise,
         ambientLamp = ambientLamp,
         steadyClock = steadyClock,
+        saved = opts[STANDBY2_ID].orEmpty(),
     )
 }
 

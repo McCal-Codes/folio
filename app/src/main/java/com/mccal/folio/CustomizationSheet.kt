@@ -3152,6 +3152,7 @@ private class DuetHome(val layer: androidx.compose.ui.graphics.layer.GraphicsLay
             Text(name, Modifier.weight(1f), fontSize = FolioType.BODY.sp)
             if (selected) androidx.compose.material3.Icon(Icons.Rounded.CheckCircle, null, tint = androidx.compose.ui.graphics.Color(FolioColors.Value.Blue), modifier = Modifier.size(18.dp))
         }
+        CardNote(stringResource(R.string.standby2_every_posture))
     }
 }
 

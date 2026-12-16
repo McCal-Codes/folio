@@ -10,6 +10,8 @@ internal object SettingKeys {
     const val PRIVATE_WHILE_RECORDING = "privateWhileRecording"
     /** Clear Suggestions History: uses at or before this time are ignored, a plain long beside the state so no schema changes. */
     const val SUGGESTIONS_CLEARED_AT = "suggestionsClearedAt"
+    /** This phone folds across its short side ([FlipPhone]), a plain boolean beside the state, written once Home has seen the fold. */
+    const val FOLD_IS_FLIP = "foldIsFlip"
     const val DOCK = "dock"
     const val LEFT_HANDED = "leftHanded"
     const val DOCK_EVERYWHERE = "dockEverywhere"

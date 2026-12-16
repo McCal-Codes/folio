@@ -180,7 +180,7 @@
     <string name="standby_check_unplugged">Not plugged in</string>
     <string name="standby_check_sideways">On its side</string>
     <string name="standby_check_still">Set down and still</string>
-    <string name="standby_check_half_open">Half-open (reported by Android)</string>
+    <string name="standby_check_half_open">Half-open and set down</string>
     <string name="standby_check_on_cover">Folded, on the cover screen</string>
     <string name="standby_check_tent">Standing as a tent (reported by Android)</string>
     <string name="standby_check_battery">Battery at 20% or more</string>
@@ -2987,7 +2987,6 @@
     <string name="standby2_color_coral">Coral</string>
     <string name="standby2_color_mint">Mint</string>
     <string name="standby2_color_purple">Purple</string>
-    <string name="standby2_swipe_to_change">Swipe to change style</string>
     <string name="standby2_done">Done</string>
     <string name="standby2_off_charger">Off charger</string>
     <string name="standby2_sunrise">Sunrise before alarm</string>
@@ -2999,6 +2998,15 @@
     <string name="standby2_bright_100" translatable="false">100%</string>
     <string name="standby2_close">Close StandBy</string>
     <string name="standby2_customize">Customize StandBy</string>
+    <string name="standby2_editing">Editing %1$s</string>
+    <string name="standby2_posture_book">Book</string>
+    <string name="standby2_posture_tabletop">Tabletop</string>
+    <string name="standby2_posture_tent">Tent</string>
+    <string name="standby2_posture_landscape">Landscape</string>
+    <string name="standby2_posture_portrait">Portrait</string>
+    <string name="standby2_unlock_to_customize">Unlock to customize</string>
+    <string name="standby2_own_digits">This clock draws its own digits</string>
+    <string name="standby2_every_posture">A clock or color chosen here goes to every posture. To change just one, hold the clock while StandBy is showing.</string>
     <string name="standby2_customize_subtitle">Clock styles, colors, and night vision</string>
     <string name="standby2_preview">Preview</string>
     <string name="standby2_clock_style">Clock Style</string>
@@ -3032,8 +3040,6 @@
     <string name="standby2_vitals_charging">Charging</string>
     <string name="standby2_vitals_battery">On Battery</string>
     <string name="standby2_vitals_free">Free</string>
-    <string name="standby2_previous_style">Previous style</string>
-    <string name="standby2_next_style">Next style</string>
     <string name="standby2_sample_event">Team Standup</string>
     <string name="standby2_sample_location">Room 4B · 30m</string>
     <string name="standby2_month_year_pattern">MMMM yyyy</string>

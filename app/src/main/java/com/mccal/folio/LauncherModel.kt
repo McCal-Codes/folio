@@ -1486,6 +1486,10 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         updateSettings(soon = false) { it.copy(tweakOptions = TweakOptions.replace(it.tweakOptions, tweakId, values)) }
     fun setTweakOption(tweakId: String, optionId: String, value: String) =
         updateSettings(soon = false) { it.copy(tweakOptions = TweakOptions.set(it.tweakOptions, tweakId, optionId, value)) }
+    /** Several options of one tweak in one save, so an edit with a Done button is kept whole or not at all. */
+    fun changeTweakOptions(tweakId: String, changes: Map<String, String>) = updateSettings(soon = false) {
+        it.copy(tweakOptions = TweakOptions.change(it.tweakOptions, tweakId, changes))
+    }
     fun setFeatureScope(id: String, screen: FolioScreen, value: ScopeValue) =
         updateSettings(soon = false) { it.copy(featureScopes = FeatureScopes.set(it.featureScopes, id, screen, value)) }
     /** Tweak Library "Get": adds the tweak to Settings and turns it on. */

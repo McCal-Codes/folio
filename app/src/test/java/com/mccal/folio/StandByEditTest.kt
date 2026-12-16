@@ -3,7 +3,11 @@ package com.mccal.folio
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.service.dreams.DreamService
+import android.view.View
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,21 +17,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -54,9 +69,9 @@ private fun saveStandBy2() {
     context.getSharedPreferences(SettingKeys.PREFS, 0).edit().putString(SettingKeys.STATE, encodeLauncherState(state).toString()).commit()
 }
 
-private fun savedClock(): String {
+private fun savedOptions(): Map<String, String> {
     val raw = context.getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}")!!
-    return TweakOptions.value(decodeLauncherState(raw, null).tweakOptions, STANDBY2_ID, "clock")
+    return decodeLauncherState(raw, null).tweakOptions[STANDBY2_ID].orEmpty()
 }
 
 private fun lockPhone(locked: Boolean) = shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(locked)
@@ -129,59 +144,135 @@ class StandByLockedEditTest {
         assertEquals(emptyList<HapticFeedbackType>(), buzzes)
     }
 
+    private fun swipeLeft(dp: Float = 100f) {
+        compose.onRoot().performTouchInput {
+            down(clock())
+            repeat(10) { moveBy(Offset(-dp / 10 * density, 0f)) }
+            up()
+        }
+        compose.waitForIdle()
+    }
+    private fun swiped() = StandByProfiles.pickClock(StandByPosture.LANDSCAPE, STANDBY_CLOCK_STYLES[1].first)
+
+    @Test fun `holding the clock on a locked phone says to unlock it`() {
+        lockPhone(true)
+        show()
+        hold()
+        compose.onNodeWithText("Unlock to customize").assertExists()
+    }
+
+    @Test fun `Done keeps the clock for this posture only, and Cancel keeps nothing`() {
+        lockPhone(false)
+        show()
+        val before = savedOptions()
+        hold()
+        swipeLeft()
+        assertEquals("nothing is saved until Done", before, savedOptions())
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        assertEquals(before, savedOptions())
+
+        hold()
+        swipeLeft()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        assertEquals(before + swiped(), savedOptions())
+    }
+
     @Test fun `each swipe moves on to the next clock`() {
         lockPhone(false)
         show()
-        hold()
-        fun swipeUp() = compose.onRoot().performTouchInput {
-            down(clock())
-            repeat(5) { moveBy(Offset(0f, -18f)) }
-            up()
+        val picked = List(3) {
+            hold()
+            swipeLeft()
+            compose.onNodeWithText("Done").performClick()
+            compose.waitForIdle()
+            savedOptions()["landscape.clock"]
         }
-        val swiped = List(3) { swipeUp(); compose.waitForIdle(); savedClock() }
-        assertEquals(STANDBY_CLOCK_STYLES.drop(1).take(3).map { it.first.name.lowercase() }, swiped)
+        assertEquals(STANDBY_CLOCK_STYLES.drop(1).take(3).map { it.first.name.lowercase() }, picked)
+    }
+
+    @Test fun `a long swipe still moves one clock`() {
+        lockPhone(false)
+        show()
+        hold()
+        swipeLeft(dp = 300f)
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        assertEquals(STANDBY_CLOCK_STYLES[1].first.name.lowercase(), savedOptions()["landscape.clock"])
+    }
+
+    @Test fun `two swipes in one edit go two clocks on`() {
+        lockPhone(false)
+        show()
+        hold()
+        swipeLeft()
+        swipeLeft()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        assertEquals(STANDBY_CLOCK_STYLES[2].first.name.lowercase(), savedOptions()["landscape.clock"])
+    }
+
+    @Test fun `color and size are kept for the clock they were chosen on`() {
+        lockPhone(false)
+        show()
+        hold()
+        compose.onNodeWithText("Color").performClick()
+        compose.onNodeWithContentDescription("Coral").performClick()
+        compose.onNodeWithText("Size").performClick()
+        compose.onNodeWithTag("standby-edit-size").performSemanticsAction(SemanticsActions.SetProgress) { it(120f) }
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        assertEquals("coral" to "120", savedOptions().let { it["landscape.thin.color"] to it["landscape.thin.size"] })
     }
 
     @Test fun `a phone that locks while the clock is being edited keeps its clock`() {
         lockPhone(false)
         show()
+        val before = savedOptions()
         hold()
         lockPhone(true)
-        val before = savedClock()
-        compose.onRoot().performTouchInput {
-            down(clock())
-            repeat(8) { moveBy(Offset(0f, -height * .05f)) }
-            up()
-        }
-        assertEquals(before, savedClock())
+        swipeLeft()
+        assertEquals(before, savedOptions())
         compose.onNodeWithText("Done").assertDoesNotExist()
+        compose.onNodeWithText("Unlock to customize").assertExists()
     }
 }
 
-/** Done is the only way out of editing in the screen saver, so every clock leaves room for it, on the cover screen too. */
+/** Cancel and Done are the only ways out of editing in the screen saver, so every shape keeps them, whole and off the clock. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w900dp-h900dp")
+@Config(sdk = [34], qualifiers = "w1100dp-h1100dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StandByEditRoomTest {
     @get:Rule val compose = createComposeRule()
 
-    private data class Shape(val name: String, val width: Int, val height: Int, val posture: StandByPosture)
+    private data class Shape(val name: String, val width: Int, val height: Int, val posture: StandByPosture, val stacked: Boolean = posture.isStacked) {
+        /** Where the clock's half ends, along the way the halves are placed. */
+        val half get() = (if (stacked) height else width) / 2
+    }
 
-    @Test fun `Done keeps its full size under every clock`() {
+    private val shapes = listOf(
+        Shape("cover", 411, 650, StandByPosture.PORTRAIT),
+        Shape("cover on its side", 650, 380, StandByPosture.LANDSCAPE),
+        Shape("tent", 840, 390, StandByPosture.TENT),
+        Shape("half folded", 720, 700, StandByPosture.TABLETOP),
+        Shape("book", 884, 768, StandByPosture.BOOK),
+        Shape("flip, laptop", 412, 960, StandByPosture.TABLETOP),
+        Shape("flip, tent", 360, 374, StandByPosture.TENT, stacked = true),
+    )
+
+    @Test fun `the controls fit beside every clock`() {
         saveStandBy2()
         lockPhone(false)
-        val shapes = listOf(
-            Shape("cover", 411, 650, StandByPosture.PORTRAIT),
-            Shape("cover on its side", 650, 380, StandByPosture.LANDSCAPE),
-            Shape("half folded", 720, 700, StandByPosture.TABLETOP),
-        )
         var shown by mutableStateOf(shapes.first() to StandByClockLook.THIN)
+        lateinit var view: View
         compose.setContent {
+            view = LocalView.current
             val (shape, look) = shown
             key(shown) {
                 // Reduce Motion: the analog clock's second hand sweeps forever, and the test would wait for it.
                 CompositionLocalProvider(LocalReduceMotion provides true) {
-                    Box(Modifier.size(shape.width.dp, shape.height.dp).testTag("face")) {
+                    Box(Modifier.size(shape.width.dp, shape.height.dp).background(Color.Black).testTag("face")) {
                         StandByFace(
                             status = DeviceStatus(battery = 83, charging = true),
                             posture = shape.posture,
@@ -191,18 +282,39 @@ class StandByEditRoomTest {
                 }
             }
         }
+        // Pictures only when asked: -Pfolio.clipsDir=<folder>
+        fun keepPicture(name: String) = System.getProperty("folio.clipsDir")?.let { dir ->
+            val box = compose.onNodeWithTag("face").fetchSemanticsNode().size
+            val picture = Bitmap.createBitmap(box.width, box.height, Bitmap.Config.ARGB_8888)
+            compose.runOnIdle { view.draw(Canvas(picture)) }
+            File(dir, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
         val problems = mutableListOf<String>()
         for (shape in shapes) for ((look, _) in STANDBY_CLOCK_STYLES) {
             shown = shape to look
             compose.waitForIdle()
+            keepPicture("${shape.name} $look as it is")
             compose.onNodeWithTag("face").performTouchInput {
-                longClick(if (shape.posture == StandByPosture.LANDSCAPE) Offset(width * .25f, height * .5f) else Offset(width * .5f, height * .25f))
+                longClick(if (shape.stacked) Offset(width * .5f, height * .25f) else Offset(width * .25f, height * .5f))
             }
             compose.waitForIdle()
-            val done = compose.onNodeWithText("Done").getUnclippedBoundsInRoot()
-            val room = if (shape.posture == StandByPosture.LANDSCAPE) shape.height else shape.height / 2
-            val height = (done.bottom - done.top).value
-            if (height < 26f || done.bottom.value > room + 1f) problems += "${shape.name}, $look: %.0f dp tall, ends at %.0f of $room".format(height, done.bottom.value)
+            if (compose.onAllNodesWithText("Done").fetchSemanticsNodes().isEmpty()) {
+                problems += "${shape.name}, $look: holding the clock opened nothing"
+                continue
+            }
+            for (name in listOf("Cancel", "Done")) {
+                val button = compose.onNode(hasText(name) and hasClickAction()).getUnclippedBoundsInRoot()
+                val start = if (shape.stacked) button.top else button.left
+                if (button.height < 48.dp || start < shape.half.dp || button.bottom > shape.height.dp || button.right > shape.width.dp)
+                    problems += "${shape.name}, $look: $name is at $button"
+            }
+            for (tab in listOf("Font", "Color", "Size", "Style")) {
+                compose.onNodeWithText(tab).performClick()
+                compose.waitForIdle()
+                val tabs = compose.onNodeWithTag("standby-edit-tabs").getUnclippedBoundsInRoot()
+                if (tabs.bottom > shape.height.dp || tabs.height < 32.dp) problems += "${shape.name}, $look, $tab: the tabs are at $tabs"
+                keepPicture("${shape.name} $look $tab")
+            }
         }
         assertTrue(problems.joinToString("\n", prefix = "\n"), problems.isEmpty())
     }

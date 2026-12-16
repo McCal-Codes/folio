@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInQuad
 import androidx.compose.animation.core.EaseOutQuad
@@ -48,6 +49,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -68,6 +70,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
@@ -108,14 +112,67 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-/** Half-open pose from Jetpack WindowManager: null when flat or closed. */
+/**
+ * Which way the fold runs while the phone is half open, or null when it is flat, closed or folded shut.
+ *
+ * Android calls a phone half open only near a right angle (Samsung: about 75° to 115°), and a laptop usually leans further
+ * back than that: a Fold8 stood like one read 90° on the hinge, its middle step, while Android still said flat (15 Dec 2026).
+ * So with [leaningToo] a fold Android calls flat also counts once the hinge is at its middle step and the phone has been set
+ * down ([leaningHalfOpen]). The sensors run only while the fold is in this window and Android hasn't already answered.
+ */
 @Composable
-internal fun rememberHalfOpenPose(activity: Activity): FoldingFeature.Orientation? {
+internal fun rememberHalfOpenPose(activity: Activity, leaningToo: Boolean = true): FoldingFeature.Orientation? {
     val info by remember(activity) { WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity) }
         .collectAsStateWithLifecycle(initialValue = null)
     val fold = info?.displayFeatures?.filterIsInstance<FoldingFeature>()?.firstOrNull()
-    return fold?.takeIf { it.state == FoldingFeature.State.HALF_OPENED }?.orientation
+    val reported = fold?.state == FoldingFeature.State.HALF_OPENED
+    val started = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+    val leaning = rememberLeaningHalfOpen(activity, watch = leaningToo && started && fold != null && !reported)
+    return fold?.takeIf { reported || leaning }?.orientation
 }
+
+/** Set down with the hinge halfway. Once it is, only the hinge ends it, so a tap or a bump on the table doesn't. */
+internal fun leaningHalfOpen(before: Boolean, hingeHalfway: Boolean, still: Boolean): Boolean = hingeHalfway && (before || still)
+
+/** The hinge sensor anywhere between nearly shut and nearly flat. A Fold8 says 90° for all of that. */
+internal fun hingeIsHalfway(angle: Float?): Boolean = angle != null && angle in 30f..150f
+
+@Composable
+private fun rememberLeaningHalfOpen(activity: Activity, watch: Boolean): Boolean {
+    var halfway by remember { mutableStateOf(false) }
+    var leaning by remember { mutableStateOf(false) }
+    DisposableEffect(watch) {
+        val sensors = activity.getSystemService(SensorManager::class.java)
+        val listener = hingeListener { halfway = hingeIsHalfway(it); leaning = leaningHalfOpen(leaning, halfway, still = false) }
+        if (watch) sensors?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let { sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        onDispose { sensors?.unregisterListener(listener); halfway = false; leaning = false }
+    }
+    // Motion is read only until the phone has settled, and more strictly than on a charger: a phone held half open in the
+    // hand is being read, not set down.
+    val settling = watch && halfway && !leaning
+    DisposableEffect(settling) {
+        val sensors = activity.getSystemService(SensorManager::class.java)
+        val tracker = StillnessTracker(tolerance = LEANING_STILL)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val still = tracker.add(event.values[0], event.values[1], event.values[2], event.timestamp / 1_000_000).still
+                leaning = leaningHalfOpen(leaning, halfway, still)
+            }
+            override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+        }
+        if (settling) sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        onDispose { sensors?.unregisterListener(listener) }
+    }
+    return watch && leaning
+}
+
+private fun hingeListener(onAngle: (Float) -> Unit) = object : SensorEventListener {
+    override fun onSensorChanged(event: SensorEvent) = onAngle(event.values[0])
+    override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+}
+
+/** How much gravity may wander, in m/s², for a half-open phone to count as set down rather than held. */
+private const val LEANING_STILL = .2f
 
 /** How StandBy came on. It decides the layout and what ends it. */
 internal enum class StandByWay { HALF_OPEN, CHARGING, TENT }
@@ -142,6 +199,8 @@ internal data class StandBySignals(
     /** Android's own device state says tent (true) or something else (false); null when the phone does not say, then [hingeHalfway] decides. */
     val tentState: Boolean? = null,
     val batteryLevel: Int? = null,
+    /** A phone that folds across its short side ([FlipPhone]). Its tent stands upright, where a Fold's lies on its side. */
+    val flip: Boolean = false,
 )
 
 /**
@@ -149,7 +208,7 @@ internal data class StandBySignals(
  *
  * iPhone's own rule, charging, on its side and still, is the one that works in any pose. On the Fold8 the posture a
  * tent really is (TENT) isn't open to apps, and a narrow tent reads 0° on the hinge, the same as closed (measured on
- * the phone, 1 Oct 2026). So the laptop pose comes from WindowManager on the inner screen, as before. A tent off the
+ * the phone, 1 Oct 2026). So the laptop pose comes from the inner screen ([rememberHalfOpenPose]). A tent off the
  * charger needs Folio on the cover and the phone to say tent: Android's device state when it reports one (a Fold8 does,
  * [DeviceStateTent]), otherwise the hinge at its middle step. Pass `still = true` to ask whether a way is
  * ready apart from the phone settling: dismissing StandBy holds until that changes, not until the next tap jiggles it.
@@ -158,7 +217,7 @@ internal fun standByWay(ways: StandByWays, s: StandBySignals): StandByWay? = whe
     ways.halfOpen && s.halfOpen -> StandByWay.HALF_OPEN
     ways.charging && s.plugged && s.sideways && s.still -> StandByWay.CHARGING
     ways.offCharger && !s.plugged && s.sideways && s.still && (s.batteryLevel == null || s.batteryLevel >= 20) -> StandByWay.CHARGING
-    ways.tent && s.onCover && (s.tentState ?: s.hingeHalfway) && s.sideways && s.still -> StandByWay.TENT
+    ways.tent && s.onCover && !s.halfOpen && (s.tentState ?: s.hingeHalfway) && (s.sideways || s.flip) && s.still -> StandByWay.TENT
     else -> null
 }
 
@@ -208,8 +267,8 @@ internal class StillnessTracker(private val windowMs: Long = 2_500, private val 
 
 /**
  * The signals [standByWay] needs. Motion and the hinge are watched only while Home is started and a way that needs
- * them could begin: a charger in for "charging", the tent switch on with Folio on the cover. The laptop pose needs
- * neither; WindowManager reports it.
+ * them could begin: a charger in for "charging", the tent switch on with Folio on the cover. The laptop pose
+ * is worked out apart from these ([rememberHalfOpenPose]).
  */
 @Composable
 internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugged: Boolean, halfOpen: Boolean, batteryLevel: Int? = null): StandBySignals {
@@ -218,7 +277,8 @@ internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugg
     val wantMotion = started && ((ways.charging && plugged) || ways.offCharger || (ways.tent && onCover))
     // The phone's own word for the pose, while a tent could begin. Null until it speaks, or for good when it cannot.
     var tentState by remember { mutableStateOf<Boolean?>(null) }
-    val wantTentState = started && ways.tent && onCover
+    // It also picks the layout, so it is asked for whichever way could begin: a tent on a charger is still a tent.
+    val wantTentState = started && onCover && (ways.tent || (ways.charging && plugged) || ways.offCharger)
     DisposableEffect(wantTentState) {
         val watcher = if (wantTentState) DeviceStateWatcher(activity) { tentState = it }.also { it.start() } else null
         onDispose { watcher?.stop(); tentState = null }
@@ -247,7 +307,8 @@ internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugg
         onDispose { sensors?.unregisterListener(listener); motion = MotionState(); hinge = null }
     }
     return StandBySignals(halfOpen = halfOpen, plugged = plugged, sideways = motion.sideways, still = motion.still,
-        hingeHalfway = hinge?.let { it in 30f..150f } == true, onCover = onCover, tentState = tentState, batteryLevel = batteryLevel)
+        hingeHalfway = hingeIsHalfway(hinge), onCover = onCover, tentState = tentState, batteryLevel = batteryLevel,
+        flip = rememberFlipPhone(activity, halfOpen && onCover))
 }
 
 /**
@@ -257,7 +318,8 @@ internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugg
 @OptIn(androidx.window.core.ExperimentalWindowApi::class)
 @Composable
 internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeature.Orientation?, blocked: Boolean, status: DeviceStatus,
-    onShowing: (Boolean) -> Unit = {}, config: StandByEffectiveConfig = StandByEffectiveConfig.LEGACY_0_6_9) {
+    onShowing: (Boolean) -> Unit = {}, config: StandByEffectiveConfig = StandByEffectiveConfig.LEGACY_0_6_9,
+    signals: StandBySignals = StandBySignals()) {
     var active by remember { mutableStateOf(false) }
     var dismissed by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<StandByWay?>(null) }
@@ -347,7 +409,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         if (!active || !wantAmbient || activity == null || ambientController == null) return@LaunchedEffect
         // The rear screen has one presentation at a time, and Home's dual-screen fold asks for the same one: StandBy claims it here (ending the
         // fold's, if one is up) and gives it back when the glow is no longer wanted, closing its own session rather than leaving it to Android.
-        var rearSession: androidx.window.area.WindowAreaSessionPresenter? = null
+        val glow = StandByRearGlow { context -> AmbientScreenGlow(ambientClockInk, ambientNight, config.steadyClock, reduceMotionEnabled(context)) }
         try {
             ambientController.windowAreaInfos.collect { infos ->
                 val rearInfo = infos.firstOrNull { it.type == androidx.window.area.WindowAreaInfo.Type.TYPE_REAR_FACING }
@@ -359,31 +421,13 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
                         rearInfo.token,
                         activity,
                         executor,
-                        object : androidx.window.area.WindowAreaPresentationSessionCallback {
-                            // A window on the rear display has no activity behind it, so the glow brings its own lifecycle
-                            // (without one, Compose throws "ViewTreeLifecycleOwner not found" when the view attaches).
-                            private var owner: OverlayOwner? = null
-                            override fun onSessionStarted(session: androidx.window.area.WindowAreaSessionPresenter) {
-                                rearSession = session
-                                val glowOwner = OverlayOwner().also { it.start(); owner = it }
-                                val composeView = ComposeView(session.context).apply {
-                                    setViewTreeLifecycleOwner(glowOwner)
-                                    setViewTreeSavedStateRegistryOwner(glowOwner)
-                                    setContent {
-                                        AmbientScreenGlow(ambientClockInk, ambientNight, config.steadyClock, reduceMotionEnabled(session.context))
-                                    }
-                                }
-                                session.setContentView(composeView)
-                            }
-                            override fun onSessionEnded(t: Throwable?) { owner?.stop(); owner = null; rearSession = null }
-                            override fun onContainerVisibilityChanged(isVisible: Boolean) {}
-                        }
+                        glow,
                     )
                 }
             }
         } catch (_: Throwable) {
         } finally {
-            runCatching { rearSession?.close() }
+            glow.close()
             RearPresentation.release(RearPresentation.Holder.STANDBY)
         }
     }
@@ -399,6 +443,10 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
             way = shown ?: way,
             halfOpenVerticalCrease = pose?.let { it == FoldingFeature.Orientation.VERTICAL },
             hingeSpansPx = hinge?.spans.orEmpty(),
+            hingeHalfway = signals.hingeHalfway,
+            tentState = signals.tentState,
+            sidewaysGravity = signals.sideways,
+            flip = signals.flip,
         )
     )
     val (dx, dy) = rememberBurnInOffset(tick)
@@ -421,6 +469,46 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
                 onDismiss = { active = false; dismissed = true },
             )
         }
+    }
+}
+
+/**
+ * StandBy's glow on the cover screen while the phone stands half open. Android starts the session some time after it is asked for,
+ * and the cover may be gone by then: folding a laptop pose on into a tent takes it away, and showing a window on it throws
+ * ("the specified display can not be found", a crash on a Fold8, 15 Dec 2026). The glow is an extra, so it gives up quietly.
+ */
+@OptIn(androidx.window.core.ExperimentalWindowApi::class)
+internal class StandByRearGlow(private val content: @Composable (android.content.Context) -> Unit) : androidx.window.area.WindowAreaPresentationSessionCallback {
+    // A window on the rear display has no activity behind it, so the glow brings its own lifecycle
+    // (without one, Compose throws "ViewTreeLifecycleOwner not found" when the view attaches).
+    private var owner: OverlayOwner? = null
+    private var session: androidx.window.area.WindowAreaSessionPresenter? = null
+    private var closed = false
+
+    override fun onSessionStarted(session: androidx.window.area.WindowAreaSessionPresenter) {
+        this.session = session
+        if (closed) return end() // StandBy ended while Android was still starting it
+        val glowOwner = OverlayOwner().also { it.start(); owner = it }
+        caught("StandBy's cover glow") { // english-only
+            session.setContentView(ComposeView(session.context).apply {
+                setViewTreeLifecycleOwner(glowOwner)
+                setViewTreeSavedStateRegistryOwner(glowOwner)
+                setContent { content(session.context) }
+            })
+        }.onFailure { end() }
+    }
+
+    override fun onSessionEnded(t: Throwable?) { session = null; end() }
+    override fun onContainerVisibilityChanged(isVisible: Boolean) = Unit
+
+    /** StandBy no longer wants the glow: a session that is up closes, and one still on its way closes as it arrives. */
+    fun close() { closed = true; end() }
+
+    private fun end() {
+        val ending = session
+        session = null
+        owner?.stop(); owner = null
+        runCatching { ending?.close() }
     }
 }
 
@@ -843,16 +931,23 @@ private fun StandByFaceContent(
         enabled = config.activePackage && config.nightMode == StandByNightMode.ROOM_LIGHT,
         initialNight = scheduleNight,
     )
-    val night = resolveStandByNight(config.nightMode, scheduleNight = scheduleNight, roomDark = roomDark)
+    // What Done saved here. The screen saver can run without Home, and then no new [config] comes back to say so.
+    var saved by remember(config.saved) { mutableStateOf(config.saved) }
+    // Changes not saved yet, or null when the clock isn't being edited. They belong to one posture, so turning or folding the
+    // phone drops them rather than carrying one posture's clock into another.
+    var draft by remember(posture) { mutableStateOf<Map<String, String>?>(null) }
+    val editing = draft != null
+    // While the clock is being edited it wears its day colors, since those are what is being chosen. The night look comes back
+    // with Cancel, Done or the wait below, and the screen saver's own window stays dim throughout.
+    val night = !editing && resolveStandByNight(config.nightMode, scheduleNight = scheduleNight, roomDark = roomDark)
     val palette = standByNightPalette(config.nightColor)
 
-    var editingClock by remember { mutableStateOf(false) }
-    var activeLook by remember(config.clockLook) { mutableStateOf(config.clockLook) }
-    var activeColorName by remember(config.clockColor) { mutableStateOf(config.clockColor) }
+    val chosen = saved + draft.orEmpty()
+    val style = StandByProfiles.style(chosen, posture, config.clockLook, config.clockColor)
 
     // At night the big clock stays a dim color, which is enough at its size; the smaller text uses brighter hues that
     // reach the 4.5:1 small text needs (it was 2.2:1), so the date, chips and cards stay readable in the dark.
-    val baseClockColor = if (night) palette.clock else standByClockColor(activeColorName)
+    val baseClockColor = if (night) palette.clock else standByClockColor(style.color)
     val ink = if (night) palette.text else Color.White
     val soft = if (night) palette.soft else Color.White.copy(alpha = .6f)
     val creasePadding = if (posture.hasCrease) FolioSpace.LARGE.dp else 0.dp
@@ -868,29 +963,44 @@ private fun StandByFaceContent(
 
     val clockInk = if (sunriseProgress > 0f) androidx.compose.ui.graphics.lerp(baseClockColor, FolioColors.StandBySunrise, sunriseProgress) else baseClockColor
 
-    // The screen saver's window has no activity behind it, so there may be no Back to hear: Done leaves there.
-    SafeBackHandler(editingClock) { editingClock = false }
+    // The screen saver's window has no activity behind it, so there may be no Back to hear: Cancel and Done leave there.
+    SafeBackHandler(editing) { draft = null }
     // [locked] is how the screen saver says "may be showing over the lock screen", so there the lock itself is asked, and asked
     // again at every change: a phone can lock while its clock is being edited. A locked phone never changes its clock.
-    fun canEditClock() = !night && config.activePackage && !(locked && phoneIsLocked(context))
+    fun canEditClock() = config.activePackage && !(locked && phoneIsLocked(context))
     val haptic = LocalHapticFeedback.current
-    val enterClockEdit = {
+    var unlockHint by remember { mutableStateOf(false) }
+    val holdClock = {
         if (canEditClock()) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            editingClock = true
+            draft = emptyMap()
+        } else if (locked && phoneIsLocked(context)) {
+            unlockHint = true
         }
     }
-    val changeClock = { option: String, value: String, show: () -> Unit ->
-        if (canEditClock()) {
-            show()
-            FolioSettingsBridge.setTweakOption(context, STANDBY2_ID, option, value)
+    // The phone locked while the clock was being edited: say so, or the controls would seem to close by themselves.
+    val lockedOut = { draft = null; unlockHint = true }
+    val pick = { change: Pair<String, String> -> if (canEditClock()) draft = draft.orEmpty() + change else lockedOut() }
+    val swipeClock = { step: Int ->
+        val at = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == style.clock }
+        pick(StandByProfiles.pickClock(posture, STANDBY_CLOCK_STYLES[(at + step).mod(STANDBY_CLOCK_STYLES.size)].first))
+    }
+    val done = {
+        val changes = draft.orEmpty()
+        if (changes.isEmpty() || canEditClock()) {
+            if (changes.isNotEmpty()) {
+                saved = saved + changes
+                FolioSettingsBridge.changeTweakOptions(context, STANDBY2_ID, changes)
+            }
+            draft = null
         } else {
-            editingClock = false
+            lockedOut()
         }
     }
-    val changeClockLook = { look: StandByClockLook -> changeClock("clock", look.name.lowercase()) { activeLook = look } }
-    val changeClockColor = { color: String -> changeClock("clockColor", color) { activeColorName = color } }
-    LaunchedEffect(tick, night) { if (editingClock && !canEditClock()) editingClock = false }
+    LaunchedEffect(tick) { if (editing && !canEditClock()) lockedOut() }
+    // Walked away from: the bright controls are not left on all night, and nothing half chosen is kept.
+    LaunchedEffect(draft) { if (draft != null) { delay(EDIT_IDLE_MS); draft = null } }
+    LaunchedEffect(unlockHint) { if (unlockHint) { delay(UNLOCK_HINT_MS); unlockHint = false } }
 
     // Night brightness 0 means "black until you touch it" (docs/plan-standby-2.md §3 & §7).
     var touchWakeTrigger by remember { mutableIntStateOf(0) }
@@ -980,88 +1090,92 @@ private fun StandByFaceContent(
 
     val cardBg = if (night) palette.card else FolioColors.SecondaryBackground
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A Flip's cover screen is nearly square: side by side, each half would be too narrow for a clock.
+        val squarish = maxWidth < maxHeight * SIDE_BY_SIDE_RATIO
         if (sunriseProgress > 0f) {
             StandBySunriseOverlay(sunriseProgress)
         }
         if (!night) {
             StandByStartGlow(color = clockInk, enabled = config.activePackage)
         }
+        val clock = @Composable { half: Modifier ->
+            BigClock(
+                now = now,
+                ink = clockInk,
+                soft = soft,
+                style = style,
+                night = night,
+                cardBg = cardBg,
+                modifier = half,
+                editing = editing,
+                unlockHint = unlockHint,
+                hintInk = ink,
+                onHold = holdClock.takeIf { config.activePackage },
+                onSwipe = swipeClock,
+            )
+        }
+        // The half beside or below the clock: what it always shows, or the controls while the clock is being edited.
+        val otherHalf = @Composable { half: Modifier, usual: @Composable () -> Unit ->
+            Crossfade(editing, half, FolioMotion.fade(LocalReduceMotion.current, 200), label = "standByEdit") { controls ->
+                if (controls) {
+                    val styleOf = { look: StandByClockLook ->
+                        StandByProfiles.style(chosen + StandByProfiles.pickClock(posture, look), posture, config.clockLook, config.clockColor)
+                    }
+                    StandByEditPanel(posture, style, styleOf, pick, onCancel = { draft = null }, onDone = done, Modifier.fillMaxSize()) { look ->
+                        StandByClockDrawing(look, now, standByClockColor(look.color), soft, night, cardBg)
+                    }
+                } else {
+                    usual()
+                }
+            }
+        }
         when (posture) {
             StandByPosture.TABLETOP -> Column(dimmedModifier) {
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().padding(bottom = creasePadding),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    BigClock(
-                        now = now,
-                        ink = clockInk,
-                        soft = soft,
-                        clockLook = activeLook,
-                        night = night,
-                        cardBg = cardBg,
-                        modifier = Modifier.fillMaxWidth(),
-                        isEditing = editingClock,
-                        onEnterEdit = enterClockEdit,
-                        onLookChanged = changeClockLook,
-                        onColorChanged = changeClockColor,
-                        activeColorName = activeColorName,
-                        onDone = { editingClock = false },
-                    )
-                    if (!editingClock) {
-                        Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-                        StandByStatusChips(status, ink, soft, config.showChargingLine)
-                    }
-                }
                 Column(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(top = creasePadding)
-                        .padding(horizontal = FolioSpace.XXL.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp, Alignment.CenterVertically),
+                        .padding(bottom = creasePadding)
+                        .padding(horizontal = FolioSpace.XXL.dp),
+                    verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    StandByCards(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss)
+                    clock(Modifier.fillMaxWidth().then(if (editing) Modifier.weight(1f) else Modifier))
+                    if (!editing) {
+                        Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
+                        StandByStatusChips(status, ink, soft, config.showChargingLine)
+                    }
+                }
+                otherHalf(Modifier.weight(1f).fillMaxWidth().padding(top = creasePadding)) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = FolioSpace.XXL.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        StandByCards(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss)
+                    }
                 }
             }
-            StandByPosture.BOOK, StandByPosture.TENT, StandByPosture.LANDSCAPE -> Row(dimmedModifier) {
-                BigClock(
-                    now = now,
-                    ink = clockInk,
-                    soft = soft,
-                    clockLook = activeLook,
-                    night = night,
-                    cardBg = cardBg,
-                    modifier = Modifier.weight(1f).fillMaxHeight().padding(end = creasePadding),
-                    isEditing = editingClock,
-                    onEnterEdit = enterClockEdit,
-                    onLookChanged = changeClockLook,
-                    onColorChanged = changeClockColor,
-                    activeColorName = activeColorName,
-                    onDone = { editingClock = false },
-                )
-                StandByInfo(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, Modifier.weight(1f).fillMaxHeight().padding(start = creasePadding))
+            StandByPosture.BOOK, StandByPosture.TENT, StandByPosture.LANDSCAPE -> if (posture == StandByPosture.TENT && squarish) Column(dimmedModifier) {
+                clock(Modifier.weight(1f).fillMaxWidth().padding(top = FolioSpace.LARGE.dp))
+                otherHalf(Modifier.weight(1f).fillMaxWidth()) {
+                    StandByInfo(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, Modifier.fillMaxSize())
+                }
+            } else Row(dimmedModifier) {
+                clock(Modifier.weight(1f).fillMaxHeight().padding(end = creasePadding))
+                otherHalf(Modifier.weight(1f).fillMaxHeight().padding(start = creasePadding)) {
+                    StandByInfo(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, Modifier.fillMaxSize())
+                }
             }
             StandByPosture.PORTRAIT -> Column(dimmedModifier) {
-                BigClock(
-                    now = now,
-                    ink = clockInk,
-                    soft = soft,
-                    clockLook = activeLook,
-                    night = night,
-                    cardBg = cardBg,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    isEditing = editingClock,
-                    onEnterEdit = enterClockEdit,
-                    onLookChanged = changeClockLook,
-                    onColorChanged = changeClockColor,
-                    activeColorName = activeColorName,
-                    onDone = { editingClock = false },
-                )
-                StandByInfo(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, Modifier.weight(1f).fillMaxWidth())
+                clock(Modifier.weight(1f).fillMaxWidth())
+                otherHalf(Modifier.weight(1f).fillMaxWidth()) {
+                    StandByInfo(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, Modifier.fillMaxSize())
+                }
             }
         }
         StandByEdgeGlow(
@@ -1071,7 +1185,8 @@ private fun StandByFaceContent(
         )
         // Close is part of the face, so it takes the night colors, dims with it and moves with the burn-in shift ([modifier]).
         // At 0% night brightness it goes dark too: a touch wakes the face first, rather than closing StandBy unseen.
-        if (onDismiss != null && !config.tapEmptySpaceCloses && nightDimAlpha > 0f) {
+        // While the clock is being edited, Cancel and Done take its corner.
+        if (onDismiss != null && !config.tapEmptySpaceCloses && nightDimAlpha > 0f && !editing) {
             Box(modifier.graphicsLayer { alpha = nightDimAlpha }) {
                 Box(
                     Modifier
@@ -1095,14 +1210,16 @@ private fun StandByFaceContent(
     }
 }
 
-/** Draws its content smaller, as a whole, when it is taller than the room it has. Never larger. */
-private fun Modifier.shrinkToHeight() = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-    val fit = if (constraints.hasBoundedHeight && placeable.height > constraints.maxHeight) constraints.maxHeight / placeable.height.toFloat() else 1f
-    val width = (placeable.width * fit).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
-    val height = (placeable.height * fit).roundToInt()
+/** Draws its content at [percent] of its own size, but never larger than the room it has, whatever was asked. */
+private fun Modifier.clockSize(percent: Int) = layout { measurable, constraints ->
+    val full = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity))
+    var fit = percent / 100f
+    if (constraints.hasBoundedHeight && full.height > 0) fit = minOf(fit, constraints.maxHeight / full.height.toFloat())
+    if (constraints.hasBoundedWidth && full.width > 0) fit = minOf(fit, constraints.maxWidth / full.width.toFloat())
+    val width = (full.width * fit).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+    val height = (full.height * fit).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
     layout(width, height) {
-        placeable.placeWithLayer((width - placeable.width) / 2, (height - placeable.height) / 2) { scaleX = fit; scaleY = fit }
+        full.placeWithLayer((width - full.width) / 2, (height - full.height) / 2) { scaleX = fit; scaleY = fit }
     }
 }
 
@@ -1112,293 +1229,176 @@ private fun phoneIsLocked(context: android.content.Context): Boolean {
     return keyguard.isKeyguardLocked || keyguard.isDeviceLocked
 }
 
+/**
+ * The clock, large. Holding it ([onHold], null when it can't be changed at all) starts editing; while [editing] a sideways swipe
+ * is the next or the previous clock. Sideways, because a swipe up leaves the screen saver.
+ */
 @Composable
 private fun BigClock(
     now: LocalDateTime,
     ink: Color,
     soft: Color,
-    clockLook: StandByClockLook,
+    style: StandByStyle,
     night: Boolean,
     cardBg: Color,
     modifier: Modifier,
-    isEditing: Boolean = false,
-    onEnterEdit: (() -> Unit)? = null,
-    onLookChanged: ((StandByClockLook) -> Unit)? = null,
-    onColorChanged: ((String) -> Unit)? = null,
-    activeColorName: String = "white",
-    onDone: (() -> Unit)? = null,
+    editing: Boolean,
+    unlockHint: Boolean,
+    hintInk: Color,
+    onHold: (() -> Unit)?,
+    onSwipe: (Int) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val scale by animateFloatAsState(
-        targetValue = if (isEditing) 0.88f else 1f,
+        targetValue = if (editing) 0.88f else 1f,
         animationSpec = FolioMotion.spring(FolioMotion.Bounce),
         label = "editScale"
     )
-
-    // The swipe outlives a change of clock, so it asks for the clock shown now rather than the one it started on.
-    val shownLook by rememberUpdatedState(clockLook)
-    val editGestureModifier = if (!isEditing && onEnterEdit != null && !night) {
-        Modifier.pointerInput(Unit) {
-            detectTapGestures(
-                onLongPress = { onEnterEdit() }
-            )
-        }
-    } else if (isEditing && onLookChanged != null) {
-        Modifier.pointerInput(Unit) {
-            var totalDrag = 0f
-            detectVerticalDragGestures(
-                onDragStart = { totalDrag = 0f },
-                onDragEnd = {},
-                onDragCancel = {},
-                onVerticalDrag = { change, dragAmount ->
-                    change.consume()
-                    totalDrag += dragAmount
-                    if (totalDrag < -60f) {
-                        totalDrag = 0f
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == shownLook }
-                        val nextIdx = if (idx >= 0) (idx + 1) % STANDBY_CLOCK_STYLES.size else 0
-                        onLookChanged(STANDBY_CLOCK_STYLES[nextIdx].first)
-                    } else if (totalDrag > 60f) {
-                        totalDrag = 0f
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == shownLook }
-                        val prevIdx = if (idx >= 0) (idx - 1 + STANDBY_CLOCK_STYLES.size) % STANDBY_CLOCK_STYLES.size else 0
-                        onLookChanged(STANDBY_CLOCK_STYLES[prevIdx].first)
-                    }
+    // A gesture outlives a change of clock, so it asks for what is shown now rather than for what it started on.
+    val hold by rememberUpdatedState(onHold)
+    val swipe by rememberUpdatedState(onSwipe)
+    val forward = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) 1 else -1
+    val customize = stringResource(R.string.standby2_customize)
+    val gestures = when {
+        editing -> Modifier.pointerInput(forward) {
+            val step = SWIPE_STEP.dp.toPx()
+            var dragged = 0f
+            var moved = false // one clock a swipe, however far it goes, so a long one on a large screen skips none
+            detectHorizontalDragGestures(onDragStart = { dragged = 0f; moved = false }) { change, amount ->
+                change.consume()
+                dragged += amount
+                if (!moved && kotlin.math.abs(dragged) >= step) {
+                    moved = true
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    swipe(if (dragged * forward > 0) 1 else -1)
                 }
-            )
+            }
         }
-    } else {
-        Modifier
+        onHold != null -> Modifier
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { hold?.invoke() }) }
+            .semantics { onLongClick(customize) { hold?.invoke(); true } }
+        else -> Modifier
     }
 
-    Box(
-        modifier = modifier.then(editGestureModifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+    Box(modifier.then(gestures), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .clockSize(style.sizePercent)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .then(
+                    if (editing) Modifier
+                        .border(2.dp, FolioColors.Blue, RoundedCornerShape(FolioRadius.PANEL.dp))
+                        .padding(FolioSpace.LARGE.dp)
+                    else Modifier
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            AnimatedVisibility(
-                visible = isEditing,
-                enter = fadeIn(FolioMotion.fade(LocalReduceMotion.current, 250)),
-                exit = fadeOut(FolioMotion.fade(LocalReduceMotion.current, 200)),
+            StandByClockDrawing(style, now, ink, soft, night, cardBg)
+        }
+        AnimatedVisibility(
+            visible = unlockHint,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(FolioSpace.MEDIUM.dp),
+            enter = fadeIn(FolioMotion.fade(LocalReduceMotion.current, 250)),
+            exit = fadeOut(FolioMotion.fade(LocalReduceMotion.current, 200)),
+        ) {
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .background(if (night) cardBg else FolioColors.SecondaryBackground)
+                    .padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp)
+                    .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .padding(bottom = 12.dp)
-                        .clip(RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == clockLook }
-                                val prevIdx = if (idx >= 0) (idx - 1 + STANDBY_CLOCK_STYLES.size) % STANDBY_CLOCK_STYLES.size else 0
-                                onLookChanged?.invoke(STANDBY_CLOCK_STYLES[prevIdx].first)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.ChevronLeft,
-                            contentDescription = stringResource(R.string.standby2_previous_style),
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    val styleLabelRes = STANDBY_CLOCK_STYLES.firstOrNull { it.first == clockLook }?.second ?: R.string.standby2_clock_thin
-                    Text(
-                        stringResource(styleLabelRes),
-                        color = Color.White,
-                        fontSize = FolioType.COMPACT.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
-                    Box(
-                        Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                val idx = STANDBY_CLOCK_STYLES.indexOfFirst { it.first == clockLook }
-                                val nextIdx = if (idx >= 0) (idx + 1) % STANDBY_CLOCK_STYLES.size else 0
-                                onLookChanged?.invoke(STANDBY_CLOCK_STYLES[nextIdx].first)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.ChevronRight,
-                            contentDescription = stringResource(R.string.standby2_next_style),
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                Icon(Icons.Rounded.Lock, null, tint = hintInk, modifier = Modifier.size(16.dp))
+                Text(stringResource(R.string.standby2_unlock_to_customize), color = hintInk, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
             }
+        }
+    }
+}
 
-            Box(
-                modifier = Modifier
-                    // While editing, the controls are measured first and the clock shrinks into what is left. Measured in order,
-                    // a tall clock pushed Done off the end, and in the screen saver Done is the only way out of editing.
-                    .then(if (isEditing) Modifier.weight(1f, fill = false).shrinkToHeight() else Modifier)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .then(
-                        if (isEditing) {
-                            Modifier
-                                .clip(RoundedCornerShape(FolioRadius.PANEL.dp))
-                                .border(1.5.dp, ink.copy(alpha = 0.4f), RoundedCornerShape(FolioRadius.PANEL.dp))
-                                .background(cardBg.copy(alpha = 0.5f))
-                                .padding(16.dp)
-                        } else Modifier
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                when (clockLook) {
-                    StandByClockLook.ANALOG -> AnalogClock(now, ink, soft, night, Modifier)
-                    StandByClockLook.NUMERALS -> NumeralsClock(now, ink, soft, night, Modifier)
-                    StandByClockLook.FLIP -> FlipClock(now, ink, soft, night, cardBg, Modifier)
-                    StandByClockLook.WORLD -> WorldClock(now, ink, soft, night, Modifier)
-                    StandByClockLook.STACK -> StackClock(now, ink, soft, Modifier)
-                    StandByClockLook.WORDS -> WordsClock(now, ink, soft, Modifier)
-                    StandByClockLook.NEON -> NeonClock(now, ink, soft, night, cardBg, Modifier)
-                    StandByClockLook.SOLAR -> SolarClock(now, ink, soft, night, Modifier)
-                    StandByClockLook.NIXIE -> NixieClock(now, ink, soft, night, cardBg, Modifier)
-                    StandByClockLook.MINIMAL -> MinimalClock(now, ink, soft, night, Modifier)
-                    StandByClockLook.BOLD, StandByClockLook.THIN -> {
-                        val context = LocalContext.current
-                        val is24 = android.text.format.DateFormat.is24HourFormat(context)
-                        val hourVal = if (is24) now.hour else (if (now.hour % 12 == 0) 12 else now.hour % 12)
-                        val hrStr = if (is24) String.format("%02d", hourVal) else hourVal.toString()
-                        val mnStr = String.format("%02d", now.minute)
-                        val weight = if (clockLook == StandByClockLook.BOLD) FontWeight.Bold else FontWeight.Thin
-                        val clockSp = (if (clockLook == StandByClockLook.BOLD) 104 else 116).sp
+/** The font the clock's digits wear, or null for the phone's own. */
+private val LocalStandByFont = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.text.font.FontFamily?> { null }
 
-                        val colonAlpha by standByPulse(0.35f, 1f, rest = 1f, durationMs = 1000, night = night, label = "colonAlpha")
+/** True in the editor's small samples, where the date would be too small to read: they show the digits alone. */
+internal val LocalStandBySample = androidx.compose.runtime.staticCompositionLocalOf { false }
 
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    hrStr,
-                                    color = ink,
-                                    fontSize = clockSp,
-                                    fontWeight = weight,
-                                    lineHeight = 120.sp,
-                                    style = TextStyle(fontFeatureSettings = "tnum")
-                                )
-                                Text(
-                                    ":",
-                                    color = ink.copy(alpha = colonAlpha),
-                                    fontSize = clockSp,
-                                    fontWeight = weight,
-                                    lineHeight = 120.sp,
-                                    modifier = Modifier.padding(bottom = 6.dp)
-                                )
-                                Text(
-                                    mnStr,
-                                    color = ink,
-                                    fontSize = clockSp,
-                                    fontWeight = weight,
-                                    lineHeight = 120.sp,
-                                    style = TextStyle(fontFeatureSettings = "tnum")
-                                )
-                            }
-                            Text(
-                                now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
-                                color = soft,
-                                fontSize = FolioType.TITLE3.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
+/** Digits that keep their place as the minute changes, in the clock's own font. */
+@Composable
+private fun clockDigits() = TextStyle(fontFeatureSettings = "tnum", fontFamily = LocalStandByFont.current)
 
-            AnimatedVisibility(
-                visible = isEditing,
-                enter = fadeIn(FolioMotion.fade(LocalReduceMotion.current, 250)),
-                exit = fadeOut(FolioMotion.fade(LocalReduceMotion.current, 200)),
-            ) {
-                Column(
-                    modifier = Modifier.padding(top = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        STANDBY_CLOCK_COLORS.forEach { swatch ->
-                            val isSelected = swatch.id.equals(activeColorName, ignoreCase = true)
-                            val dotScale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.25f else 1.0f,
-                                label = "swatchScale"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onColorChanged?.invoke(swatch.id)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Box(
-                                        Modifier
-                                            .size(34.dp)
-                                            .border(2.dp, Color.White, CircleShape)
-                                    )
-                                }
-                                Box(
-                                    Modifier
-                                        .size(24.dp)
-                                        .graphicsLayer { scaleX = dotScale; scaleY = dotScale }
-                                        .background(swatch.color, CircleShape)
-                                )
-                            }
-                        }
-                    }
+/** One clock in its [style], apart from the size: the large one on the face, and the small samples in the editor. */
+@Composable
+private fun StandByClockDrawing(style: StandByStyle, now: LocalDateTime, ink: Color, soft: Color, night: Boolean, cardBg: Color) {
+    val weight = when (style.clock) {
+        StandByClockLook.THIN -> 100
+        StandByClockLook.MINIMAL -> 200
+        else -> 700
+    }
+    val family = if (style.clock in StandByProfiles.CLOCKS_WITH_FONTS) remember(style.font, weight) { clockFontFamily(style.font.face, weight) } else null
+    val words = androidx.compose.material3.LocalTextStyle.current
+    CompositionLocalProvider(
+        LocalStandByFont provides family,
+        androidx.compose.material3.LocalTextStyle provides if (family == null) words else words.copy(fontFamily = family),
+    ) {
+        when (style.clock) {
+            StandByClockLook.ANALOG -> AnalogClock(now, ink, soft, night, Modifier)
+            StandByClockLook.NUMERALS -> NumeralsClock(now, ink, soft, night, Modifier)
+            StandByClockLook.FLIP -> FlipClock(now, ink, soft, night, cardBg, Modifier)
+            StandByClockLook.WORLD -> WorldClock(now, ink, soft, night, Modifier)
+            StandByClockLook.STACK -> StackClock(now, ink, soft, Modifier)
+            StandByClockLook.WORDS -> WordsClock(now, ink, soft, Modifier)
+            StandByClockLook.NEON -> NeonClock(now, ink, soft, night, cardBg, Modifier)
+            StandByClockLook.SOLAR -> SolarClock(now, ink, soft, night, Modifier)
+            StandByClockLook.NIXIE -> NixieClock(now, ink, soft, night, cardBg, Modifier)
+            StandByClockLook.MINIMAL -> MinimalClock(now, ink, soft, night, Modifier)
+            StandByClockLook.BOLD, StandByClockLook.THIN -> {
+                val context = LocalContext.current
+                val is24 = android.text.format.DateFormat.is24HourFormat(context)
+                val hourVal = if (is24) now.hour else (if (now.hour % 12 == 0) 12 else now.hour % 12)
+                val hrStr = if (is24) String.format("%02d", hourVal) else hourVal.toString()
+                val mnStr = String.format("%02d", now.minute)
+                val weight = if (style.clock == StandByClockLook.BOLD) FontWeight.Bold else FontWeight.Thin
+                val clockSp = (if (style.clock == StandByClockLook.BOLD) 104 else 116).sp
 
-                    Text(
-                        stringResource(R.string.standby2_swipe_to_change),
-                        color = soft.copy(alpha = standByNightTextAlpha(night, 0.7f)),
-                        fontSize = FolioType.GROUP_LABEL.sp,
-                        fontWeight = FontWeight.Normal
-                    )
+                val colonAlpha by standByPulse(0.35f, 1f, rest = 1f, durationMs = 1000, night = night, label = "colonAlpha")
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))
-                            .background(Color.White.copy(alpha = 0.2f))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onDone?.invoke()
-                            }
-                            .padding(horizontal = 24.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            stringResource(R.string.standby2_done),
-                            color = Color.White,
-                            fontSize = FolioType.COMPACT.sp,
-                            fontWeight = FontWeight.SemiBold
+                            hrStr,
+                            color = ink,
+                            fontSize = clockSp,
+                            fontWeight = weight,
+                            lineHeight = 120.sp,
+                            style = clockDigits()
+                        )
+                        Text(
+                            ":",
+                            color = ink.copy(alpha = colonAlpha),
+                            fontSize = clockSp,
+                            fontWeight = weight,
+                            lineHeight = 120.sp,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                        Text(
+                            mnStr,
+                            color = ink,
+                            fontSize = clockSp,
+                            fontWeight = weight,
+                            lineHeight = 120.sp,
+                            style = clockDigits()
                         )
                     }
+                    if (!LocalStandBySample.current) Text(
+                        now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+                        color = soft,
+                        fontSize = FolioType.TITLE3.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         }
@@ -1486,7 +1486,7 @@ private fun AnalogClock(now: LocalDateTime, ink: Color, soft: Color, night: Bool
             drawCircle(color = soft, radius = 2.5.dp.toPx(), center = center)
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
+        if (!LocalStandBySample.current) Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1514,10 +1514,9 @@ private fun FlipCard(text: String, ink: Color, night: Boolean, cardBg: Color) {
     val isFlipping = progress < 1f
     val angle = progress * 180f
     val bgColor = if (night) cardBg else FolioColors.StandByCardDark
-    val cardWidth = 100.dp
-    val cardHeight = 110.dp
-    val halfHeight = 53.dp
-    val flipDigitSize = 68.sp
+    val cardWidth = FLIP_CARD_WIDTH.dp
+    val cardHeight = FLIP_CARD_HEIGHT.dp
+    val halfHeight = FLIP_HALF_HEIGHT.dp
     val flipCorner = FolioRadius.GROUP.dp
 
     Box(
@@ -1533,14 +1532,7 @@ private fun FlipCard(text: String, ink: Color, night: Boolean, cardBg: Color) {
                 .background(bgColor),
             contentAlignment = Alignment.BottomCenter
         ) {
-            Text(
-                currentText,
-                color = ink,
-                fontSize = flipDigitSize,
-                fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-                modifier = Modifier.offset(y = 27.dp)
-            )
+            FlipDigits(currentText, ink, upperHalf = true)
         }
 
         // Lower background half: displays the OLD text bottom half (while flipping) or NEW (when finished)
@@ -1552,14 +1544,7 @@ private fun FlipCard(text: String, ink: Color, night: Boolean, cardBg: Color) {
                 .background(bgColor),
             contentAlignment = Alignment.TopCenter
         ) {
-            Text(
-                if (isFlipping) prevText else currentText,
-                color = ink,
-                fontSize = flipDigitSize,
-                fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-                modifier = Modifier.offset(y = (-27).dp)
-            )
+            FlipDigits(if (isFlipping) prevText else currentText, ink, upperHalf = false)
         }
 
         // The flipping flap
@@ -1579,14 +1564,7 @@ private fun FlipCard(text: String, ink: Color, night: Boolean, cardBg: Color) {
                         .background(bgColor),
                     contentAlignment = Alignment.BottomCenter
                 ) {
-                    Text(
-                        prevText,
-                        color = ink,
-                        fontSize = flipDigitSize,
-                        fontWeight = FontWeight.Bold,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.offset(y = 27.dp)
-                    )
+                    FlipDigits(prevText, ink, upperHalf = true)
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -1608,14 +1586,7 @@ private fun FlipCard(text: String, ink: Color, night: Boolean, cardBg: Color) {
                         .background(bgColor),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Text(
-                        currentText,
-                        color = ink,
-                        fontSize = flipDigitSize,
-                        fontWeight = FontWeight.Bold,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.offset(y = (-27).dp)
-                    )
+                    FlipDigits(currentText, ink, upperHalf = false)
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -1634,6 +1605,26 @@ private fun FlipCard(text: String, ink: Color, night: Boolean, cardBg: Color) {
         )
     }
 }
+
+/**
+ * One half of a flip card's digits. They are laid out on the whole card, and the half that holds them cuts them at the fold.
+ * Laid out in the half itself they had too little room: they sat low and lost their feet.
+ */
+@Composable
+private fun FlipDigits(text: String, ink: Color, upperHalf: Boolean) {
+    val toCard = (FLIP_CARD_HEIGHT - FLIP_HALF_HEIGHT) / 2f
+    Box(
+        Modifier.offset(y = (if (upperHalf) toCard else -toCard).dp).requiredSize(FLIP_CARD_WIDTH.dp, FLIP_CARD_HEIGHT.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = ink, fontSize = 68.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, style = clockDigits())
+    }
+}
+
+private const val FLIP_CARD_WIDTH = 100
+private const val FLIP_CARD_HEIGHT = 110
+/** Two of these and a thin gap between them make the card. */
+private const val FLIP_HALF_HEIGHT = 53
 
 @Composable
 private fun FlipClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolean, cardBg: Color, modifier: Modifier) {
@@ -1654,7 +1645,7 @@ private fun FlipClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolea
             FlipCard(mn, ink, night, cardBg)
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
+        if (!LocalStandBySample.current) Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1675,11 +1666,12 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
             color = ink,
             fontSize = worldDigitSize,
             fontWeight = FontWeight.Medium,
-            style = TextStyle(fontFeatureSettings = "tnum")
+            style = clockDigits()
         )
+        if (LocalStandBySample.current) return@Column
         val amPmPrefix = if (!is24) now.format(DateTimeFormatter.ofPattern("a")) + " · " else ""
         Text(
-            amPmPrefix + "${localZone.id.substringAfterLast('/')} · " + now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+            amPmPrefix + "${localZone.id.substringAfterLast('/').replace('_', ' ')} · " + now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
             color = soft,
             fontSize = FolioType.BODY.sp,
             fontWeight = FontWeight.Normal,
@@ -1697,12 +1689,12 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.standby2_utc), color = soft, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold)
-                Text(utcTime.format(DateTimeFormatter.ofPattern("HH:mm")), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"))
+                Text(utcTime.format(DateTimeFormatter.ofPattern("HH:mm")), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
             }
             Box(Modifier.width(1.dp).height(24.dp).background(soft.copy(alpha = 0.3f)))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.standby2_tokyo), color = soft, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold)
-                Text(tokyoTime.format(DateTimeFormatter.ofPattern("HH:mm")), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"))
+                Text(tokyoTime.format(DateTimeFormatter.ofPattern("HH:mm")), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
             }
         }
     }
@@ -1833,7 +1825,7 @@ private fun NumeralsClock(now: LocalDateTime, ink: Color, soft: Color, night: Bo
             drawCircle(color = soft, radius = 2.5.dp.toPx(), center = center)
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
+        if (!LocalStandBySample.current) Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1855,7 +1847,7 @@ private fun StackClock(now: LocalDateTime, ink: Color, soft: Color, modifier: Mo
             fontSize = numFs,
             fontWeight = FontWeight.Bold,
             lineHeight = 84.sp,
-            style = TextStyle(fontFeatureSettings = "tnum")
+            style = clockDigits()
         )
         Text(
             mn,
@@ -1863,10 +1855,10 @@ private fun StackClock(now: LocalDateTime, ink: Color, soft: Color, modifier: Mo
             fontSize = numFs,
             fontWeight = FontWeight.Bold,
             lineHeight = 84.sp,
-            style = TextStyle(fontFeatureSettings = "tnum")
+            style = clockDigits()
         )
         Spacer(Modifier.height(FolioSpace.SMALL.dp))
-        Text(
+        if (!LocalStandBySample.current) Text(
             now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
             color = soft,
             fontSize = dateFs,
@@ -1953,7 +1945,7 @@ private fun WordsClock(now: LocalDateTime, ink: Color, soft: Color, modifier: Mo
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        Text(
+        if (!LocalStandBySample.current) Text(
             now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
             color = soft,
             fontSize = wordsDateFs,
@@ -2000,7 +1992,7 @@ private fun NeonClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolea
             )
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        Text(
+        if (!LocalStandBySample.current) Text(
             now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
             color = soft,
             fontSize = FolioType.TITLE3.sp,
@@ -2077,9 +2069,9 @@ private fun SolarClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
             color = ink,
             fontSize = solarTimeFs,
             fontWeight = FontWeight.Bold,
-            style = TextStyle(fontFeatureSettings = "tnum")
+            style = clockDigits()
         )
-        Text(
+        if (!LocalStandBySample.current) Text(
             now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
             color = soft,
             fontSize = solarDateFs,
@@ -2123,7 +2115,7 @@ private fun NixieClock(
             NixieTube(mnStr[1].toString(), glowColor, filamentColor, flicker)
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
+        if (!LocalStandBySample.current) Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -2159,14 +2151,14 @@ private fun NixieTube(
             color = glowColor.copy(alpha = 0.75f * flicker),
             fontSize = glowDigitSize,
             fontWeight = FontWeight.Black,
-            style = TextStyle(fontFeatureSettings = "tnum")
+            style = clockDigits()
         )
         Text(
             text = digit,
             color = filamentColor.copy(alpha = 0.95f * flicker),
             fontSize = filamentDigitSize,
             fontWeight = FontWeight.Bold,
-            style = TextStyle(fontFeatureSettings = "tnum")
+            style = clockDigits()
         )
     }
 }
@@ -2188,9 +2180,9 @@ private fun MinimalClock(
 
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(hrStr, color = ink, fontSize = minimalDigitSize, fontWeight = FontWeight.ExtraLight, style = TextStyle(fontFeatureSettings = "tnum"))
+            Text(hrStr, color = ink, fontSize = minimalDigitSize, fontWeight = FontWeight.ExtraLight, style = clockDigits())
             Box(Modifier.width(2.dp).height(56.dp).background(soft.copy(alpha = 0.35f)))
-            Text(mnStr, color = ink.copy(alpha = 0.75f), fontSize = minimalDigitSize, fontWeight = FontWeight.ExtraLight, style = TextStyle(fontFeatureSettings = "tnum"))
+            Text(mnStr, color = ink.copy(alpha = 0.75f), fontSize = minimalDigitSize, fontWeight = FontWeight.ExtraLight, style = clockDigits())
         }
         Spacer(Modifier.height(FolioSpace.TINY.dp))
         Row(
@@ -2201,7 +2193,7 @@ private fun MinimalClock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
+            if (!LocalStandBySample.current) Text(
                 now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
                 color = soft,
                 fontSize = FolioType.FOOTNOTE.sp,
@@ -2816,7 +2808,7 @@ private fun StandByTimerCard(timer: IslandActivity.Timer, ink: Color, soft: Colo
             color = ink,
             fontSize = FolioType.TITLE3.sp,
             fontWeight = FontWeight.SemiBold,
-            style = TextStyle(fontFeatureSettings = "tnum"),
+            style = clockDigits(),
         )
     }
 }
@@ -3081,8 +3073,16 @@ private fun InfoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, text
 }
 
 private const val ENTER_DELAY_MS = 2_500L
+/** How much wider than tall a tent's screen has to be for the clock and the cards to sit side by side. */
+private const val SIDE_BY_SIDE_RATIO = 1.35f
 private const val VIDEO_RECHECK_MS = 5_000L
 private const val TOUCH_WAKE_HOLD_MS = 8_000L
+/** How long the clock's controls wait for a touch before they close without saving. */
+private const val EDIT_IDLE_MS = 120_000L
+/** How long "Unlock to customize" stays after a locked phone's clock was held. */
+private const val UNLOCK_HINT_MS = 3_000L
+/** How far a finger goes sideways, in dp, for the next clock. A long swipe goes through several. */
+private const val SWIPE_STEP = 72
 
 /** m/s² of gravity along the phone's x axis that counts as on its side: up to about 60° of lean back on a stand. */
 private const val SIDEWAYS_GRAVITY = 5f
