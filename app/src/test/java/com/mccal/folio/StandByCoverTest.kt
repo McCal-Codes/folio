@@ -62,7 +62,8 @@ class StandByCoverTest {
     }
 
     private var alarm by mutableStateOf<String?>(null)
-    private val pressed = mutableStateOf<String?>(null)
+    private val pressed = mutableStateOf(emptySet<String>())
+    private fun press(key: String) { pressed.value = pressed.value + key }
     private fun watchPresses() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -77,7 +78,7 @@ class StandByCoverTest {
         watchPresses()
         alarm = "a"; settle(uncovered)
         assertTrue("nothing pressed yet", onTop)
-        pressed.value = "a"; settle(ALARM_ANSWER_MS / 2)
+        press("a"); settle(ALARM_ANSWER_MS / 2)
         assertTrue("time to answer", onTop)
         settle(uncovered)
         assertFalse(onTop)
@@ -90,10 +91,32 @@ class StandByCoverTest {
     @Test fun `a snoozed alarm ringing again under the same key isn't taken for one that ignored Snooze`() {
         watchPresses()
         alarm = "a"; settle()
-        pressed.value = "a"; settle(ALARM_ANSWER_MS / 3)
+        press("a"); settle(ALARM_ANSWER_MS / 3)
         alarm = null; settle()
         alarm = "a"; settle(uncovered)
         assertTrue(onTop)
+    }
+
+    @Test fun `one that ignored its button stays uncovered when another rings in between`() {
+        watchPresses()
+        alarm = "a"; settle()
+        press("a"); settle(uncovered)
+        assertFalse(onTop)
+        alarm = "b"; settle()
+        assertTrue("the other one has its own buttons", onTop)
+        press("b"); settle(ALARM_ANSWER_MS / 3)
+        alarm = "a"; settle(STANDBY_COVER_LINGER_MS + 200)
+        assertFalse("a still rings and still can't be stopped here", onTop)
+    }
+
+    @Test fun `a press still waiting for its answer isn't forgotten when another rings in between`() {
+        watchPresses()
+        alarm = "a"; settle()
+        press("a"); settle(ALARM_ANSWER_MS / 3)
+        alarm = "b"; settle()
+        press("b"); settle(ALARM_ANSWER_MS / 3)
+        alarm = "a"; settle(uncovered)
+        assertFalse(onTop)
     }
 
     @Test fun `without the gestures service nothing is drawn and the pop-up shows`() {

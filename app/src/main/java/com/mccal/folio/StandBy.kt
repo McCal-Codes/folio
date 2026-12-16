@@ -489,7 +489,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         } else {
             Modifier.keepTouches()
         }
-        val pressed = remember { mutableStateOf<String?>(null) }
+        val pressed = remember { mutableStateOf(emptySet<String>()) }
         val face = @Composable { inside: Modifier ->
             Box(Modifier.fillMaxSize().background(Color.Black).then(dismissModifier)) {
                 StandByFace(
@@ -499,7 +499,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
                     config = config,
                     locked = false,
                     onDismiss = { active = false; dismissed = true },
-                    onAlarmPress = { pressed.value = it },
+                    onAlarmPress = { pressed.value = pressed.value + it },
                 )
             }
         }
