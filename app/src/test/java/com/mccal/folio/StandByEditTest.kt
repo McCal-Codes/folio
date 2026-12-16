@@ -303,7 +303,7 @@ class StandByEditRoomTest {
                 continue
             }
             for (name in listOf("Cancel", "Done")) {
-                val button = compose.onNode(hasText(name) and hasClickAction()).getUnclippedBoundsInRoot()
+                val button = compose.onNode(hasText(name) and hasClickAction()).placed()
                 val start = if (shape.stacked) button.top else button.left
                 if (button.height < 48.dp || start < shape.half.dp || button.bottom > shape.height.dp || button.right > shape.width.dp)
                     problems += "${shape.name}, $look: $name is at $button"
@@ -311,7 +311,7 @@ class StandByEditRoomTest {
             for (tab in listOf("Font", "Color", "Size", "Style")) {
                 compose.onNodeWithText(tab).performClick()
                 compose.waitForIdle()
-                val tabs = compose.onNodeWithTag("standby-edit-tabs").getUnclippedBoundsInRoot()
+                val tabs = compose.onNodeWithTag("standby-edit-tabs").placed()
                 if (tabs.bottom > shape.height.dp || tabs.height < 32.dp) problems += "${shape.name}, $look, $tab: the tabs are at $tabs"
                 keepPicture("${shape.name} $look $tab")
             }

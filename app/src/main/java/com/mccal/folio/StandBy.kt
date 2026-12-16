@@ -76,6 +76,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -995,9 +996,9 @@ private fun StandByFaceContent(
     )
     // What Done saved here. The screen saver can run without Home, and then no new [config] comes back to say so.
     var saved by remember(config.saved) { mutableStateOf(config.saved) }
-    // Changes not saved yet, or null when the clock isn't being edited. They belong to one posture, so turning or folding the
-    // phone drops them rather than carrying one posture's clock into another.
-    var draft by remember(posture) { mutableStateOf<Map<String, String>?>(null) }
+    // Changes not saved yet, or null when the clock isn't being edited. Each one names its posture, so turning or folding the phone
+    // keeps them without carrying one posture's clock into another: Done saves them all, and Cancel forgets them all.
+    var draft by remember { mutableStateOf<Map<String, String>?>(null) }
     val editing = draft != null
     // While the clock is being edited it wears its day colors, since those are what is being chosen. The night look comes back
     // with Cancel, Done or the wait below, and the screen saver's own window stays dim throughout.
@@ -1123,7 +1124,13 @@ private fun StandByFaceContent(
     // What is drawn follows [nightDimAlpha] with a fade. A touch, an alarm, the sunrise and the day bring the light back quickly.
     val dimsSlowly = night && !touchAwake && ringing == null && !callRings && sunriseProgress == 0f
     val shownAlpha by animateFloatAsState(nightDimAlpha, FolioMotion.fade(reduceMotion, if (dimsSlowly) NIGHT_COMES_MS else NIGHT_GOES_MS), label = "nightDim")
-    val dimmedModifier = modifier.then(touchWakeModifier).graphicsLayer { alpha = shownAlpha }
+    // Another posture is another layout: it fades in, rather than everything jumping to a new place at once.
+    val firstPosture = remember { posture }
+    var turned by remember { mutableStateOf(false) }
+    if (posture != firstPosture) turned = true
+    val arrived = remember(posture) { androidx.compose.animation.core.Animatable(if (turned && config.activePackage && !reduceMotion) 0f else 1f) }
+    LaunchedEffect(arrived) { arrived.animateTo(1f, FolioMotion.fade(reduceMotion, POSTURE_FADE_MS)) }
+    val dimmedModifier = modifier.then(touchWakeModifier).graphicsLayer { alpha = shownAlpha * arrived.value }
 
     val sessionStartMs = remember { System.currentTimeMillis() }
     val lockScreenShowNotifs = remember(locked, tick) {
@@ -1221,8 +1228,10 @@ private fun StandByFaceContent(
                     val styleOf = { look: StandByClockLook ->
                         StandByProfiles.style(chosen + StandByProfiles.pickClock(posture, look), posture, config.clockLook, config.clockColor)
                     }
-                    StandByEditPanel(posture, style, styleOf, pick, onCancel = { draft = null }, onDone = done, Modifier.fillMaxSize()) { look ->
-                        StandByClockDrawing(look, now, standByClockColor(look.color), soft, night, cardBg)
+                    StandBySized(Modifier.fillMaxSize()) {
+                        StandByEditPanel(posture, style, styleOf, pick, onCancel = { draft = null }, onDone = done, Modifier.fillMaxSize()) { look ->
+                            StandByClockDrawing(look, now, standByClockColor(look.color), soft, night, cardBg)
+                        }
                     }
                 } else {
                     usual()
@@ -1329,10 +1338,27 @@ private fun StandByFaceContent(
  */
 private fun Modifier.keepTouches() = pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
 
-/** Draws its content at [percent] of its own size, but never larger than the room it has, whatever was asked. */
-private fun Modifier.clockSize(percent: Int) = layout { measurable, constraints ->
+/** How much larger than on a Fold's outside screen the clock may get on a larger one. */
+internal const val STANDBY_CLOCK_MAX = 1.8f
+
+/** How much of its room's height a clock that grew may fill. */
+private const val STANDBY_CLOCK_FILL = .88f
+
+/**
+ * How much larger to draw the clock in a room of [width] by [height] dp. It follows the room and not the clock, so the time keeps
+ * its size as the minute, the date or a word changes length. Never smaller than the size in the code: half of an outside screen.
+ */
+internal fun standByClockScale(width: Float, height: Float): Float = minOf(width / 450f, height / 200f).coerceIn(1f, STANDBY_CLOCK_MAX)
+
+/** Draws its content at [percent] of its size in this room ([sized], or else of its own), but never larger than fits, whatever was asked. */
+private fun Modifier.clockSize(percent: Int, sized: Boolean) = layout { measurable, constraints ->
     val full = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity))
-    var fit = percent / 100f
+    val room = if (sized && constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+        standByClockScale(constraints.maxWidth.toDp().value, constraints.maxHeight.toDp().value)
+    } else 1f
+    var fit = percent / 100f * room
+    // What the room adds leaves a margin, so a tall clock doesn't grow into the edge of the screen or the camera.
+    if (room > 1f && full.height > 0) fit = fit.coerceAtMost(maxOf(percent / 100f, constraints.maxHeight * STANDBY_CLOCK_FILL / full.height))
     if (constraints.hasBoundedHeight && full.height > 0) fit = minOf(fit, constraints.maxHeight / full.height.toFloat())
     if (constraints.hasBoundedWidth && full.width > 0) fit = minOf(fit, constraints.maxWidth / full.width.toFloat())
     val width = (full.width * fit).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
@@ -1393,7 +1419,7 @@ private fun BigClock(
     val haptic = LocalHapticFeedback.current
     val scale by animateFloatAsState(
         targetValue = if (editing) 0.88f else 1f,
-        animationSpec = FolioMotion.spring(FolioMotion.Bounce),
+        animationSpec = if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Bounce),
         label = "editScale"
     )
     // A gesture outlives a change of clock, so it asks for what is shown now rather than for what it started on.
@@ -1422,10 +1448,15 @@ private fun BigClock(
         else -> Modifier
     }
 
+    val context = LocalContext.current
+    val spoken = remember(now.hour, now.minute) {
+        android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date.from(now.atZone(ZoneId.systemDefault()).toInstant()))
+    }
     Box(modifier.then(gestures), contentAlignment = Alignment.Center) {
         Box(
             Modifier
-                .clockSize(style.sizePercent)
+                .semantics { contentDescription = spoken }
+                .clockSize(style.sizePercent, LocalStandBySized.current)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -2387,19 +2418,32 @@ internal fun standByRoomScale(width: Float, height: Float): Float = minOf(width 
 /** The half beside or below the clock: centered, scrolling when it must, and drawn to the size of the room it has. */
 @Composable
 private fun StandByRoom(modifier: Modifier, gap: Int, content: @Composable ColumnScope.() -> Unit) {
+    StandBySized(modifier) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = FolioSpace.XXL.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
+}
+
+/** Draws [content] to the size of the room it has ([standByRoomScale]). */
+@Composable
+private fun StandBySized(modifier: Modifier, content: @Composable () -> Unit) {
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
         val scale = if (LocalStandBySized.current) standByRoomScale(maxWidth.value, maxHeight.value) else 1f
-        CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, density.fontScale)) {
-            Column(
-                Modifier.fillMaxSize().padding(horizontal = FolioSpace.XXL.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                content = content,
-            )
-        }
+        CompositionLocalProvider(
+            LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, density.fontScale),
+            LocalStandByRoomHeight provides maxHeight.value / scale,
+            content = content,
+        )
     }
 }
+
+/** How tall the half beside the clock is, in the dp of what is drawn in it. */
+private val LocalStandByRoomHeight = androidx.compose.runtime.compositionLocalOf { Float.MAX_VALUE }
 
 /** Only StandBy 2 sizes its cards to the screen; the first StandBy stays as it was. */
 private val LocalStandBySized = androidx.compose.runtime.staticCompositionLocalOf { false }
@@ -2520,6 +2564,24 @@ private fun StandByCards(
     }
 }
 
+/** What the card beside the clock can show. A swipe or a tap moves on to the next one. */
+internal enum class StandByCard { UP_NEXT, MONTH, VITALS }
+
+/** A month with six weeks and the chips above it need this much height. */
+private const val STANDBY_MONTH_ROOM = 270f
+
+/**
+ * The cards for a room [height] dp tall. Without access to the calendar there is nothing to say about events, and where a whole
+ * month doesn't fit (a Flip's cover) it would be cut off, as a swipe here changes the card and doesn't scroll.
+ */
+internal fun standByCards(calendar: Boolean, height: Float): List<StandByCard> = StandByCard.entries.filter {
+    when (it) {
+        StandByCard.UP_NEXT -> calendar
+        StandByCard.MONTH -> height >= STANDBY_MONTH_ROOM
+        StandByCard.VITALS -> true
+    }
+}
+
 @Composable
 private fun StandByWidgetCarousel(
     now: LocalDateTime,
@@ -2532,16 +2594,19 @@ private fun StandByWidgetCarousel(
     night: Boolean,
 ) {
     val haptic = LocalHapticFeedback.current
-    var widgetIndex by remember { mutableIntStateOf(0) }
+    val shown = standByCards(UpNext.hasCalendar(LocalContext.current), LocalStandByRoomHeight.current)
+    val cards = shown.size
+    var widgetIndex by remember(cards) { mutableIntStateOf(0) }
     var swipeDirection by remember { mutableIntStateOf(1) }
     var dragAccumulator by remember { mutableFloatStateOf(0f) }
     val threshold = with(LocalDensity.current) { 24.dp.toPx() }
+    val place = stringResource(R.string.count_of_total, widgetIndex + 1, cards)
 
     Row(
         modifier = Modifier
             .widthIn(max = 420.dp)
             .fillMaxWidth()
-            .pointerInput(Unit) {
+            .pointerInput(cards) {
                 detectVerticalDragGestures(
                     onDragStart = { dragAccumulator = 0f },
                     onDragEnd = {
@@ -2549,12 +2614,12 @@ private fun StandByWidgetCarousel(
                             // Swiped up -> advance to next card
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             swipeDirection = 1
-                            widgetIndex = (widgetIndex + 1) % 3
+                            widgetIndex = (widgetIndex + 1) % cards
                         } else if (dragAccumulator > threshold) {
                             // Swiped down -> previous card
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             swipeDirection = -1
-                            widgetIndex = (widgetIndex - 1 + 3) % 3
+                            widgetIndex = (widgetIndex - 1 + cards) % cards
                         }
                         dragAccumulator = 0f
                     },
@@ -2564,10 +2629,11 @@ private fun StandByWidgetCarousel(
                     dragAccumulator += dragAmount
                 }
             }
-            .clickable(remember { MutableInteractionSource() }, null) {
+            .semantics { stateDescription = place }
+            .clickable(remember { MutableInteractionSource() }, null, onClickLabel = stringResource(R.string.next)) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 swipeDirection = 1
-                widgetIndex = (widgetIndex + 1) % 3
+                widgetIndex = (widgetIndex + 1) % cards
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2577,7 +2643,9 @@ private fun StandByWidgetCarousel(
             androidx.compose.animation.AnimatedContent(
                 targetState = widgetIndex,
                 transitionSpec = {
-                    if (swipeDirection > 0) {
+                    if (reduceMotion) {
+                        fadeIn(FolioMotion.fade(true)) togetherWith fadeOut(FolioMotion.fade(true))
+                    } else if (swipeDirection > 0) {
                         (androidx.compose.animation.slideInVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { it / 2 } + androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(reduceMotion)))
                             .togetherWith(androidx.compose.animation.slideOutVertically(animationSpec = FolioMotion.spring(FolioMotion.Quick)) { -it / 2 } + androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(reduceMotion)))
                     } else {
@@ -2587,10 +2655,11 @@ private fun StandByWidgetCarousel(
                 },
                 label = "standby carousel card" // english-only
             ) { index ->
-                when (index) {
-                    1 -> StandByMonthWidget(now, ink, soft, cardBg, accentColor, night)
-                    2 -> StandByVitalsWidget(status, ink, soft, cardBg, accentColor, night)
-                    else -> StandByUpNextCard(next, ink, soft, cardBg, accentColor, night)
+                when (shown.getOrNull(index)) {
+                    StandByCard.MONTH -> StandByMonthWidget(now, ink, soft, cardBg, accentColor, night)
+                    StandByCard.VITALS -> StandByVitalsWidget(status, ink, soft, cardBg, accentColor, night)
+                    StandByCard.UP_NEXT -> StandByUpNextCard(next, ink, soft, cardBg, accentColor, night)
+                    null -> Unit
                 }
             }
         }
@@ -2598,20 +2667,14 @@ private fun StandByWidgetCarousel(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            for (i in 0 until 3) {
+            // They only say where you are: a tap or a swipe anywhere on the card moves on.
+            if (cards > 1) for (i in 0 until cards) {
                 val isSelected = i == widgetIndex
                 Box(
-                    modifier = Modifier
-                        .size(4.dp, if (isSelected) 12.dp else 4.dp)
+                    Modifier
+                        .size(6.dp, if (isSelected) 16.dp else 6.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) (if (night) soft else accentColor) else soft.copy(alpha = 0.25f))
-                        .clickable {
-                            if (widgetIndex != i) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                swipeDirection = if (i > widgetIndex) 1 else -1
-                                widgetIndex = i
-                            }
-                        }
+                        .background(if (isSelected) (if (night) soft else accentColor) else soft.copy(alpha = 0.4f))
                 )
             }
         }
@@ -2685,6 +2748,10 @@ private fun StandByUpNextCard(
 /** Today's number on the month card: black reads on every clock color and every night ink, where white fell to 1.1:1. */
 internal val STANDBY_TODAY_TEXT = Color.Black
 
+/** The days of a week in the order [locale] writes them: Sunday first in the United States, Monday first in most of Europe. */
+internal fun standByWeek(locale: java.util.Locale): List<java.time.DayOfWeek> =
+    java.time.temporal.WeekFields.of(locale).firstDayOfWeek.let { first -> List(7) { first.plus(it.toLong()) } }
+
 @Composable
 private fun StandByMonthWidget(
     now: LocalDateTime,
@@ -2695,13 +2762,13 @@ private fun StandByMonthWidget(
     night: Boolean,
 ) {
     val yearMonth = YearMonth.of(now.year, now.month)
-    val firstDayOfWeek = yearMonth.atDay(1).dayOfWeek.value % 7
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val week = remember(locale) { standByWeek(locale) }
+    val firstDayOfWeek = week.indexOf(yearMonth.atDay(1).dayOfWeek)
     val lengthOfMonth = yearMonth.lengthOfMonth()
     val currentDay = now.dayOfMonth
-    val dayNames = listOf("S", "M", "T", "W", "T", "F", "S")
     val monthWidgetShape = RoundedCornerShape(FolioRadius.SHEET_TOP.dp)
-    val dayHeaderSize = 10.sp
-    val dayGridSize = 9.sp
+    val daySize = 12.sp
 
     Column(
         modifier = Modifier
@@ -2719,7 +2786,7 @@ private fun StandByMonthWidget(
             Text(
                 now.format(DateTimeFormatter.ofPattern(stringResource(R.string.standby2_month_year_pattern))).uppercase(),
                 color = if (night) soft else accentColor,
-                fontSize = FolioType.CAPTION.sp,
+                fontSize = FolioType.FOOTNOTE.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
             )
@@ -2727,8 +2794,8 @@ private fun StandByMonthWidget(
         }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-            dayNames.forEach { name ->
-                Text(name, color = soft.copy(alpha = standByNightTextAlpha(night, 0.6f)), fontSize = dayHeaderSize, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(20.dp), textAlign = TextAlign.Center)
+            week.forEach { day ->
+                Text(day.getDisplayName(java.time.format.TextStyle.NARROW, locale), color = soft.copy(alpha = standByNightTextAlpha(night, 0.6f)), fontSize = daySize, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(24.dp), textAlign = TextAlign.Center)
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -2743,15 +2810,15 @@ private fun StandByMonthWidget(
                         val isToday = isValid && dayNum == currentDay
                         Box(
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(24.dp)
                                 .then(if (isToday) Modifier.background(if (night) ink else accentColor, CircleShape) else Modifier),
                             contentAlignment = Alignment.Center
                         ) {
                             if (isValid) {
                                 Text(
                                     dayNum.toString(),
-                                    color = if (isToday) STANDBY_TODAY_TEXT else (if (col == 0 || col == 6) soft.copy(alpha = standByNightTextAlpha(night, 0.5f)) else ink),
-                                    fontSize = dayGridSize,
+                                    color = if (isToday) STANDBY_TODAY_TEXT else (if (week[col] >= java.time.DayOfWeek.SATURDAY) soft.copy(alpha = standByNightTextAlpha(night, 0.5f)) else ink),
+                                    fontSize = daySize,
                                     fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                                     textAlign = TextAlign.Center
                                 )
@@ -3318,6 +3385,9 @@ private const val VIDEO_RECHECK_MS = 5_000L
 private const val TOUCH_WAKE_HOLD_MS = 8_000L
 /** How long the clock's controls wait for a touch before they close without saving. */
 private const val EDIT_IDLE_MS = 120_000L
+
+/** How long a new posture's layout takes to appear. */
+private const val POSTURE_FADE_MS = 350
 /** How long "Unlock to customize" stays after a locked phone's clock was held. */
 private const val UNLOCK_HINT_MS = 3_000L
 
