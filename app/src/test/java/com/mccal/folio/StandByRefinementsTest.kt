@@ -23,8 +23,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.time.format.TextStyle
+import java.util.Locale
 import java.util.TimeZone
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -121,6 +124,17 @@ class StandByHalfFoldedClockTest {
         compose.waitForIdle()
         compose.onNodeWithText("On hold at 83%").assertExists()
         assertEquals(before.top, compose.onNodeWithText("83%").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test fun `the hint leaves the date uncovered`() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            StandByFace(DeviceStatus(battery = 83), StandByPosture.TABLETOP, config = StandByEffectiveConfig(activePackage = true, nightMode = StandByNightMode.NEVER))
+        }
+        val hint = compose.onNodeWithText("Hold the clock to customize")
+        repeat(40) { if (runCatching { hint.assertExists() }.isFailure) compose.mainClock.advanceTimeBy(100) }
+        val date = compose.onNodeWithText(LocalDate.now().dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US), substring = true)
+        assertTrue(hint.getUnclippedBoundsInRoot().top >= date.getUnclippedBoundsInRoot().bottom)
     }
 }
 

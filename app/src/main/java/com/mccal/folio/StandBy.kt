@@ -652,6 +652,9 @@ internal val STANDBY_CLOCK_STYLES = listOf(
 /** Moves of the second hand in a second, like a mechanical watch. It used to move with every frame, up to 120 a second, all day. */
 internal const val SECOND_HAND_BEATS = 8
 
+/** How long the laptop pose's large player ignores touches, so setting the phone down presses nothing. */
+internal const val SETTLE_MS = 1_000L
+
 /** Where the second hand is at [millis], in degrees, on its last whole beat. */
 internal fun secondHandAngle(millis: Long): Float = (millis % 60_000) * SECOND_HAND_BEATS / 1000 * (6f / SECOND_HAND_BEATS)
 
@@ -1177,6 +1180,7 @@ private fun StandByFaceContent(
         if (!night) {
             StandByStartGlow(color = clockInk, enabled = config.activePackage)
         }
+        val hint = when { unlockHint -> StandByClockHint.UNLOCK; holdHint -> StandByClockHint.HOLD; else -> null }
         val clock = @Composable { half: Modifier ->
             BigClock(
                 now = now,
@@ -1187,7 +1191,7 @@ private fun StandByFaceContent(
                 cardBg = cardBg,
                 modifier = half,
                 editing = editing,
-                hint = when { unlockHint -> StandByClockHint.UNLOCK; holdHint -> StandByClockHint.HOLD; else -> null },
+                hint = hint.takeIf { posture != StandByPosture.TABLETOP },
                 hintInk = ink,
                 onHold = holdClock.takeIf { config.activePackage },
                 onSwipe = swipeClock,
@@ -1229,7 +1233,12 @@ private fun StandByFaceContent(
                     clock(Modifier.weight(1f, fill = editing).fillMaxWidth())
                     if (!editing) {
                         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-                        StandByStatusChips(status, ink, soft, config.showChargingLine, keepRoom = true)
+                        // This clock is only as tall as its digits, so a hint on it would cover the date: it takes the chips' place instead.
+                        Box {
+                            val chips by animateFloatAsState(if (hint == null) 1f else 0f, FolioMotion.fade(LocalReduceMotion.current, 200), label = "standByChips")
+                            Box(Modifier.graphicsLayer { alpha = chips }) { StandByStatusChips(status, ink, soft, config.showChargingLine, keepRoom = true) }
+                            Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) { StandByHintPill(hint, night, cardBg, ink) }
+                        }
                     }
                 }
                 otherHalf(Modifier.weight(1f).fillMaxWidth().padding(top = creasePadding), ringing) {
@@ -1241,7 +1250,7 @@ private fun StandByFaceContent(
                         verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        StandByCards(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss)
+                        StandByCards(now, status, ink, soft, cardBg, night, config, notifSummary, locked, lockScreenShowNotifs, onDismiss, flatHalf = true)
                     }
                 }
             }
@@ -1426,27 +1435,33 @@ private fun BigClock(
         ) {
             StandByClockDrawing(style, now, ink, soft, night, cardBg)
         }
-        // What it said stays while it fades out.
-        var said by remember { mutableStateOf(StandByClockHint.HOLD) }
-        if (hint != null) said = hint
-        AnimatedVisibility(
-            visible = hint != null,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(FolioSpace.MEDIUM.dp),
-            enter = fadeIn(FolioMotion.fade(LocalReduceMotion.current, 250)),
-            exit = fadeOut(FolioMotion.fade(LocalReduceMotion.current, 200)),
+        StandByHintPill(hint, night, cardBg, hintInk, Modifier.align(Alignment.BottomCenter).padding(FolioSpace.MEDIUM.dp))
+    }
+}
+
+/** A short line about the clock, there only while [hint] is. */
+@Composable
+private fun StandByHintPill(hint: StandByClockHint?, night: Boolean, cardBg: Color, ink: Color, modifier: Modifier = Modifier) {
+    // What it said stays while it fades out.
+    var said by remember { mutableStateOf(StandByClockHint.HOLD) }
+    if (hint != null) said = hint
+    AnimatedVisibility(
+        visible = hint != null,
+        modifier = modifier,
+        enter = fadeIn(FolioMotion.fade(LocalReduceMotion.current, 250)),
+        exit = fadeOut(FolioMotion.fade(LocalReduceMotion.current, 200)),
+    ) {
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(if (night) cardBg else FolioColors.SecondaryBackground)
+                .padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp)
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
         ) {
-            Row(
-                Modifier
-                    .clip(CircleShape)
-                    .background(if (night) cardBg else FolioColors.SecondaryBackground)
-                    .padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp)
-                    .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
-            ) {
-                Icon(said.icon, null, tint = hintInk, modifier = Modifier.size(16.dp))
-                Text(stringResource(said.text), color = hintInk, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
-            }
+            Icon(said.icon, null, tint = ink, modifier = Modifier.size(16.dp))
+            Text(stringResource(said.text), color = ink, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -2408,6 +2423,8 @@ private fun StandByCards(
     locked: Boolean,
     lockScreenShowNotifs: Boolean,
     onDismiss: (() -> Unit)?,
+    /** Laptop pose: the cards have the half that lies flat to themselves, so the player's buttons can be big. */
+    flatHalf: Boolean = false,
 ) {
     val context = LocalContext.current
     val tick by rememberMinuteTick()
@@ -2446,7 +2463,7 @@ private fun StandByCards(
             }
         } else null
         when (config.playerStyle) {
-            StandByPlayerStyle.CARD -> StandByCleanPlayerCard(media, ink, soft, cardBg, night, config.nightColor, openMediaAction)
+            StandByPlayerStyle.CARD -> StandByCleanPlayerCard(media, ink, soft, cardBg, night, config.nightColor, openMediaAction, flatHalf)
             StandByPlayerStyle.COMPACT -> StandByCompactPlayerRow(media, ink, soft, cardBg, night, config.nightColor, openMediaAction)
             StandByPlayerStyle.LEGACY_SLAB -> StandByLegacyMediaSlab(media, ink, soft, cardBg, night)
             StandByPlayerStyle.OFF -> Unit
@@ -2953,6 +2970,7 @@ private fun StandByTimerCard(timer: IslandActivity.Timer, ink: Color, soft: Colo
  * - `2.dp` (`FolioSpace.HAIR.dp`) progress line during the day when `media.durationMs > 0L` (hidden at night).
  * - Three `48.dp` (`FolioTouch.MIN`) transport slots (`32.dp` Play/Pause glyph, `28.dp` skip glyphs at `0.7f` alpha) where
  *   Previous and Next enter the accessibility/touch tree only when offered by `PlaybackState.getActions()`.
+ * - [large] (laptop pose) grows all of it to fill the flat half, and ignores touches for its first [SETTLE_MS].
  */
 @Composable
 private fun StandByCleanPlayerCard(
@@ -2963,15 +2981,22 @@ private fun StandByCleanPlayerCard(
     night: Boolean,
     nightColor: String = "red",
     onOpenMedia: (() -> Unit)? = null,
+    large: Boolean = false,
 ) {
     val artFilter = remember(night, nightColor) {
         if (night) androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(nightArtColorMatrix(nightColor)))
         else null
     }
     val headerClickModifier = if (onOpenMedia != null) Modifier.clickable(onClick = onOpenMedia) else Modifier
+    // A hand setting the phone down on its flat half lands right where the buttons are.
+    var settled by remember { mutableStateOf(!large) }
+    LaunchedEffect(Unit) { delay(SETTLE_MS); settled = true }
+    val ignoreTouches = if (settled) Modifier else Modifier.pointerInput(Unit) {
+        awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
+    }
     Column(
-        Modifier.widthIn(max = 420.dp).fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp),
+        Modifier.widthIn(max = if (large) 560.dp else 420.dp).fillMaxWidth().then(ignoreTouches),
+        verticalArrangement = Arrangement.spacedBy(if (large) FolioSpace.LARGE.dp else FolioSpace.MEDIUM.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.then(headerClickModifier),
@@ -2979,7 +3004,7 @@ private fun StandByCleanPlayerCard(
         ) {
             Box(
                 Modifier
-                    .size(64.dp)
+                    .size(if (large) 96.dp else 64.dp)
                     .clip(RoundedCornerShape(FolioRadius.CARD.dp))
                     .background(cardBg),
                 contentAlignment = Alignment.Center,
@@ -3002,8 +3027,8 @@ private fun StandByCleanPlayerCard(
             }
             Spacer(Modifier.width(FolioSpace.LARGE.dp))
             Column(Modifier.weight(1f)) {
-                Text(media.title, color = ink, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                media.subtitle?.let { Text(it, color = soft, fontSize = FolioType.SUBHEAD.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(media.title, color = ink, fontSize = (if (large) FolioType.TITLE3 else FolioType.BODY).sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                media.subtitle?.let { Text(it, color = soft, fontSize = (if (large) FolioType.CALLOUT else FolioType.SUBHEAD).sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
         if (!night && media.durationMs > 0L) {
@@ -3018,7 +3043,7 @@ private fun StandByCleanPlayerCard(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(FolioSpace.HAIR.dp)
+                    .height(if (large) 4.dp else FolioSpace.HAIR.dp)
                     .clip(RoundedCornerShape(barRadius))
                     .background(Color.White.copy(alpha = 0.16f)),
             ) {
@@ -3030,7 +3055,7 @@ private fun StandByCleanPlayerCard(
                 )
             }
         }
-        StandByTransportRow(media, ink, soft, night)
+        StandByTransportRow(media, ink, soft, night, large)
     }
 }
 
@@ -3126,25 +3151,30 @@ private fun StandByLegacyMediaSlab(media: IslandActivity.Media, ink: Color, soft
 }
 
 @Composable
-private fun StandByTransportRow(media: IslandActivity.Media, ink: Color, soft: Color = ink, night: Boolean = false) {
+private fun StandByTransportRow(media: IslandActivity.Media, ink: Color, soft: Color = ink, night: Boolean = false, large: Boolean = false) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StandByTransportControls(media, ink, soft, night)
+        StandByTransportControls(media, ink, soft, night, large)
     }
 }
 
 @Composable
-private fun StandByTransportControls(media: IslandActivity.Media, ink: Color, soft: Color = ink, night: Boolean = false) {
+private fun StandByTransportControls(media: IslandActivity.Media, ink: Color, soft: Color = ink, night: Boolean = false, large: Boolean = false) {
     val t = runCatching { media.controller.transportControls }.getOrNull()
+    val playSize = if (large) 88.dp else FolioTouch.MIN.dp
+    val skipSize = if (large) 72.dp else FolioTouch.MIN.dp
+    val skipGlyph = if (large) 44.dp else 28.dp
+    // A bright disc would glare in a dark room, so at night the large Play is only its sign.
+    val disc = large && !night
     val skipTint = if (night) soft else ink.copy(alpha = 0.7f)
     if (media.canSkipPrevious) {
         Box(
             Modifier
                 .minimumInteractiveComponentSize()
-                .size(FolioTouch.MIN.dp)
+                .size(skipSize)
                 .clip(CircleShape)
                 .clickable { t?.skipToPrevious() },
             contentAlignment = Alignment.Center,
@@ -3153,32 +3183,33 @@ private fun StandByTransportControls(media: IslandActivity.Media, ink: Color, so
                 Icons.Rounded.SkipPrevious,
                 stringResource(R.string.previous_track),
                 tint = skipTint,
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(skipGlyph),
             )
         }
     } else {
-        Spacer(Modifier.size(FolioTouch.MIN.dp))
+        Spacer(Modifier.size(skipSize))
     }
     Box(
         Modifier
             .minimumInteractiveComponentSize()
-            .size(FolioTouch.MIN.dp)
+            .size(playSize)
             .clip(CircleShape)
+            .then(if (disc) Modifier.background(ink) else Modifier)
             .clickable { if (media.playing) t?.pause() else t?.play() },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             if (media.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             stringResource(if (media.playing) R.string.pause else R.string.play),
-            tint = ink,
-            modifier = Modifier.size(FolioSpace.HUGE.dp),
+            tint = if (disc) Color.Black else ink,
+            modifier = Modifier.size(if (large) 52.dp else FolioSpace.HUGE.dp),
         )
     }
     if (media.canSkipNext) {
         Box(
             Modifier
                 .minimumInteractiveComponentSize()
-                .size(FolioTouch.MIN.dp)
+                .size(skipSize)
                 .clip(CircleShape)
                 .clickable { t?.skipToNext() },
             contentAlignment = Alignment.Center,
@@ -3187,11 +3218,11 @@ private fun StandByTransportControls(media: IslandActivity.Media, ink: Color, so
                 Icons.Rounded.SkipNext,
                 stringResource(R.string.next_track),
                 tint = skipTint,
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(skipGlyph),
             )
         }
     } else {
-        Spacer(Modifier.size(FolioTouch.MIN.dp))
+        Spacer(Modifier.size(skipSize))
     }
 }
 
