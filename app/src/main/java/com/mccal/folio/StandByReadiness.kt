@@ -28,8 +28,8 @@ internal fun standByReadiness(ways: StandByWays, s: StandBySignals): List<StandB
         StandByRequirement.UNPLUGGED to !s.plugged, StandByRequirement.SIDEWAYS to s.sideways, StandByRequirement.STILL to s.still,
         StandByRequirement.BATTERY to (s.batteryLevel == null || s.batteryLevel >= STANDBY_OFF_CHARGER_MIN_BATTERY))))
     if (ways.tent) add(StandByReadiness(StandByRoute.TENT, listOf(
-        StandByRequirement.ON_COVER to s.onCover, StandByRequirement.TENT_POSE to (s.tentState ?: s.hingeHalfway),
-        StandByRequirement.SIDEWAYS to s.sideways, StandByRequirement.STILL to s.still)))
+        StandByRequirement.ON_COVER to (s.onCover && !s.halfOpen), StandByRequirement.TENT_POSE to (s.tentState ?: s.hingeHalfway),
+        StandByRequirement.SIDEWAYS to (s.sideways || s.flip), StandByRequirement.STILL to s.still)))
 }
 
 /**

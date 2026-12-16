@@ -73,7 +73,7 @@ private fun rememberPowerNow(context: Context): Pair<Boolean, Int?> {
 internal fun StandByReadinessCard(activity: Activity, ways: StandByWays) {
     val context = LocalContext.current
     val (plugged, battery) = rememberPowerNow(context)
-    val pose = rememberHalfOpenPose(activity)
+    val pose = rememberHalfOpenPose(activity, leaningToo = ways.halfOpen)
     // offCharger forces motion on in rememberStandBySignals; the real switch only decides which rows are listed.
     val signals = rememberStandBySignals(activity, ways.copy(offCharger = true), plugged, pose != null, battery)
     val readiness = standByReadiness(ways, signals)

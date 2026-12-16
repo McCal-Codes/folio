@@ -21,7 +21,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -93,6 +95,19 @@ class StandByCloseButtonTest {
         return (bounds.top.toInt() until bounds.bottom.toInt())
             .flatMap { y -> (bounds.left.toInt() until bounds.right.toInt()).map { x -> drawn.getPixel(x, y) } }
             .maxBy { AndroidColor.red(it) + AndroidColor.green(it) + AndroidColor.blue(it) }
+    }
+
+    @Test fun `the clock can be edited at night, and the night look comes back after`() {
+        showAtNight(brightness = 60)
+        val before = brightest()
+        assertTrue("red before", AndroidColor.red(before) > AndroidColor.blue(before) + 40)
+        compose.onRoot().performTouchInput { longClick(Offset(width * .25f, height * .5f)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Done").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Done").assertDoesNotExist()
+        assertEquals(before, brightest())
     }
 
     @Test fun `by day it is the soft white it always was, and it closes`() {
