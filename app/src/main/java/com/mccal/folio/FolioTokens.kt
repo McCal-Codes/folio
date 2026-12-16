@@ -79,6 +79,8 @@ internal object FolioColors {
     /** StandBy's cards at night (Up Next, Now Playing). */
     val StandByNightCard = Color(Value.StandByNightCard)
     val StandByBg = Color(0xFF0C0C0E)
+    /** The metal edge of the phone drawn in settings ([PhoneView]). */
+    val PhoneEdge = Color(0xFFB9BAC0)
     val StandByCardDark = Color(0xFF1E1E22)
     val StandByNeonBlue = Color(0xFF00E5FF)
     val StandByNeonCyan = Color(0xFFE0F7FA)

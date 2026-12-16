@@ -372,7 +372,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val cover = remember { mutableStateOf(false) }
     var leftTent by remember { mutableStateOf(false) }
     val insideDown = rememberInsideFacesDown(activity, watch = (active && cover.value) || leftTent)
-    val tentLight = active && cover.value && insideDown && TweakOptions.on(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentLight")
+    val tentLight = active && cover.value && insideDown && tentLightOn(config)
     val lamp = rememberTentLamp(tentLight, config)
     LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
     LaunchedEffect(ready, tentLight, leftTent) { if (!ready && !tentLight) { active = false; if (!leftTent) dismissed = false } }
@@ -1397,7 +1397,7 @@ private const val STANDBY_CLOCK_FILL = .88f
 internal fun standByClockScale(width: Float, height: Float): Float = minOf(width / 450f, height / 200f).coerceIn(1f, STANDBY_CLOCK_MAX)
 
 /** Draws its content at [percent] of its size in this room ([sized], or else of its own), but never larger than fits, whatever was asked. */
-private fun Modifier.clockSize(percent: Int, sized: Boolean) = layout { measurable, constraints ->
+internal fun Modifier.clockSize(percent: Int, sized: Boolean) = layout { measurable, constraints ->
     val full = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity))
     val room = if (sized && constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
         standByClockScale(constraints.maxWidth.toDp().value, constraints.maxHeight.toDp().value)
@@ -1560,7 +1560,7 @@ private fun clockDigits() = TextStyle(fontFeatureSettings = "tnum", fontFamily =
 
 /** One clock in its [style], apart from the size: the large one on the face, and the small samples in the editor. */
 @Composable
-private fun StandByClockDrawing(style: StandByStyle, now: LocalDateTime, ink: Color, soft: Color, night: Boolean, cardBg: Color) {
+internal fun StandByClockDrawing(style: StandByStyle, now: LocalDateTime, ink: Color, soft: Color, night: Boolean, cardBg: Color) {
     val weight = when (style.clock) {
         StandByClockLook.THIN -> 100
         StandByClockLook.MINIMAL -> 200
@@ -1929,7 +1929,7 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
 }
 
 @Composable
-private fun StandBySunriseOverlay(progress: Float) {
+internal fun StandBySunriseOverlay(progress: Float) {
     val clamped = progress.coerceIn(0f, 1f)
     Box(
         Modifier
@@ -2463,7 +2463,7 @@ internal fun standByRoomScale(width: Float, height: Float): Float = minOf(width 
 
 /** The half beside or below the clock: centered, scrolling when it must, and drawn to the size of the room it has. */
 @Composable
-private fun StandByRoom(modifier: Modifier, gap: Int, content: @Composable ColumnScope.() -> Unit) {
+internal fun StandByRoom(modifier: Modifier, gap: Int, content: @Composable ColumnScope.() -> Unit) {
     StandBySized(modifier) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = FolioSpace.XXL.dp).verticalScroll(rememberScrollState()),
@@ -2492,7 +2492,7 @@ private fun StandBySized(modifier: Modifier, content: @Composable () -> Unit) {
 private val LocalStandByRoomHeight = androidx.compose.runtime.compositionLocalOf { Float.MAX_VALUE }
 
 /** Only StandBy 2 sizes its cards to the screen; the first StandBy stays as it was. */
-private val LocalStandBySized = androidx.compose.runtime.staticCompositionLocalOf { false }
+internal val LocalStandBySized = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /** Told the key of a ringing call when one of its buttons is pressed. */
 private val LocalStandByRingPress = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
@@ -2799,7 +2799,7 @@ internal fun standByWeek(locale: java.util.Locale): List<java.time.DayOfWeek> =
     java.time.temporal.WeekFields.of(locale).firstDayOfWeek.let { first -> List(7) { first.plus(it.toLong()) } }
 
 @Composable
-private fun StandByMonthWidget(
+internal fun StandByMonthWidget(
     now: LocalDateTime,
     ink: Color,
     soft: Color,
@@ -3119,7 +3119,12 @@ private fun StandByTimerCard(timer: IslandActivity.Timer, ink: Color, soft: Colo
             delay(1_000L)
         }
     }
-    val formatted = formatStandByTimer(timer.base, nowMs, timer.countDown)
+    StandByTimerRow(timer.title, formatStandByTimer(timer.base, nowMs, timer.countDown), ink, soft, cardBg)
+}
+
+/** A timer's name and how much is [left] of it. */
+@Composable
+internal fun StandByTimerRow(title: String, left: String, ink: Color, soft: Color, cardBg: Color) {
     Row(
         Modifier
             .widthIn(max = 420.dp)
@@ -3132,7 +3137,7 @@ private fun StandByTimerCard(timer: IslandActivity.Timer, ink: Color, soft: Colo
         Icon(Icons.Rounded.Timer, null, tint = soft, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(FolioSpace.MEDIUM.dp))
         Text(
-            timer.title.ifBlank { stringResource(R.string.standby2_timer) },
+            title.ifBlank { stringResource(R.string.standby2_timer) },
             color = soft,
             fontSize = FolioType.BODY.sp,
             fontWeight = FontWeight.Medium,
@@ -3142,7 +3147,7 @@ private fun StandByTimerCard(timer: IslandActivity.Timer, ink: Color, soft: Colo
         )
         Spacer(Modifier.width(FolioSpace.MEDIUM.dp))
         Text(
-            formatted,
+            left,
             color = ink,
             fontSize = FolioType.TITLE3.sp,
             fontWeight = FontWeight.SemiBold,
@@ -3162,7 +3167,7 @@ private fun StandByTimerCard(timer: IslandActivity.Timer, ink: Color, soft: Colo
  * - [large] (laptop pose) grows all of it to fill the flat half, and ignores touches for its first [SETTLE_MS].
  */
 @Composable
-private fun StandByCleanPlayerCard(
+internal fun StandByCleanPlayerCard(
     media: IslandActivity.Media,
     ink: Color,
     soft: Color,
@@ -3249,7 +3254,7 @@ private fun StandByCleanPlayerCard(
 }
 
 @Composable
-private fun StandByCompactPlayerRow(
+internal fun StandByCompactPlayerRow(
     media: IslandActivity.Media,
     ink: Color,
     soft: Color,
@@ -3416,7 +3421,7 @@ private fun StandByTransportControls(media: IslandActivity.Media, ink: Color, so
 }
 
 @Composable
-private fun InfoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, ink: Color, soft: Color) {
+internal fun InfoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, ink: Color, soft: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = soft, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(6.dp))
@@ -3426,7 +3431,7 @@ private fun InfoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, text
 
 private const val ENTER_DELAY_MS = 2_500L
 /** How much wider than tall a tent's screen has to be for the clock and the cards to sit side by side. */
-private const val SIDE_BY_SIDE_RATIO = 1.35f
+internal const val SIDE_BY_SIDE_RATIO = 1.35f
 private const val VIDEO_RECHECK_MS = 5_000L
 private const val TOUCH_WAKE_HOLD_MS = 8_000L
 /** How long the clock's controls wait for a touch before they close without saving. */

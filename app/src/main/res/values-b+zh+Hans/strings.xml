@@ -2991,8 +2991,15 @@
     <string name="standby2_vitals_charging">正在充电</string>
     <string name="standby2_vitals_battery">电池供电</string>
     <string name="standby2_vitals_free">可用</string>
-    <string name="standby2_sample_event">团队站会</string>
-    <string name="standby2_sample_location">4B会议室 · 30分钟</string>
+    <string name="standby2_preview_time">时段</string>
+    <string name="standby2_preview_day">白天</string>
+    <string name="standby2_preview_night">夜间</string>
+    <string name="standby2_preview_before_alarm">闹钟响之前</string>
+    <string name="standby2_preview_clock_only">仅时钟</string>
+    <string name="standby2_preview_calendar">日历</string>
+    <string name="standby2_preview_full_screen">全屏查看</string>
+    <string name="standby2_sample_song">歌曲名称</string>
+    <string name="standby2_sample_artist">艺人</string>
     <string name="standby2_month_year_pattern">yyyy年MMMM</string>
     <string name="standby2_it_is">现在是</string>
     <string name="folder_swipe_shortcut">向上轻扫文件夹</string>

@@ -93,7 +93,7 @@ sealed interface IslandActivity {
     val icon: Bitmap?
 
     data class Media(override val packageName: String, override val title: String, val subtitle: String?,
-        override val icon: Bitmap?, val playing: Boolean, val token: android.media.session.MediaSession.Token,
+        override val icon: Bitmap?, val playing: Boolean, val token: android.media.session.MediaSession.Token?,
         /** Album art (scaled down), when the app provides it. */
         val art: Bitmap? = null,
         val canSkipPrevious: Boolean = true,
