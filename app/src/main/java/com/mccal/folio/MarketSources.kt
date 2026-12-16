@@ -64,7 +64,7 @@ internal data class MarketEntry(
      * This listing, not just its id: two sources can list one id, and a sheet that looked the id back up got whichever
      * source came first rather than the row that was tapped.
      */
-    val listingKey: String get() = source.url + "\n" + entry.id
+    val listingKey: String get() = listingKey(source.url, entry.id)
 
     /** Whether nothing may install this listing, update included: pulled by its source, or known not to work here. */
     val unavailable: Boolean get() = revokedReason != null || incompatibleReason != null || notApproved
@@ -110,6 +110,16 @@ private fun firstPartyUpdates(
         }.map { entry -> entry.id to (source to entry) }
     }.groupBy({ it.first }, { it.second }).mapValues { (_, offers) -> offers.maxBy { it.second.version } }
 }
+
+/** The [MarketEntry.listingKey] of package [id] as the source at [sourceUrl] lists it. */
+internal fun listingKey(sourceUrl: String, id: String): String = sourceUrl + "\n" + id
+
+/**
+ * The listing [key] opens: the row that was tapped when [key] is a [MarketEntry.listingKey], or the first with that id
+ * when it is a plain id (a shared link, Featured) or its source no longer lists it.
+ */
+internal fun List<MarketEntry>.listingFor(key: String): MarketEntry? =
+    firstOrNull { it.listingKey == key } ?: key.substringAfterLast('\n').let { id -> firstOrNull { it.id == id } }
 
 /**
  * Every package the store can show, from Folio's own index and from each source the user added.
