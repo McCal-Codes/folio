@@ -117,7 +117,7 @@ private fun MarketMedia.Item.posterPath() = when (this) {
 private fun rememberLoaded(session: MarketSession, source: Source, path: String): State<MarketImages.Loaded?> {
     val context = LocalContext.current
     return produceState<MarketImages.Loaded?>(null, source.url, path) {
-        value = withContext(Dispatchers.IO) { runCatching { MarketImages.load(context, source, session.source::asset, path) }.getOrNull() }
+        value = withContext(session.io) { runCatching { MarketImages.load(context, source, session.source::asset, path) }.getOrNull() }
     }
 }
 
@@ -292,7 +292,7 @@ private fun ViewerVideo(session: MarketSession, source: Source, item: MarketMedi
             phase != VideoPhase.Loading -> {
                 phase = VideoPhase.Loading
                 scope.launch {
-                    val fetched = withContext(Dispatchers.IO) { runCatching { MarketImages.fetchVideo(context, source, item.video) }.getOrNull() }
+                    val fetched = withContext(session.io) { runCatching { MarketImages.fetchVideo(context, source, item.video) }.getOrNull() }
                     if (fetched == null) phase = VideoPhase.Failed else { file = fetched; phase = VideoPhase.Ready; playing = true }
                 }
             }
