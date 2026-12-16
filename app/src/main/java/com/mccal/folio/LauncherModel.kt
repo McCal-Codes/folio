@@ -1516,8 +1516,11 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     fun setWallpaperMotion(value: Boolean) = updateSettings(soon = false) { it.copy(wallpaperMotion = value) }
     fun setLiveIcons(value: Boolean) = updateSettings(soon = false) { it.copy(liveIcons = value) }
     fun setLiveIconLook(value: String) = updateSettings(soon = false) { it.copy(liveIcons = true, liveIconLook = value) }
-    fun setTriggerAction(trigger: FolioTrigger, action: FolioAction) = updateSettings(soon = false) {
-        it.copy(triggerActions = if (action == FolioAction.NONE) it.triggerActions - trigger.name else it.triggerActions + (trigger.name to action.name))
+    fun setTriggerAction(trigger: FolioTrigger, action: FolioAction) {
+        updateSettings(soon = false) {
+            it.copy(triggerActions = if (action == FolioAction.NONE) it.triggerActions - trigger.name else it.triggerActions + (trigger.name to action.name))
+        }
+        if (trigger.fold != null) IslandEvents.foldActionsChanged(FolioTrigger.entries.any { it.fold != null && it.name in mutable.value.triggerActions })
     }
     fun addTodayWidget(id: Int, size: TodaySize): Boolean {
         if (statePayloadInvalid) return false
