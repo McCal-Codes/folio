@@ -37,6 +37,15 @@ interface PackageHost {
         error("this host can't update a change in place")
 
     /**
+     * The snapshot for [change] when it is already on Home without a package having put it there, such as a tweak turned on in
+     * Settings' Tweak Library: what Remove puts back. Null when it isn't on, or for a change that only a package makes.
+     */
+    fun alreadyOn(change: PackageChange): String? = null
+
+    /** Whether [snapshot] came from [alreadyOn]: the package was only written down, and Home had its change without it. */
+    fun wasAlreadyOn(snapshot: String): Boolean = false
+
+    /**
      * Whether the tweak [id] is on this phone, however it got there: from the Market or from Settings' Tweak Library,
      * which records no package. An add-on ([PackageKind.hostTweak]) is only installed where its host is. False unless
      * a host says otherwise, so a host that forgets to answer refuses add-ons rather than installing them bare.
@@ -647,6 +656,48 @@ class PackageInstaller(
     }
 
     /**
+     * Keeps the installed list in step with tweaks turned on and off in Settings, which makes no package record. Without one the
+     * Market never offered those tweaks an update. Each package in [builtIn] (files by package id) whose tweaks are all on, and
+     * that no installed package already sets, is written down as installed; one written down that way whose tweak is gone again
+     * is dropped. Nothing on Home changes. Returns whether the list did, or, with [write] false, whether it would.
+     */
+    fun followHome(builtIn: Map<String, Map<String, ByteArray>>, write: Boolean = true): Boolean {
+        var changed = false
+        val claimed = mutableSetOf<TweakId>()
+        val records = store.installed()
+        for (record in records) {
+            val changes = store.changesFor(record.id, record.version).orEmpty()
+            if (onlyWrittenDown(record) && changes.any { host.alreadyOn(it) == null }) {
+                if (!write) return true
+                store.remove(record.id)
+                changed = true
+            } else claimed += tweaksOf(changes)
+        }
+        for ((id, files) in builtIn) {
+            if (records.any { it.id == id }) continue
+            val pkg = (readFiles(files) as? ReadResult.Ok)?.pkg ?: continue
+            val tweaks = tweaksOf(pkg.changes)
+            if (tweaks.isEmpty() || tweaks.any { it in claimed }) continue
+            val snapshots = pkg.changes.map { host.alreadyOn(it) ?: "" }
+            if (snapshots.any { it.isEmpty() }) continue
+            if (!write) return true
+            val record = InstalledPackage(pkg.id, pkg.version, pkg.manifest.name.english, InstalledPackage.Origin.FOLIO_SOURCE, sourceUrl = null,
+                installedAt = clock(), snapshots = snapshots)
+            if (!store.put(record, changes = pkg.changes)) continue
+            store.keepManifest(pkg.id, pkg.files[PackageArchive.MANIFEST]?.decodeToString())
+            claimed += tweaks
+            changed = true
+        }
+        return changed
+    }
+
+    private fun onlyWrittenDown(record: InstalledPackage) =
+        record.enabled && record.snapshots.isNotEmpty() && record.snapshots.all(host::wasAlreadyOn)
+
+    private fun tweaksOf(changes: List<PackageChange>): Set<TweakId> =
+        changes.filterIsInstance<PackageChange.Tweaks>().flatMapTo(mutableSetOf()) { change -> change.bundle.tweaks.map { it.id } }
+
+    /**
      * Turns a package off the way Safe Mode does: its changes come off the Home screen, and its record stays so it
      * can be put back with [enable].
      *
@@ -667,14 +718,17 @@ class PackageInstaller(
      *
      * The changes are the ones recorded when it was installed, applied again from where Home is now, so the
      * snapshots are new. If applying fails halfway it goes back off rather than being left half on.
+     *
+     * With [overHome] false a change that is already on stays as it is now. A restore puts the person's settings back first,
+     * and the package's own must not go over them.
      */
-    fun enable(id: String, manifest: PackageManifest? = null, manifestText: String? = null): Boolean {
+    fun enable(id: String, manifest: PackageManifest? = null, manifestText: String? = null, overHome: Boolean = true): Boolean {
         val installed = store.find(id)?.takeIf { !it.enabled } ?: return false
         // Turned off because no approved developer signed it: only a signed copy, installed again, puts it back.
         if (developers != null && installed.offCause == InstalledPackage.OffCause.UNAPPROVED) return false
         val changes = store.changesFor(installed.id, installed.version) ?: return false
         if (!allowedBack(installed, changes, manifest)) return false
-        if (!putOn(id, changes)) return false
+        if (!putOn(id, changes, overHome)) return false
         // Checked at last: it keeps what it was checked against, as an install does, so later checks have it.
         if (installed.offCause == InstalledPackage.OffCause.UNCHECKED && manifestText != null) {
             val text = (PackageManifest.parse(manifestText) as? ParseResult.Ok)?.value
@@ -683,14 +737,14 @@ class PackageInstaller(
         return true
     }
 
-    private fun putOn(id: String, changes: List<PackageChange>): Boolean {
+    private fun putOn(id: String, changes: List<PackageChange>, overHome: Boolean): Boolean {
         // As at install: an add-on whose host was removed since stays off, rather than going on to do nothing. This is
         // also what keeps one off when a backup is restored onto a phone without its host.
         if (missingHosts(changes).isNotEmpty()) return false
         safeMode.beginChange(id)
         val snapshots = mutableListOf<String>()
         try {
-            for (change in changes) snapshots += host.apply(change)
+            for (change in changes) snapshots += (if (overHome) null else host.alreadyOn(change)) ?: host.apply(change)
         } catch (e: Exception) {
             changes.take(snapshots.size).zip(snapshots).reversed().forEach { (change, snapshot) ->
                 runCatching { host.restore(change, snapshot) }
@@ -1011,7 +1065,8 @@ class PackageInstaller(
         fun keepFor(records: List<InstalledPackage>) = records.forEach { r ->
             kept[r.id]?.takeIf { it.first == r.version }?.second?.let { store.keepManifest(r.id, it) }
         }
-        store.installed().reversed().forEach { remove(it.id) }
+        // One that was only written down ([followHome]) did nothing to Home, so there is nothing of it to take off.
+        store.installed().reversed().forEach { if (onlyWrittenDown(it)) store.remove(it.id) else remove(it.id) }
         putLayoutBack()
         try {
             store.restore(backup)
@@ -1020,7 +1075,7 @@ class PackageInstaller(
             mine?.let { own ->
                 runCatching { store.restore(own) }
                 runCatching { keepFor(own.records) }
-                own.wasOn.forEach { runCatching { enable(it) } }
+                own.wasOn.forEach { runCatching { enable(it, overHome = false) } }
             }
             throw e
         }
@@ -1054,7 +1109,7 @@ class PackageInstaller(
             val changes = store.changesFor(record.id, record.version)
             val passes = id !in refused && changes != null && !checks.incompatible(record) &&
                 installable(record, changes, shipped[id], checks)
-            val on = if (!passes) false else movedFrom[id]?.let { enableOver(id, it) } ?: enable(id)
+            val on = if (!passes) false else movedFrom[id]?.let { enableOver(id, it) } ?: enable(id, overHome = false)
             if (on) {
                 store.find(id)?.let { wentOn += it }
             } else if (id in unapproved) {

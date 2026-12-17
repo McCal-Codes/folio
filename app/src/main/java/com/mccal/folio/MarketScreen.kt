@@ -223,6 +223,8 @@ internal fun MarketScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
 
     fun refresh() { revision++ }
+    // A tweak turned on or off in Settings, which can be open in this same window, changes what is installed here too.
+    LaunchedEffect(session, installedTweaks) { if (withContext(session.io) { session.followTweaks() }) refresh() }
 
     /** A batch's Undo went away unused: the wallpaper pictures it kept for that can go. */
     fun releaseKeptArt() = MarketWork.background { session.releaseKeptArt() }

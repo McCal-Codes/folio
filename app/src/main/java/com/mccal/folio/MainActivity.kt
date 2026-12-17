@@ -128,9 +128,14 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Updates staged by the daily refresh while Folio was not running go in a little after start, once Home is up.
-        if (MarketAutoUpdate.enabled(this)) lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        // Tweaks turned on in Settings are written down first, so the daily refresh looks for their updates too.
+        if (MarketAccess.isOpen(this)) lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             kotlinx.coroutines.delay(20_000)
-            runCatching { MarketAutoUpdate.applyStaged(applicationContext, MarketSession(applicationContext, ModelLauncher(model, applicationContext))) }
+            runCatching {
+                val market = MarketSession(applicationContext, ModelLauncher(model, applicationContext))
+                market.followTweaks()
+                if (MarketAutoUpdate.enabled(applicationContext)) MarketAutoUpdate.applyStaged(applicationContext, market)
+            }
         }
         // USER_PRESENT is a protected system broadcast delivered to runtime receivers.
         androidx.core.content.ContextCompat.registerReceiver(this, unlockReceiver, android.content.IntentFilter(Intent.ACTION_USER_PRESENT),

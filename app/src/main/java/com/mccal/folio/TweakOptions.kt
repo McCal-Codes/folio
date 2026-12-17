@@ -160,6 +160,32 @@ internal object TweakOptions {
     fun replace(options: Map<String, Map<String, String>>, tweakId: String, values: Map<String, String>): Map<String, Map<String, String>> =
         cleaned(options - tweakId + (tweakId to values))
 
+    /**
+     * A tweak's saved settings after a package went from setting [was] to setting [now], by the rule an update follows for
+     * everything else: what the person chose stays. [before] is what was saved when the package went on.
+     *
+     * - A first install ([updating] false) sets what the package names.
+     * - A value both versions name the same is left alone.
+     * - A changed or newly named one is taken only while the setting is still what the old version, or Folio, had it at.
+     * - One the new version no longer names goes back to what it was before the package.
+     *
+     * A setting or value this Folio doesn't have is skipped. Unlike [set], a new clock here leaves each posture's own clock alone.
+     */
+    fun afterPackage(saved: Map<String, String>, tweakId: String, was: Map<String, String>, now: Map<String, String>, before: Map<String, String>,
+        updating: Boolean): Map<String, String> {
+        fun known(id: String, value: String) = option(tweakId, id)?.let { isValid(it, value) } ?: isPostureValue(tweakId, id, value)
+        fun default(id: String) = option(tweakId, id)?.default
+        val out = saved.toMutableMap()
+        for (id in was.keys + now.keys) {
+            val from = was[id]?.takeIf { known(id, it) }
+            val untouched = before[id] ?: default(id)
+            val to = if (id in now) now[id]?.takeIf { known(id, it) } ?: continue else untouched
+            if (updating && (from == to || (saved[id] ?: default(id)) != (from ?: untouched))) continue
+            if (to == null || to == default(id)) out -= id else out[id] = to
+        }
+        return out
+    }
+
     /** Only what this build knows: a save from a newer Folio may name an option or a value that is not here. */
     fun cleaned(options: Map<String, Map<String, String>>): Map<String, Map<String, String>> =
         options.mapValues { (tweak, values) -> values.filter { (id, value) -> option(tweak, id)?.let { isValid(it, value) } ?: isPostureValue(tweak, id, value) } }
