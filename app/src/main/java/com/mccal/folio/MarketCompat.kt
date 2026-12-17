@@ -291,7 +291,7 @@ internal fun queueUpdateAll(
 
 /**
  * Package pages read while Folio runs, by source, id and version, so an Updates row can quote what changed
- * ([updateChangelogLine]) without a download of its own. Nothing is fetched for it: a page not opened yet is not here.
+ * ([updateChangelogLine]) and the page itself opens with its own words. The Updates list reads the pages of its rows; any other is here once it was opened.
  */
 internal object MarketPagesRead {
     private const val MAX = 64

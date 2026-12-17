@@ -581,6 +581,46 @@ class MarketScreenRenderTest {
         compose.onNodeWithContentDescription("Get Sunset Icons").assertIsNotEnabled()
     }
 
+    /** Sunset Icons as it would be after a Get of [version] from Maya's source. */
+    private fun sunsetInstalled(version: String) {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        com.mccal.folio.market.InstalledStore(com.mccal.folio.market.FileStore(java.io.File(context.filesDir, "market"))).put(
+            com.mccal.folio.market.InstalledPackage("dev.maya.sunset-icons", requireNotNull(com.mccal.folio.market.DebVersion.parse(version)), "Sunset Icons",
+                com.mccal.folio.market.InstalledPackage.Origin.FOLIO_SOURCE, "https://maya.example/folio/", 1, emptyList()), emptyList())
+    }
+
+    @Test fun `an update that needs a later Folio waits under its own heading, with no Update`() {
+        sunsetInstalled("1.0.0")
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        addCachedSource("https://maya.example/folio/", "Maya", mayaIndex(minFolio = "9.0.0"))
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-tab-installed").performClick()
+        awaitText("Waiting for Folio")
+        compose.onNodeWithText("1.0.0 → 1.2.0", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Needs Folio 9.0.0. Yours keeps working as it is.", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Update Sunset Icons").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Details Sunset Icons").assertExists()
+    }
+
+    @Test fun `a package's page lists the versions its source has, with Go back on older ones and betas when asked for`() {
+        sunsetInstalled("1.2.0")
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        addCachedSource("https://maya.example/folio/", "Maya", mayaIndex(versions = listOf("1.2.0", "1.1.0", "1.3.0~beta1")))
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-tab-installed").performClick()
+        awaitText("Sunset Icons")
+        compose.onNodeWithText("Sunset Icons").performClick()
+        awaitText("VERSIONS")
+        compose.onNodeWithContentDescription("Go back, Sunset Icons 1.1.0").assertExists()
+        compose.onNodeWithText("1.3.0~beta1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("package-get-betas").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Update, Sunset Icons 1.3.0~beta1").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun `a listing this Folio cannot read says it needs a newer Folio on its row and its page, and cannot be got`() {
         val session = session()
         session.prefs.introductionSeen = true
@@ -726,13 +766,16 @@ class MarketScreenRenderTest {
     }
 
     /** A one-package index from another source, as its cached list. Its minFolio is low enough for this build to take, now that a row says when it isn't. */
-    private fun mayaIndex(minFolio: String = "0.6.6", kind: String = "theme"): String {
-        val manifest = """
-            {"format":1,"id":"dev.maya.sunset-icons","name":"Sunset Icons","version":"1.2.0",
+    private fun mayaIndex(minFolio: String = "0.6.6", kind: String = "theme", versions: List<String> = listOf("1.2.0")): String {
+        fun manifest(version: String) = """
+            {"format":1,"id":"dev.maya.sunset-icons","name":"Sunset Icons","version":"$version",
              "author":{"name":"Example"},"minFolio":"$minFolio","section":"themes","kind":["$kind"],
              "permissions":["home.appearance"]}
         """.trimIndent()
-        return """{"format":1,"name":"Maya","packages":[{"id":"dev.maya.sunset-icons","version":"1.2.0",
-            "url":"packages/sunset.foliopkg","sha256":"${"a".repeat(64)}","size":1024,"manifest":$manifest}]}"""
+        val listed = versions.joinToString(",") { version ->
+            """{"id":"dev.maya.sunset-icons","version":"$version",
+            "url":"packages/sunset.foliopkg","sha256":"${"a".repeat(64)}","size":1024,"manifest":${manifest(version)}}"""
+        }
+        return """{"format":1,"name":"Maya","packages":[$listed]}"""
     }
 }

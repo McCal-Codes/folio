@@ -2205,7 +2205,8 @@ private fun MarketPackagePage(
     // only from a package already on the phone, so nothing from a source ever showed a screenshot, and an app -
     // which is never a package on the phone - never could. It is only words and pictures, drawn from the same closed
     // set of blocks as Folio's own; what the safety sheet says still comes from the signed index alone.
-    val sourcePage by produceState<com.mccal.folio.market.Depiction?>(null, source.url, entry.id, entry.version) {
+    // A page already read for its Updates row is shown at once.
+    val sourcePage by produceState(MarketPagesRead.get(source.url, entry.id, entry.version), source.url, entry.id, entry.version) {
         val path = entry.manifest?.depiction
         value = if (path == null) null else if (source.kind == Source.Kind.BUILT_IN) withContext(session.io) { session.depictionOf(entry.id) } else withContext(session.io) {
             session.sources.fetch(source, path, com.mccal.folio.market.Depiction.MAX_CHARS) { _, _ -> }
@@ -2425,6 +2426,8 @@ private fun MarketPackagePage(
         val blocks = page?.blocks.orEmpty()
         // The newest line of the changelog. With an update waiting it is why someone opened the page, so it goes first.
         val newest = blocks.filterIsInstance<DepictionBlock.Changelog>().flatMap { it.entries }.maxByOrNull { it.version }
+            // While the source's page is on its way the bundled one stands in, and its news is of an older version.
+            ?.takeUnless { source.kind != Source.Kind.BUILT_IN && sourcePage == null && it.version < entry.version }
         val updating = updateAvailable || appUpdate != null
         if (newest != null && updating) WhatsNewLine(newest.version.text, newest.notes.english)
         for (picture in bodyHeroes(blocks, heroInHeader)) {
