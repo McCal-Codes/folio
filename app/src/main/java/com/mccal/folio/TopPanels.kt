@@ -361,7 +361,9 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                 modifier = Modifier.fillMaxWidth().padding(vertical = FolioSpace.XXL.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             else -> {
             val appRow: @Composable () -> Unit = {
-            if (allGroups.size > 1 && LocalTintOptions.current.notificationAppRow) NotificationAppRow(allGroups, filterApp) { filterApp = it }
+            if (allGroups.size > 1 && LocalTintOptions.current.notificationAppRow) NotificationAppRow(allGroups, filterApp,
+                // Over another app there is no window for a menu, as for a notification's own options.
+                menu = if (LocalShadeOverApps.current) null else { group, dismiss -> NotificationAppMenu(group, onClose, dismiss) }) { filterApp = it }
             }
             val list: @Composable ColumnScope.() -> Unit = {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -880,8 +882,7 @@ internal fun NotificationOptions(item: NotificationItem, bounds: android.graphic
                         MenuDivider()
                         MenuRow(stringResource(R.string.notification_settings), Icons.Rounded.Tune) { act {
                             val intent = item.channelId?.let { MessageChannel(item.packageName, item.appLabel, it, null, 0).settingsIntent() }
-                                ?: Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, item.packageName)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                ?: appNotificationSettings(item.packageName)
                             runCatching { context.startActivity(intent) }
                         } }
                         if (item.clearable) { MenuDivider(); MenuRow(stringResource(R.string.clear), Icons.Rounded.Close, destructive = true) { act { IslandListenerService.dismiss(item.key) } } }

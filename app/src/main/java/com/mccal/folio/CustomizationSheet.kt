@@ -232,6 +232,11 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
         tweakId = tweak.id
         onPage(if (tweak.id in state.installedTweaks) CustomizationPage.TWEAK else CustomizationPage.LIBRARY_TWEAK)
     }
+    // From Settings search: the row only exists on the page of a tweak that has been added.
+    val openTweakAt: (TweakFeature, String?) -> Unit = { tweak, row ->
+        SettingsFocus.label = row?.takeIf { tweak.id in state.installedTweaks }
+        openTweak(tweak)
+    }
     // What needs a fold or an inner screen is left out on a phone without one (FoldOnly.kt).
     val folds = rememberPhoneFolds()
     val inner = rememberHasInnerScreen()
@@ -350,7 +355,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     val short = shortWindow
                     if (settingsQuery.isBlank()) TweakBanner(compact = short)
                     SettingsSearchField(settingsQuery) { settingsQuery = it }
-                    if (settingsQuery.isNotBlank()) SettingsSearchResults(settingsQuery, onOpen = { page, row -> settingsQuery = ""; SettingsFocus.label = row; if (page == CustomizationPage.FOLD_TWEAK) tweakId = DUET_ID; onPage(page) }, onOpenTweak = { settingsQuery = ""; openTweak(it) })
+                    if (settingsQuery.isNotBlank()) SettingsSearchResults(settingsQuery, onOpen = { page, row -> settingsQuery = ""; SettingsFocus.label = row; if (page == CustomizationPage.FOLD_TWEAK) tweakId = DUET_ID; onPage(page) }, options = state.tweakOptions, onOpenTweak = { tweak, row -> settingsQuery = ""; openTweakAt(tweak, row) })
                     else {
                         overviewActions()
                         if (!short) MiniHomePreview(backgrounds.previewBitmap, state, 176.dp)
@@ -1261,7 +1266,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 .padding(horizontal = FolioSpace.LARGE.dp).padding(top = 44.dp, bottom = FolioSpace.XL.dp).testTag("settings-sidebar"), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
                 SettingsLargeTitle(stringResource(R.string.folio))
                 SettingsSearchField(settingsQuery) { settingsQuery = it }
-                if (settingsQuery.isNotBlank()) SettingsSearchResults(settingsQuery, onOpen = { page, row -> SettingsFocus.label = row; if (page == CustomizationPage.FOLD_TWEAK) tweakId = DUET_ID; onPage(page) }, onOpenTweak = { openTweak(it) })
+                if (settingsQuery.isNotBlank()) SettingsSearchResults(settingsQuery, onOpen = { page, row -> SettingsFocus.label = row; if (page == CustomizationPage.FOLD_TWEAK) tweakId = DUET_ID; onPage(page) }, options = state.tweakOptions, onOpenTweak = openTweakAt)
                 else {
                     // Like the account card at the top of iPad Settings: Folio's own page.
                     SheetGroup { SidebarAppRow(selected = page == CustomizationPage.OVERVIEW, setupLeft) { onPage(CustomizationPage.OVERVIEW) } }
@@ -1943,8 +1948,37 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
         tweak to listOfNotNull(tweak.inspiredBy, context.getString(tweak.description), tweak.keywords?.let(context::getString)).joinToString(" ")
     }
 
-/** [onOpen] gets the page and, for a setting found by its own name, that name, so the page can scroll to its row. */
-@Composable private fun SettingsSearchResults(query: String, onOpen: (CustomizationPage, String?) -> Unit, onOpenTweak: (TweakFeature) -> Unit) {
+/** A setting on a tweak's own page: its name there, and what else finds it. */
+internal class TweakSetting(val tweak: TweakFeature, val label: String, val keywords: String) {
+    /** Not for the tweak's name alone, which would list everything it has. */
+    fun matches(query: String) = settingsMatches(query, label, "$keywords ${tweak.name}") && !settingsMatches(query, tweak.name, "")
+}
+
+/** Rows on Duet's page that aren't [TweakOptions]. */
+private val DUET_ROWS = listOf(R.string.intensity, R.string.duet_shade)
+
+/**
+ * Every setting the tweaks have on their own pages, by its name, its card's title and its choices. Left out: what this phone can't do, and
+ * with [options] what has nothing to do right now, so that each one found is there when it opens.
+ */
+internal fun searchableTweakOptions(context: android.content.Context, options: Map<String, Map<String, String>>): List<TweakSetting> {
+    val hinge = hasHinge(context)
+    return visibleTweaks(context).flatMap { tweak ->
+        val own = TweakOptions.of(tweak.id).filter { it !is TweakOption.Order }
+            .filter { tweak.id != STANDBY2_ID || (standByOptionApplies(options, it.id) && standByOptionFits(context, it.id) && (hinge || StandByPart.of(it.id) != StandByPart.LIGHT)) }
+            .map { option ->
+                val choices = (option as? TweakOption.Choice)?.choices.orEmpty().map { it.second }.filter { it != R.string.off }
+                val part = StandByPart.of(option.id)?.label.takeIf { tweak.id == STANDBY2_ID }
+                TweakSetting(tweak, context.getString(option.label),
+                    (listOfNotNull(option.section, part) + choices).distinct().joinToString(" ") { context.getString(it) })
+            }
+        if (tweak.id == DUET_ID) own + DUET_ROWS.map { TweakSetting(tweak, context.getString(it), "") } else own
+    }
+}
+
+/** [onOpen] gets the page and, for a setting found by its own name, that name, so the page can scroll to its row. So does [onOpenTweak]. */
+@Composable private fun SettingsSearchResults(query: String, onOpen: (CustomizationPage, String?) -> Unit, options: Map<String, Map<String, String>>,
+    onOpenTweak: (TweakFeature, String?) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = context.resources
     val index = remember(androidx.compose.ui.platform.LocalConfiguration.current) {
@@ -1952,9 +1986,11 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
             .map { (title, keywords, page) -> Found(resources.getString(title), keywords?.let(resources::getString).orEmpty(), page, row = isRowEntry(title, keywords)) }
     }
     val tweaks = remember(androidx.compose.ui.platform.LocalConfiguration.current) { searchableTweaks(context) }
+    val tweakSettings = remember(androidx.compose.ui.platform.LocalConfiguration.current, options) { searchableTweakOptions(context, options) }
     val results = index.filter { settingsMatches(query, it.title, it.keywords) }
+    val settingResults = tweakSettings.filter { it.matches(query) }
     val tweakResults = tweaks.filter { (tweak, keywords) -> settingsMatches(query, tweak.name, keywords) }.map { it.first }
-    if (results.isEmpty() && tweakResults.isEmpty()) Text(stringResource(R.string.no_results_for_1, query.trim()), color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f),
+    if (results.isEmpty() && tweakResults.isEmpty() && settingResults.isEmpty()) Text(stringResource(R.string.no_results_for_1, query.trim()), color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f),
         modifier = Modifier.fillMaxWidth().padding(FolioSpace.XXL.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     else SheetGroup {
         results.forEachIndexed { index, found ->
@@ -1966,7 +2002,11 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
         // A tweak says it's a tweak, since its name alone ("Cabinet", "Palette") doesn't say where it lives.
         tweakResults.forEachIndexed { index, tweak ->
             if (index > 0 || results.isNotEmpty()) MenuDivider()
-            SettingsSearchRow(tweak.name, stringResource(R.string.tweaks)) { onOpenTweak(tweak) }
+            SettingsSearchRow(tweak.name, stringResource(R.string.tweaks)) { onOpenTweak(tweak, null) }
+        }
+        settingResults.forEachIndexed { index, found ->
+            if (index > 0 || results.isNotEmpty() || tweakResults.isNotEmpty()) MenuDivider()
+            SettingsSearchRow(found.label, found.tweak.name) { onOpenTweak(found.tweak, found.label) }
         }
     }
 }
@@ -2081,7 +2121,7 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
         SettingsSwitch(stringResource(R.string.enabled), on, { tweak.set(model, it) }, "tweak-enabled-${tweak.id}")
         CardNote(stringResource(tweak.description))
     }
-    if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect)
+    if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect) { model.setTweakOption("pageEffects", "strength", it) }
     // Duet's look, only while it's on, like the fold settings always were.
     if (tweak.id == DUET_ID && on) DuetSettings(state, model, previewBitmap)
     if (tweak.id == STANDBY2_ID && on) StandBySettings(state, scroll) { option, value -> model.setTweakOption(STANDBY2_ID, option, value) }
@@ -2092,7 +2132,8 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
     if (tweak.id == PALETTE_ID && on) KeptInView(scroll) { PalettePreview(state, previewBitmap) }
     if (tweak.id == AFTERGLOW_ID && on) KeptInView(scroll) { AfterglowPreview(state, previewBitmap) }
     if (tweak.id == CABINET_ID && on) CabinetSettings(state, scroll, previewBitmap) { option, value -> model.setTweakOption(CABINET_ID, option, value) }
-    else if (tweak.id != CABINET_ID) TweakOptionsCard(tweak, state, model, on)
+    // Flipbook's strength is above its effects (FlipbookEffects).
+    else if (tweak.id != CABINET_ID && tweak.id != "pageEffects") TweakOptionsCard(tweak, state, model, on)
     // One screen has nothing to choose between, unless a backup from a phone with two brought a choice along.
     if (rememberHasInnerScreen() || FolioScreen.entries.any { FeatureScopes.value(state.featureScopes, tweak.id, it) != ScopeValue.DEFAULT }) SettingsCard(stringResource(R.string.use_on)) {
         Column(Modifier.alpha(tweakDependentAlpha(on))) {
@@ -2147,6 +2188,16 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
                             { model.setTweakOption(tweak.id, option.id, if (it) TweakOptions.ON else TweakOptions.OFF) }, tag, enabled = on)
                         // Only Cabinet has an order, on a page of its own (CabinetSettings).
                         is TweakOption.Order -> Unit
+                        // StandBy 2's are under its preview (StandBySettings).
+                        is TweakOption.Own -> if (option.kind == OwnKind.APP_COLORS) {
+                            val plain = TweakOptions.apps(state.tweakOptions, tweak.id, "plain")
+                            AppColorsRow(label, pickerApps(state), TweakOptions.appColors(value), plain, paletteStrength(state.tweakOptions), tag, on) { app, color ->
+                                val colors = TweakOptions.appColors(value).let { if (color == null) it - app else it + (app to color) }
+                                // An app given a color is no longer one to leave plain.
+                                model.changeTweakOptions(tweak.id, mapOf(option.id to TweakOptions.appColorsValue(colors)) +
+                                    if (color != null && app in plain) mapOf("plain" to TweakOptions.appsValue(plain - app)) else emptyMap())
+                            }
+                        }
                         is TweakOption.Apps -> TweakAppsRow(label, pickerApps(state), TweakOptions.apps(state.tweakOptions, tweak.id, option.id), tag, on)
                             { model.setTweakOption(tweak.id, option.id, TweakOptions.appsValue(it)) }
                         is TweakOption.Choice -> if (option.slider) TweakSliderRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value, tag, on)
@@ -2268,13 +2319,11 @@ internal fun focusRowStatus(context: android.content.Context, mode: FocusMode, o
         if (schedule != null) {
             val is24 = android.text.format.DateFormat.is24HourFormat(context)
             fun label(minute: Int) = java.time.LocalTime.of(minute / 60, minute % 60).format(java.time.format.DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a"))
-            fun pick(minute: Int, onPicked: (Int) -> Unit) = android.app.TimePickerDialog(context, android.R.style.Theme_DeviceDefault_Dialog_Alert,
-                { _, h, m -> onPicked(h * 60 + m) }, minute / 60, minute % 60, is24).show()
             // The row knows which end it sets by its own key, not by its label, which changes with the language.
             listOf(Triple("from", stringResource(R.string.from), schedule.startMinute),
                 Triple("to", stringResource(R.string.to), schedule.endMinute)).forEach { (key, name, minute) ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable {
-                    pick(minute) { picked -> model.updateFocusMode(mode.copy(schedule = if (key == "from") schedule.copy(startMinute = picked) else schedule.copy(endMinute = picked))) }
+                    pickTime(context, minute) { picked -> model.updateFocusMode(mode.copy(schedule = if (key == "from") schedule.copy(startMinute = picked) else schedule.copy(endMinute = picked))) }
                 }.testTag("focus-schedule-$key"), verticalAlignment = Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f))
                     Text(label(minute), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp)
@@ -2706,7 +2755,8 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
         val frostNote = stringResource(R.string.duet_minimal_no_frost)
         CardNote(listOfNotNull(note, tiltNote.takeIf { look.perspective == 0f }, frostNote.takeIf { look.frost == 0f }).joinToString(" "))
         IosActionRow(stringResource(R.string.duet_reset_style), "duet-reset-style",
-            enabled = duet.frost != 1f || duet.darkening != 1f || duet.perspective != 1f) {
+            enabled = state.foldIntensity != 1f || duet.frost != 1f || duet.darkening != 1f || duet.perspective != 1f) {
+            model.setFoldIntensity(1f)
             model.setDuet(duet.copy(frost = 1f, darkening = 1f, perspective = 1f)) }
     }
     // Android's wallpaper is the system's to draw: only with All files access can Duet blur it with the fold.

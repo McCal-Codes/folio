@@ -216,6 +216,8 @@ internal data class TintOptions(
     /** Palette's strength, as a multiple of what it was before it had a setting, and the packages it leaves alone. */
     val palette: Float = 1f,
     val plain: Set<String> = emptySet(),
+    /** The colors picked for an app by its package, in place of its icon's. */
+    val own: Map<String, Int> = emptyMap(),
     val album: AlbumTint = AlbumTint(),
     val mediaCabinet: Boolean = true,
 )
@@ -236,6 +238,7 @@ internal fun tintOptionsFor(state: LauncherState, wide: Boolean): TintOptions {
         islandNotifications = paletteOn && TweakOptions.on(options, PALETTE_ID, "island"),
         palette = paletteStrength(options),
         plain = TweakOptions.apps(options, PALETTE_ID, "plain"),
+        own = TweakOptions.appColors(TweakOptions.value(options, PALETTE_ID, "colors")),
         album = albumTint(options),
         mediaCabinet = afterglowOn && TweakOptions.on(options, AFTERGLOW_ID, "cabinet"),
     )

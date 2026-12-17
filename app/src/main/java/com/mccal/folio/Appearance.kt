@@ -18,6 +18,18 @@ data class AppearanceState(val mode: AppearanceMode = AppearanceMode.LIGHT, val 
     val deviceLocation: Boolean = false, val dark: Boolean = false, @androidx.annotation.StringRes val fallback: Int? = null,
     val locationStatus: String? = null)
 
+/** The phone's own location is kept for 30 days; a place that was typed in stays. */
+private fun placeIsOld(deviceLocation: Boolean, since: Long) = deviceLocation && System.currentTimeMillis() - since > 30L * 24 * 60 * 60 * 1000
+
+/** The place set for Sunrise to Sunset in Appearance, for anything else that needs the sun. It only reads what is saved; null without one. */
+internal fun sunPlace(context: Context): SunPlace? = runCatching {
+    val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+    if (placeIsOld(prefs.getBoolean("deviceLocation", false), prefs.getLong("locationTime", 0))) return null
+    val latitude = prefs.getString("lat", null)?.toDoubleOrNull()?.takeIf { it in -90.0..90.0 } ?: return null
+    val longitude = prefs.getString("lon", null)?.toDoubleOrNull()?.takeIf { it in -180.0..180.0 } ?: return null
+    latitude to longitude
+}.getOrNull()
+
 class AppearanceStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     private fun currentSystemDark() = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
@@ -68,7 +80,7 @@ class AppearanceStore(private val context: Context) {
         AppearanceMode.SUNRISE_SUNSET -> {
             val lat = value.latitude; val lon = value.longitude
             if (lat == null || lon == null) value.copy(dark = systemDark, fallback = R.string.appearance_system_until_location)
-            else if (value.deviceLocation && System.currentTimeMillis() - value.locationTime > 30L * 24 * 60 * 60 * 1000)
+            else if (placeIsOld(value.deviceLocation, value.locationTime))
                 value.copy(dark = systemDark, fallback = R.string.appearance_system_location_stale)
             else runCatching { val now = ZonedDateTime.now(); value.copy(dark = solarSchedule(now.toLocalDate(), lat, lon, now.zone).isDark(now), fallback = null) }
                 .getOrElse { value.copy(dark = systemDark, fallback = R.string.appearance_system_location_unavailable) }

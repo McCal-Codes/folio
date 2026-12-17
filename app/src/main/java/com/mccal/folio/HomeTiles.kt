@@ -126,6 +126,8 @@ internal fun DockAppColumn(
     /** Harborline's swell (see [rememberDockSlide]), or null where it is off; and whether crossing apps ticks. */
     slide: DockSlide? = null,
     magnifyTick: Boolean = true,
+    /** Letting go after a slide opens the app under the finger; off the dock, nothing. */
+    letGoOpens: Boolean = false,
     /** Whether the slide takes the touch. A dock that scrolls takes it by scrolling instead. */
     slideTakesTouch: Boolean = true,
     leftHanded: Boolean = false,
@@ -168,6 +170,9 @@ internal fun DockAppColumn(
     val haptic = LocalHapticFeedback.current
     // An icon being carried, or Home being edited, is not a finger looking along the dock: no swell and no ticks.
     val busy by rememberUpdatedState(drag.active || edit.active)
+    val letGo by rememberUpdatedState { place: Int ->
+        if (letGoOpens && !busy) savedDock.getOrNull(place)?.let(appsById::get)?.let { if (FolioMotion.v2) launchingSlot = place; onLaunch(it, launchBounds[place]) }
+    }
     Box((if (horizontal) Modifier.fillMaxHeight().width((rowHeight * savedDock.size).dp) else Modifier.fillMaxWidth().height((rowHeight * savedDock.size).dp))
         // The icons swell under a finger as it slides along the dock (the touches still reach them).
         .then(if (slide == null) Modifier else Modifier.pointerInput(slide, horizontal, magnifyTick, slideTakesTouch, rowHeightPx) {
@@ -183,7 +188,11 @@ internal fun DockAppColumn(
                     val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     // Taken before it got here, the touch is a page being turned or an icon being carried.
-                    if (!change.pressed || change.isConsumed) break
+                    if (change.isConsumed) break
+                    if (!change.pressed) {
+                        if (slide.slid && slideTakesTouch) follow(change.position)?.let { letGo(it) }
+                        break
+                    }
                     val row = follow(change.position)
                     val moved = change.position - down.position
                     val (along, across) = if (horizontal) moved.x to moved.y else moved.y to moved.x

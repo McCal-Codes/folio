@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,16 +50,23 @@ import kotlin.math.roundToInt
  * setting has one place and a new one only has to be named here. Tapping the same part on the drawn phone opens it too.
  */
 internal enum class StandByPart(@StringRes val label: Int, val icon: ImageVector, val options: List<String>) {
-    CLOCK(R.string.standby2_clock, Icons.Rounded.Schedule, listOf("clock", "steady")),
+    CLOCK(R.string.standby2_clock, Icons.Rounded.Schedule, listOf("clock", "cityOne", "cityTwo", "amPm", "steady")),
     COLOR(R.string.color, Icons.Rounded.Palette, listOf("clockColor", "tentColor", "nightColor")),
     LIGHT(R.string.standby2_part_light, Icons.Rounded.Lightbulb, listOf("tentLight", "tentBrightness", "tentOff", "ambientLamp")),
-    NIGHT(R.string.standby2_preview_night, Icons.Rounded.Bedtime, listOf("nightMode", "nightBrightness", "sunrise")),
+    NIGHT(R.string.standby2_preview_night, Icons.Rounded.Bedtime, listOf("nightMode", "nightStart", "nightEnd", "nightAlarm", "nightBrightness", "sunrise")),
     CARDS(R.string.standby2_cards, Icons.Rounded.ViewAgenda, listOf("player", "upNext", "infoCards", "timers", "notif"));
 
     companion object {
         /** The part [option] belongs to, or null for a setting that isn't about the look and has a card of its own. */
         fun of(option: String) = entries.firstOrNull { option in it.options }
     }
+}
+
+/** Whether this phone can do what [option] is about. StandBy sees a tent by the hinge's angle, so its light needs the sensor. */
+internal fun standByOptionFits(context: android.content.Context, option: String): Boolean = when {
+    option.startsWith("tent") -> hasHinge(context)
+    option == "amPm" -> !android.text.format.DateFormat.is24HourFormat(context)
+    else -> true
 }
 
 /** This scene, turned to where [part] can be seen on a phone that can make [postures]. */
@@ -88,6 +96,12 @@ internal fun StandBySettings(state: LauncherState, scroll: ScrollState, onSet: (
             preview.scene = preview.scene.facing(next, preview.body.postures)
         }
     }
+    // Found with Settings search: open the part its row is on, so there is a row to scroll to.
+    val resources = context.resources
+    LaunchedEffect(SettingsFocus.label) {
+        val label = SettingsFocus.label ?: return@LaunchedEffect
+        TweakOptions.of(STANDBY2_ID).firstOrNull { resources.getString(it.label) == label }?.let { StandByPart.of(it.id) }?.let(open)
+    }
     StandByPreviewArea(config, scroll, preview, onPart = open) {
         PictureTabs(parts, part, { open(it) }, { stringResource(it.label) }, { "standby-part-${it.name.lowercase()}" }) { item, ink ->
             Icon(item.icon, null, tint = ink)
@@ -110,16 +124,18 @@ internal fun StandBySettings(state: LauncherState, scroll: ScrollState, onSet: (
 private fun PartSettings(part: StandByPart, posture: StandByPosture, config: StandByEffectiveConfig, options: Map<String, Map<String, String>>,
     onSet: (String, String) -> Unit, onDraft: (Pair<String, String>?) -> Unit) {
     val context = LocalContext.current
-    // StandBy sees a tent by the hinge's angle, so its light needs the sensor.
     val hinge = remember { hasHinge(context) }
     val style = StandByProfiles.style(config.saved, posture, config.clockLook, config.clockColor)
-    for (option in TweakOptions.of(STANDBY2_ID).filter { it.id in part.options && (hinge || !it.id.startsWith("tent")) }) {
+    for (option in TweakOptions.of(STANDBY2_ID).filter { it.id in part.options && standByOptionFits(context, it.id) && standByOptionApplies(options, it.id) }) {
         val value = TweakOptions.value(options, STANDBY2_ID, option.id)
         val set = { next: String -> onSet(option.id, next) }
         val label = stringResource(option.label)
         val tag = "tweak-option-$STANDBY2_ID-${option.id}"
         when {
             option is TweakOption.Toggle -> SettingsSwitch(label, value == TweakOptions.ON, { set(if (it) TweakOptions.ON else TweakOptions.OFF) }, tag)
+            option is TweakOption.Own && option.kind == OwnKind.TIME -> TweakTimeRow(label, value, tag, onSet = set)
+            option is TweakOption.Own && option.kind == OwnKind.CITY ->
+                TweakCityRow(label, value, stringResource(R.string.automatic).takeIf { option.default.isEmpty() }, tag, onSet = set)
             option !is TweakOption.Choice -> Unit
             option.id == "clock" -> ClockRow(posture, style, config, set)
             part == StandByPart.COLOR -> ColorRow(option, if (option.id == "clockColor") style.color else value, style.color, tag, set) { next ->
@@ -136,7 +152,10 @@ private fun PartSettings(part: StandByPart, posture: StandByPosture, config: Sta
             CardNote(stringResource(R.string.standby2_tent_light_note))
             if (TweakOptions.value(options, STANDBY2_ID, "tentOff") == "0") CardNote(stringResource(R.string.standby2_tent_never_note))
         }
-        StandByPart.NIGHT -> CardNote(stringResource(R.string.standby2_night_brightness_note))
+        StandByPart.NIGHT -> {
+            if (standByOptionApplies(options, "nightAlarm") && TweakOptions.on(options, STANDBY2_ID, "nightAlarm")) CardNote(stringResource(R.string.standby2_night_alarm_note))
+            CardNote(stringResource(R.string.standby2_night_brightness_note))
+        }
         StandByPart.COLOR -> if (hinge && tentFollowsAlbum(config)) CardNote(stringResource(R.string.standby2_tent_album_note))
         StandByPart.CARDS -> Unit
     }

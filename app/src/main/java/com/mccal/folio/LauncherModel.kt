@@ -2468,9 +2468,13 @@ internal fun LauncherState.withoutPackagedEffect(id: String): LauncherState =
 internal val LauncherState.activePackagedEffect: PackagedPageEffect?
     get() = if (pageEffect == PageEffect.NONE) null else packagedEffects.firstOrNull { it.id == packagedEffectId }
 
-/** What Home draws: nothing when effects are off, else the chosen packaged effect if it's still installed, else the built-in. */
+/** How much of an effect Flipbook shows, from its strength setting: 1 is the effect as it was made. */
+internal fun pageEffectStrength(options: Map<String, Map<String, String>>): Float = TweakOptions.value(options, "pageEffects", "strength").toFloat() / 100f
+
+/** What Home draws: nothing when effects are off, else the chosen packaged effect if it's still installed, else the built-in; at Flipbook's strength. */
 internal fun LauncherState.pageEffectSpec(): PageEffectSpec? =
-    if (pageEffect == PageEffect.NONE) null else activePackagedEffect?.spec ?: pageEffect.spec
+    if (pageEffect == PageEffect.NONE) null
+    else (activePackagedEffect?.spec ?: pageEffect.spec)?.atStrength(pageEffectStrength(tweakOptions))
 
 /** Flipbook's switch: on brings back the last effect chosen, off is the flat swipe. */
 internal fun LauncherState.withPageEffectOn(on: Boolean): LauncherState =

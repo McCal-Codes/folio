@@ -49,6 +49,26 @@ internal sealed interface TweakOption {
     data class Apps(override val id: String, @StringRes override val label: Int, @StringRes override val section: Int? = null) : TweakOption {
         override val default get() = ""
     }
+
+    /** Something only the person knows, with a form of its own in Settings. Stored the way its [kind] says. */
+    data class Own(
+        override val id: String,
+        @StringRes override val label: Int,
+        val kind: OwnKind,
+        override val default: String,
+        @StringRes override val section: Int? = null,
+    ) : TweakOption
+}
+
+internal enum class OwnKind {
+    /** A time of day, "22:30". */
+    TIME { override fun accepts(value: String) = value.length == 5 && minuteOf(value) != null },
+    /** A time zone by its name, "Asia/Seoul", for the city it is named after. Empty is the one Folio picks. */
+    CITY { override fun accepts(value: String) = value.isEmpty() || value in java.time.ZoneId.getAvailableZoneIds() },
+    /** A color for each of a few apps, "com.example.mail=#3366FF", with commas between. */
+    APP_COLORS { override fun accepts(value: String) = value.isEmpty() || value.split(",").size == TweakOptions.appColors(value).size };
+
+    abstract fun accepts(value: String): Boolean
 }
 
 /**
@@ -71,6 +91,7 @@ internal object TweakOptions {
                 "3" to R.string.tweak_reach_3, "4" to R.string.tweak_reach_4), "2", slider = true),
             TweakOption.Toggle("name", R.string.tweak_opt_app_name, on = true),
             TweakOption.Toggle("tick", R.string.tweak_opt_tick, on = true),
+            TweakOption.Toggle("letGo", R.string.tweak_opt_let_go, on = false),
         ),
         // Cabinet: which parts the panel over an app has, in what order, and where it goes while the phone is half folded.
         CABINET_ID to listOf(
@@ -88,6 +109,11 @@ internal object TweakOptions {
             TweakOption.Toggle("cabinet", R.string.tweak_opt_cabinet_music, on = true, section = R.string.tweak_where),
             TweakOption.Toggle("standby", R.string.tweak_opt_standby_clock, on = false, section = R.string.tweak_where),
         ),
+        // Flipbook: how much of the chosen effect Home shows.
+        "pageEffects" to listOf(
+            TweakOption.Choice("strength", R.string.liquid_strength, listOf("40" to R.string.standby2_bright_40, "60" to R.string.standby2_bright_60,
+                "80" to R.string.standby2_bright_80, "100" to R.string.standby2_bright_100), "100", slider = true),
+        ),
         // Palette: how much of an app's color a surface takes, where, and the apps it leaves alone.
         PALETTE_ID to listOf(
             TweakOption.Choice("strength", R.string.liquid_strength, listOf("subtle" to R.string.duet_style_subtle, "balanced" to R.string.tweak_strength_balanced,
@@ -95,6 +121,7 @@ internal object TweakOptions {
             TweakOption.Toggle("cards", R.string.tweak_opt_notification_cards, on = true, section = R.string.tweak_where),
             TweakOption.Toggle("appMenu", R.string.tweak_opt_app_menu_cabinet, on = true, section = R.string.tweak_where),
             TweakOption.Toggle("island", R.string.tweak_opt_island_tint, on = true, section = R.string.tweak_where),
+            TweakOption.Own("colors", R.string.tweak_opt_app_colors, OwnKind.APP_COLORS, "", section = R.string.apps),
             TweakOption.Apps("plain", R.string.tweak_opt_plain, section = R.string.apps),
         ),
         // StandBy 2: clock weight, player card style, Up Next, timers, notification colors, night mode, and night brightness.
@@ -123,6 +150,9 @@ internal object TweakOptions {
             ), "white", section = R.string.look, anyColor = true),
             TweakOption.Toggle("ambientLamp", R.string.standby2_ambient_lamp, on = true, section = R.string.look),
             TweakOption.Toggle("steady", R.string.standby2_steady, on = true, section = R.string.look),
+            TweakOption.Toggle("amPm", R.string.standby2_am_pm, on = false, section = R.string.look),
+            TweakOption.Own("cityOne", R.string.standby2_city_one, OwnKind.CITY, "UTC", section = R.string.look),
+            TweakOption.Own("cityTwo", R.string.standby2_city_two, OwnKind.CITY, "", section = R.string.look),
             TweakOption.Choice("player", R.string.standby2_now_playing, listOf(
                 "card" to R.string.standby2_card, "compact" to R.string.standby2_compact, "off" to R.string.off), "card", section = R.string.look),
             TweakOption.Toggle("tentLight", R.string.standby2_tent_on, on = true, section = R.string.standby2_tent_light),
@@ -157,6 +187,9 @@ internal object TweakOptions {
             TweakOption.Toggle("dotShapes", R.string.standby2_dot_shapes, on = false, section = R.string.standby2_dots),
             TweakOption.Choice("nightMode", R.string.standby2_night_mode, listOf(
                 "schedule" to R.string.standby2_night_schedule, "room" to R.string.standby2_night_room, "never" to R.string.standby2_night_never), "schedule", section = R.string.standby2_night_mode),
+            TweakOption.Own("nightStart", R.string.standby2_night_start, OwnKind.TIME, "22:00", section = R.string.standby2_night_mode),
+            TweakOption.Own("nightEnd", R.string.standby2_night_end, OwnKind.TIME, "06:00", section = R.string.standby2_night_mode),
+            TweakOption.Toggle("nightAlarm", R.string.standby2_night_alarm, on = false, section = R.string.standby2_night_mode),
             TweakOption.Choice("nightColor", R.string.standby2_night_color, listOf(
                 "red" to R.string.standby2_color_red, "amber" to R.string.standby2_color_amber, "blue" to R.string.standby2_color_blue), "red", section = R.string.standby2_night_mode),
             TweakOption.Choice("nightBrightness", R.string.standby2_night_brightness, listOf(
@@ -249,6 +282,7 @@ internal object TweakOptions {
     private fun isValid(option: TweakOption, value: String) = when (option) {
         is TweakOption.Toggle -> value == ON || value == OFF
         is TweakOption.Order -> value.split(",").let { it.size == option.parts.size && it.toSet() == option.parts.mapTo(mutableSetOf()) { part -> part.first } }
+        is TweakOption.Own -> option.kind.accepts(value)
         is TweakOption.Apps -> value.isEmpty() || value.split(",").let { it.size <= MAX_APPS && it.all(PACKAGE_NAME::matches) }
         is TweakOption.Choice -> option.choices.any { it.first == value } || (option.anyColor && value.startsWith("#") && parseHex(value) != null)
     }
@@ -259,6 +293,15 @@ internal object TweakOptions {
     /** The apps picked in a [TweakOption.Apps], as package names. */
     fun apps(options: Map<String, Map<String, String>>, tweakId: String, optionId: String): Set<String> =
         value(options, tweakId, optionId).split(",").filterTo(linkedSetOf()) { it.isNotEmpty() }
+
+    /** The colors of an [OwnKind.APP_COLORS], by package name. One that is not a package and a color is left out, and so are any past [MAX_APPS]. */
+    fun appColors(value: String): Map<String, Int> = value.split(",").mapNotNull { one ->
+        val (app, hex) = one.split("=").takeIf { it.size == 2 } ?: return@mapNotNull null
+        if (!PACKAGE_NAME.matches(app) || !hex.startsWith("#")) null else parseHex(hex)?.let { app to it }
+    }.take(MAX_APPS).toMap()
+
+    /** [colors] as [set] takes them: the newest [MAX_APPS]. */
+    fun appColorsValue(colors: Map<String, Int>): String = colors.entries.toList().takeLast(MAX_APPS).joinToString(",") { (app, color) -> "$app=${hexOf(color)}" }
 
     /** [apps] as [set] takes them, the first [MAX_APPS] of them. */
     fun appsValue(apps: Collection<String>): String = apps.distinct().take(MAX_APPS).joinToString(",")

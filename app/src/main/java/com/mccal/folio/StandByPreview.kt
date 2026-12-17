@@ -335,7 +335,7 @@ internal fun StandByPreview(body: PhoneBody, scene: StandByPreviewScene, config:
             tablePool(view.value, body.long * 1.15f, table.value)
         })
         CompositionLocalProvider(LocalReduceMotion provides true, LocalStandBySteady provides true, LocalStandBySized provides true,
-            LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+            LocalStandByClockWords provides config.clockWords, LocalDensity provides Density(LocalDensity.current.density, 1f)) {
             val inks = PreviewInks(clockInk, lerp(Color.White, palette.text, nightness), lerp(Color.White.copy(alpha = .6f), palette.soft, nightness),
                 lerp(FolioColors.SecondaryBackground, palette.card, nightness), inside)
             // The far half first. Only one is ever in front of the other, and it is the one with the outside screen.

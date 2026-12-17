@@ -254,13 +254,15 @@ a string:
 |---|---|---|
 | `dockMagnify` | `amount` | `subtle`, `1.3`, `standard`, `1.5`, `strong`, `1.8`, `2`, from small to large |
 | | `reach` | `1`, `2`, `3`, `4`: how many apps on each side grow too |
-| | `name`, `tick` | switches |
+| | `name`, `tick`, `letGo` | switches |
 | `appPanels` | `order` | `media`, `notifications`, `shortcuts` and `screenTime`, each once, with commas between |
 | | `media`, `notifications`, `shortcuts`, `screenTime`, `flatHalf` | switches |
 | `tintMedia` | `look` | `album`, `soft` |
 | | `strength` | `40`, `60`, `80`, `100` |
 | | `card`, `island`, `cabinet`, `standby` | switches |
+| `pageEffects` | `strength` | `40`, `60`, `80`, `100`: how much of the chosen effect Home shows |
 | `tintNotifications` | `strength` | `subtle`, `balanced`, `rich` |
+| | `colors` | a color for single apps, `com.example.mail=#3366FF`, with commas between, up to 100 |
 | | `plain` | package names of apps to leave uncolored, with commas between, up to 100 |
 | | `cards`, `appMenu`, `island` | switches |
 | `standby2` | `clock` | `thin`, `bold`, `analog`, `numerals`, `flip`, `world`, `solar`, `words`, `stack`, `neon`, `nixie`, `minimal` |
@@ -271,13 +273,15 @@ a string:
 | | `tentOff` | minutes: `0` (never), `15`, `30`, `60`, `120` |
 | | `notif` | `colors`, `types`, `count`, `off` |
 | | `nightMode` | `schedule`, `room`, `never` |
+| | `nightStart`, `nightEnd` | times of day, `22:00` and `06:00` at first, for `nightMode` `schedule` |
+| | `cityOne`, `cityTwo` | the World clock's cities, as time zone names like `Asia/Seoul`. An empty `cityTwo` is the one Folio picks |
 | | `nightColor` | `red`, `amber`, `blue` |
 | | `nightBrightness` | `0`, `20`, `40`, `60`, `80`, `100` |
 | | `idle` | what StandBy does when nobody touches it: `bright`, `dim`, `dark` |
 | | `idleAfter` | minutes: `1`, `5`, `15`, `30` |
 | | `dotMessages`, `dotMail`, `dotCalls`, `dotSocial`, `dotCalendar`, `dotOther`, `dotShapes` | switches, for `notif` `types` |
 | | `dimBattery`, `dimAlarm`, `dimMusic` | switches, for `idle` `dim` |
-| | `ambientLamp`, `steady`, `tentLight`, `upNext`, `infoCards`, `timers`, `sunrise`, `offCharger` | switches |
+| | `ambientLamp`, `steady`, `tentLight`, `upNext`, `infoCards`, `timers`, `sunrise`, `offCharger`, `amPm`, `nightAlarm` | switches |
 
 ```json
 { "format": 1, "tweaks": [{ "id": "standby2", "enabled": true, "options": { "clock": "flip", "upNext": false } }] }

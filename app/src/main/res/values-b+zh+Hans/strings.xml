@@ -2213,6 +2213,9 @@
     <string name="cabinet_flat_half">使用平放的一半</string>
     <string name="cabinet_flat_half_note">像笔记本一样立起时，面板在平放的一半打开，靠近拇指。像书一样拿着时，面板只停在铰链的一侧。</string>
     <string name="tweak_opt_tick">滑动时轻触反馈</string>
+    <string name="tweak_opt_let_go">松手即打开应用</string>
+    <string name="tweak_opt_app_colors">自选应用颜色</string>
+    <string name="tweak_icon_color">使用图标的颜色</string>
     <string name="tweak_options_after_get">获取后，选项会显示在这里。</string>
     <string name="tweak_where">显示位置</string>
     <string name="tweak_album_color">专辑</string>
@@ -3012,16 +3015,12 @@
     <string name="standby2_ambient_lamp_detail">折叠待机时在外屏呈现柔和光晕，化身为温馨的床头夜灯。</string>
     <string name="standby2_steady">保持时钟稳定</string>
     <string name="standby2_no_events">暂无即将开始的日程</string>
-    <string name="standby2_utc" translatable="false">UTC</string>
     <string name="standby2_info_cards">月历和电池</string>
     <string name="standby2_hours_minutes">%1$d 小时 %2$d 分钟</string>
     <string name="standby2_hours">%1$d 小时</string>
     <string name="standby2_minutes">%1$d 分钟</string>
     <string name="standby2_tent_never_note">未充电时，即使选择“永不”，灯光也会在 30 分钟后关闭。在时钟上滑动可重新计时。</string>
-    <string name="standby2_ram_avail">可用运行内存: %1$s</string>
-    <string name="standby2_vitals_charging">正在充电</string>
     <string name="standby2_vitals_battery">电池供电</string>
-    <string name="standby2_vitals_free">可用</string>
     <string name="standby2_preview_time">时段</string>
     <string name="standby2_preview_day">白天</string>
     <string name="standby2_preview_night">夜间</string>
@@ -3057,6 +3056,22 @@
     <string name="standby2_sample_artist">艺人</string>
     <string name="standby2_month_year_pattern">yyyy年MMMM</string>
     <string name="standby2_it_is">现在是</string>
+    <string name="standby2_am_pm">显示上午和下午</string>
+    <string name="standby2_city_one">第一个城市</string>
+    <string name="standby2_city_two">第二个城市</string>
+    <string name="standby2_night_start">夜间开始</string>
+    <string name="standby2_night_end">夜间结束</string>
+    <string name="standby2_night_alarm">随闹钟结束</string>
+    <string name="standby2_night_alarm_note">如果夜间结束前后设有闹钟，夜间模式会在闹钟响起时结束。否则在上面的时间结束。</string>
+    <string name="standby2_words_language" translatable="false">zh</string>
+    <string name="standby2_sunrise_at">日出 %1$s</string>
+    <string name="standby2_sunset_at">日落 %1$s</string>
+    <string name="standby2_now_until">正在进行，至 %1$s</string>
+    <string name="standby2_time_and_place">%1$s · %2$s</string>
+    <string name="standby2_battery_cable">有线充电中</string>
+    <string name="standby2_battery_wireless">无线充电中</string>
+    <string name="standby2_battery_held">已接通电源，暂停充电</string>
+    <string name="standby2_battery_at">电池温度 %1$s</string>
     <string name="folder_swipe_shortcut">向上轻扫文件夹</string>
     <string name="case_fit_edge_clearance">保护壳边距适配</string>
     <string name="case_fit_none">无</string>

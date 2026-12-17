@@ -145,9 +145,16 @@ internal data class StandByEffectiveConfig(
     /** With [StandByNotifMode.TYPES]: the types that get a mark, and whether each has its own shape by day as well. */
     val markTypes: Set<StandByAppType> = emptySet(),
     val markShapes: Boolean = false,
+    /** "PM" before the date on a 12-hour phone, and the World clock's two cities ("" is the one Folio picks). */
+    val amPm: Boolean = false,
+    val cityOne: String = "UTC",
+    val cityTwo: String = "",
+    val nightHours: StandByNightHours = StandByNightHours(),
     /** Apps hidden in Folio: StandBy says nothing about their notifications. */
     val hiddenPackages: Set<String> = emptySet(),
 ) {
+    val clockWords get() = StandByClockWords(amPm, cityOne, cityTwo)
+
     companion object {
         val LEGACY_0_6_9 = StandByEffectiveConfig()
     }
@@ -285,6 +292,14 @@ internal fun resolveStandByConfig(
             dimMusic = TweakOptions.on(opts, STANDBY2_ID, "dimMusic"),
             markTypes = StandByAppType.entries.filterTo(mutableSetOf()) { type -> TweakOptions.on(opts, STANDBY2_ID, type.option) },
             markShapes = TweakOptions.on(opts, STANDBY2_ID, "dotShapes"),
+            amPm = TweakOptions.on(opts, STANDBY2_ID, "amPm"),
+            cityOne = TweakOptions.value(opts, STANDBY2_ID, "cityOne"),
+            cityTwo = TweakOptions.value(opts, STANDBY2_ID, "cityTwo"),
+            nightHours = StandByNightHours(
+                start = minuteOf(TweakOptions.value(opts, STANDBY2_ID, "nightStart")) ?: StandByNightHours().start,
+                end = minuteOf(TweakOptions.value(opts, STANDBY2_ID, "nightEnd")) ?: StandByNightHours().end,
+                withAlarm = TweakOptions.on(opts, STANDBY2_ID, "nightAlarm"),
+            ),
             // The id of an app is its component, with its profile in front for a copy. Read from the id, since the screen saver can run
             // without the list of apps.
             hiddenPackages = state.hiddenApps.mapTo(mutableSetOf()) { id -> (parseProfileAppId(id)?.component ?: id).substringBefore('/') },

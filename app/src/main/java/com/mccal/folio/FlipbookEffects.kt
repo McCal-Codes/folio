@@ -33,24 +33,28 @@ import androidx.compose.ui.unit.sp
  *
  * Each row shows the effect at work on two stand-in pages ([PageEffectPreview]), drawn from the same [PageEffectSpec]
  * Home draws with. The previews move slowly, only while on screen, and not at all with Reduce Motion on until the
- * person presses play; every one has a pause button.
+ * person presses play; every one has a pause button. They show the strength set above them.
  */
 @Composable
-internal fun FlipbookEffects(state: LauncherState, onEffect: (PageEffect) -> Unit, onPackaged: (String) -> Unit) {
+internal fun FlipbookEffects(state: LauncherState, onEffect: (PageEffect) -> Unit, onPackaged: (String) -> Unit, onStrength: (String) -> Unit = {}) {
+    val strength = pageEffectStrength(state.tweakOptions)
+    val stops = TweakOptions.of("pageEffects").filterIsInstance<TweakOption.Choice>().single { it.id == "strength" }
     // The same rule Home draws by (pageEffectSpec), so the checkmark can't disagree with the page turning.
     val packaged = state.activePackagedEffect
     SettingsCard(stringResource(R.string.page_effects)) {
+        TweakSliderRow(stringResource(stops.label), stops.choices.map { (stored, text) -> stored to stringResource(text) },
+            TweakOptions.value(state.tweakOptions, "pageEffects", stops.id), "tweak-option-pageEffects-${stops.id}", onSet = onStrength)
         // The card draws the line between its rows itself.
         for (effect in PageEffect.CHOICES) {
             val spec = effect.spec ?: continue
-            EffectRow(stringResource(effect.label), spec, packaged == null && state.pageEffect == effect, { onEffect(effect) },
+            EffectRow(stringResource(effect.label), spec.atStrength(strength), packaged == null && state.pageEffect == effect, { onEffect(effect) },
                 "page-effect-${effect.name.lowercase()}")
         }
         CardNote(stringResource(R.string.home_pages_turn_in_3d_as_you_swipe_off_w))
     }
     if (state.packagedEffects.isNotEmpty()) SettingsCard(stringResource(R.string.from_packages)) {
         for (effect in state.packagedEffects) {
-            EffectRow(effect.name, effect.spec, packaged?.id == effect.id, { onPackaged(effect.id) }, "page-effect-package-${effect.id}")
+            EffectRow(effect.name, effect.spec.atStrength(strength), packaged?.id == effect.id, { onPackaged(effect.id) }, "page-effect-package-${effect.id}")
         }
     }
 }
