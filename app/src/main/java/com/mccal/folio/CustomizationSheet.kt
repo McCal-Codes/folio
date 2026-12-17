@@ -2085,7 +2085,12 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
     // Duet's look, only while it's on, like the fold settings always were.
     if (tweak.id == DUET_ID && on) DuetSettings(state, model, previewBitmap)
     if (tweak.id == STANDBY2_ID && on) StandBySettings(state, scroll) { option, value -> model.setTweakOption(STANDBY2_ID, option, value) }
-    TweakOptionsCard(tweak, state, model, on)
+    if (tweak.id == "dockMagnify" && on) KeptInView(scroll) {
+        DockSwellPreview(dockApps(state), TweakOptions.magnifyAmount(state.tweakOptions), TweakOptions.magnifyReach(state.tweakOptions),
+            TweakOptions.on(state.tweakOptions, "dockMagnify", "name"), previewBitmap)
+    }
+    if (tweak.id == CABINET_ID && on) CabinetSettings(state, scroll, previewBitmap) { option, value -> model.setTweakOption(CABINET_ID, option, value) }
+    else if (tweak.id != CABINET_ID) TweakOptionsCard(tweak, state, model, on)
     // One screen has nothing to choose between, unless a backup from a phone with two brought a choice along.
     if (rememberHasInnerScreen() || FolioScreen.entries.any { FeatureScopes.value(state.featureScopes, tweak.id, it) != ScopeValue.DEFAULT }) SettingsCard(stringResource(R.string.use_on)) {
         Column(Modifier.alpha(tweakDependentAlpha(on))) {
@@ -2137,7 +2142,10 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
                     when (option) {
                         is TweakOption.Toggle -> SettingsSwitch(label, value == TweakOptions.ON,
                             { model.setTweakOption(tweak.id, option.id, if (it) TweakOptions.ON else TweakOptions.OFF) }, tag, enabled = on)
-                        is TweakOption.Choice -> IosMenuRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value,
+                        // Only Cabinet has an order, on a page of its own (CabinetSettings).
+                        is TweakOption.Order -> Unit
+                        is TweakOption.Choice -> if (option.slider) TweakSliderRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value, tag, on)
+                            { model.setTweakOption(tweak.id, option.id, it) } else IosMenuRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value,
                             { model.setTweakOption(tweak.id, option.id, it) }, tag = tag, enabled = on)
                     }
                 }

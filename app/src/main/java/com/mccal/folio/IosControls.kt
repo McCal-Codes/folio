@@ -95,9 +95,9 @@ internal const val SLIDER_TRACK_ALPHA = .34f
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 internal fun IosSlider(value: Float, onValueChange: (Float) -> Unit, valueRange: ClosedFloatingPointRange<Float>, label: String, modifier: Modifier = Modifier,
-    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null) {
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null, enabled: Boolean = true) {
     val interaction = interactionSource ?: androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Slider(value, onValueChange, modifier.semantics { contentDescription = label }, valueRange = valueRange, interactionSource = interaction,
+    Slider(value, onValueChange, modifier.semantics { contentDescription = label }, enabled = enabled, valueRange = valueRange, interactionSource = interaction,
         thumb = { Box(Modifier.size(28.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape)) },
         track = { state ->
             val span = state.valueRange.endInclusive - state.valueRange.start

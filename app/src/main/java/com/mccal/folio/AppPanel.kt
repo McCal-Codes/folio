@@ -41,6 +41,8 @@ import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -102,7 +104,10 @@ internal fun panelMedia(playing: IslandActivity.Media?, app: AppEntry): IslandAc
 @Composable
 internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
     /** Rises each time the panel is asked to open; a request while it is closing opens it again from where it is. */
-    openRequests: Int = 0) {
+    openRequests: Int = 0,
+    /** The tweak's settings: which parts the panel has, in what order, and where it goes half folded. */
+    options: Map<String, Map<String, String>> = emptyMap()) {
+    val parts = cabinetParts(options)
     val context = LocalContext.current
     val density = LocalDensity.current
     val appear = remember { Animatable(0f) }
@@ -123,6 +128,18 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
     val notifications = IslandListenerService.notifications.collectAsStateWithLifecycle().value.let { panelNotifications(it, app) }
     // The track itself, not what the island shows: a timer, a call or directions take the island while the music plays on.
     val media = panelMedia(IslandListenerService.media.collectAsStateWithLifecycle().value, app)
+    val timed = CabinetPart.SCREEN_TIME in parts
+    val screenTime by produceState<Long?>(null, app.id, timed) { value = if (timed) withContext(Dispatchers.IO) { screenTimeToday(context, app) } else null }
+    // What there is to show now, in order: a part that is on but has nothing in it takes no room.
+    val shown = parts.filter {
+        when (it) {
+            CabinetPart.MEDIA -> media != null
+            CabinetPart.NOTIFICATIONS -> notifications.isNotEmpty()
+            CabinetPart.SHORTCUTS -> actions.isNotEmpty()
+            CabinetPart.SCREEN_TIME -> screenTime != null
+        }
+    }
+    val hinge = LocalHinge.current
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
@@ -147,16 +164,16 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionOnScreen() }
             .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }.background(Color.Black.copy(alpha = .3f))
             .then(dismissScrim(close))) {
-            val screenW = with(density) { maxWidth.toPx() }
             val icon = IconBounds.of(app.id)
-            val panelW = with(density) { minOf(320.dp, maxWidth - 24.dp).toPx() }
             val gap = with(density) { 12.dp.toPx() }
             var panelH by remember { mutableIntStateOf(0) }
-            val iconCenterX = icon?.let { it.exactCenterX() - origin.x } ?: screenW / 2
-            val left = popupLeft(iconCenterX, panelW, screenW, gap)
+            val iconCenterX = icon?.let { it.exactCenterX() - origin.x } ?: (constraints.maxWidth / 2f)
+            val room = cabinetRoom(constraints.maxWidth, constraints.maxHeight, hinge, iconCenterX, TweakOptions.on(options, CABINET_ID, "flatHalf"))
+            val panelW = minOf(with(density) { 320.dp.toPx() }, room.width - 2 * gap)
+            val left = room.left + popupLeft(iconCenterX - room.left, panelW, room.width, gap)
             val iconTop = icon?.let { it.top - origin.y } ?: with(density) { maxHeight.toPx() } / 2
             // Above the icon (like Velox) unless there isn't room, then below it.
-            val safeTop = with(density) { 56.dp.toPx() }      // clear of the camera and island
+            val safeTop = if (room.top > 0f) room.top + gap else with(density) { 56.dp.toPx() }      // clear of the hinge, or of the camera and island
             val safeBottom = with(density) { 32.dp.toPx() }
             val above = iconTop - gap - panelH > safeTop
             val top = (if (above) iconTop - gap - panelH else (icon?.let { it.bottom - origin.y } ?: iconTop) + gap)
@@ -188,43 +205,53 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
                     }
                 }
                 Column(Modifier.weight(1f, fill = false).fadingVerticalScroll(), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
-                    media?.let { m ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(Color.White.copy(alpha = .08f)).padding(FolioSpace.COMPACT.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            (m.art ?: m.icon)?.let { Image(it.asImageBitmap(), null, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))) }
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(m.title, color = Color.White, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                m.subtitle?.let { Text(it, color = Color.White.copy(alpha = .6f), fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    shown.forEach { part ->
+                        when (part) {
+                            CabinetPart.MEDIA -> media?.let { m ->
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(Color.White.copy(alpha = .08f)).padding(FolioSpace.COMPACT.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    (m.art ?: m.icon)?.let { Image(it.asImageBitmap(), null, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))) }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(m.title, color = Color.White, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        m.subtitle?.let { Text(it, color = Color.White.copy(alpha = .6f), fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    }
+                                    val t = runCatching { m.controller.transportControls }.getOrNull()
+                                    TransportButton(Icons.Rounded.FastRewind, stringResource(R.string.media_previous), 30.dp) { t?.skipToPrevious() }
+                                    TransportButton(if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        stringResource(if (m.playing) R.string.pause else R.string.play), 34.dp) {
+                                        if (m.playing) t?.pause() else t?.play()
+                                    }
+                                    TransportButton(Icons.Rounded.FastForward, stringResource(R.string.media_next), 30.dp) { t?.skipToNext() }
+                                }
                             }
-                            val t = runCatching { m.controller.transportControls }.getOrNull()
-                            TransportButton(Icons.Rounded.FastRewind, stringResource(R.string.media_previous), 30.dp) { t?.skipToPrevious() }
-                            TransportButton(if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                stringResource(if (m.playing) R.string.pause else R.string.play), 34.dp) {
-                                if (m.playing) t?.pause() else t?.play()
+                            CabinetPart.NOTIFICATIONS -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(Color.White.copy(alpha = .08f))) {
+                                notifications.forEachIndexed { index, item ->
+                                    if (index > 0) MenuDivider()
+                                    Column(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).clickable { if (!exit.leaving) { IslandListenerService.openNotification(context, item); close() } }
+                                        .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.COMPACT.dp), verticalArrangement = Arrangement.Center) {
+                                        Text(item.title ?: item.appLabel, color = Color.White, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        item.text?.let { Text(it, color = Color.White.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                    }
+                                }
                             }
-                            TransportButton(Icons.Rounded.FastForward, stringResource(R.string.media_next), 30.dp) { t?.skipToNext() }
+                            CabinetPart.SHORTCUTS -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(Color.White.copy(alpha = .08f))) {
+                                actions.forEachIndexed { index, action ->
+                                    if (index > 0) MenuDivider()
+                                    MenuRow(action.label, bitmap = action.icon) {
+                                        if (!exit.leaving) { startQuickAction(context, app, action); close() }
+                                    }
+                                }
+                            }
+                            CabinetPart.SCREEN_TIME -> Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.GROUP.dp))
+                                .background(Color.White.copy(alpha = .08f)).padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.COMPACT.dp)
+                                .semantics(mergeDescendants = true) { }.testTag("cabinet-screen-time"), verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.cabinet_screen_time_today), Modifier.weight(1f).padding(end = FolioSpace.SMALL.dp), color = Color.White, fontSize = FolioType.COMPACT.sp)
+                                Text(screenTimeText(screenTime ?: 0L), color = Color.White.copy(alpha = .7f), fontSize = FolioType.COMPACT.sp)
+                            }
                         }
                     }
-                    if (notifications.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(Color.White.copy(alpha = .08f))) {
-                        notifications.forEachIndexed { index, item ->
-                            if (index > 0) MenuDivider()
-                            Column(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).clickable { if (!exit.leaving) { IslandListenerService.openNotification(context, item); close() } }
-                                .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.COMPACT.dp), verticalArrangement = Arrangement.Center) {
-                                Text(item.title ?: item.appLabel, color = Color.White, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                item.text?.let { Text(it, color = Color.White.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                            }
-                        }
-                    }
-                    if (actions.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(Color.White.copy(alpha = .08f))) {
-                        actions.forEachIndexed { index, action ->
-                            if (index > 0) MenuDivider()
-                            MenuRow(action.label, bitmap = action.icon) {
-                                if (!exit.leaving) { startQuickAction(context, app, action); close() }
-                            }
-                        }
-                    }
-                    if (media == null && notifications.isEmpty() && actions.isEmpty())
+                    if (shown.isEmpty())
                         Text(stringResource(R.string.no_shortcuts_or_notifications_for_1, app.label), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp)
                 }
             }

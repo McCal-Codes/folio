@@ -198,18 +198,23 @@ private val NO_COLOR_YET = Color.White.copy(alpha = .14f)
 /** A brightness on a slider that stops at the values [option] has, so a save stays one that an older Folio knows. */
 @Composable
 private fun StepRow(option: TweakOption.Choice, value: String, tag: String, onSet: (String) -> Unit) {
+    val percent = remember { NumberFormat.getPercentInstance() }
+    TweakSliderRow(stringResource(option.label), option.choices.mapNotNull { (stored, _) -> stored.toIntOrNull()?.let { stored to percent.format(it / 100.0) } }, value, tag, onSet = onSet)
+}
+
+/** A setting on a slider that stops at each of [stops]: the value that is stored, and the words for it. */
+@Composable
+internal fun TweakSliderRow(label: String, stops: List<Pair<String, String>>, value: String, tag: String, enabled: Boolean = true, onSet: (String) -> Unit) {
     val haptic = LocalHapticFeedback.current
-    val label = stringResource(option.label)
-    val stops = remember(option) { option.choices.mapNotNull { it.first.toIntOrNull() } }
-    val percent = value.toIntOrNull() ?: stops.last()
+    val now = stops.indexOfFirst { it.first == value }.let { if (it < 0) stops.lastIndex else it }
     Column(Modifier.settingsFocus(label).padding(top = FolioSpace.COMPACT.dp, bottom = FolioSpace.HAIR.dp)) {
         Row {
             Text(label, Modifier.weight(1f), color = Color.White, fontSize = FolioType.BODY.sp)
-            Text(NumberFormat.getPercentInstance().format(percent / 100.0), color = Color.White.copy(alpha = .6f), fontSize = FolioType.BODY.sp)
+            Text(stops[now].second, color = Color.White.copy(alpha = .6f), fontSize = FolioType.BODY.sp)
         }
-        IosSlider(stops.indexOf(percent).toFloat(), { at ->
-            val next = stops[at.roundToInt().coerceIn(stops.indices)]
-            if (next != percent) { haptic.perform(FolioHaptic.Step); onSet(next.toString()) }
-        }, 0f..stops.lastIndex.toFloat(), label, Modifier.testTag(tag))
+        IosSlider(now.toFloat(), { at ->
+            val next = at.roundToInt().coerceIn(stops.indices)
+            if (next != now) { haptic.perform(FolioHaptic.Step); onSet(stops[next].first) }
+        }, 0f..stops.lastIndex.toFloat(), label, Modifier.testTag(tag), enabled = enabled)
     }
 }
