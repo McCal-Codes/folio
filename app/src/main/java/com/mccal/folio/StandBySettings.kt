@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -125,9 +126,13 @@ private fun PartSettings(part: StandByPart, posture: StandByPosture, config: Sta
     }
     when (part) {
         StandByPart.CLOCK -> CardNote(stringResource(R.string.standby2_every_posture))
-        StandByPart.LIGHT -> if (hinge) CardNote(stringResource(R.string.standby2_tent_light_note))
+        StandByPart.LIGHT -> if (hinge) {
+            CardNote(stringResource(R.string.standby2_tent_slide_note))
+            CardNote(stringResource(R.string.standby2_tent_light_note))
+        }
         StandByPart.NIGHT -> CardNote(stringResource(R.string.standby2_night_brightness_note))
-        StandByPart.COLOR, StandByPart.CARDS -> Unit
+        StandByPart.COLOR -> if (hinge && tentFollowsAlbum(config)) CardNote(stringResource(R.string.standby2_tent_album_note))
+        StandByPart.CARDS -> Unit
     }
 }
 
@@ -151,10 +156,11 @@ private fun ColorRow(option: TweakOption.Choice, value: String, clock: String, t
     val label = stringResource(option.label)
     val own = parseHex(value)
     var picking by rememberSaveable(option.id) { mutableStateOf(false) }
+    val album = rememberAlbumLight(option.choices.any { it.first == TENT_ALBUM })
     val colorOf = { id: String ->
         when (option.id) {
             "nightColor" -> standByNightPalette(id).text
-            "tentColor" -> tentLightColor(id, clock)
+            "tentColor" -> if (id == TENT_ALBUM && album == null) NO_COLOR_YET else tentLightColor(id, clock, album)
             else -> standByClockColor(id)
         }
     }
@@ -166,16 +172,20 @@ private fun ColorRow(option: TweakOption.Choice, value: String, clock: String, t
         }
         FlowRow(Modifier.fillMaxWidth().selectableGroup()) {
             option.choices.forEach { (id, name) ->
-                // The clock's color is the one dot that isn't a fixed color, so it wears a clock.
-                StandByColorDot(colorOf(id), stringResource(name), id == value, Icons.Rounded.Schedule.takeIf { id == "clock" }) { picking = false; onSet(id) }
+                // Two dots aren't a fixed color, so they wear what they follow: the clock or the music.
+                val follows = when (id) { "clock" -> Icons.Rounded.Schedule; TENT_ALBUM -> Icons.Rounded.MusicNote; else -> null }
+                StandByColorDot(colorOf(id), stringResource(name), id == value, follows) { picking = false; onSet(id) }
             }
-            if (option.anyColor) StandByColorDot(if (own != null) colorOf(value) else Color.White.copy(alpha = .14f), stringResource(R.string.standby2_any_color),
+            if (option.anyColor) StandByColorDot(if (own != null) colorOf(value) else NO_COLOR_YET, stringResource(R.string.standby2_any_color),
                 own != null, Icons.Rounded.Add, again = { picking = !picking }) { picking = true; onSet(hexOf(colorOf(value).toArgb())) }
         }
         if (picking && own != null) FolioColorPicker(own, { onDraft(hexOf(it)) }, { onDraft(null); onSet(hexOf(it)) },
             suggestions = emptyList(), saved = emptyList(), recent = emptyList(), onSave = null, onDropper = null, readable = null)
     }
 }
+
+/** A dot that has no color to show: no song is playing, or none was mixed. */
+private val NO_COLOR_YET = Color.White.copy(alpha = .14f)
 
 /** A brightness on a slider that stops at the values [option] has, so a save stays one that an older Folio knows. */
 @Composable

@@ -2959,6 +2959,9 @@
     <string name="standby2_tent_on">照亮桌面</string>
     <string name="standby2_tent_color">灯光颜色</string>
     <string name="standby2_tent_color_clock">跟随时钟</string>
+    <string name="standby2_tent_color_album">专辑封面</string>
+    <string name="standby2_tent_album_note">“专辑封面”会跟随正在播放的歌曲。没有播放歌曲或未授予通知访问权限时，灯光跟随时钟。</string>
+    <string name="standby2_tent_slide_note">在外屏时钟上下滑动即可调节亮度。</string>
     <string name="standby2_tent_brightness">灯光亮度</string>
     <string name="standby2_tent_off">自动关闭</string>
     <string name="standby2_tent_off_15">15 分钟</string>

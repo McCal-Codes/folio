@@ -3036,6 +3036,9 @@
     <string name="standby2_tent_on">Light the table</string>
     <string name="standby2_tent_color">Light color</string>
     <string name="standby2_tent_color_clock">Match the clock</string>
+    <string name="standby2_tent_color_album">Album art</string>
+    <string name="standby2_tent_album_note">Album art follows the song that is playing. With no song, or without notification access, the light matches the clock.</string>
+    <string name="standby2_tent_slide_note">Slide up or down on the cover’s clock to change the brightness.</string>
     <string name="standby2_tent_brightness">Light brightness</string>
     <string name="standby2_tent_off">Turn off after</string>
     <string name="standby2_tent_off_15">15 minutes</string>

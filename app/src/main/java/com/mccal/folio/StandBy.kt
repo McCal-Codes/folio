@@ -373,7 +373,8 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     var leftTent by remember { mutableStateOf(false) }
     val insideDown = rememberInsideFacesDown(activity, watch = (active && cover.value) || leftTent)
     val tentLight = active && cover.value && insideDown && tentLightOn(config)
-    val lamp = rememberTentLamp(tentLight, config)
+    val dimmer = rememberTentDimmer(config)
+    val lamp = rememberTentLamp(tentLight, config).copy(brightness = dimmer.percent / 100f)
     LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
     LaunchedEffect(ready, tentLight, leftTent) { if (!ready && !tentLight) { active = false; if (!leftTent) dismissed = false } }
     val leave = { leftTent = tentLight; active = false; dismissed = true }
@@ -508,7 +509,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     StandByOtherScreen(active && wantAmbient, activity, onUp = { cover.value = it }) { context ->
         Crossfade(tentLight, animationSpec = FolioMotion.fade(reduceMotion, POSTURE_FADE_MS), label = "cover in a tent") { clock ->
             // The cover has no crease of its own to lay out around.
-            if (clock) CompositionLocalProvider(LocalHinge provides null) { face(StandByPosture.TENT, Modifier.safeDrawingPadding()) }
+            if (clock) CompositionLocalProvider(LocalHinge provides null, LocalTentDimmer provides dimmer) { face(StandByPosture.TENT, Modifier.safeDrawingPadding()) }
             else AmbientScreenGlow(ambientClockInk, ambientNight, config.steadyClock, reduceMotionEnabled(context))
         }
     }
@@ -1474,6 +1475,7 @@ private fun BigClock(
     val swipe by rememberUpdatedState(onSwipe)
     val forward = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) 1 else -1
     val customize = stringResource(R.string.standby2_customize)
+    val dimmer = LocalTentDimmer.current
     val gestures = when {
         editing -> Modifier.pointerInput(forward) {
             val step = SWIPE_STEP.dp.toPx()
@@ -1492,7 +1494,15 @@ private fun BigClock(
         onHold != null -> Modifier
             .pointerInput(Unit) { detectTapGestures(onLongPress = { hold?.invoke() }) }
             .semantics { onLongClick(customize) { hold?.invoke(); true } }
+            .then(if (dimmer != null) Modifier.slidesLight(dimmer) else Modifier)
         else -> Modifier
+    }
+    // How bright the light is, while it changes and a moment after.
+    var telling by remember { mutableStateOf(false) }
+    val slidesBefore = remember(dimmer) { dimmer?.slides }
+    LaunchedEffect(dimmer?.slides, dimmer?.sliding) {
+        telling = dimmer?.slides != slidesBefore
+        if (telling && dimmer?.sliding == false) { delay(DIMMER_TELLS_MS); telling = false }
     }
 
     val context = LocalContext.current
@@ -1518,9 +1528,14 @@ private fun BigClock(
         ) {
             StandByClockDrawing(style, now, ink, soft, night, cardBg)
         }
-        StandByHintPill(hint, night, cardBg, hintInk, Modifier.align(Alignment.BottomCenter).padding(FolioSpace.MEDIUM.dp))
+        val below = Modifier.align(Alignment.BottomCenter).padding(FolioSpace.MEDIUM.dp)
+        StandByHintPill(hint.takeIf { !telling }, night, cardBg, hintInk, below)
+        if (dimmer != null) StandByPill(telling && !editing, Icons.Rounded.Lightbulb, java.text.NumberFormat.getPercentInstance().format(dimmer.percent / 100.0),
+            night, cardBg, hintInk, below.testTag("standby-tent-dimmer"))
     }
 }
+
+private const val DIMMER_TELLS_MS = 1_200L
 
 /** A short line about the clock, there only while [hint] is. */
 @Composable
@@ -1528,8 +1543,14 @@ private fun StandByHintPill(hint: StandByClockHint?, night: Boolean, cardBg: Col
     // What it said stays while it fades out.
     var said by remember { mutableStateOf(StandByClockHint.HOLD) }
     if (hint != null) said = hint
+    StandByPill(hint != null, said.icon, stringResource(said.text), night, cardBg, ink, modifier)
+}
+
+@Composable
+private fun StandByPill(visible: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, night: Boolean, cardBg: Color, ink: Color,
+    modifier: Modifier = Modifier) {
     AnimatedVisibility(
-        visible = hint != null,
+        visible = visible,
         modifier = modifier,
         enter = fadeIn(FolioMotion.fade(LocalReduceMotion.current, 250)),
         exit = fadeOut(FolioMotion.fade(LocalReduceMotion.current, 200)),
@@ -1543,8 +1564,8 @@ private fun StandByHintPill(hint: StandByClockHint?, night: Boolean, cardBg: Col
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
         ) {
-            Icon(said.icon, null, tint = ink, modifier = Modifier.size(16.dp))
-            Text(stringResource(said.text), color = ink, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
+            Icon(icon, null, tint = ink, modifier = Modifier.size(16.dp))
+            Text(text, color = ink, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
