@@ -1506,9 +1506,17 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         updateSettings(soon = false) { it.copy(installedTweaks = it.installedTweaks - feature.id, featureScopes = it.featureScopes - feature.id, tweakOptions = it.tweakOptions - feature.id) }
     }
 
+    /** "Reset": every setting on the tweak's page goes back to how it came. Whether it is on stays. */
     internal fun resetTweak(feature: TweakFeature) {
-        feature.set(this, feature.default)
-        updateSettings(soon = false) { it.copy(featureScopes = it.featureScopes - feature.id, tweakOptions = it.tweakOptions - feature.id) }
+        updateSettings(soon = false) { it.withTweakReset(feature.id) }
+        // The rest of Duet's page keeps its settings beside the fold code, not in the saved Home.
+        if (feature.id == DUET_ID) {
+            CrackgateOwner.stop()
+            val prefs = FoldMotionOptions.prefs(getApplication())
+            FoldMotionOptions.write(prefs, FoldMotionOptions())
+            HingeDetentOptions.write(prefs, HingeDetentOptions())
+            DualFoldOptions.write(prefs, DualFoldOptions())
+        }
     }
     fun setNotificationAppRow(value: Boolean) = updateSettings(soon = false) { it.copy(notificationAppRow = value) }
     fun setPageScrub(value: Boolean) = updateSettings(soon = false) { it.copy(pageScrub = value) }
@@ -2467,6 +2475,16 @@ internal fun LauncherState.pageEffectSpec(): PageEffectSpec? =
 /** Flipbook's switch: on brings back the last effect chosen, off is the flat swipe. */
 internal fun LauncherState.withPageEffectOn(on: Boolean): LauncherState =
     copy(pageEffect = if (on) lastPageEffect else PageEffect.NONE)
+
+/** The tweak [id] with its own settings as they came: its options, the screens it runs on, and Duet's look or Flipbook's effect. On or off stays. */
+internal fun LauncherState.withTweakReset(id: String): LauncherState {
+    val reset = copy(featureScopes = featureScopes - id, tweakOptions = tweakOptions - id)
+    return when (id) {
+        DUET_ID -> reset.copy(duet = com.mccal.folio.duet.DuetOptions(), foldIntensity = 1f, foldSnapshot = false)
+        "pageEffects" -> reset.copy(lastPageEffect = PageEffect.CUBE, packagedEffectId = null).withPageEffectOn(pageEffect != PageEffect.NONE)
+        else -> reset
+    }
+}
 
 fun LauncherState.withSolidGlass(): LauncherState =
     copy(widgetGlass = maxOf(widgetGlass, .9f), glassOutline = maxOf(glassOutline, .45f), statusStyle = statusStyle.copy(railGlass = maxOf(statusStyle.railGlass, .9f)))

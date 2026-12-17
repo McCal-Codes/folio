@@ -545,7 +545,7 @@
     <string name="allowed">已允许</string>
     <string name="enabled">已启用</string>
     <string name="use_on">使用位置</string>
-    <string name="default_follows_enabled_on_or_off_applie">默认跟随“已启用”。“开”或“关”只作用于该屏幕。</string>
+    <string name="tweak_use_on_note">开启时在哪些屏幕上运行。上方关闭后，两个屏幕都会关闭。</string>
     <string name="about">关于</string>
     <string name="that_file_isn_t_a_folio_theme">那个文件不是 Folio 主题。</string>
     <string name="a_theme_changes_icons_badges_glass_text">主题会更改图标、标记、玻璃、主屏幕上的文字和状态栏。你的 App、页面和小组件保持不变。</string>

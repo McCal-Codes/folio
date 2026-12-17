@@ -95,8 +95,8 @@ internal fun panelNotifications(items: List<NotificationItem>, app: AppEntry): L
 }
 
 /** What [app] is playing. Android tells Folio only about players in its own profile, so a copy in another one has none to show. */
-internal fun panelMedia(activity: IslandActivity?, app: AppEntry): IslandActivity.Media? =
-    (activity as? IslandActivity.Media)?.takeIf { it.packageName == BadgeKey.of(app.component.packageName, app.user) }
+internal fun panelMedia(playing: IslandActivity.Media?, app: AppEntry): IslandActivity.Media? =
+    playing?.takeIf { it.packageName == BadgeKey.of(app.component.packageName, app.user) }
 
 /** iOS-style app panel above the icon: shortcuts, the app's latest notifications and its music controls. */
 @Composable
@@ -121,7 +121,8 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
     RegisterOpenWindow(LauncherSheets)
     val actions by produceState(emptyList<QuickAction>(), app.id, app.iconFrom) { value = withContext(Dispatchers.IO) { loadQuickActions(context, app, 4) } }
     val notifications = IslandListenerService.notifications.collectAsStateWithLifecycle().value.let { panelNotifications(it, app) }
-    val media = panelMedia(IslandListenerService.activity.collectAsStateWithLifecycle().value, app)
+    // The track itself, not what the island shows: a timer, a call or directions take the island while the music plays on.
+    val media = panelMedia(IslandListenerService.media.collectAsStateWithLifecycle().value, app)
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
@@ -162,7 +163,7 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
                 .coerceIn(safeTop, (with(density) { maxHeight.toPx() } - panelH - safeBottom).coerceAtLeast(safeTop))
             val appAccent = rememberAccent(app.icon)
             val tintPanel = LocalTintOptions.current.appMenu && appAccent != null
-            val panelBg = if (tintPanel) mixColor(FolioColors.PopoverSurface, appAccent, 0.45f).copy(alpha = .88f) else FolioColors.PopoverSurface.copy(alpha = .97f)
+            val panelBg = if (tintPanel) paletteTint(FolioColors.PopoverSurface.copy(alpha = .97f), appAccent, 0.45f) else FolioColors.PopoverSurface.copy(alpha = .97f)
             val panelBorder: BorderStroke = if (tintPanel) BorderStroke(1.2.dp, appAccent.copy(alpha = 0.45f)) else FolioGlass.edge
             // Taller than the screen allows (large text): the panel stops here and its list scrolls, with the header and Open pinned.
             Column(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(with(density) { panelW.toDp() })

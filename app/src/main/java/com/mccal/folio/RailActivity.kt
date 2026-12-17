@@ -93,7 +93,7 @@ internal fun RailLiveActivity(activity: IslandActivity?, width: androidx.compose
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
             when (current) {
                 is IslandActivity.Media -> {
-                    val accent = rememberAccent(current.art)?.let { mixColor(it, Color.White, .25f) } ?: IslandGreen
+                    val accent = musicAccent(current.art)
                     // Artwork with corners concentric to the capsule; in the expanded rail it opens the app.
                     (current.art ?: current.icon)?.let {
                         androidx.compose.foundation.Image(it.asImageBitmap(), current.title,
@@ -233,7 +233,7 @@ internal fun VerticalIsland(content: IslandContent, camera: android.graphics.Rec
         val padFar = if (grown) 22.dp else 7.dp
         val padTop = if (growUp) padFar else 7.dp
         val padBottom = if (growUp) 7.dp else padFar
-        val accent = media?.let { rememberAccent(it.art)?.let { a -> mixColor(a, Color.White, .25f) } } ?: IslandGreen
+        val accent = musicAccent(media?.art)
         val pressed = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val isPressed by pressed.collectIsPressedAsState()
         val scale by androidx.compose.animation.core.animateFloatAsState(if (isPressed) .95f else 1f,
