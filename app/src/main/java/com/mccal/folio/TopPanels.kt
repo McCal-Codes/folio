@@ -335,15 +335,21 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
             GlassIconButton(Icons.Rounded.Settings, stringResource(R.string.phone_quick_settings)) { onClose(); onSystemQuickSettings() }
             Spacer(Modifier.width(FolioSpace.SMALL.dp))
             GlassIconButton(Icons.Rounded.PhoneAndroid, stringResource(R.string.android_notifications)) { onClose(); onSystem() }
-            if (items.any { it.clearable }) {
+            // With one app picked in the row above the list, only its notifications are shown, so only those are cleared, and the button says how many.
+            val clearable = clearableShown(items, filterApp)
+            if (clearable.isNotEmpty()) {
                 Spacer(Modifier.width(FolioSpace.SMALL.dp))
                 // Like iPhone: the × turns into "Clear" and a second tap clears everything.
-                var confirmClear by remember { mutableStateOf(false) }
+                var confirmClear by remember(filterApp) { mutableStateOf(false) }
+                val clearLabel = if (filterApp == null) stringResource(R.string.clear) else stringResource(R.string.clear_n_notifications, clearable.size)
                 LaunchedEffect(confirmClear) { if (confirmClear) { kotlinx.coroutines.delay(3_000); confirmClear = false } }
                 val reduceMotion = LocalReduceMotion.current
                 androidx.compose.animation.AnimatedContent(confirmClear, label = "clear-all", transitionSpec = { clearPillTransition(reduceMotion) }) { confirm ->
-                    if (confirm) PanelPill(stringResource(R.string.clear)) { confirmClear = false; IslandListenerService.dismissAll() }
-                    else GlassIconButton(Icons.Rounded.Close, stringResource(R.string.clear_all)) { confirmClear = true }
+                    if (confirm) PanelPill(clearLabel) {
+                        confirmClear = false
+                        if (filterApp == null) IslandListenerService.dismissAll() else clearable.forEach { IslandListenerService.dismiss(it.key) }
+                    }
+                    else GlassIconButton(Icons.Rounded.Close, if (filterApp == null) stringResource(R.string.clear_all) else clearLabel) { confirmClear = true }
                 }
             }
         }
@@ -414,6 +420,10 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
         }
     }
 }
+
+/** What Notification Center's Clear takes away: the clearable ones of [app], or of every app while none is picked. */
+internal fun clearableShown(items: List<NotificationItem>, app: String?): List<NotificationItem> =
+    items.filter { it.clearable && (app == null || it.appKey == app) }
 
 /**
  * The notification the preview pane shows, out of [shown] (in the order the list draws them): the one [pickedKey] names while it is still
@@ -589,7 +599,7 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
         val pressScale by androidx.compose.animation.core.animateFloatAsState(if (pressed) .97f else 1f,
             FolioMotion.spring(FolioMotion.Control), label = "notification press")
         Row(Modifier.fillMaxWidth().graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-            .clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(mixColor(NotifGlass, cardAccent, .32f))
+            .clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(paletteTint(NotifGlass, cardAccent, .32f))
             // The one the preview pane shows is lifted a step, as a selected row in iPad Mail is; TalkBack hears it as selected.
             .then(if (picked) Modifier.background(Color.White.copy(alpha = .12f)) else Modifier)
             .border(if (picked) androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = .45f)) else FolioGlass.edge, RoundedCornerShape(FolioRadius.NOTIFICATION.dp))
@@ -1925,6 +1935,28 @@ internal fun mediaCardColor(tile: Color, accent: Color?): Color {
     var card = accent.copy(alpha = maxOf(tile.alpha, MEDIA_TINT_ALPHA))
     repeat(20) { if (whiteContrast(card.compositeOver(Color.White)) < MEDIA_TINT_CONTRAST) card = mixColor(card, Color.Black, .1f) }
     return card
+}
+
+/** How bright the quieter words on a Palette surface are: the faintest white its panels, menus and cards write with. */
+private const val PALETTE_QUIET_INK = .6f
+
+/**
+ * Palette's color for a surface: [base] mixed toward an app's [accent] by [amount], then deepened toward black, a tenth at a time, until
+ * the quieter words on it ([PALETTE_QUIET_INK] white) reach 4.5:1, so a bright yellow icon keeps its names and times readable. Measured over
+ * a dimmed white wallpaper, the brightest these surfaces ever sit on. A color that is dark enough already, or none, is left as it is.
+ */
+internal fun paletteTint(base: Color, accent: Color?, amount: Float): Color {
+    if (accent == null) return base
+    var tint = mixColor(base, accent, amount)
+    repeat(20) { if (quietContrast(tint) < MEDIA_TINT_CONTRAST) tint = mixColor(tint, Color.Black, .1f) }
+    return tint
+}
+
+/** The contrast of [PALETTE_QUIET_INK] white words on [surface], over a white wallpaper under [FolioGlass.scrim]. */
+internal fun quietContrast(surface: Color): Float {
+    val shown = surface.compositeOver(FolioGlass.scrim.compositeOver(Color.White))
+    val words = Color.White.copy(alpha = PALETTE_QUIET_INK).compositeOver(shown)
+    return (words.luminance() + .05f) / (shown.luminance() + .05f)
 }
 
 /** White's contrast ratio with an opaque [color]. */

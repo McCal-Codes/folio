@@ -217,7 +217,7 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
         // The color follows the same spring as the card's width, so it grows in with the card instead of snapping on while it is still a pill.
         val colorMorph = if (reduceMotion) snap() else FolioMotion.spring<Color>(FolioMotion.scaled(.74f to Spring.StiffnessMediumLow, speed))
         val targetSurface = when {
-            tintIsland -> mixColor(FolioColors.SurfaceLowest, eventAccent, 0.45f)
+            tintIsland -> paletteTint(FolioColors.SurfaceLowest, eventAccent, 0.45f)
             colored -> Color(style.background)
             else -> Color.Black
         }
@@ -769,6 +769,11 @@ internal fun LeadingGlyph(content: IslandContent, size: Dp) {
     }
 }
 
+/** The color of the sound bars and controls of what is playing: the album's while Afterglow colors the island, else green. One rule for every shape of the island. */
+@Composable
+internal fun musicAccent(art: android.graphics.Bitmap?): Color =
+    (if (LocalTintOptions.current.mediaIsland) rememberAccent(art)?.let { mixColor(it, Color.White, .25f) } else null) ?: IslandGreen
+
 @Composable
 internal fun TrailingGlyph(content: IslandContent, size: Dp) {
     when (content) {
@@ -783,7 +788,7 @@ internal fun TrailingGlyph(content: IslandContent, size: Dp) {
             is IslandEvent.Notice -> Unit
         }
         is IslandContent.Live -> when (val a = content.activity) {
-            is IslandActivity.Media -> Bars(a.playing, if (LocalTintOptions.current.mediaIsland) rememberAccent(a.art)?.let { mixColor(it, Color.White, .25f) } ?: IslandGreen else IslandGreen)
+            is IslandActivity.Media -> Bars(a.playing, musicAccent(a.art))
             is IslandActivity.Progress -> Ring(a.fraction, size)
             is IslandActivity.Call -> Bars(playing = !a.incoming)
             is IslandActivity.Timer -> Chronometer(a.base, a.countDown, IslandOrange)

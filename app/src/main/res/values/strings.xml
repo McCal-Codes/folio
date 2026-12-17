@@ -539,7 +539,7 @@
     <string name="allowed">Allowed</string>
     <string name="enabled">Enabled</string>
     <string name="use_on">Use On</string>
-    <string name="default_follows_enabled_on_or_off_applie">Default follows Enabled. On or Off applies only to that screen.</string>
+    <string name="tweak_use_on_note">Where it runs while it is on. Off above is off on both screens.</string>
     <string name="about">About</string>
     <string name="that_file_isn_t_a_folio_theme">That file isn\'t a Folio theme.</string>
     <string name="a_theme_changes_icons_badges_glass_text">A theme changes icons, badges, glass, text on Home and the status bar. Your apps, pages and widgets stay as they are.</string>

@@ -544,7 +544,7 @@
     <string name="allowed">허용됨</string>
     <string name="enabled">활성화</string>
     <string name="use_on">사용할 화면</string>
-    <string name="default_follows_enabled_on_or_off_applie">기본값은 활성화 설정을 따릅니다. 켜기 또는 끄기는 해당 화면에만 적용됩니다.</string>
+    <string name="tweak_use_on_note">켜져 있을 때 실행할 화면입니다. 위에서 끄면 두 화면 모두 꺼집니다.</string>
     <string name="about">정보</string>
     <string name="that_file_isn_t_a_folio_theme">Folio 테마 파일이 아닙니다.</string>
     <string name="a_theme_changes_icons_badges_glass_text">테마는 아이콘, 배지, 글래스, 홈 화면 텍스트 및 상태 막대를 변경합니다. 앱, 페이지 및 위젯은 그대로 유지됩니다.</string>

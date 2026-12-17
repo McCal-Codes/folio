@@ -99,6 +99,19 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+/**
+ * How far along the dock a finger at [position] swells the icons, or null once it has left the dock ([width] by [height]): past either
+ * end, or off its side onto Home. Half a place of room all round keeps the swell while a finger wanders a little.
+ */
+internal fun dockSwellAt(position: Offset, horizontal: Boolean, width: Float, height: Float, place: Float): Float? {
+    val along = if (horizontal) position.x else position.y
+    val across = if (horizontal) position.y else position.x
+    val length = if (horizontal) width else height
+    val room = place / 2
+    if (along < -room || along > length + room || across < -room || across > (if (horizontal) height else width) + room) return null
+    return along.coerceIn(0f, (length - 1f).coerceAtLeast(0f))
+}
+
 @Composable
 internal fun DockAppColumn(
     savedDock: List<String?>,
@@ -154,20 +167,22 @@ internal fun DockAppColumn(
     // Harbor-style magnification: icons swell under the finger as it slides along the dock (touches pass through).
     var touchY by remember { mutableStateOf<Float?>(null) }
     val haptic = LocalHapticFeedback.current
-    fun along(position: Offset) = if (horizontal) position.x else position.y
+    // An icon being carried, or Home being edited, is not a finger looking along the dock: no swell and no ticks.
+    val busy by rememberUpdatedState(drag.active || edit.active)
     Box((if (horizontal) Modifier.fillMaxHeight().width((rowHeight * savedDock.size).dp) else Modifier.fillMaxWidth().height((rowHeight * savedDock.size).dp))
-        .then(if (!magnify) Modifier else Modifier.pointerInput(horizontal, magnifyTick) {
+        .then(if (!magnify) Modifier else Modifier.pointerInput(horizontal, magnifyTick, rowHeightPx) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-            touchY = along(down.position)
-            var lastRow = (along(down.position) / rowHeightPx).toInt()
+            fun at(position: Offset) = dockSwellAt(position, horizontal, size.width.toFloat(), size.height.toFloat(), rowHeightPx)
+            touchY = at(down.position)
+            var lastRow = touchY?.let { (it / rowHeightPx).toInt() } ?: -1
             while (true) {
                 val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) break
-                touchY = along(change.position)
-                val row = (along(change.position) / rowHeightPx).toInt()
-                if (row != lastRow) { lastRow = row; if (magnifyTick) haptic.perform(FolioHaptic.Scrub) }
+                touchY = at(change.position)
+                val row = touchY?.let { (it / rowHeightPx).toInt() } ?: continue
+                if (row != lastRow) { lastRow = row; if (magnifyTick && !busy) haptic.perform(FolioHaptic.Scrub) }
             }
             touchY = null
         }
@@ -239,7 +254,7 @@ internal fun DockAppColumn(
                         .onGloballyPositioned { if (savedIndex >= 0) { launchBounds[savedIndex].set(it.boundsInWindow().toAndroidBounds()); IconBounds.update(id, launchBounds[savedIndex]) } }
                         .jiggle(id).foldMotionIcon()) {
                         val removedIcons = LocalRemovedIcons.current
-                        val magnification by animateFloatAsState(touchY?.let { y ->
+                        val magnification by animateFloatAsState(touchY?.takeUnless { busy }?.let { y ->
                             val center = (renderIndex + .5f) * rowHeightPx
                             1f + magnifyAmount * (1f - kotlin.math.abs(center - y) / (rowHeightPx * 1.5f)).coerceAtLeast(0f)
                         } ?: 1f, FolioMotion.spring(FolioMotion.Control), label = "dock magnify $id") // english-only

@@ -2090,11 +2090,11 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
     if (rememberHasInnerScreen() || FolioScreen.entries.any { FeatureScopes.value(state.featureScopes, tweak.id, it) != ScopeValue.DEFAULT }) SettingsCard(stringResource(R.string.use_on)) {
         Column(Modifier.alpha(tweakDependentAlpha(on))) {
             FolioScreen.entries.forEach { screen ->
-                val value = FeatureScopes.value(state.featureScopes, tweak.id, screen)
-                IosMenuRow(stringResource(screen.label), ScopeValue.entries.map { it to stringResource(it.label) }, value, { model.setFeatureScope(tweak.id, screen, it) }, enabled = on, tag = "scope-${tweak.id}-${screen.name.lowercase()}")
+                SettingsSwitch(stringResource(screen.label), FeatureScopes.value(state.featureScopes, tweak.id, screen) != ScopeValue.OFF,
+                    { model.setFeatureScope(tweak.id, screen, if (it) ScopeValue.DEFAULT else ScopeValue.OFF) }, "scope-${tweak.id}-${screen.name.lowercase()}", enabled = on)
             }
         }
-        CardNote(stringResource(R.string.default_follows_enabled_on_or_off_applie))
+        CardNote(stringResource(R.string.tweak_use_on_note))
     }
     SettingsCard(stringResource(R.string.about)) {
         IosActionRow(stringResource(R.string.reset_1, tweak.name), "tweak-reset-${tweak.id}") { model.resetTweak(tweak) }

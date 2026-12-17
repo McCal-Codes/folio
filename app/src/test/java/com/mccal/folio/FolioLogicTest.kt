@@ -307,14 +307,16 @@ class HomeInkTest {
 }
 
 class FeatureScopesTest {
-    @Test fun overrideWinsOtherwiseGlobal() {
+    @Test fun offAboveIsOffOnBothScreens() {
         var scopes = emptyMap<String, Map<String, String>>()
         assertTrue(FeatureScopes.on(scopes, "x", global = true, FolioScreen.COVER))
         scopes = FeatureScopes.set(scopes, "x", FolioScreen.COVER, ScopeValue.OFF)
         assertTrue(!FeatureScopes.on(scopes, "x", global = true, FolioScreen.COVER))
         assertTrue(FeatureScopes.on(scopes, "x", global = true, FolioScreen.INNER))
         scopes = FeatureScopes.set(scopes, "x", FolioScreen.INNER, ScopeValue.ON)
-        assertTrue(FeatureScopes.on(scopes, "x", global = false, FolioScreen.INNER))
+        assertTrue(FeatureScopes.on(scopes, "x", global = true, FolioScreen.INNER))
+        // "On" saved by an older Folio no longer keeps a tweak running after it is turned off.
+        assertTrue(!FeatureScopes.on(scopes, "x", global = false, FolioScreen.INNER))
     }
 
     @Test fun defaultRemovesOverride() {
