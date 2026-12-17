@@ -71,6 +71,19 @@ internal fun phonePose(body: PhoneBody, posture: StandByPosture): PhonePose = wh
     StandByPosture.PORTRAIT -> if (body.kind == PhoneKind.FOLD) PhonePose(90f, 180f, 180f, 26f, 8f) else PhonePose(0f, 0f, 180f, -26f, 8f)
 }
 
+/** [body] just opened, left half open or closed, the way it is held while that happens. */
+internal fun phonePose(body: PhoneBody, state: FoldState): PhonePose {
+    val upright = if (body.kind == PhoneKind.FOLD) 90f else 0f
+    return when (state) {
+        FoldState.UNFOLDED -> PhonePose(upright, 0f, 180f, -14f, 8f)
+        FoldState.COVER -> PhonePose(upright, 180f, 180f, 26f, 8f)
+        else -> if (body.kind == PhoneKind.FOLD) openPose(95f) else phonePose(body, StandByPosture.TABLETOP)
+    }
+}
+
+/** A phone that folds like a book, standing with its inside toward you and its hinge at [degrees]: 180 is flat. */
+internal fun openPose(degrees: Float): PhonePose = ((180f - degrees) / 2f).let { PhonePose(90f, it, 180f - it, -16f, 8f) }
+
 /** The three screens. The inside ones are the two halves of one screen. */
 internal enum class PhoneScreen { OUTSIDE, INSIDE_COVER, INSIDE_BACK }
 
@@ -234,8 +247,10 @@ internal fun DrawScope.tablePool(view: PhoneView, radius: Float, color: Color) {
 }
 
 /** The phone alone, small, for a button: [ink] is its outline and [screen] fills its screens. */
-internal fun DrawScope.phoneGlyph(body: PhoneBody, posture: StandByPosture, ink: Color, screen: Color) {
-    val view = PhoneView(body, phonePose(body, posture), size, 0f)
+internal fun DrawScope.phoneGlyph(body: PhoneBody, posture: StandByPosture, ink: Color, screen: Color) = phoneGlyph(body, phonePose(body, posture), ink, screen)
+
+internal fun DrawScope.phoneGlyph(body: PhoneBody, pose: PhonePose, ink: Color, screen: Color) {
+    val view = PhoneView(body, pose, size, 0f)
     for (half in listOf(1, 0)) {
         phoneHalf(view, body, half, ink, ink)
         val side = PhoneScreen.entries.firstOrNull { it.half == half && view.seen(it) } ?: continue

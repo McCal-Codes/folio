@@ -14,12 +14,15 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -98,12 +101,12 @@ internal fun StandByEditPanel(
             // A short window (a flip's cover screen) gets shorter samples rather than ones cut off at the bottom.
             val tileHeight = (maxHeight - label).coerceIn(MIN_TILE_HEIGHT.dp, TILE_HEIGHT.dp)
             when (tab) {
-                EditTab.STYLE -> Samples(STANDBY_CLOCK_STYLES, style.clock, tileHeight, { onPick(StandByProfiles.pickClock(posture, it)) }) {
+                EditTab.STYLE -> StandBySamples(STANDBY_CLOCK_STYLES, style.clock, tileHeight, { onPick(StandByProfiles.pickClock(posture, it)) }) {
                     sample(styleOf(it))
                 }
                 EditTab.FONT ->
                     if (style.clock in StandByProfiles.CLOCKS_WITH_FONTS) {
-                        Samples(StandByFont.entries.map { it to it.label }, style.font, tileHeight, { onPick(StandByProfiles.pickFont(posture, style.clock, it)) }) {
+                        StandBySamples(StandByFont.entries.map { it to it.label }, style.font, tileHeight, { onPick(StandByProfiles.pickFont(posture, style.clock, it)) }) {
                             sample(style.copy(font = it))
                         }
                     } else {
@@ -134,7 +137,7 @@ private fun EditButton(text: String, primary: Boolean, onClick: () -> Unit) {
 
 /** A row of choices, each drawn as the clock would look with it, scrolled so the chosen one is in view. */
 @Composable
-private fun <T> Samples(choices: List<Pair<T, Int>>, selected: T, height: Dp, onPick: (T) -> Unit, content: @Composable (T) -> Unit) {
+internal fun <T> StandBySamples(choices: List<Pair<T, Int>>, selected: T, height: Dp = TILE_HEIGHT.dp, onPick: (T) -> Unit, content: @Composable (T) -> Unit) {
     val haptic = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
     val at = choices.indexOfFirst { it.first == selected }.coerceAtLeast(0)
@@ -178,22 +181,27 @@ private fun <T> Samples(choices: List<Pair<T, Int>>, selected: T, height: Dp, on
 
 @Composable
 private fun Colors(selected: String, onPick: (String) -> Unit) {
-    val haptic = LocalHapticFeedback.current
     Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
-        STANDBY_CLOCK_COLORS.forEach { swatch ->
-            val on = swatch.id == selected
-            val name = stringResource(swatch.nameRes)
-            Box(
-                Modifier
-                    .size(FolioTouch.MIN.dp).clip(CircleShape)
-                    .selectable(on, role = Role.RadioButton) { if (!on) { haptic.perform(FolioHaptic.Step); onPick(swatch.id) } }
-                    .semantics { contentDescription = name }
-                    .padding(FolioSpace.TINY.dp)
-                    .then(if (on) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
-                    .padding(FolioSpace.SNUG.dp)
-                    .background(swatch.color, CircleShape),
-            )
-        }
+        STANDBY_CLOCK_COLORS.forEach { swatch -> StandByColorDot(swatch.color, stringResource(swatch.nameRes), swatch.id == selected) { onPick(swatch.id) } }
+    }
+}
+
+/** One color to choose, ringed while it is [on]. [icon] marks a dot that isn't one fixed color, and [again] is for tapping it when it's chosen. */
+@Composable
+internal fun StandByColorDot(color: Color, name: String, on: Boolean, icon: ImageVector? = null, again: () -> Unit = {}, onPick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Box(
+        Modifier
+            .size(FolioTouch.MIN.dp).clip(CircleShape)
+            .selectable(on, role = Role.RadioButton) { if (on) again() else { haptic.perform(FolioHaptic.Step); onPick() } }
+            .semantics { contentDescription = name }
+            .padding(FolioSpace.TINY.dp)
+            .then(if (on) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
+            .padding(FolioSpace.SNUG.dp)
+            .background(color, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = if (color.alpha > .5f && color.luminance() > .18f) Color.Black else Color.White)
     }
 }
 

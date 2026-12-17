@@ -6,10 +6,17 @@ import android.hardware.display.DisplayManager
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.RoundedCorner
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 
 /*
  * The shape of this phone, for [PhoneView] to draw: the size and corners of its screens and where their cameras are. Android tells any app
@@ -59,6 +66,15 @@ internal fun rememberPhoneBody(): PhoneBody {
         phoneBodyOf(kind, screenShapes(context))
     }
 }
+
+/** This phone, small, in [pose]: the picture at the start of a row about folding. The row's words say the same, so it is silent. */
+@Composable
+internal fun PhoneRowPicture(pose: (PhoneBody) -> PhonePose) {
+    val body = rememberPhoneBody()
+    Canvas(Modifier.padding(end = FolioSpace.MEDIUM.dp).size(38.dp, 30.dp)) { phoneGlyph(body, pose(body), ROW_INK, lerp(Color.Black, ROW_INK, .3f)) }
+}
+
+private val ROW_INK = lerp(Color.Black, Color.White, .8f)
 
 /** The phone's own screens. A TV or monitor it is plugged into has no rounded corners, which is how it is told apart. */
 private fun screenShapes(context: Context): List<ScreenShape> = runCatching {

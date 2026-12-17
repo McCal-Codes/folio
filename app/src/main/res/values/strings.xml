@@ -3075,6 +3075,9 @@
     <string name="standby2_preview_clock_only">Only the clock</string>
     <string name="standby2_preview_calendar">Calendar</string>
     <string name="standby2_preview_full_screen">See it full screen</string>
+    <string name="standby2_part_light">Light</string>
+    <string name="standby2_any_color">Any color</string>
+    <string name="standby2_tap_part">Tap the clock, a card or the light on the phone to change it.</string>
     <string name="standby2_sample_song">Song title</string>
     <string name="standby2_sample_artist">Artist</string>
     <string name="standby2_month_year_pattern">MMMM yyyy</string>

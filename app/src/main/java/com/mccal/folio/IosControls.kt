@@ -237,7 +237,7 @@ internal fun reduceMotionPreferred(context: android.content.Context): Boolean =
  */
 @Composable
 internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier, tag: String? = null, enabled: Boolean = true) {
+    modifier: Modifier = Modifier, tag: String? = null, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null) {
     var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val current = options.firstOrNull { it.first == selected }?.second ?: ""
@@ -245,6 +245,7 @@ internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selec
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.choose_1_s, title)) { open = true }
         .then(if (tag != null) Modifier.testTag(tag) else Modifier)
         .androidxAlpha(if (enabled) 1f else .4f), verticalAlignment = Alignment.CenterVertically) {
+        leading?.invoke()
         LabelValueLayout(Modifier.weight(1f), label = { androidx.compose.material3.Text(title, color = Color.White, fontSize = FolioType.BODY.sp) }) {
         Box {
             Row(verticalAlignment = Alignment.CenterVertically) {

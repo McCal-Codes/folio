@@ -2998,6 +2998,9 @@
     <string name="standby2_preview_clock_only">仅时钟</string>
     <string name="standby2_preview_calendar">日历</string>
     <string name="standby2_preview_full_screen">全屏查看</string>
+    <string name="standby2_part_light">灯光</string>
+    <string name="standby2_any_color">任意颜色</string>
+    <string name="standby2_tap_part">轻点手机图中的时钟、卡片或灯光即可更改。</string>
     <string name="standby2_sample_song">歌曲名称</string>
     <string name="standby2_sample_artist">艺人</string>
     <string name="standby2_month_year_pattern">yyyy年MMMM</string>
