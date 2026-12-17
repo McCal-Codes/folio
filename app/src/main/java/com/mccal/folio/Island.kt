@@ -74,7 +74,9 @@ data class NotificationItem(val key: String, val packageName: String, val appLab
     /** For badge numbers (see [UnreadCount]): a count Folio can trust for this notification alone, 0 when it cannot tell. Never message text. */
     val unread: Int = 0,
     /** Its group, and the count its group summary gives (a summary is never listed here), 0 when the summary has none. */
-    val group: String? = null, val groupUnread: Int = 0)
+    val group: String? = null, val groupUnread: Int = 0,
+    /** What the app says the notification is ([Notification.category]), for StandBy 2's marks by type of app. */
+    val category: String? = null)
 
 /** A messaging app's notification channel and whether Android pops it up itself (importance HIGH or above). */
 data class MessageChannel(val packageName: String, val appLabel: String, val channelId: String, val channelName: String?, val importance: Int,
@@ -378,7 +380,8 @@ class IslandListenerService : NotificationListenerService() {
                 canShowBadge = !ranked || ranking.canShowBadge(),
                 silenced = silenced, user = sbn.user,
                 unread = UnreadCount.of(n),
-                group = sbn.groupKey.takeIf { sbn.isGroup }, groupUnread = summaryCounts[sbn.groupKey] ?: 0)
+                group = sbn.groupKey.takeIf { sbn.isGroup }, groupUnread = summaryCounts[sbn.groupKey] ?: 0,
+                category = n.category)
         }
     }
 

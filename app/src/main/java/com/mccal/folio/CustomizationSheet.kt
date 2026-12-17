@@ -2131,9 +2131,10 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
         }
         list
     }
-    for ((sectionRes, items) in groups) {
-        // What StandBy 2 looks like is under its preview (StandBySettings).
-        if (tweak.id == STANDBY2_ID && items.all { StandByPart.of(it.id) != null }) continue
+    for ((sectionRes, all) in groups) {
+        // What StandBy 2 looks like is under its preview (StandBySettings), and a setting with nothing to do now isn't shown.
+        val items = if (tweak.id == STANDBY2_ID) all.filter { StandByPart.of(it.id) == null && standByOptionApplies(state.tweakOptions, it.id) } else all
+        if (items.isEmpty()) continue
         val cardTitle = sectionRes?.let { stringResource(it) } ?: stringResource(R.string.options)
         SettingsCard(cardTitle) {
             Column(Modifier.alpha(tweakDependentAlpha(on))) {
@@ -2157,6 +2158,8 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
             if (tweak.id == STANDBY2_ID && sectionRes == R.string.battery) {
                 CardNote(stringResource(R.string.standby2_off_charger_note))
             }
+            if (tweak.id == STANDBY2_ID && sectionRes == R.string.standby2_idle) CardNote(stringResource(R.string.standby2_idle_note))
+            if (tweak.id == STANDBY2_ID && sectionRes == R.string.standby2_dots) CardNote(stringResource(R.string.standby2_dots_note))
         }
     }
 }

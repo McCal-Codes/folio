@@ -104,7 +104,7 @@ private const val FLIP_INSIDE_MIN_DP = 640f
 
 internal enum class StandByClockLook { THIN, BOLD, ANALOG, NUMERALS, FLIP, WORLD, SOLAR, WORDS, STACK, NEON, NIXIE, MINIMAL }
 internal enum class StandByPlayerStyle { LEGACY_SLAB, CARD, COMPACT, OFF }
-internal enum class StandByNotifMode { OFF, COUNT_ONLY, COLORS }
+internal enum class StandByNotifMode { OFF, COUNT_ONLY, COLORS, TYPES }
 internal enum class StandByNightMode { SCHEDULE, ROOM_LIGHT, NEVER }
 
 /**
@@ -136,6 +136,17 @@ internal data class StandByEffectiveConfig(
     val saved: Map<String, String> = emptyMap(),
     /** Afterglow's StandBy clock: by day the clock takes the color of the song that is playing. */
     val clockFollowsAlbum: Boolean = false,
+    /** What StandBy does after [idleAfterMin] minutes without a touch, and what the dim clock shows then. */
+    val idle: StandByIdle = StandByIdle.BRIGHT,
+    val idleAfterMin: Int = 5,
+    val dimBattery: Boolean = true,
+    val dimAlarm: Boolean = true,
+    val dimMusic: Boolean = false,
+    /** With [StandByNotifMode.TYPES]: the types that get a mark, and whether each has its own shape by day as well. */
+    val markTypes: Set<StandByAppType> = emptySet(),
+    val markShapes: Boolean = false,
+    /** Apps hidden in Folio: StandBy says nothing about their notifications. */
+    val hiddenPackages: Set<String> = emptySet(),
 ) {
     companion object {
         val LEGACY_0_6_9 = StandByEffectiveConfig()
@@ -220,6 +231,7 @@ internal fun resolveStandByConfig(
     val timers = TweakOptions.on(opts, STANDBY2_ID, "timers")
     val notifMode = when (TweakOptions.value(opts, STANDBY2_ID, "notif")) {
         "count" -> StandByNotifMode.COUNT_ONLY
+        "types" -> StandByNotifMode.TYPES
         "off" -> StandByNotifMode.OFF
         else -> StandByNotifMode.COLORS
     }
@@ -260,7 +272,23 @@ internal fun resolveStandByConfig(
         saved = opts[STANDBY2_ID].orEmpty(),
     ).let {
         val album = FeatureScopes.on(state.featureScopes, AFTERGLOW_ID, state.tintMedia, screenFor(wide = !onCover)) && TweakOptions.on(opts, AFTERGLOW_ID, "standby")
-        if (it.activePackage && album) it.copy(clockFollowsAlbum = true) else it
+        if (!it.activePackage) it else it.copy(
+            clockFollowsAlbum = album,
+            idle = when (TweakOptions.value(opts, STANDBY2_ID, "idle")) {
+                "dim" -> StandByIdle.DIM
+                "dark" -> StandByIdle.DARK
+                else -> StandByIdle.BRIGHT
+            },
+            idleAfterMin = TweakOptions.value(opts, STANDBY2_ID, "idleAfter").toIntOrNull() ?: 5,
+            dimBattery = TweakOptions.on(opts, STANDBY2_ID, "dimBattery"),
+            dimAlarm = TweakOptions.on(opts, STANDBY2_ID, "dimAlarm"),
+            dimMusic = TweakOptions.on(opts, STANDBY2_ID, "dimMusic"),
+            markTypes = StandByAppType.entries.filterTo(mutableSetOf()) { type -> TweakOptions.on(opts, STANDBY2_ID, type.option) },
+            markShapes = TweakOptions.on(opts, STANDBY2_ID, "dotShapes"),
+            // The id of an app is its component, with its profile in front for a copy. Read from the id, since the screen saver can run
+            // without the list of apps.
+            hiddenPackages = state.hiddenApps.mapTo(mutableSetOf()) { id -> (parseProfileAppId(id)?.component ?: id).substringBefore('/') },
+        )
     }
 }
 
@@ -521,6 +549,8 @@ internal data class StandByNotifCandidate(
     val canShowBadge: Boolean = true,
     val visibility: Int = 1,
     val silenced: Boolean = false,
+    /** Null for a type that gets no mark. */
+    val type: StandByAppType? = null,
 )
 
 /**
@@ -539,6 +569,8 @@ internal data class StandByNotifSummary(
     val newestGlowKey: String? = null,
     val newestGlowColor: Int? = null,
     val newestGlowSilenced: Boolean = true,
+    /** With [StandByNotifMode.TYPES]: the types with something waiting, in their fixed order. */
+    val types: List<StandByAppType> = emptyList(),
 )
 
 /**
@@ -565,6 +597,11 @@ internal fun resolveStandByNotifications(
 
     if (mode == StandByNotifMode.COUNT_ONLY) {
         return StandByNotifSummary(totalCount = matching.size)
+    }
+
+    if (mode == StandByNotifMode.TYPES) {
+        val types = matching.mapNotNull { it.type }
+        return StandByNotifSummary(totalCount = types.size, types = types.distinct().sorted())
     }
 
     val byPackage = matching

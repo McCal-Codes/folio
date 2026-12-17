@@ -269,10 +269,14 @@ a string:
 | | `tentColor` | `clock`, `album`, `warm`, `white`, `amber`, `coral`, `mint`, `cyan`, `purple`, or `#RRGGBB` |
 | | `tentBrightness` | `20`, `40`, `60`, `80`, `100` |
 | | `tentOff` | minutes: `0` (never), `15`, `30`, `60`, `120` |
-| | `notif` | `colors`, `count`, `off` |
+| | `notif` | `colors`, `types`, `count`, `off` |
 | | `nightMode` | `schedule`, `room`, `never` |
 | | `nightColor` | `red`, `amber`, `blue` |
 | | `nightBrightness` | `0`, `20`, `40`, `60`, `80`, `100` |
+| | `idle` | what StandBy does when nobody touches it: `bright`, `dim`, `dark` |
+| | `idleAfter` | minutes: `1`, `5`, `15`, `30` |
+| | `dotMessages`, `dotMail`, `dotCalls`, `dotSocial`, `dotCalendar`, `dotOther`, `dotShapes` | switches, for `notif` `types` |
+| | `dimBattery`, `dimAlarm`, `dimMusic` | switches, for `idle` `dim` |
 | | `ambientLamp`, `steady`, `tentLight`, `upNext`, `infoCards`, `timers`, `sunrise`, `offCharger` | switches |
 
 ```json

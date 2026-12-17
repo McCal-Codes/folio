@@ -147,7 +147,14 @@ internal object TweakOptions {
             TweakOption.Toggle("infoCards", R.string.standby2_info_cards, on = true, section = R.string.standby2_cards),
             TweakOption.Toggle("timers", R.string.standby2_timers, on = true, section = R.string.standby2_cards),
             TweakOption.Choice("notif", R.string.standby2_glow_dots, listOf(
-                "colors" to R.string.standby2_colors, "count" to R.string.standby2_count_only, "off" to R.string.off), "colors", section = R.string.standby2_cards),
+                "colors" to R.string.standby2_colors, "types" to R.string.standby2_notif_types, "count" to R.string.standby2_count_only, "off" to R.string.off), "colors", section = R.string.standby2_cards),
+            TweakOption.Toggle("dotMessages", R.string.standby2_dot_messages, on = true, section = R.string.standby2_dots),
+            TweakOption.Toggle("dotMail", R.string.standby2_dot_mail, on = true, section = R.string.standby2_dots),
+            TweakOption.Toggle("dotCalls", R.string.standby2_dot_calls, on = true, section = R.string.standby2_dots),
+            TweakOption.Toggle("dotSocial", R.string.social, on = true, section = R.string.standby2_dots),
+            TweakOption.Toggle("dotCalendar", R.string.standby2_preview_calendar, on = true, section = R.string.standby2_dots),
+            TweakOption.Toggle("dotOther", R.string.standby2_dot_other, on = false, section = R.string.standby2_dots),
+            TweakOption.Toggle("dotShapes", R.string.standby2_dot_shapes, on = false, section = R.string.standby2_dots),
             TweakOption.Choice("nightMode", R.string.standby2_night_mode, listOf(
                 "schedule" to R.string.standby2_night_schedule, "room" to R.string.standby2_night_room, "never" to R.string.standby2_night_never), "schedule", section = R.string.standby2_night_mode),
             TweakOption.Choice("nightColor", R.string.standby2_night_color, listOf(
@@ -156,6 +163,14 @@ internal object TweakOptions {
                 "0" to R.string.off, "20" to R.string.standby2_bright_20, "40" to R.string.standby2_bright_40,
                 "60" to R.string.standby2_bright_60, "80" to R.string.standby2_bright_80, "100" to R.string.standby2_bright_100), "60", section = R.string.standby2_night_mode),
             TweakOption.Toggle("sunrise", R.string.standby2_sunrise, on = true, section = R.string.standby2_night_mode),
+            // Starts as it always was: nobody's StandBy goes dim after an update without being asked.
+            TweakOption.Choice("idle", R.string.standby2_idle_then, listOf(
+                "bright" to R.string.standby2_idle_bright, "dim" to R.string.standby2_idle_dim, "dark" to R.string.standby2_idle_dark), "bright", section = R.string.standby2_idle),
+            TweakOption.Choice("idleAfter", R.string.standby2_idle_after, listOf(
+                "1" to R.string.standby2_idle_1, "5" to R.string.standby2_idle_5, "15" to R.string.standby2_tent_off_15, "30" to R.string.standby2_tent_off_30), "5", section = R.string.standby2_idle),
+            TweakOption.Toggle("dimBattery", R.string.battery, on = true, section = R.string.standby2_idle),
+            TweakOption.Toggle("dimAlarm", R.string.standby2_dim_alarm, on = true, section = R.string.standby2_idle),
+            TweakOption.Toggle("dimMusic", R.string.standby2_dim_music, on = false, section = R.string.standby2_idle),
             TweakOption.Toggle("offCharger", R.string.standby2_off_charger, on = false, section = R.string.battery),
         ),
         DUET_ID to listOf(
