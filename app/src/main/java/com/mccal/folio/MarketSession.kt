@@ -21,7 +21,6 @@ import com.mccal.folio.market.Source
 import com.mccal.folio.market.SourceKey
 import com.mccal.folio.market.SourceList
 import com.mccal.folio.market.SourceStore
-import com.mccal.folio.market.UrlHttpClient
 import com.mccal.folio.market.normalizeSourceUrl
 import com.mccal.folio.market.stopsGet
 import com.mccal.folio.market.AuthorTrust
@@ -214,12 +213,12 @@ internal class MarketSession(
     val sources = MarketSources(
         client = RepoClient(
             // Folio Dev, and only Folio Dev, may read a source served off this phone in the clear.
-            http = UrlHttpClient(allowLocalhost = localDevAllowed),
+            http = FolioConnections.client(appContext),
             store = SourceStore(files),
             allowLocalDev = localDevAllowed,
         ),
         list = SourceList(files),
-        http = UrlHttpClient(allowLocalhost = localDevAllowed),
+        http = FolioConnections.client(appContext),
         io = io,
         knownRevocations = { source.revocations() },
         text = appContext::getString,
