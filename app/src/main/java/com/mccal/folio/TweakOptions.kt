@@ -92,6 +92,7 @@ internal object TweakOptions {
             TweakOption.Toggle("tentLight", R.string.standby2_tent_on, on = true, section = R.string.standby2_tent_light),
             TweakOption.Choice("tentColor", R.string.standby2_tent_color, listOf(
                 "clock" to R.string.standby2_tent_color_clock,
+                TENT_ALBUM to R.string.standby2_tent_color_album,
                 "warm" to R.string.standby2_color_warm,
                 "white" to R.string.standby2_color_white,
                 "amber" to R.string.standby2_color_amber,

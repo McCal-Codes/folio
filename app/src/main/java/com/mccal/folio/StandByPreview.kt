@@ -293,7 +293,8 @@ internal fun StandByPreview(body: PhoneBody, scene: StandByPreviewScene, config:
 
     // The light under a tent, and the glow StandBy has while the phone is half open.
     val lit = scene.posture == StandByPosture.TENT && tentLightOn(config)
-    val light = if (lit) tentLightShown(tentLampOf(config).copy(sunrise = if (rises) 1f else 0f), if (night) 1f else 0f, palette.clock) else Color.Black
+    val album = rememberAlbumLight(lit && tentFollowsAlbum(config))
+    val light = if (lit) tentLightShown(tentLampOf(config, album).copy(sunrise = if (rises) 1f else 0f), if (night) 1f else 0f, palette.clock) else Color.Black
     val glows = config.ambientLamp && (scene.posture == StandByPosture.TABLETOP || scene.posture == StandByPosture.BOOK)
     val colorFade = if (reduceMotion) snap<Color>() else tween(FolioMotion.fadeMs(PREVIEW_FADE_MS))
     val inside by animateColorAsState(light, colorFade, label = "preview light")

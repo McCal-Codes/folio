@@ -44,7 +44,7 @@ class StandByTentLightTest {
         assertEquals(FolioColors.StandByMint, tentLightColor("clock", clock = "mint"))
         assertEquals(tentLightColor("warm", "mint"), tentLightColor("clock", clock = "white"))
         assertEquals("white itself can still be picked", FolioColors.StandByWhite, tentLightColor("white", clock = "mint"))
-        val colors = TweakOptions.of(STANDBY2_ID).filterIsInstance<TweakOption.Choice>().single { it.id == "tentColor" }.choices.map { it.first } - "clock"
+        val colors = TweakOptions.of(STANDBY2_ID).filterIsInstance<TweakOption.Choice>().single { it.id == "tentColor" }.choices.map { it.first } - setOf("clock", TENT_ALBUM)
         assertEquals("every choice is a color of its own", colors.size, colors.map { tentLightColor(it, "white") }.toSet().size)
     }
 
@@ -72,5 +72,42 @@ class StandByTentLightTest {
         val out = TentLamp(Color.White, left = 0f, sunrise = 1f)
         assertTrue(out.lit)
         assertEquals(FolioColors.StandBySunrise, tentLightShown(out, 1f, Color.Red))
+    }
+
+    @Test fun `the light takes the album's color, and the clock's when there is none`() {
+        assertEquals(Color.Blue, tentLightColor(TENT_ALBUM, clock = "mint", album = Color.Blue))
+        assertEquals(FolioColors.StandByMint, tentLightColor(TENT_ALBUM, clock = "mint"))
+        assertEquals("another setting doesn't follow the music", FolioColors.StandByCoral, tentLightColor("coral", clock = "mint", album = Color.Blue))
+    }
+
+    /** Pixels of an album cover: how many of each color. */
+    private fun cover(vararg parts: Pair<Int, Long>) = parts.flatMap { (n, color) -> List(n) { color.toInt() } }.toIntArray()
+
+    @Test fun `an album gives its main color, bright enough for a light`() {
+        val navy = albumLight(cover(700 to 0xFF101060, 200 to 0xFFFFFFFF, 100 to 0xFFE02020))!!
+        assertTrue("blue leads: $navy", navy.blue > navy.red && navy.blue > navy.green)
+        assertTrue("too dark to light a table: $navy", navy.blue > .7f)
+        val mostlyBlack = albumLight(cover(900 to 0xFF050505, 100 to 0xFFE02020))!!
+        assertTrue("red on black is red: $mostlyBlack", mostlyBlack.red > .7f && mostlyBlack.red > mostlyBlack.blue * 1.5f)
+        assertEquals("black and white", null, albumLight(cover(500 to 0xFF101010, 300 to 0xFF808080, 200 to 0xFFF5F5F5)))
+        assertEquals("no picture", null, albumLight(IntArray(0)))
+    }
+
+    @Test fun `sliding stops at the brightness steps and saves once`() {
+        val saved = mutableListOf<Int>()
+        val dimmer = TentDimmer(listOf(20, 40, 60, 80, 100), 60) { saved += it }
+        dimmer.start()
+        assertFalse("a small slip changes nothing", dimmer.slide(.05f))
+        assertTrue(dimmer.slide(.15f))
+        assertEquals(80, dimmer.percent)
+        dimmer.slide(5f)
+        assertEquals("the top", 100, dimmer.percent)
+        dimmer.slide(-5f)
+        assertEquals("never out", 20, dimmer.percent)
+        assertTrue("not while the finger is down", saved.isEmpty())
+        dimmer.end()
+        assertEquals(listOf(20), saved)
+        dimmer.start(); dimmer.slide(.15f); dimmer.slide(0f); dimmer.end()
+        assertEquals("back where it was", listOf(20), saved)
     }
 }

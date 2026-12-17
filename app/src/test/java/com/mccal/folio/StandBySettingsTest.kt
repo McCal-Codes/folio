@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w480dp-h900dp")
+@Config(sdk = [34], qualifiers = "w480dp-h900dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE) // the pretend one has no perspective
 class StandBySettingsTest {
     @get:Rule val compose = createComposeRule()

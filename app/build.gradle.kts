@@ -287,6 +287,8 @@ android {
     buildFeatures { compose = true }
     // Robolectric needs the app's resources and manifest in unit tests.
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Gradle's own limit is 512 MB, and over 4,000 tests keeping a pretend Android per version ran out of it.
+    testOptions.unitTests.all { it.maxHeapSize = "1g" }
     // The Mockup Lab parity tests find the lab's own clone through this (MockupLab in the unit tests says more).
     providers.gradleProperty("folio.labDir").orNull?.let { lab ->
         testOptions.unitTests.all { it.systemProperty("folio.labDir", lab) }
