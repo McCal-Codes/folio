@@ -3040,6 +3040,7 @@
     <string name="standby2_tent_album_note">Album art follows the song that is playing. With no song, or without notification access, the light matches the clock.</string>
     <string name="standby2_tent_slide_note">Slide up or down on the cover’s clock to change the brightness.</string>
     <string name="standby2_tent_brightness">Light brightness</string>
+    <string name="standby2_tent_brightness_now">Light brightness %1$s</string>
     <string name="standby2_tent_off">Turn off after</string>
     <string name="standby2_tent_off_15">15 minutes</string>
     <string name="standby2_tent_off_30">30 minutes</string>

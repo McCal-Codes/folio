@@ -2963,6 +2963,7 @@
     <string name="standby2_tent_album_note">“专辑封面”会跟随正在播放的歌曲。没有播放歌曲或未授予通知访问权限时，灯光跟随时钟。</string>
     <string name="standby2_tent_slide_note">在外屏时钟上下滑动即可调节亮度。</string>
     <string name="standby2_tent_brightness">灯光亮度</string>
+    <string name="standby2_tent_brightness_now">灯光亮度 %1$s</string>
     <string name="standby2_tent_off">自动关闭</string>
     <string name="standby2_tent_off_15">15 分钟</string>
     <string name="standby2_tent_off_30">30 分钟</string>

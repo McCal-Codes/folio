@@ -28,7 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** A finger on the cover's clock moves the light under the tent, and a tap beside it and a hold still do what they did. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w752dp-h475dp-land")
+@Config(sdk = [34], qualifiers = "w752dp-h475dp-land")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StandByTentSlideTest {
     @get:Rule val compose = createComposeRule()

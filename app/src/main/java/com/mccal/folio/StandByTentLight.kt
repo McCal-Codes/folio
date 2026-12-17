@@ -229,7 +229,7 @@ internal fun rememberTentDimmer(config: StandByEffectiveConfig): TentDimmer {
 @Composable
 internal fun Modifier.slidesLight(dimmer: TentDimmer): Modifier {
     val haptic = LocalHapticFeedback.current
-    val says = stringResource(R.string.standby2_tent_brightness) + " " + NumberFormat.getPercentInstance().format(dimmer.percent / 100.0)
+    val says = stringResource(R.string.standby2_tent_brightness_now, NumberFormat.getPercentInstance().format(dimmer.percent / 100.0))
     return pointerInput(dimmer) {
         var up = 0f
         detectVerticalDragGestures(onDragStart = { up = 0f; dimmer.start() }, onDragEnd = dimmer::end, onDragCancel = dimmer::end) { change, amount ->
