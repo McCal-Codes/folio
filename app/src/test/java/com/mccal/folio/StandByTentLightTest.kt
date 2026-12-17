@@ -34,6 +34,37 @@ class StandByTentLightTest {
         assertFalse(down(-9.7f, .2f, 0f, before = true))
     }
 
+    @Test fun `an open phone on Home is watched for a tent, and nothing else is`() {
+        val ways = StandByWays(halfOpen = true, charging = false, tent = false)
+        fun watches(wanted: Boolean = true, w: StandByWays = ways, home: Boolean = true, onCover: Boolean = false, held: Boolean = false, charging: Boolean = false, battery: Int = 60) =
+            tentLightWatches(wanted, w, home, onCover, held, charging, battery)
+        assertTrue(watches())
+        assertFalse("switched off", watches(wanted = false))
+        assertFalse("another app is in front", watches(home = false))
+        assertFalse("the cover can't ask for both screens", watches(onCover = true))
+        assertFalse("closed by hand, or Settings is open", watches(held = true))
+        assertFalse("too little power", watches(battery = 19))
+        val charger = StandByWays(halfOpen = false, charging = true, tent = false)
+        assertFalse("StandBy is for the charger only", watches(w = charger))
+        assertTrue(watches(w = charger, charging = true))
+        assertFalse("StandBy is off", watches(w = StandByWays(halfOpen = false, charging = false, tent = false), charging = true))
+    }
+
+    @Test fun `the lamp button switches the light off and on, and a slide or the next tent brings it back`() {
+        val dimmer = TentDimmer(listOf(20, 40, 60, 80, 100), 60) { }
+        dimmer.press()
+        assertTrue(dimmer.off)
+        dimmer.lit = false // as StandBy says while it is out
+        val slides = dimmer.slides
+        dimmer.press()
+        assertFalse(dimmer.off)
+        assertEquals("its time starts over", slides + 1, dimmer.slides)
+        dimmer.lit = true; dimmer.press(); dimmer.start()
+        assertFalse(dimmer.off)
+        dimmer.end(); dimmer.press(); dimmer.reset()
+        assertFalse(dimmer.off)
+    }
+
     @Test fun `the light holds the screen while there is power for it`() {
         assertTrue(tentLightHoldsScreen(charging = true, battery = 5))
         assertTrue(tentLightHoldsScreen(charging = false, battery = 20))

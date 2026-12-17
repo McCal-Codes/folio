@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -43,17 +42,17 @@ class StandByBehaviorsTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun `a slide brings back a light that turned itself off`() {
-        var slides by mutableIntStateOf(0)
+        val dimmer = TentDimmer(listOf(50, 100), 100) { }
         var lamp = TentLamp(Color.White)
         val config = StandByEffectiveConfig(activePackage = true)
         compose.mainClock.autoAdvance = false
-        compose.setContent { lamp = rememberTentLamp(true, config, charging = false, slides = slides) }
+        compose.setContent { lamp = rememberTentLamp(true, config, charging = false, dimmer = dimmer) }
         compose.mainClock.advanceTimeByFrame()
         assertTrue(lamp.lit)
         android.os.SystemClock.setCurrentTimeMillis(android.os.SystemClock.elapsedRealtime() + 31 * 60_000L)
         compose.mainClock.advanceTimeBy(2_500)
         assertFalse("Never, off the charger, is half an hour", lamp.lit)
-        compose.runOnUiThread { slides++; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        compose.runOnUiThread { dimmer.start(); dimmer.end(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
         compose.mainClock.advanceTimeBy(1_500)
         assertEquals(1f, lamp.left)
     }

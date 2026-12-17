@@ -8,12 +8,20 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,8 +38,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -50,8 +60,23 @@ import kotlinx.coroutines.withContext
  * Android turns the inner screen off in a tent, and an app that asks for both screens there is told no. A phone that already shows
  * something on both keeps them when it is turned over into a tent, though (measured on a Fold8, 16 Dec 2026). StandBy's laptop and
  * book poses do show both, so from there the two screens only trade places: Home's window becomes the light and the cover's the clock.
- * A phone opened straight from shut into a tent gets the clock alone, as before.
+ *
+ * So the light has to ask for both screens before the phone is a tent. An open phone with Home in front is watched for its inside
+ * turning to the table ([rememberTableSide]), and both screens are asked for right then, whether or not StandBy was on. A phone
+ * opened straight from shut into a tent gets the clock alone: asking there does nothing (measured 17 Dec 2026), so the cover's lamp
+ * button says what to do instead.
  */
+
+/** Which way the inner screen faces: [down] to the table ([insideFacesDown]), and [still] once the phone has been set down like that. */
+internal data class TableSide(val down: Boolean = false, val still: Boolean = false)
+
+/**
+ * Whether Home should watch for a tent to light the table under, before StandBy is on: only the open phone's Home, in front, with a way
+ * into StandBy that a tent has ([ways]) and the power for the light. Once it was closed by hand it stays away until that is over.
+ */
+internal fun tentLightWatches(wanted: Boolean, ways: StandByWays, home: Boolean, onCover: Boolean, held: Boolean, charging: Boolean, battery: Int?): Boolean =
+    wanted && home && !onCover && !held && tentLightHoldsScreen(charging, battery) &&
+        (ways.halfOpen || ways.tent || ways.offCharger || (ways.charging && charging))
 
 /**
  * Whether the phone stands with its inner screen facing the table, from gravity and the hinge. While both screens are on, Android
@@ -73,31 +98,42 @@ private const val TENT_LIGHT_MIN_BATTERY = 20
 
 internal fun tentLightHoldsScreen(charging: Boolean, battery: Int?): Boolean = charging || battery == null || battery >= TENT_LIGHT_MIN_BATTERY
 
-/** [insideFacesDown] while [watch]; the sensors are off otherwise. */
+/**
+ * [insideFacesDown] while [watch]. The sensors are off otherwise, and motion is read only once the fold has begun: a phone lying open
+ * costs nothing but the hinge, which speaks only when it moves.
+ */
 @Composable
-internal fun rememberInsideFacesDown(activity: Activity?, watch: Boolean): Boolean {
-    var down by remember { mutableStateOf(false) }
+internal fun rememberTableSide(activity: Activity?, watch: Boolean): TableSide {
+    var side by remember { mutableStateOf(TableSide()) }
+    val angle = remember { mutableStateOf<Float?>(null) }
     DisposableEffect(activity, watch) {
+        val sensors = activity?.getSystemService(SensorManager::class.java)
+        val listener = hingeListener { angle.value = it }
+        if (watch) sensors?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let { sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        onDispose { sensors?.unregisterListener(listener); angle.value = null }
+    }
+    val folded = watch && (angle.value ?: 0f) <= TENT_HINGE_MAX
+    DisposableEffect(activity, folded) {
         val sensors = activity?.getSystemService(SensorManager::class.java)
         val gravity = FloatArray(3)
         var readings = 0
-        var hinge: Float? = null
+        val stillness = StillnessTracker()
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                if (event.sensor.type == Sensor.TYPE_HINGE_ANGLE) { hinge = event.values[0]; return }
                 // Smoothed, so a knock on the table isn't read as the phone turning over.
                 for (i in 0..2) gravity[i] += (event.values[i] - gravity[i]) * if (readings == 0) 1f else GRAVITY_SMOOTHING
                 readings++
-                down = insideFacesDown(down, gravity[0], gravity[1], gravity[2], hinge)
+                val still = stillness.add(event.values[0], event.values[1], event.values[2], event.timestamp / 1_000_000).still
+                val down = insideFacesDown(side.down, gravity[0], gravity[1], gravity[2], angle.value)
+                side = TableSide(down, down && still)
             }
             override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
         }
-        if (watch) for (type in listOf(Sensor.TYPE_HINGE_ANGLE, Sensor.TYPE_ACCELEROMETER)) {
-            sensors?.getDefaultSensor(type)?.let { sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL) }
-        }
-        onDispose { sensors?.unregisterListener(listener); down = false }
+        // Faster than StandBy's other sensors: both screens have to be asked for before Android calls the phone a tent.
+        if (folded) sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
+        onDispose { sensors?.unregisterListener(listener); side = TableSide() }
     }
-    return watch && down
+    return if (folded) side else TableSide()
 }
 
 /** The light as its settings have it: [color] by day, and how much of it is left, from 1 down to 0 once its time is up. */
@@ -197,8 +233,19 @@ internal class TentDimmer(val stops: List<Int>, saved: Int, private val onSave: 
     var slides by mutableIntStateOf(0)
         private set
     private var from = saved
+    /** Whether the light is on right now: not switched off here, and its time not up. Set by StandBy while the phone is a tent. */
+    var lit by mutableStateOf(true)
+    /** Switched off with the lamp button on the cover. It comes on again with the button, a slide, or the next tent. */
+    var off by mutableStateOf(false)
+        private set
 
-    fun start() { from = percent; sliding = true; slides++ }
+    fun start() { from = percent; sliding = true; slides++; off = false }
+
+    /** The lamp button: off, or on again with its time started over. */
+    fun press() { if (lit) off = true else { off = false; slides++ } }
+
+    /** Another tent begins with the light on. */
+    fun reset() { off = false }
 
     /** The finger is [up] of the clock's height above where it started. True when that is another stop. */
     fun slide(up: Float): Boolean {
@@ -210,7 +257,7 @@ internal class TentDimmer(val stops: List<Int>, saved: Int, private val onSave: 
     fun end() { sliding = false; if (percent != from) onSave(percent) }
 
     /** For a screen reader, which moves it without a finger on the clock. */
-    fun set(next: Int) { slides++; if (next != percent) { percent = next; onSave(next) } }
+    fun set(next: Int) { slides++; off = false; if (next != percent) { percent = next; onSave(next) } }
 }
 
 /** How much of the clock's height a finger goes through from the dimmest light to the brightest. */
@@ -252,14 +299,14 @@ internal fun Modifier.slidesLight(dimmer: TentDimmer): Modifier {
 
 /**
  * The lamp while [on], from StandBy 2's settings. Its time starts over each time the phone is put down as a tent, the charger goes in
- * or out, and a finger slides on the clock ([slides]), which also brings back a light that had turned itself off.
+ * or out, and a finger slides on the clock ([TentDimmer.slides]), which also brings back a light that had turned itself off.
  */
 @Composable
-internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charging: Boolean, slides: Int): TentLamp {
+internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charging: Boolean, dimmer: TentDimmer): TentLamp {
     val context = LocalContext.current
     val minutes = tentLightMinutes(TweakOptions.value(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentOff").toIntOrNull() ?: 0, charging)
     var left by remember { mutableFloatStateOf(1f) }
-    LaunchedEffect(on, minutes, slides) {
+    LaunchedEffect(on, minutes, dimmer.slides) {
         left = 1f
         val since = SystemClock.elapsedRealtime()
         while (on && minutes > 0 && left > 0f) { delay(1_000); left = tentLightLeft(SystemClock.elapsedRealtime() - since, minutes) }
@@ -267,7 +314,18 @@ internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charg
     val tick by rememberMinuteTick()
     val ringing = IslandListenerService.ringing.collectAsStateWithLifecycle().value.takeIf { on }
     val sunrise = rememberStandBySunrise(on && config.sunriseBeforeAlarm, tick, remember(tick, on) { if (on) UpNext.nextAlarm(context) else null }, ringing)
-    return tentLampOf(config, rememberAlbumLight(on && tentFollowsAlbum(config))).copy(left = left, sunrise = sunrise)
+    return tentLampOf(config, rememberAlbumLight(on && tentFollowsAlbum(config))).copy(left = if (dimmer.off) 0f else left, sunrise = sunrise, brightness = dimmer.percent / 100f)
+}
+
+/**
+ * The lamp button on a tent's clock. With [dimmer] it switches the light off and on. Without it Android has the inner screen off and
+ * Folio can't turn it on, so it says how to get the light ([onAsk]).
+ */
+@Composable
+internal fun TentLampButton(dimmer: TentDimmer?, tint: Color, onAsk: () -> Unit) {
+    val lit = dimmer?.lit == true
+    StandByCornerButton(if (lit) Icons.Rounded.Lightbulb else Icons.Outlined.Lightbulb, stringResource(R.string.standby2_tent_light), tint,
+        (if (dimmer != null) Modifier.toggleable(lit, role = Role.Switch) { dimmer.press() } else Modifier.clickable(role = Role.Button, onClick = onAsk)).testTag("standby-tent-lamp"))
 }
 
 /**
@@ -282,9 +340,24 @@ internal fun TentLight(lamp: TentLamp, night: Boolean, nightColor: Color, reduce
     val brightness by animateFloatAsState(lamp.brightness, tween(TENT_DIM_MS), label = "tent light brightness")
     // It goes a little every second, and all of it can come back at once.
     val left by animateFloatAsState(lamp.left, tween(TENT_BACK_MS), label = "tent light left")
-    Box(modifier.fillMaxSize().background(tentLightShown(lamp.copy(color = color, brightness = brightness, left = left, sunrise = sunrise), nightness, nightColor)))
+    // Coming on, it opens from the fold. Only from dark: a light that is still going out just comes back.
+    val open = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(lamp.lit) {
+        if (!lamp.lit || reduceMotion) return@LaunchedEffect
+        if (left < LIGHT_IS_OUT) open.snapTo(0f)
+        open.animateTo(1f, tween(TENT_OPENS_MS, easing = LinearOutSlowInEasing))
+    }
+    val hinge = LocalHinge.current
+    Canvas(modifier.fillMaxSize().background(Color.Black)) {
+        val vertical = hinge?.vertical ?: true
+        val fold = if (hinge == null) .5f else (hinge.startPx + hinge.endPx) / 2f / (if (vertical) size.width else size.height)
+        val shown = tentLightShown(lamp.copy(color = color, brightness = brightness, left = left, sunrise = sunrise), nightness, nightColor)
+        lightFromFold(shown, open.value, fold.coerceIn(0f, 1f), vertical)
+    }
 }
 
+private const val TENT_OPENS_MS = 1_200
+private const val LIGHT_IS_OUT = .05f
 private const val TENT_COLOR_MS = 2_000
 private const val TENT_DIM_MS = 350
 private const val TENT_BACK_MS = 1_000

@@ -118,10 +118,8 @@ private fun PartSettings(part: StandByPart, posture: StandByPosture, config: Sta
         val set = { next: String -> onSet(option.id, next) }
         val label = stringResource(option.label)
         val tag = "tweak-option-$STANDBY2_ID-${option.id}"
-        // The table's light is the inner half of Dual-Screen Ambient Light.
-        val enabled = option.id != "tentLight" || config.ambientLamp
         when {
-            option is TweakOption.Toggle -> SettingsSwitch(label, value == TweakOptions.ON, { set(if (it) TweakOptions.ON else TweakOptions.OFF) }, tag, enabled = enabled)
+            option is TweakOption.Toggle -> SettingsSwitch(label, value == TweakOptions.ON, { set(if (it) TweakOptions.ON else TweakOptions.OFF) }, tag)
             option !is TweakOption.Choice -> Unit
             option.id == "clock" -> ClockRow(posture, style, config, set)
             part == StandByPart.COLOR -> ColorRow(option, if (option.id == "clockColor") style.color else value, style.color, tag, set) { next ->

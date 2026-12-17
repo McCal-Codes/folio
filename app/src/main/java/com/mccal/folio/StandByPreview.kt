@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -118,7 +119,8 @@ import kotlin.math.roundToInt
  */
 
 internal enum class StandByPreviewTime(@StringRes val label: Int) {
-    DAY(R.string.standby2_preview_day), NIGHT(R.string.standby2_preview_night), ALARM(R.string.standby2_preview_before_alarm)
+    DAY(R.string.standby2_preview_day), NIGHT(R.string.standby2_preview_night), ALARM(R.string.standby2_preview_before_alarm),
+    ALONE(R.string.standby2_preview_alone)
 }
 
 internal enum class StandByPreviewCard(@StringRes val label: Int) {
@@ -129,6 +131,8 @@ internal data class StandByPreviewScene(
     val posture: StandByPosture,
     val time: StandByPreviewTime = StandByPreviewTime.DAY,
     val card: StandByPreviewCard = StandByPreviewCard.NONE,
+    /** Show what waiting notifications look like. Only while their settings are being changed. */
+    val notifs: Boolean = false,
 )
 
 /** This scene, turned to show the StandBy 2 options that just [changed]. A pose the phone can't make ([postures]) is never picked. */
@@ -137,7 +141,10 @@ internal fun StandByPreviewScene.showing(changed: Set<String>, postures: List<St
     // Done in StandBy's editor saves several at once, all for one pose ("tent.clock").
     postures.firstOrNull { p -> changed.any { it.startsWith("${p.name.lowercase()}.") } }
         ?.let { return copy(posture = it, time = StandByPreviewTime.DAY) }
-    return when (changed.singleOrNull()) {
+    val one = changed.singleOrNull()
+    if (one == "notif" || one?.startsWith("dot") == true) return copy(notifs = true, card = if (card == StandByPreviewCard.NONE) StandByPreviewCard.MONTH else card)
+    if (one == "idle" || one?.startsWith("dim") == true) return copy(time = StandByPreviewTime.ALONE)
+    return when (one) {
         "clock", "clockColor" -> copy(time = StandByPreviewTime.DAY)
         "player" -> copy(card = StandByPreviewCard.MUSIC)
         "timers" -> copy(card = StandByPreviewCard.TIMER)
@@ -283,16 +290,17 @@ internal fun StandByPreview(body: PhoneBody, scene: StandByPreviewScene, config:
     val reduceMotion = LocalReduceMotion.current
     val style = StandByProfiles.style(config.saved, scene.posture, config.clockLook, config.clockColor)
     val palette = standByNightPalette(config.nightColor)
-    val night = scene.time != StandByPreviewTime.DAY && config.nightMode != StandByNightMode.NEVER
+    val alone = scene.time == StandByPreviewTime.ALONE
+    val night = scene.time != StandByPreviewTime.DAY && !alone && config.nightMode != StandByNightMode.NEVER
     val rises = scene.time == StandByPreviewTime.ALARM && config.sunriseBeforeAlarm
     val fade = FolioMotion.fade(reduceMotion, PREVIEW_FADE_MS)
     val nightness by animateFloatAsState(if (night) 1f else 0f, fade, label = "preview night")
     val sunrise = animateFloatAsState(if (rises) 1f else 0f, fade, label = "preview sunrise")
-    val dim = animateFloatAsState(standByPreviewBrightness(night, rises, scene.card, config.nightBrightnessPercent), fade, label = "preview dim")
+    val dim = animateFloatAsState(if (alone && config.idle == StandByIdle.DARK) 0f else standByPreviewBrightness(night, rises, scene.card, config.nightBrightnessPercent), fade, label = "preview dim")
     val clockInk = lerp(lerp(standByClockColor(style.color), palette.clock, nightness), FolioColors.StandBySunrise, sunrise.value)
 
     // The light under a tent, and the glow StandBy has while the phone is half open.
-    val lit = scene.posture == StandByPosture.TENT && config.ambientLamp && tentLightOn(config)
+    val lit = scene.posture == StandByPosture.TENT && tentLightOn(config)
     val album = rememberAlbumLight(lit && tentFollowsAlbum(config))
     val light = if (lit) tentLightShown(tentLampOf(config, album).copy(sunrise = if (rises) 1f else 0f), if (night) 1f else 0f, palette.clock) else Color.Black
     val glows = config.ambientLamp && (scene.posture == StandByPosture.TABLETOP || scene.posture == StandByPosture.BOOK)
@@ -335,8 +343,8 @@ internal fun StandByPreview(body: PhoneBody, scene: StandByPreviewScene, config:
                 Box(Modifier.matchParentSize().drawBehind { phoneHalf(view.value, body, half) })
                 PhoneScreen.entries.filter { it.half == half }.forEach { screen ->
                     OnScreen(body, screen, { view.value }) {
-                        Crossfade(scene.posture to scene.card, animationSpec = fade, label = "preview face") { (posture, card) ->
-                            PreviewScreen(body, screen, posture, card, config, inks, night, { sunrise.value }, { dim.value })
+                        Crossfade(Triple(scene.posture, scene.card, alone && config.idle == StandByIdle.DIM), animationSpec = fade, label = "preview face") { (posture, card, dims) ->
+                            PreviewScreen(body, screen, posture, if (dims) StandByPreviewCard.NONE else card, config, inks, night, dims, scene.notifs, { sunrise.value }, { dim.value })
                         }
                     }
                 }
@@ -422,7 +430,7 @@ private class PreviewInks(val clock: Color, val ink: Color, val soft: Color, val
  */
 @Composable
 private fun PreviewScreen(body: PhoneBody, screen: PhoneScreen, posture: StandByPosture, card: StandByPreviewCard, config: StandByEffectiveConfig, inks: PreviewInks,
-    night: Boolean, sunrise: () -> Float, dim: () -> Float) {
+    night: Boolean, dims: Boolean, notifs: Boolean, sunrise: () -> Float, dim: () -> Float) {
     val (closed, standing, whole, wide, tall) = faceOf(body, posture)
     if (closed != (screen == PhoneScreen.OUTSIDE)) {
         Box(Modifier.fillMaxSize().background(if (posture == StandByPosture.TENT) inks.light else Color.Black))
@@ -432,8 +440,12 @@ private fun PreviewScreen(body: PhoneBody, screen: PhoneScreen, posture: StandBy
     val tick by rememberMinuteTick()
     val now = displayNow(tick)
     val flat = posture == StandByPosture.TABLETOP
+    // Made up, like everything the preview shows.
+    val waiting = previewNotifs(config)
     val clock = @Composable { room: Modifier ->
-        Box(room.padding(FolioSpace.LARGE.dp), contentAlignment = Alignment.Center) {
+        if (dims) StandByDimFace(now, style, standByDimColor(inks.clock, DIM_CLOCK), standByDimColor(Color.White, DIM_TEXT), false, config.markShapes,
+            standByDimFacts(config, false, DeviceStatus(battery = 83, charging = true), standByAlarmText(nextMorning(now)), listOf(R.string.standby2_sample_song, R.string.standby2_sample_artist).map { stringResource(it) }.joinToString(" · "), waiting), null, room)
+        else Box(room.padding(FolioSpace.LARGE.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.clockSize(style.sizePercent, true)) { StandByClockDrawing(style, now, inks.clock, inks.soft, night, inks.card) }
         }
     }
@@ -448,6 +460,7 @@ private fun PreviewScreen(body: PhoneBody, screen: PhoneScreen, posture: StandBy
             else -> StandByRoom(room, FolioSpace.COMFY) {
                 if (!flat) InfoChip(Icons.Rounded.BatteryChargingFull, "83%", inks.ink, inks.soft) // english-only
                 PreviewCards(card, now, config, inks, night, flat)
+                if (notifs && waiting.totalCount > 0) StandByNotifRow(waiting, inks.soft, night, config.markShapes)
             }
         }
     }
@@ -474,6 +487,18 @@ private fun PreviewScreen(body: PhoneBody, screen: PhoneScreen, posture: StandBy
             }
         }
     }
+}
+
+/** Seven in the morning, for the preview's alarm. */
+private fun nextMorning(now: LocalDateTime): Long =
+    now.toLocalDate().plusDays(1).atTime(7, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+/** What StandBy would show of three notifications: a message, a mail and a missed call, or every type that has a mark. */
+internal fun previewNotifs(config: StandByEffectiveConfig): StandByNotifSummary = when (config.notifMode) {
+    StandByNotifMode.OFF -> StandByNotifSummary()
+    StandByNotifMode.COUNT_ONLY -> StandByNotifSummary(totalCount = 3)
+    StandByNotifMode.COLORS -> StandByNotifSummary(totalCount = 3, dotColors = listOf(FolioColors.Green, FolioColors.Blue, FolioColors.Orange).map { it.toArgb() })
+    StandByNotifMode.TYPES -> StandByAppType.entries.filter { it in config.markTypes }.let { StandByNotifSummary(totalCount = it.size, types = it) }
 }
 
 /** StandBy's face on a phone: [closed] is on the outside screen, [whole] is one face rather than one half each for the clock and the rest. */
