@@ -23,13 +23,14 @@ internal sealed interface TweakOption {
         override val default get() = if (on) TweakOptions.ON else TweakOptions.OFF
     }
 
-    /** One of a few named choices, each a stored value and the words for it. */
+    /** One of a few named choices, each a stored value and the words for it. With [anyColor], "#RRGGBB" is one too. */
     data class Choice(
         override val id: String,
         @StringRes override val label: Int,
         val choices: List<Pair<String, Int>>,
         override val default: String,
         @StringRes override val section: Int? = null,
+        val anyColor: Boolean = false,
     ) : TweakOption
 }
 
@@ -83,7 +84,7 @@ internal object TweakOptions {
                 "coral" to R.string.standby2_color_coral,
                 "mint" to R.string.standby2_color_mint,
                 "purple" to R.string.standby2_color_purple,
-            ), "white", section = R.string.look),
+            ), "white", section = R.string.look, anyColor = true),
             TweakOption.Toggle("ambientLamp", R.string.standby2_ambient_lamp, on = true, section = R.string.look),
             TweakOption.Toggle("steady", R.string.standby2_steady, on = true, section = R.string.look),
             TweakOption.Choice("player", R.string.standby2_now_playing, listOf(
@@ -98,7 +99,7 @@ internal object TweakOptions {
                 "mint" to R.string.standby2_color_mint,
                 "cyan" to R.string.standby2_color_blue,
                 "purple" to R.string.standby2_color_purple,
-            ), "clock", section = R.string.standby2_tent_light),
+            ), "clock", section = R.string.standby2_tent_light, anyColor = true),
             TweakOption.Choice("tentBrightness", R.string.standby2_tent_brightness, listOf(
                 "20" to R.string.standby2_bright_20, "40" to R.string.standby2_bright_40, "60" to R.string.standby2_bright_60,
                 "80" to R.string.standby2_bright_80, "100" to R.string.standby2_bright_100), "100", section = R.string.standby2_tent_light),
@@ -168,7 +169,7 @@ internal object TweakOptions {
 
     private fun isValid(option: TweakOption, value: String) = when (option) {
         is TweakOption.Toggle -> value == ON || value == OFF
-        is TweakOption.Choice -> option.choices.any { it.first == value }
+        is TweakOption.Choice -> option.choices.any { it.first == value } || (option.anyColor && value.startsWith("#") && parseHex(value) != null)
     }
 
     /** Harborline's swell at the peak: 1.0 plus this, at the icon under the finger. Standard is the value it always had. */

@@ -3020,6 +3020,9 @@
     <string name="standby2_preview_clock_only">시계만</string>
     <string name="standby2_preview_calendar">캘린더</string>
     <string name="standby2_preview_full_screen">전체 화면으로 보기</string>
+    <string name="standby2_part_light">조명</string>
+    <string name="standby2_any_color">원하는 색상</string>
+    <string name="standby2_tap_part">휴대폰 그림에서 시계, 카드, 조명을 탭하면 바로 바꿀 수 있습니다.</string>
     <string name="standby2_sample_song">노래 제목</string>
     <string name="standby2_sample_artist">아티스트</string>
     <string name="standby2_month_year_pattern">yyyy년 MMMM</string>

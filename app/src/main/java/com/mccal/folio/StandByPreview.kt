@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,10 +69,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -185,10 +190,12 @@ internal fun rememberStandByPreviewState(): StandByPreviewState {
 
 /**
  * The preview at the top of StandBy 2's page: pick a pose, and the phone folds into it. It stays in view, smaller, while [scroll] moves
- * the settings under it, and turns to show the one you change. Emits straight into the page's column, which is what it stays on top of.
+ * the settings [under] it, and turns to show the one you change. [onPart] is told which part of StandBy was tapped on the phone. Emits
+ * straight into the page's column, which is what it stays on top of.
  */
 @Composable
-internal fun StandByPreviewArea(config: StandByEffectiveConfig, scroll: ScrollState, state: StandByPreviewState = rememberStandByPreviewState()) {
+internal fun StandByPreviewArea(config: StandByEffectiveConfig, scroll: ScrollState, state: StandByPreviewState = rememberStandByPreviewState(),
+    onPart: ((StandByPart) -> Unit)? = null, under: @Composable () -> Unit = {}) {
     var shown by remember { mutableStateOf(config.saved) }
     LaunchedEffect(config.saved) {
         val changed = (shown.keys + config.saved.keys).filterTo(mutableSetOf()) { shown[it] != config.saved[it] }
@@ -197,12 +204,14 @@ internal fun StandByPreviewArea(config: StandByEffectiveConfig, scroll: ScrollSt
     }
     var full by rememberSaveable { mutableStateOf(false) }
     StandByPoseTabs(state.body, state.scene.posture, { state.scene = state.scene.copy(posture = it) })
-    KeptInView(scroll) { StandByPreview(state.body, state.scene, config, Modifier.fillMaxSize()) }
+    KeptInView(scroll) { StandByPreview(state.body, state.scene, config, Modifier.fillMaxSize(), onPart) }
+    under()
     SettingsCard(null) {
         IosMenuRow(stringResource(R.string.standby2_preview_time), StandByPreviewTime.entries.map { it to stringResource(it.label) }, state.scene.time,
             { state.scene = state.scene.copy(time = it) }, tag = "standby-preview-time")
         IosMenuRow(stringResource(R.string.showing), StandByPreviewCard.entries.map { it to stringResource(it.label) }, state.scene.card,
             { state.scene = state.scene.copy(card = it) }, tag = "standby-preview-card")
+        if (onPart != null) CardNote(stringResource(R.string.standby2_tap_part))
         CardAction(stringResource(R.string.standby2_preview_full_screen), Modifier.testTag("standby-preview-full")) { full = true }
     }
     if (full) StandByFullScreen(state, config) { full = false }
@@ -210,25 +219,33 @@ internal fun StandByPreviewArea(config: StandByEffectiveConfig, scroll: ScrollSt
 
 /** The poses this phone can make, each with a small drawing of it. */
 @Composable
-internal fun StandByPoseTabs(body: PhoneBody, selected: StandByPosture, onSelect: (StandByPosture) -> Unit, modifier: Modifier = Modifier) {
+internal fun StandByPoseTabs(body: PhoneBody, selected: StandByPosture, onSelect: (StandByPosture) -> Unit, modifier: Modifier = Modifier) =
+    PictureTabs(body.postures, selected, onSelect, { stringResource(it.label) }, { "standby-pose-${it.name.lowercase()}" }, modifier) { posture, ink ->
+        Canvas(Modifier.fillMaxWidth().height(34.dp)) { phoneGlyph(body, posture, ink, lerp(Color.Black, ink, .3f)) }
+    }
+
+/** A row of buttons to pick one of [items], each a small [picture] over its name. */
+@Composable
+internal fun <T> PictureTabs(items: List<T>, selected: T, onSelect: (T) -> Unit, name: @Composable (T) -> String, tag: (T) -> String,
+    modifier: Modifier = Modifier, picture: @Composable (T, ink: Color) -> Unit) {
     val haptic = LocalHapticFeedback.current
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)).background(FolioColors.SecondaryBackground)
         .padding(FolioSpace.TINY.dp).selectableGroup()) {
-        body.postures.forEach { posture ->
-            val on = posture == selected
+        items.forEach { item ->
+            val on = item == selected
             val ink = if (on) Color.White else lerp(FolioColors.SecondaryBackground, Color.White, .6f)
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(FolioRadius.GROUP.dp))
                     .background(if (on) FolioColors.SegmentThumb.copy(alpha = .6f) else Color.Transparent)
                     .selectable(on, role = Role.RadioButton) {
-                        if (!on) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(posture) }
+                        if (!on) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(item) }
                     }
-                    .testTag("standby-pose-${posture.name.lowercase()}").padding(horizontal = FolioSpace.HAIR.dp, vertical = FolioSpace.COMPACT.dp),
+                    .testTag(tag(item)).padding(horizontal = FolioSpace.HAIR.dp, vertical = FolioSpace.COMPACT.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
             ) {
-                Canvas(Modifier.fillMaxWidth().height(34.dp)) { phoneGlyph(body, posture, ink, lerp(Color.Black, ink, .3f)) }
-                Text(stringResource(posture.label), color = ink, fontSize = FolioType.CAPTION.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                picture(item, ink)
+                Text(name(item), color = ink, fontSize = FolioType.CAPTION.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium)
             }
         }
@@ -259,9 +276,10 @@ internal fun standByPreviewHeight(width: Dp, screen: Dp): Dp = minOf(width * .74
 /** How tall it stays at the top of a page with [viewport] of height, or null where that would leave too little room for the settings. */
 internal fun standByPreviewKept(viewport: Dp): Dp? = if (viewport < 480.dp) null else (viewport * .24f).coerceIn(124.dp, 190.dp)
 
-/** The phone standing as [scene] says, with StandBy on it. Drag it sideways to look around it. */
+/** The phone standing as [scene] says, with StandBy on it. Drag it sideways to look around it, or tap a part for [onPart]. */
 @Composable
-internal fun StandByPreview(body: PhoneBody, scene: StandByPreviewScene, config: StandByEffectiveConfig, modifier: Modifier = Modifier) {
+internal fun StandByPreview(body: PhoneBody, scene: StandByPreviewScene, config: StandByEffectiveConfig, modifier: Modifier = Modifier,
+    onPart: ((StandByPart) -> Unit)? = null) {
     val reduceMotion = LocalReduceMotion.current
     val style = StandByProfiles.style(config.saved, scene.posture, config.clockLook, config.clockColor)
     val palette = standByNightPalette(config.nightColor)
@@ -323,8 +341,35 @@ internal fun StandByPreview(body: PhoneBody, scene: StandByPreviewScene, config:
                 }
             }
         }
-        // Over the picture, so its buttons can't be pressed. Up and down still scroll the page.
-        Box(Modifier.matchParentSize().draggable(
+        val haptic = LocalHapticFeedback.current
+        val tapped by rememberUpdatedState(onPart)
+        var held by remember { mutableStateOf<Pair<PhoneScreen, Rect>?>(null) }
+        val outline by animateFloatAsState(if (held == null) 0f else 1f, FolioMotion.fade(reduceMotion, 160), label = "preview outline")
+        // Kept while the outline fades, or it would have nothing left to fade.
+        val outlined = remember { mutableStateOf(held) }.also { last -> held?.let { last.value = it } }.value
+        // Over the picture, so its buttons can't be pressed. Up and down still scroll the page. For a screen reader, the buttons under
+        // the picture do the same as a tap on it.
+        Box(Modifier.matchParentSize().then(if (onPart == null) Modifier else Modifier.pointerInput(body, scene.posture, scene.card) {
+            detectTapGestures(
+                onPress = { at ->
+                    held = view.value.partAt(at, body, scene.posture, scene.card)?.let { it.screen to it.area }
+                    tryAwaitRelease()
+                    held = null
+                },
+                onTap = { at -> view.value.partAt(at, body, scene.posture, scene.card)?.let { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); tapped?.invoke(it.part) } },
+            )
+        }).drawBehind {
+            val (screen, area) = outlined ?: return@drawBehind
+            val now = view.value
+            if (outline <= 0f || !now.seen(screen) || now.unit <= 0f) return@drawBehind
+            drawIntoCanvas { canvas ->
+                canvas.within(now.onScreen(screen)) {
+                    val line = 2.dp.toPx() / now.unit
+                    val ring = area.deflate(BEZEL + line)
+                    drawRoundRect(Color.White.copy(alpha = outline), ring.topLeft, ring.size, CornerRadius(body.corner * .6f), Stroke(line))
+                }
+            }
+        }.draggable(
             rememberDraggableState { turn = (turn + it * .12f).coerceIn(-PREVIEW_TURN, PREVIEW_TURN) }, Orientation.Horizontal,
             onDragStopped = { animate(turn, 0f, animationSpec = spring) { value, _ -> turn = value } },
         ))
@@ -377,17 +422,11 @@ private class PreviewInks(val clock: Color, val ink: Color, val soft: Color, val
 @Composable
 private fun PreviewScreen(body: PhoneBody, screen: PhoneScreen, posture: StandByPosture, card: StandByPreviewCard, config: StandByEffectiveConfig, inks: PreviewInks,
     night: Boolean, sunrise: () -> Float, dim: () -> Float) {
-    val closed = posture == StandByPosture.TENT || (body.kind == PhoneKind.FOLD && (posture == StandByPosture.LANDSCAPE || posture == StandByPosture.PORTRAIT))
+    val (closed, standing, whole, wide, tall) = faceOf(body, posture)
     if (closed != (screen == PhoneScreen.OUTSIDE)) {
         Box(Modifier.fillMaxSize().background(if (posture == StandByPosture.TENT) inks.light else Color.Black))
         return
     }
-    // With the hinge standing up, a screen is drawn on its side.
-    val standing = phonePose(body, posture).roll != 0f
-    val whole = closed || posture == StandByPosture.LANDSCAPE || posture == StandByPosture.PORTRAIT
-    val deep = if (whole && !closed) body.half * 2 else body.half
-    val wide = if (standing) deep else body.long
-    val tall = if (standing) body.long else deep
     val style = StandByProfiles.style(config.saved, posture, config.clockLook, config.clockColor)
     val tick by rememberMinuteTick()
     val now = displayNow(tick)
@@ -422,7 +461,7 @@ private fun PreviewScreen(body: PhoneBody, screen: PhoneScreen, posture: StandBy
                     !whole && screen == PhoneScreen.INSIDE_BACK -> rest(Modifier.fillMaxSize())
                     !whole || card == StandByPreviewCard.NONE -> clock(Modifier.fillMaxSize())
                     // A ringing alarm goes under the clock, and so does everything on a screen that isn't wide.
-                    card == StandByPreviewCard.ALARM || wide < tall * SIDE_BY_SIDE_RATIO -> Column(Modifier.fillMaxSize()) {
+                    stacked(card, wide, tall) -> Column(Modifier.fillMaxSize()) {
                         clock(Modifier.weight(1f).fillMaxWidth())
                         rest(Modifier.weight(1f).fillMaxWidth())
                     }
@@ -435,6 +474,61 @@ private fun PreviewScreen(body: PhoneBody, screen: PhoneScreen, posture: StandBy
         }
     }
 }
+
+/** StandBy's face on a phone: [closed] is on the outside screen, [whole] is one face rather than one half each for the clock and the rest. */
+internal data class StandByFaceShape(val closed: Boolean, val standing: Boolean, val whole: Boolean, val wide: Float, val tall: Float)
+
+internal fun faceOf(body: PhoneBody, posture: StandByPosture): StandByFaceShape {
+    val flat = posture == StandByPosture.LANDSCAPE || posture == StandByPosture.PORTRAIT
+    val closed = posture == StandByPosture.TENT || (body.kind == PhoneKind.FOLD && flat)
+    val deep = if (flat && !closed) body.half * 2 else body.half
+    // With the hinge standing up, a screen is drawn on its side.
+    val standing = phonePose(body, posture).roll != 0f
+    return StandByFaceShape(closed, standing, closed || flat, if (standing) deep else body.long, if (standing) body.long else deep)
+}
+
+private fun stacked(card: StandByPreviewCard, wide: Float, tall: Float) = card == StandByPreviewCard.ALARM || wide < tall * SIDE_BY_SIDE_RATIO
+
+/** A part of StandBy as it is in the picture: on [screen], in [area] of it, in the space of [PhoneView.onScreen]. */
+internal data class PartInPicture(val part: StandByPart, val screen: PhoneScreen, val area: Rect)
+
+/** Every part that shows in [posture] with [card], nearest screens first. */
+internal fun standByPartsShown(body: PhoneBody, posture: StandByPosture, card: StandByPreviewCard): List<PartInPicture> {
+    val face = faceOf(body, posture)
+    val all = Rect(0f, 0f, body.long, body.half)
+    val screens = if (face.closed) listOf(PhoneScreen.OUTSIDE) else listOf(PhoneScreen.INSIDE_COVER, PhoneScreen.INSIDE_BACK)
+    val parts = when {
+        !face.whole -> listOf(PartInPicture(StandByPart.CLOCK, PhoneScreen.INSIDE_COVER, all), PartInPicture(StandByPart.CARDS, PhoneScreen.INSIDE_BACK, all))
+            .filter { it.part == StandByPart.CLOCK || card != StandByPreviewCard.NONE }
+        card == StandByPreviewCard.NONE -> screens.map { PartInPicture(StandByPart.CLOCK, it, all) }
+        else -> {
+            val over = stacked(card, face.wide, face.tall)
+            val first = if (over) Rect(0f, 0f, face.wide, face.tall / 2) else Rect(0f, 0f, face.wide / 2, face.tall)
+            val second = if (over) first.translate(0f, face.tall / 2) else first.translate(face.wide / 2, 0f)
+            listOf(StandByPart.CLOCK to first, StandByPart.CARDS to second).flatMap { (part, upright) ->
+                screens.map { screen ->
+                    val past = if (screen == PhoneScreen.INSIDE_BACK) body.half else 0f
+                    // A face on its side: down the face is back along the hinge, and across it is away from the hinge.
+                    val area = if (face.standing) Rect(body.long - upright.bottom, upright.left - past, body.long - upright.top, upright.right - past)
+                        else upright.translate(0f, -past)
+                    PartInPicture(part, screen, area.intersect(all))
+                }.filter { it.area.width > 0f && it.area.height > 0f }
+            }
+        }
+    }
+    val light = if (posture != StandByPosture.TENT) emptyList() else listOf(PhoneScreen.INSIDE_COVER, PhoneScreen.INSIDE_BACK).map { PartInPicture(StandByPart.LIGHT, it, all) }
+    return parts + light
+}
+
+/** The part of StandBy at [at] (px) in this picture of [body], or null for the table and the phone's edges. */
+internal fun PhoneView.partAt(at: Offset, body: PhoneBody, posture: StandByPosture, card: StandByPreviewCard): PartInPicture? =
+    standByPartsShown(body, posture, card).firstOrNull { shown ->
+        seen(shown.screen) && shown.area.run { floatArrayOf(left, top, right, top, right, bottom, left, bottom) }.also(onScreen(shown.screen)::mapPoints).let { c ->
+            // Inside when the point is on the same side of all four edges. (Mapping the point back instead also finds places behind the viewer.)
+            (0..3).map { i -> val n = (i + 1) % 4; (c[n * 2] - c[i * 2]) * (at.y - c[i * 2 + 1]) - (c[n * 2 + 1] - c[i * 2 + 1]) * (at.x - c[i * 2]) }
+                .let { sides -> sides.all { it > 0f } || sides.all { it < 0f } }
+        }
+    }
 
 /** The strip beside the camera that StandBy leaves free, on a face [wide] by [tall] with the hinge [standing] up or lying down. */
 private fun clearOfCamera(body: PhoneBody, screen: PhoneScreen, standing: Boolean, whole: Boolean, wide: Float, tall: Float): PaddingValues {

@@ -682,13 +682,14 @@ internal val STANDBY_CLOCK_COLORS = listOf(
     StandByColorSwatch("purple", FolioColors.StandByPurple, R.string.standby2_color_purple),
 )
 
+/** The color saved as [name]: one of [STANDBY_CLOCK_COLORS], or any color as "#RRGGBB", lightened if it would be lost on black. */
 internal fun standByClockColor(name: String): Color = when (name.lowercase()) {
     "amber" -> FolioColors.StandByAmber
     "cyan" -> FolioColors.StandByBlue
     "coral" -> FolioColors.StandByCoral
     "mint" -> FolioColors.StandByMint
     "purple" -> FolioColors.StandByPurple
-    else -> FolioColors.StandByWhite
+    else -> parseHex(name)?.let { Color(nudgeStandByColorOnBlack(it)) } ?: FolioColors.StandByWhite
 }
 
 internal val STANDBY_CLOCK_STYLES = listOf(

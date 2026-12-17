@@ -49,20 +49,18 @@ class StandBySteadyGuardTest {
         assertTrue("LocalStandBySteady must default to steady", Regex("""LocalStandBySteady = staticCompositionLocalOf \{ true \}""").containsMatchIn(text))
     }
 
-    /** The page draws its Look section by hand (TweakOptionsCard skips it), so an option added there alone is never shown. */
-    @Test
-    fun theSwitchIsDrawnOnTheStandBy2Page() {
-        val sheet = java.io.File(root, "app/src/main/java/com/mccal/folio/CustomizationSheet.kt").readText()
-        assertTrue("the steady switch is not drawn on the StandBy 2 page", """STANDBY2_ID, "steady"""" in sheet)
-    }
-
-    /** The same trap caught the ambient light switch: declared and read by StandBy, but never put on the page. */
+    /** StandBy 2's page leaves out of its cards what a button under the preview holds, so an option named in neither is never shown. */
     @Test
     fun everyLookOptionIsDrawnOnTheStandBy2Page() {
-        val sheet = java.io.File(root, "app/src/main/java/com/mccal/folio/CustomizationSheet.kt").readText()
-        val undrawn = TweakOptions.of(STANDBY2_ID).filter { it.section == R.string.look }
-            .map { it.id }.filter { "STANDBY2_ID, \"$it\"" !in sheet }
-        assertTrue("Look options declared but not drawn on the StandBy 2 page: $undrawn", undrawn.isEmpty())
+        val known = TweakOptions.of(STANDBY2_ID)
+        assertEquals("Look options no button holds", emptyList<String>(), known.filter { it.section == R.string.look && StandByPart.of(it.id) == null }.map { it.id })
+        val held = StandByPart.entries.flatMap { it.options }
+        assertEquals("a setting has one place", held.distinct(), held)
+        assertEquals("options that don't exist", emptyList<String>(), held - known.map { it.id }.toSet())
+        // A card is left out only when the buttons hold all of it.
+        known.groupBy { it.section }.forEach { (_, items) ->
+            assertEquals("a card only half under the buttons: ${items.map { it.id }}", 1, items.map { StandByPart.of(it.id) != null }.distinct().size)
+        }
     }
 
     @Test
