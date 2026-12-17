@@ -834,7 +834,7 @@ private fun IslandRollingTicker(
                 maxLines = 1,
                 overflow = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
                 modifier = if (reduceMotion) Modifier else Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
+                    iterations = FolioMotion.MARQUEE_PASSES,
                     initialDelayMillis = 600,
                     velocity = 45.dp,
                 ),

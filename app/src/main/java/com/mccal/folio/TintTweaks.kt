@@ -1,5 +1,9 @@
 package com.mccal.folio
 
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.rememberCoroutineScope
@@ -283,7 +287,12 @@ internal fun AppColorsSheet(label: String, apps: List<AppEntry>, colors: Map<Str
         PickedAppsTitle(label, tag, onDone)
         IosSearchField(query, { query = it }, stringResource(R.string.search_apps), Modifier.padding(vertical = FolioSpace.MEDIUM.dp))
         val list = rememberLazyListState()
-        LazyColumn(Modifier.weight(1f).edgeFade(list), state = list, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+        // The app whose card the list follows while its picker grows. Any touch on the list lets go, so it never pulls the list back from
+        // a scroll, and the row that appears once a color is picked doesn't move it either.
+        var following by remember { mutableStateOf<String?>(null) }
+        LazyColumn(Modifier.weight(1f).edgeFade(list).pointerInput(Unit) {
+            awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); following = null }
+        }, state = list, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
             items(sorted.filter { appMatches(it, query.trim()) }, key = { it.packageName }) { app ->
                 val id = app.packageName
                 val opened = editing == id
@@ -293,10 +302,10 @@ internal fun AppColorsSheet(label: String, apps: List<AppEntry>, colors: Map<Str
                 // While its picker grows the list keeps the whole card in view, step by step with it, so it ends where it can be used.
                 val inView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
                 val follow = rememberCoroutineScope()
-                Column(Modifier.fillMaxWidth().bringIntoViewRequester(inView).onSizeChanged { if (opened) follow.launch { inView.bringIntoView() } }
+                Column(Modifier.fillMaxWidth().bringIntoViewRequester(inView).onSizeChanged { if (opened && following == id) follow.launch { inView.bringIntoView() } }
                     .background(paletteTint(FolioGlass.card, shown, PALETTE_CARD * strength), RoundedCornerShape(FolioRadius.CARD.dp))) {
                     Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.NAV.dp).clip(RoundedCornerShape(FolioRadius.CARD.dp))
-                        .clickable(role = Role.Button) { editing = if (opened) null else id }.testTag("$tag-app-$id")
+                        .clickable(role = Role.Button) { editing = if (opened) null else id; following = editing }.testTag("$tag-app-$id")
                         .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
                         AppIcon(app, null, Modifier.size(32.dp), shape = RoundedCornerShape(FolioRadius.SEGMENT.dp), badge = false)
                         Text(app.label, Modifier.weight(1f).padding(horizontal = FolioSpace.MEDIUM.dp), color = Color.White, fontSize = FolioType.BODY.sp)

@@ -2049,6 +2049,11 @@ internal fun clockTime(at: LocalDateTime, is24: Boolean): String = runCatching {
 }.getOrElse { at.format(DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a")) } // english-only
 
 /** "Tue 7:30 AM" in the order and words of the phone's language. */
+/** A day's short name in the phone's language ("Thu"). */
+internal fun dayName(day: java.time.LocalDate): String = runCatching {
+    day.format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEE"))) // english-only
+}.getOrElse { day.format(DateTimeFormatter.ofPattern("EEE")) } // english-only
+
 internal fun dayAndTime(at: LocalDateTime, is24: Boolean): String {
     val plain = if (is24) "EEE HH:mm" else "EEE h:mm a" // english-only
     return runCatching {
@@ -2942,7 +2947,13 @@ internal fun upNextWhen(event: UpNextEvent, now: LocalDateTime): String {
     val begin = local(event.begin)
     val end = local(event.end)
     val time = when {
-        event.allDay -> stringResource(R.string.all_day)
+        event.allDay -> {
+            // An all-day event is kept at midnight UTC, so its day is the UTC date. It shows only when nothing timed comes first, which is
+            // often tomorrow: then it says which day instead of a bare "All Day".
+            val day = Instant.ofEpochMilli(event.begin).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+            val allDay = stringResource(R.string.all_day)
+            if (day <= now.toLocalDate()) allDay else stringResource(R.string.standby2_time_and_place, dayName(day), allDay)
+        }
         begin > now -> near(begin)
         else -> stringResource(R.string.standby2_now_until, near(end))
     }
@@ -2962,7 +2973,9 @@ private fun StandByNextLine(event: UpNextEvent, now: LocalDateTime, ink: Color, 
         horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(width = 3.dp, height = 18.dp).background(if (night) soft else event.color?.let { Color(it) } ?: accentColor, CircleShape))
         Text(event.title, Modifier.weight(1f, fill = false), color = ink, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(upNextWhen(event.copy(location = null), now), color = soft, fontSize = FolioType.SUBHEAD.sp, maxLines = 1)
+        // Both give way on a narrow screen or at a large text size, so the title always keeps room to be read.
+        Text(upNextWhen(event.copy(location = null), now), Modifier.weight(1f, fill = false), color = soft, fontSize = FolioType.SUBHEAD.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

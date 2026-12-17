@@ -73,6 +73,9 @@ private fun ValueRow(label: String, value: String, tag: String, enabled: Boolean
 internal class WorldCity(val zone: String, val name: String, val keywords: String)
 
 /** One city for each zone that has its own place, by name. UTC comes first, as it belongs to no city. */
+/** The cities once looked up, with the language they were named in: another language looks them up again. */
+@Volatile private var citiesKept: Pair<java.util.Locale, List<WorldCity>>? = null
+
 internal fun worldCities(): List<WorldCity> {
     val ids = TimeZone.getAvailableIDs(TimeZone.SystemTimeZoneType.CANONICAL_LOCATION, null, null) - "UTC"
     val known = ZoneId.getAvailableZoneIds()
@@ -88,8 +91,12 @@ internal fun TweakCityRow(label: String, value: String, automatic: String?, tag:
     ValueRow(label, if (value.isEmpty()) automatic.orEmpty() else cityOf(value), tag, enabled) { open = true }
     if (open) ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         var query by remember { mutableStateOf("") }
-        val cities = remember { worldCities() }
-        val shown = remember(query) { if (query.isBlank()) cities else cities.filter { settingsMatches(query, it.name, it.keywords) } }
+        // About 400 names to look up and sort: done away from the screen, so the sheet opens smoothly, and kept for the next time.
+        val language = java.util.Locale.getDefault()
+        val cities by androidx.compose.runtime.produceState(citiesKept?.takeIf { it.first == language }?.second ?: emptyList(), language) {
+            if (citiesKept?.first != language) this.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { worldCities() }.also { citiesKept = language to it }
+        }
+        val shown = remember(query, cities) { if (query.isBlank()) cities else cities.filter { settingsMatches(query, it.name, it.keywords) } }
         val is24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
         val tick by rememberMinuteTick()
         val now = remember(tick) { Instant.now() }

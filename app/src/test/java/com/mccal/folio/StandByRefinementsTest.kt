@@ -234,6 +234,47 @@ class HomeBehindStandByTest {
         compose.runOnUiThread { hidden.value = false; Snapshot.sendApplyNotifications() }
         assertTrue("back on Home", moves())
     }
+
+    // Left running it redrew the whole screen 60 times a second for as long as the phone was plugged in, all night at 100%.
+    @Test fun `the comet plays a couple of turns when charging starts, then the ring is still`() {
+        val status = mutableStateOf(DeviceStatus(battery = 60, charging = true))
+        compose.mainClock.autoAdvance = false
+        compose.setContent { StatusRail(status.value) }
+        fun moves(): Boolean {
+            val before = picture()
+            compose.mainClock.advanceTimeBy(1_300)
+            return !before.sameAs(picture())
+        }
+        compose.mainClock.advanceTimeBy(4_000)
+        assertTrue("turning", moves())
+        compose.mainClock.advanceTimeBy(8_000)
+        assertFalse("still after its turns", moves())
+    }
+
+    @Test fun `a full battery on its charger has no comet`() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { StatusRail(DeviceStatus(battery = 100, charging = true)) }
+        // Past the moments a full charge starts with (the surge, the swell and the check) and the offline fan's three sweeps (a test phone
+        // has no connection), each of which plays once.
+        compose.mainClock.advanceTimeBy(9_000)
+        val before = picture()
+        compose.mainClock.advanceTimeBy(2_500)
+        assertTrue("still at 100%", before.sameAs(picture()))
+    }
+
+    @Test fun `low battery breathes a few times and then holds still`() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { StatusRail(DeviceStatus(battery = 6, charging = false)) }
+        fun moves(): Boolean {
+            val before = picture()
+            compose.mainClock.advanceTimeBy(700)
+            return !before.sameAs(picture())
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertTrue("breathing", moves())
+        compose.mainClock.advanceTimeBy(10_000)
+        assertFalse("still after its breaths", moves())
+    }
 }
 
 class SecondHandTest {

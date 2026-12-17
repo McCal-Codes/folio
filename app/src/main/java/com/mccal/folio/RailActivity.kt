@@ -146,9 +146,9 @@ internal fun RailNowPlaying(media: IslandActivity.Media, accent: Color, width: a
         // Too narrow for a full title: it scrolls, like a marquee on the island.
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp)) {
             Text(media.title, color = Color.White, fontSize = FolioType.CAPTION.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900))
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 900))
             media.subtitle?.let { Text(it, color = Color.White.copy(alpha = .6f), fontSize = 10.sp, maxLines = 1,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1400)) }
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 1400)) }
         }
         val progressText = if (duration != null && position != null) stringResource(R.string.progress_of, formatClock(position), formatClock(duration)) else ""
         if (duration != null && position != null) Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = .22f))
