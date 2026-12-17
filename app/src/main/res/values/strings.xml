@@ -3067,7 +3067,11 @@
     <string name="standby2_steady">Keep the clock steady</string>
     <string name="standby2_no_events">No upcoming events</string>
     <string name="standby2_utc" translatable="false">UTC</string>
-    <string name="standby2_tokyo" translatable="false">TOKYO</string>
+    <string name="standby2_info_cards">Month and battery</string>
+    <string name="standby2_hours_minutes">%1$d h %2$d min</string>
+    <string name="standby2_hours">%1$d h</string>
+    <string name="standby2_minutes">%1$d min</string>
+    <string name="standby2_tent_never_note">Off the charger, Never turns the light off after 30 minutes. Sliding on the clock starts the time over.</string>
     <string name="standby2_ram_avail">RAM Avail: %1$s</string>
     <string name="standby2_vitals_charging">Charging</string>
     <string name="standby2_vitals_battery">On Battery</string>

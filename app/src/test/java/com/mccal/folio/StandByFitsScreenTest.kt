@@ -90,6 +90,10 @@ class StandByFitsScreenTest {
         assertEquals(StandByCard.entries, standByCards(calendar = true, height = 364f))
         assertEquals(listOf(StandByCard.UP_NEXT, StandByCard.VITALS), standByCards(calendar = true, height = 158f))
         assertEquals(listOf(StandByCard.VITALS), standByCards(calendar = false, height = 158f))
+        // Each of the two switches takes away only its own cards.
+        assertEquals(listOf(StandByCard.MONTH, StandByCard.VITALS), standByCards(calendar = false, height = 364f))
+        assertEquals(listOf(StandByCard.UP_NEXT), standByCards(calendar = true, height = 364f, info = false))
+        assertTrue(standByCards(calendar = false, height = 364f, info = false).isEmpty())
     }
 
     @Test fun `a week starts on the day the region starts it`() {

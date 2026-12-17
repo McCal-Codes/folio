@@ -53,7 +53,7 @@ internal enum class StandByPart(@StringRes val label: Int, val icon: ImageVector
     COLOR(R.string.color, Icons.Rounded.Palette, listOf("clockColor", "tentColor", "nightColor")),
     LIGHT(R.string.standby2_part_light, Icons.Rounded.Lightbulb, listOf("tentLight", "tentBrightness", "tentOff", "ambientLamp")),
     NIGHT(R.string.standby2_preview_night, Icons.Rounded.Bedtime, listOf("nightMode", "nightBrightness", "sunrise")),
-    CARDS(R.string.standby2_cards, Icons.Rounded.ViewAgenda, listOf("player", "upNext", "timers", "notif"));
+    CARDS(R.string.standby2_cards, Icons.Rounded.ViewAgenda, listOf("player", "upNext", "infoCards", "timers", "notif"));
 
     companion object {
         /** The part [option] belongs to, or null for a setting that isn't about the look and has a card of its own. */
@@ -79,12 +79,17 @@ internal fun StandBySettings(state: LauncherState, scroll: ScrollState, onSet: (
     val config = resolveStandByConfig(state.copy(tweakOptions = options), gateOpen = true).copy(activePackage = true)
     val preview = rememberStandByPreviewState()
     var part by rememberSaveable { mutableStateOf(StandByPart.CLOCK) }
+    // All of Light is about the second screen a phone that folds has.
+    val context = LocalContext.current
+    val parts = remember { StandByPart.entries.filter { it != StandByPart.LIGHT || hasHinge(context) } }
     val open = { next: StandByPart ->
-        part = next
-        preview.scene = preview.scene.facing(next, preview.body.postures)
+        if (next in parts) {
+            part = next
+            preview.scene = preview.scene.facing(next, preview.body.postures)
+        }
     }
     StandByPreviewArea(config, scroll, preview, onPart = open) {
-        PictureTabs(StandByPart.entries, part, { open(it) }, { stringResource(it.label) }, { "standby-part-${it.name.lowercase()}" }) { item, ink ->
+        PictureTabs(parts, part, { open(it) }, { stringResource(it.label) }, { "standby-part-${it.name.lowercase()}" }) { item, ink ->
             Icon(item.icon, null, tint = ink)
         }
         val reduceMotion = LocalReduceMotion.current
@@ -113,8 +118,10 @@ private fun PartSettings(part: StandByPart, posture: StandByPosture, config: Sta
         val set = { next: String -> onSet(option.id, next) }
         val label = stringResource(option.label)
         val tag = "tweak-option-$STANDBY2_ID-${option.id}"
+        // The table's light is the inner half of Dual-Screen Ambient Light.
+        val enabled = option.id != "tentLight" || config.ambientLamp
         when {
-            option is TweakOption.Toggle -> SettingsSwitch(label, value == TweakOptions.ON, { set(if (it) TweakOptions.ON else TweakOptions.OFF) }, tag)
+            option is TweakOption.Toggle -> SettingsSwitch(label, value == TweakOptions.ON, { set(if (it) TweakOptions.ON else TweakOptions.OFF) }, tag, enabled = enabled)
             option !is TweakOption.Choice -> Unit
             option.id == "clock" -> ClockRow(posture, style, config, set)
             part == StandByPart.COLOR -> ColorRow(option, if (option.id == "clockColor") style.color else value, style.color, tag, set) { next ->
@@ -129,6 +136,7 @@ private fun PartSettings(part: StandByPart, posture: StandByPosture, config: Sta
         StandByPart.LIGHT -> if (hinge) {
             CardNote(stringResource(R.string.standby2_tent_slide_note))
             CardNote(stringResource(R.string.standby2_tent_light_note))
+            if (TweakOptions.value(options, STANDBY2_ID, "tentOff") == "0") CardNote(stringResource(R.string.standby2_tent_never_note))
         }
         StandByPart.NIGHT -> CardNote(stringResource(R.string.standby2_night_brightness_note))
         StandByPart.COLOR -> if (hinge && tentFollowsAlbum(config)) CardNote(stringResource(R.string.standby2_tent_album_note))

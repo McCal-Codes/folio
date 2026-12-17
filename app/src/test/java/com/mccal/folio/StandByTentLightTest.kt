@@ -68,6 +68,12 @@ class StandByTentLightTest {
         assertEquals(Color.Black, tentLightShown(TentLamp(Color.White, left = 0f), 0f, Color.Red))
     }
 
+    @Test fun `Never ends after half an hour without a charger`() {
+        assertEquals(30, tentLightMinutes(0, charging = false))
+        assertEquals("on the charger it stays", 0, tentLightMinutes(0, charging = true))
+        assertEquals("a time you picked is kept", 120, tentLightMinutes(120, charging = false))
+    }
+
     @Test fun `the sunrise lights it before an alarm, also as it fades out`() {
         val out = TentLamp(Color.White, left = 0f, sunrise = 1f)
         assertTrue(out.lit)

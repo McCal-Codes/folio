@@ -109,6 +109,12 @@ internal data class TentLamp(val color: Color, val brightness: Float = 1f, val l
 /** The last minutes before the light turns off, when it fades. Slow enough that no step shows. */
 private const val TENT_LIGHT_FADE_MS = 5 * 60_000L
 
+/** Off the charger "Never" still ends, so a light left on in a tent doesn't run the battery down. */
+private const val TENT_LIGHT_OFF_CHARGER_MINUTES = 30
+
+/** After how many minutes the light turns off, set to [setting] (0 is never). */
+internal fun tentLightMinutes(setting: Int, charging: Boolean): Int = if (setting <= 0 && !charging) TENT_LIGHT_OFF_CHARGER_MINUTES else setting
+
 /** How much of the light is left [onForMs] after it came on, when it turns off after [minutes]. 0 minutes is never. */
 internal fun tentLightLeft(onForMs: Long, minutes: Int): Float =
     if (minutes <= 0) 1f else ((minutes * 60_000L - onForMs).toFloat() / TENT_LIGHT_FADE_MS).coerceIn(0f, 1f)
@@ -204,7 +210,7 @@ internal class TentDimmer(val stops: List<Int>, saved: Int, private val onSave: 
     fun end() { sliding = false; if (percent != from) onSave(percent) }
 
     /** For a screen reader, which moves it without a finger on the clock. */
-    fun set(next: Int) { if (next != percent) { percent = next; onSave(next) } }
+    fun set(next: Int) { slides++; if (next != percent) { percent = next; onSave(next) } }
 }
 
 /** How much of the clock's height a finger goes through from the dimmest light to the brightest. */
@@ -244,13 +250,16 @@ internal fun Modifier.slidesLight(dimmer: TentDimmer): Modifier {
     }
 }
 
-/** The lamp while [on], from StandBy 2's settings. Its time starts over each time the phone is put down as a tent. */
+/**
+ * The lamp while [on], from StandBy 2's settings. Its time starts over each time the phone is put down as a tent, the charger goes in
+ * or out, and a finger slides on the clock ([slides]), which also brings back a light that had turned itself off.
+ */
 @Composable
-internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig): TentLamp {
+internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charging: Boolean, slides: Int): TentLamp {
     val context = LocalContext.current
-    val minutes = TweakOptions.value(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentOff").toIntOrNull() ?: 0
+    val minutes = tentLightMinutes(TweakOptions.value(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentOff").toIntOrNull() ?: 0, charging)
     var left by remember { mutableFloatStateOf(1f) }
-    LaunchedEffect(on, minutes) {
+    LaunchedEffect(on, minutes, slides) {
         left = 1f
         val since = SystemClock.elapsedRealtime()
         while (on && minutes > 0 && left > 0f) { delay(1_000); left = tentLightLeft(SystemClock.elapsedRealtime() - since, minutes) }
@@ -271,8 +280,11 @@ internal fun TentLight(lamp: TentLamp, night: Boolean, nightColor: Color, reduce
     val sunrise by animateFloatAsState(lamp.sunrise, FolioMotion.fade(reduceMotion, SUNRISE_FADE_MS), label = "tent light sunrise")
     val color by animateColorAsState(lamp.color, tween(TENT_COLOR_MS), label = "tent light color")
     val brightness by animateFloatAsState(lamp.brightness, tween(TENT_DIM_MS), label = "tent light brightness")
-    Box(modifier.fillMaxSize().background(tentLightShown(lamp.copy(color = color, brightness = brightness, sunrise = sunrise), nightness, nightColor)))
+    // It goes a little every second, and all of it can come back at once.
+    val left by animateFloatAsState(lamp.left, tween(TENT_BACK_MS), label = "tent light left")
+    Box(modifier.fillMaxSize().background(tentLightShown(lamp.copy(color = color, brightness = brightness, left = left, sunrise = sunrise), nightness, nightColor)))
 }
 
 private const val TENT_COLOR_MS = 2_000
 private const val TENT_DIM_MS = 350
+private const val TENT_BACK_MS = 1_000

@@ -108,6 +108,7 @@ internal object TweakOptions {
                 "0" to R.string.never, "15" to R.string.standby2_tent_off_15, "30" to R.string.standby2_tent_off_30,
                 "60" to R.string.standby2_tent_off_60, "120" to R.string.standby2_tent_off_120), "0", section = R.string.standby2_tent_light),
             TweakOption.Toggle("upNext", R.string.standby2_up_next, on = true, section = R.string.standby2_cards),
+            TweakOption.Toggle("infoCards", R.string.standby2_info_cards, on = true, section = R.string.standby2_cards),
             TweakOption.Toggle("timers", R.string.standby2_timers, on = true, section = R.string.standby2_cards),
             TweakOption.Choice("notif", R.string.standby2_glow_dots, listOf(
                 "colors" to R.string.standby2_colors, "count" to R.string.standby2_count_only, "off" to R.string.off), "colors", section = R.string.standby2_cards),

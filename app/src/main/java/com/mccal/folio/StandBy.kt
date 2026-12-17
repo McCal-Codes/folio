@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.activity.compose.BackHandler
@@ -374,7 +375,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val insideDown = rememberInsideFacesDown(activity, watch = (active && cover.value) || leftTent)
     val tentLight = active && cover.value && insideDown && tentLightOn(config)
     val dimmer = rememberTentDimmer(config)
-    val lamp = rememberTentLamp(tentLight, config).copy(brightness = dimmer.percent / 100f)
+    val lamp = rememberTentLamp(tentLight, config, status.charging, dimmer.slides).copy(brightness = dimmer.percent / 100f)
     LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
     LaunchedEffect(ready, tentLight, leftTent) { if (!ready && !tentLight) { active = false; if (!leftTent) dismissed = false } }
     val leave = { leftTent = tentLight; active = false; dismissed = true }
@@ -436,11 +437,12 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val ambientClockInk = if (ambientNight) standByNightPalette(config.nightColor).clock else standByClockColor(config.clockColor)
     val wantAmbient = config.activePackage && config.ambientLamp
 
-    DisposableEffect(otherDisplay, active, ambientClockInk, ambientNight, wantAmbient, config.steadyClock) {
+    val reduceMotion = LocalReduceMotion.current
+    DisposableEffect(otherDisplay, active, ambientClockInk, ambientNight, wantAmbient, config.steadyClock, reduceMotion) {
         var presentation: StandByAmbientPresentation? = null
         if (active && wantAmbient && otherDisplay != null && activity != null) {
             try {
-                presentation = StandByAmbientPresentation(activity, otherDisplay, ambientClockInk, ambientNight, config.steadyClock).apply { show() }
+                presentation = StandByAmbientPresentation(activity, otherDisplay, ambientClockInk, ambientNight, config.steadyClock, reduceMotion).apply { show() }
             } catch (_: Exception) {
                 presentation = null
             }
@@ -451,7 +453,6 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         }
     }
 
-    val reduceMotion = LocalReduceMotion.current
     val cfg = LocalConfiguration.current
     val hinge = LocalHinge.current
     val posture = resolveStandByPosture(
@@ -510,7 +511,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         Crossfade(tentLight, animationSpec = FolioMotion.fade(reduceMotion, POSTURE_FADE_MS), label = "cover in a tent") { clock ->
             // The cover has no crease of its own to lay out around.
             if (clock) CompositionLocalProvider(LocalHinge provides null, LocalTentDimmer provides dimmer) { face(StandByPosture.TENT, Modifier.safeDrawingPadding()) }
-            else AmbientScreenGlow(ambientClockInk, ambientNight, config.steadyClock, reduceMotionEnabled(context))
+            else AmbientScreenGlow(ambientClockInk, ambientNight, config.steadyClock, reduceMotion)
         }
     }
 }
@@ -782,9 +783,13 @@ internal fun rememberBurnInOffset(tick: Long): Pair<androidx.compose.ui.unit.Dp,
     return dx to dy
 }
 
+/** How much of a new posture's layout is there at once; the rest fades in. */
+private const val POSTURE_FADES_FROM = .6f
+
 /**
- * Observes `Sensor.TYPE_LIGHT` via [RoomLightTracker] ONLY while StandBy is visible, [enabled] is true
- * (`config.activePackage && config.nightMode == StandByNightMode.ROOM_LIGHT`), and the device offers a light sensor.
+ * Observes `Sensor.TYPE_LIGHT` via [RoomLightTracker] ONLY while [enabled] is true (`config.activePackage && config.nightMode ==
+ * StandByNightMode.ROOM_LIGHT`) and Folio is on screen, on a phone with a light sensor. Home listens while StandBy waits to start;
+ * with another app in front it stops, by the window's own lifecycle, as nothing recomposes once Home is out of sight.
  * Returns `null` when disabled or when no light sensor exists so [resolveStandByNight] falls back cleanly. It starts
  * from the last reading ([roomLightStartsNight]), so a dark room opens StandBy already dim.
  */
@@ -795,18 +800,19 @@ internal fun rememberRoomLightNight(enabled: Boolean, initialNight: Boolean): Bo
     // is already the night look instead of the schedule's look dimming once the sensor has spoken.
     val startNight = remember(enabled) { RoomLightMemory.startsNight(initialNight) }
     var roomDark by remember(enabled) { mutableStateOf(if (enabled) startNight else null) }
-    DisposableEffect(enabled) {
+    LifecycleStartEffect(enabled) {
         if (!enabled) {
             roomDark = null
-            return@DisposableEffect onDispose {}
+            return@LifecycleStartEffect onStopOrDispose {}
         }
         val sensors = context.getSystemService(SensorManager::class.java)
         val lightSensor = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT)
         if (lightSensor == null) {
             roomDark = null
-            return@DisposableEffect onDispose {}
+            return@LifecycleStartEffect onStopOrDispose {}
         }
-        val tracker = RoomLightTracker(initialNight = startNight)
+        // Back from another app, the room may have changed: start again from the last reading, if it is recent.
+        val tracker = RoomLightTracker(initialNight = RoomLightMemory.startsNight(initialNight))
         roomDark = tracker.isNight
         // A steady room sends no new reading, so the change that is waiting out its delay is asked again when the delay ends.
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -833,11 +839,10 @@ internal fun rememberRoomLightNight(enabled: Boolean, initialNight: Boolean): Bo
             override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
         }
         sensors.registerListener(listener, lightSensor, SensorManager.SENSOR_DELAY_NORMAL)
-        onDispose {
+        onStopOrDispose {
             sensors.unregisterListener(listener)
             handler.removeCallbacks(recheck)
             RoomLightMemory.stopped(android.os.SystemClock.elapsedRealtime())
-            roomDark = null
         }
     }
     return roomDark
@@ -884,6 +889,7 @@ internal class StandByAmbientPresentation(
     private val clockColor: Color,
     private val night: Boolean,
     private val steady: Boolean = true,
+    private val reduceMotion: Boolean = false,
 ) : Presentation(context, display) {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -900,7 +906,7 @@ internal class StandByAmbientPresentation(
         val glowOwner = OverlayOwner().also { it.start(); owner = it }
         val composeView = ComposeView(context).apply {
             setContent {
-                AmbientScreenGlow(clockColor, night, steady, reduceMotionEnabled(context))
+                AmbientScreenGlow(clockColor, night, steady, reduceMotion)
             }
         }
         listOfNotNull(composeView, window?.decorView).forEach {
@@ -942,12 +948,11 @@ internal fun standByPulse(
     )
 }
 
+/** The glow on the cover in [accentColor], which at night is the night color StandBy is set to, and fainter. */
 @Composable
-private fun AmbientScreenGlow(accentColor: Color, night: Boolean, steady: Boolean = true, reduceMotion: Boolean = false) {
+internal fun AmbientScreenGlow(accentColor: Color, night: Boolean, steady: Boolean = true, reduceMotion: Boolean = false) {
     val breath by standByPulse(0.45f, 0.85f, rest = 0.65f, durationMs = 4000, night = night, label = "glow_intensity",
         easing = FastOutSlowInEasing, steady = steady, reduceMotion = reduceMotion)
-
-    val glowColor = if (night) FolioColors.StandByCrimson else accentColor
 
     Box(
         modifier = Modifier
@@ -961,8 +966,8 @@ private fun AmbientScreenGlow(accentColor: Color, night: Boolean, steady: Boolea
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        glowColor.copy(alpha = if (night) 0.35f * breath else 0.45f * breath),
-                        glowColor.copy(alpha = if (night) 0.12f * breath else 0.18f * breath),
+                        accentColor.copy(alpha = if (night) 0.25f * breath else 0.45f * breath),
+                        accentColor.copy(alpha = if (night) 0.08f * breath else 0.18f * breath),
                         Color.Transparent
                     ),
                     center = center,
@@ -980,12 +985,12 @@ private fun AmbientScreenGlow(accentColor: Color, night: Boolean, steady: Boolea
             Icon(
                 imageVector = Icons.Rounded.NightsStay,
                 contentDescription = null,
-                tint = (if (night) FolioColors.StandByNightSoft else accentColor).copy(alpha = 0.4f * breath),
+                tint = accentColor.copy(alpha = 0.4f * breath),
                 modifier = Modifier.size(36.dp)
             )
             Text(
                 text = stringResource(R.string.standby2_ambient_lamp),
-                color = (if (night) FolioColors.StandByNightSoft else Color.White).copy(alpha = 0.3f * breath),
+                color = (if (night) accentColor else Color.White).copy(alpha = 0.3f * breath),
                 fontSize = FolioType.GROUP_LABEL.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 2.sp
@@ -1172,11 +1177,12 @@ private fun StandByFaceContent(
     // What is drawn follows [nightDimAlpha] with a fade. A touch, an alarm, the sunrise and the day bring the light back quickly.
     val dimsSlowly = night && !touchAwake && ringing == null && !callRings && sunriseProgress == 0f
     val shownAlpha by animateFloatAsState(nightDimAlpha, FolioMotion.fade(reduceMotion, if (dimsSlowly) NIGHT_COMES_MS else NIGHT_GOES_MS), label = "nightDim")
-    // Another posture is another layout: it fades in, rather than everything jumping to a new place at once.
+    // Another posture is another layout: it fades in, rather than everything jumping to a new place at once. Never from black, which
+    // reads as the screen going off, and not at all while something rings, so Snooze and Answer are there throughout.
     val firstPosture = remember { posture }
     var turned by remember { mutableStateOf(false) }
     if (posture != firstPosture) turned = true
-    val arrived = remember(posture) { androidx.compose.animation.core.Animatable(if (turned && config.activePackage && !reduceMotion) 0f else 1f) }
+    val arrived = remember(posture) { androidx.compose.animation.core.Animatable(if (turned && config.activePackage && !reduceMotion && ringing == null && !callRings) POSTURE_FADES_FROM else 1f) }
     LaunchedEffect(arrived) { arrived.animateTo(1f, FolioMotion.fade(reduceMotion, POSTURE_FADE_MS)) }
     val dimmedModifier = modifier.then(touchWakeModifier).graphicsLayer { alpha = shownAlpha * arrived.value }
 
@@ -1899,6 +1905,26 @@ private fun FlipClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolea
     }
 }
 
+/** The second city on the World clock: Tokyo, or New York where the clock already shows Tokyo's time (Japan and Korea). */
+internal fun standByOtherCity(local: ZoneId, at: Instant): ZoneId {
+    val tokyo = ZoneId.of("Asia/Tokyo")
+    return if (local.rules.getOffset(at) == tokyo.rules.getOffset(at)) ZoneId.of("America/New_York") else tokyo
+}
+
+/** A zone's city in the phone's language, as Android's own clock names it ("Seoul", "서울"). */
+internal fun cityName(zone: ZoneId): String =
+    runCatching { android.icu.text.TimeZoneNames.getInstance(android.icu.util.ULocale.getDefault()).getExemplarLocationName(zone.id) }.getOrNull()
+        ?: zone.id.substringAfterLast('/').replace('_', ' ')
+
+/** "Tue 7:30 AM" in the order and words of the phone's language. */
+internal fun dayAndTime(at: LocalDateTime, is24: Boolean): String {
+    val plain = if (is24) "EEE HH:mm" else "EEE h:mm a" // english-only
+    return runCatching {
+        val local = android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), if (is24) "EEEHHmm" else "EEEhmma") // english-only
+        at.format(DateTimeFormatter.ofPattern(local))
+    }.getOrElse { at.format(DateTimeFormatter.ofPattern(plain)) }
+}
+
 @Composable
 private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolean, modifier: Modifier) {
     val context = LocalContext.current
@@ -1907,7 +1933,8 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
     val localZone = ZoneId.systemDefault()
     val localInstant = now.atZone(localZone).toInstant()
     val utcTime = localInstant.atZone(ZoneId.of("UTC")).toLocalDateTime()
-    val tokyoTime = localInstant.atZone(ZoneId.of("Asia/Tokyo")).toLocalDateTime()
+    val otherZone = standByOtherCity(localZone, localInstant)
+    val otherTime = localInstant.atZone(otherZone).toLocalDateTime()
     val worldDigitSize = 76.sp
 
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1921,7 +1948,7 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
         if (LocalStandBySample.current) return@Column
         val amPmPrefix = if (!is24) now.format(DateTimeFormatter.ofPattern("a")) + " · " else ""
         Text(
-            amPmPrefix + "${localZone.id.substringAfterLast('/').replace('_', ' ')} · " + now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+            amPmPrefix + "${cityName(localZone)} · " + now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
             color = soft,
             fontSize = FolioType.BODY.sp,
             fontWeight = FontWeight.Normal,
@@ -1943,8 +1970,8 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
             }
             Box(Modifier.width(1.dp).height(24.dp).background(soft.copy(alpha = 0.3f)))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.standby2_tokyo), color = soft, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold)
-                Text(tokyoTime.format(DateTimeFormatter.ofPattern("HH:mm")), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
+                Text(cityName(otherZone).uppercase(), color = soft, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold)
+                Text(otherTime.format(DateTimeFormatter.ofPattern("HH:mm")), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
             }
         }
     }
@@ -2533,6 +2560,13 @@ private fun StandByStatusChips(status: DeviceStatus, ink: Color, soft: Color, sh
         chargeOnHold = status.chargeOnHold,
         onHoldFormat = { pct -> context.getString(R.string.standby2_charge_on_hold, pct) },
         fullInFormat = { dur -> context.getString(R.string.standby2_charge_full_in, dur) },
+        durationFormat = { hours, minutes ->
+            when {
+                hours > 0 && minutes > 0 -> context.getString(R.string.standby2_hours_minutes, hours, minutes)
+                hours > 0 -> context.getString(R.string.standby2_hours, hours)
+                else -> context.getString(R.string.standby2_minutes, minutes)
+            }
+        },
     )
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.TINY.dp)) {
         FlowRow(
@@ -2544,8 +2578,7 @@ private fun StandByStatusChips(status: DeviceStatus, ink: Color, soft: Color, sh
             }
             alarm?.let {
                 val t = LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault())
-                val pattern = if (android.text.format.DateFormat.is24HourFormat(context)) "EEE HH:mm" else "EEE h:mm a" // english-only
-                InfoChip(Icons.Rounded.Alarm, t.format(DateTimeFormatter.ofPattern(pattern)), ink, soft)
+                InfoChip(Icons.Rounded.Alarm, dayAndTime(t, android.text.format.DateFormat.is24HourFormat(context)), ink, soft)
             }
         }
         // With [keepRoom] the line's place stays when there is nothing to say, so the clock above doesn't move as it comes and goes.
@@ -2597,8 +2630,10 @@ private fun StandByCards(
         val shown = lastCall.value
         if (inCall && shown != null) { StandByCallCard(shown, named = !lockHide, ink, soft, cardBg, night); return@AnimatedContent }
         Column(verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (!showMedia && config.upNext && !lockHide) {
+            val cards = standByCards(config.upNext && UpNext.hasCalendar(context), LocalStandByRoomHeight.current, config.infoCards)
+            if (!showMedia && cards.isNotEmpty() && !lockHide) {
                 StandByWidgetCarousel(
+                    shown = cards,
                     now = now,
                     status = status,
                     next = next,
@@ -2639,19 +2674,20 @@ internal enum class StandByCard { UP_NEXT, MONTH, VITALS }
 private const val STANDBY_MONTH_ROOM = 270f
 
 /**
- * The cards for a room [height] dp tall. Without access to the calendar there is nothing to say about events, and where a whole
- * month doesn't fit (a Flip's cover) it would be cut off, as a swipe here changes the card and doesn't scroll.
+ * The cards for a room [height] dp tall: the next event with Up Next on and access to the [calendar], the month and the battery with
+ * [info] on. Where a whole month doesn't fit (a Flip's cover) it would be cut off, as a swipe here changes the card and doesn't scroll.
  */
-internal fun standByCards(calendar: Boolean, height: Float): List<StandByCard> = StandByCard.entries.filter {
+internal fun standByCards(calendar: Boolean, height: Float, info: Boolean = true): List<StandByCard> = StandByCard.entries.filter {
     when (it) {
         StandByCard.UP_NEXT -> calendar
-        StandByCard.MONTH -> height >= STANDBY_MONTH_ROOM
-        StandByCard.VITALS -> true
+        StandByCard.MONTH -> info && height >= STANDBY_MONTH_ROOM
+        StandByCard.VITALS -> info
     }
 }
 
 @Composable
 private fun StandByWidgetCarousel(
+    shown: List<StandByCard>,
     now: LocalDateTime,
     status: DeviceStatus,
     next: UpNextEvent?,
@@ -2662,9 +2698,8 @@ private fun StandByWidgetCarousel(
     night: Boolean,
 ) {
     val haptic = LocalHapticFeedback.current
-    val shown = standByCards(UpNext.hasCalendar(LocalContext.current), LocalStandByRoomHeight.current)
     val cards = shown.size
-    var widgetIndex by remember(cards) { mutableIntStateOf(0) }
+    var widgetIndex by remember(shown) { mutableIntStateOf(0) }
     var swipeDirection by remember { mutableIntStateOf(1) }
     var dragAccumulator by remember { mutableFloatStateOf(0f) }
     val threshold = with(LocalDensity.current) { 24.dp.toPx() }
@@ -2782,8 +2817,7 @@ private fun StandByUpNextCard(
             Column(Modifier.weight(1f)) {
                 Text(next.title, color = ink, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val begin = LocalDateTime.ofInstant(Instant.ofEpochMilli(next.begin), ZoneId.systemDefault())
-                val pattern = if (android.text.format.DateFormat.is24HourFormat(context)) "EEE HH:mm" else "EEE h:mm a" // english-only
-                Text(if (next.allDay) stringResource(R.string.all_day) else begin.format(DateTimeFormatter.ofPattern(pattern)), color = soft, fontSize = FolioType.COMPACT.sp)
+                Text(if (next.allDay) stringResource(R.string.all_day) else dayAndTime(begin, android.text.format.DateFormat.is24HourFormat(context)), color = soft, fontSize = FolioType.COMPACT.sp)
             }
         }
     } else {

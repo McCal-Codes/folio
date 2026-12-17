@@ -91,6 +91,12 @@ class StandBySettingsTest {
         return { state }
     }
 
+    @Test fun lightIsOnlyForAPhoneThatFolds() {
+        show()
+        compose.onNodeWithTag("standby-part-light").assertDoesNotExist()
+        compose.onNodeWithTag("standby-part-night").assertExists()
+    }
+
     @Test fun aButtonOpensOnlyItsOwnSettings() {
         show()
         compose.onNodeWithTag("standby-panel-clock").assertExists()

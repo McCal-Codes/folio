@@ -141,7 +141,7 @@ internal fun StandByPreviewScene.showing(changed: Set<String>, postures: List<St
         "clock", "clockColor" -> copy(time = StandByPreviewTime.DAY)
         "player" -> copy(card = StandByPreviewCard.MUSIC)
         "timers" -> copy(card = StandByPreviewCard.TIMER)
-        "upNext" -> copy(card = StandByPreviewCard.MONTH)
+        "infoCards" -> copy(card = StandByPreviewCard.MONTH)
         "ambientLamp" -> copy(posture = pose(StandByPosture.TABLETOP), time = StandByPreviewTime.DAY)
         "tentLight", "tentColor", "tentBrightness" -> copy(posture = pose(StandByPosture.TENT), time = StandByPreviewTime.DAY)
         "nightMode", "nightColor", "nightBrightness" -> copy(time = StandByPreviewTime.NIGHT)
@@ -152,7 +152,7 @@ internal fun StandByPreviewScene.showing(changed: Set<String>, postures: List<St
 
 /** The cards StandBy would show for [asked] with these settings: a card that is off leaves the calendar, if that is on. */
 internal fun standByPreviewCards(asked: StandByPreviewCard, config: StandByEffectiveConfig): List<StandByPreviewCard> {
-    val month = listOf(StandByPreviewCard.MONTH).filter { config.upNext }
+    val month = listOf(StandByPreviewCard.MONTH).filter { config.infoCards }
     return when (asked) {
         StandByPreviewCard.NONE -> emptyList()
         StandByPreviewCard.MUSIC -> if (config.playerStyle == StandByPlayerStyle.OFF) month else listOf(asked)
@@ -292,7 +292,7 @@ internal fun StandByPreview(body: PhoneBody, scene: StandByPreviewScene, config:
     val clockInk = lerp(lerp(standByClockColor(style.color), palette.clock, nightness), FolioColors.StandBySunrise, sunrise.value)
 
     // The light under a tent, and the glow StandBy has while the phone is half open.
-    val lit = scene.posture == StandByPosture.TENT && tentLightOn(config)
+    val lit = scene.posture == StandByPosture.TENT && config.ambientLamp && tentLightOn(config)
     val album = rememberAlbumLight(lit && tentFollowsAlbum(config))
     val light = if (lit) tentLightShown(tentLampOf(config, album).copy(sunrise = if (rises) 1f else 0f), if (night) 1f else 0f, palette.clock) else Color.Black
     val glows = config.ambientLamp && (scene.posture == StandByPosture.TABLETOP || scene.posture == StandByPosture.BOOK)

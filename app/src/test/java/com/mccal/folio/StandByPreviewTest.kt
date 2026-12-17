@@ -122,9 +122,9 @@ class StandByPreviewTest {
     }
 
     @Test fun onlyCardsThatAreOnAreShown() {
-        val off = StandByEffectiveConfig(upNext = false, playerStyle = StandByPlayerStyle.OFF, timersBesideMedia = false)
+        val off = StandByEffectiveConfig(upNext = false, infoCards = false, playerStyle = StandByPlayerStyle.OFF, timersBesideMedia = false)
         for (card in StandByPreviewCard.entries) assertTrue("$card", standByPreviewCards(card, off).isEmpty())
-        val on = off.copy(upNext = true, playerStyle = StandByPlayerStyle.CARD, timersBesideMedia = true)
+        val on = off.copy(infoCards = true, playerStyle = StandByPlayerStyle.CARD, timersBesideMedia = true)
         assertEquals(listOf(StandByPreviewCard.MUSIC), standByPreviewCards(StandByPreviewCard.MUSIC, on))
         assertEquals(listOf(StandByPreviewCard.TIMER, StandByPreviewCard.MONTH), standByPreviewCards(StandByPreviewCard.TIMER, on))
     }

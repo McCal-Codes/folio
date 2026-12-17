@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -183,7 +184,9 @@ internal fun StandByAlarmPanel(alarm: RingingAlarm, locked: Boolean, night: Bool
     val press = { button: AlarmButton -> haptic.performHapticFeedback(HapticFeedbackType.LongPress); onPress(button) }
     val title = alarm.title.takeIf { it.isNotBlank() && (!locked || alarm.shownLocked) } ?: stringResource(R.string.alarm)
     BoxWithConstraints(
-        modifier.pointerInput(Unit) { detectTapGestures { } }.padding(FolioSpace.LARGE.dp).testTag("standby-alarm"),
+        // A pane, so TalkBack says the alarm's name when the panel comes up over the clock. It is read on its own (merged), as StandBy
+        // around it is one big button, and a pane inside another thing's words crashes Compose.
+        modifier.semantics(mergeDescendants = true) { paneTitle = title }.pointerInput(Unit) { detectTapGestures { } }.padding(FolioSpace.LARGE.dp).testTag("standby-alarm"),
         contentAlignment = Alignment.Center,
     ) {
         val low = maxHeight < ALARM_ROW_BELOW.dp

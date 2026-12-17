@@ -266,7 +266,7 @@ a string:
 | | `nightMode` | `schedule`, `room`, `never` |
 | | `nightColor` | `red`, `amber`, `blue` |
 | | `nightBrightness` | `0`, `20`, `40`, `60`, `80`, `100` |
-| | `ambientLamp`, `steady`, `tentLight`, `upNext`, `timers`, `sunrise`, `offCharger` | switches |
+| | `ambientLamp`, `steady`, `tentLight`, `upNext`, `infoCards`, `timers`, `sunrise`, `offCharger` | switches |
 
 ```json
 { "format": 1, "tweaks": [{ "id": "standby2", "enabled": true, "options": { "clock": "flip", "upNext": false } }] }
