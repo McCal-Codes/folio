@@ -2276,6 +2276,15 @@
     <string name="tweak_swell_20" translatable="false">2.0×</string>
     <string name="tweak_opt_tick">Tick as you slide</string>
     <string name="tweak_options_after_get">Options appear here once you get it.</string>
+    <string name="tweak_where">Where it shows</string>
+    <string name="tweak_album_color">Album</string>
+    <string name="tweak_strength_balanced">Balanced</string>
+    <string name="tweak_strength_rich">Rich</string>
+    <string name="tweak_opt_notification_cards">Notification cards</string>
+    <string name="tweak_opt_app_menu_cabinet">App menu and Cabinet</string>
+    <string name="tweak_opt_plain">Leave these plain</string>
+    <string name="tweak_opt_cabinet_music">Music in Cabinet</string>
+    <string name="tweak_opt_standby_clock">StandBy 2’s clock</string>
     <string name="tweak_opt_music_card">Music card</string>
     <string name="tweak_opt_island_bars">Island sound bars</string>
     <string name="compatibility">Compatibility</string>
@@ -3071,7 +3080,6 @@
     <string name="standby2_color_warm">Warm white</string>
     <string name="standby2_cards">Cards</string>
     <string name="standby2_night_brightness_note">Zero keeps the screen black until you touch it, drawing no power on OLED displays.</string>
-    <string name="tweak_opt_app_menu">App shortcut menu</string>
     <string name="tweak_opt_island_tint">Island notification tint</string>
     <string name="island_notif_rolling">Rolling notification ticker</string>
     <string name="island_notif_rolling_detail">Rolls message content smoothly across the island pill instead of expanding into a card.</string>

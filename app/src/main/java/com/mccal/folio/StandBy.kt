@@ -684,6 +684,9 @@ internal val STANDBY_CLOCK_COLORS = listOf(
     StandByColorSwatch("purple", FolioColors.StandByPurple, R.string.standby2_color_purple),
 )
 
+/** How long the clock takes to change color with the song, slow enough that it never reads as a blink. */
+private const val ALBUM_FADES_MS = 900
+
 /** The color saved as [name]: one of [STANDBY_CLOCK_COLORS], or any color as "#RRGGBB", lightened if it would be lost on black. */
 internal fun standByClockColor(name: String): Color = when (name.lowercase()) {
     "amber" -> FolioColors.StandByAmber
@@ -1074,7 +1077,11 @@ private fun StandByFaceContent(
         label = "nightness",
     )
     fun dayOrNight(day: Color, dark: Color) = androidx.compose.ui.graphics.lerp(day, dark, nightness)
-    val baseClockColor = dayOrNight(standByClockColor(style.color), palette.clock)
+    // Afterglow's color for the clock, which fades from one song's to the next. While the clock is edited it wears its own.
+    val album = rememberAlbumLight(config.clockFollowsAlbum)?.takeIf { !editing }
+    val dayClockColor by androidx.compose.animation.animateColorAsState(album ?: standByClockColor(style.color),
+        if (config.clockFollowsAlbum && !editing && !reduceMotion) androidx.compose.animation.core.tween(ALBUM_FADES_MS) else androidx.compose.animation.core.snap(), label = "clock color")
+    val baseClockColor = dayOrNight(dayClockColor, palette.clock)
     val ink = dayOrNight(Color.White, palette.text)
     val soft = dayOrNight(Color.White.copy(alpha = .6f), palette.soft)
     val creasePadding = if (posture.hasCrease) FolioSpace.LARGE.dp else 0.dp

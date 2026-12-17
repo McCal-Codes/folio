@@ -2089,6 +2089,8 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
         DockSwellPreview(dockApps(state), TweakOptions.magnifyAmount(state.tweakOptions), TweakOptions.magnifyReach(state.tweakOptions),
             TweakOptions.on(state.tweakOptions, "dockMagnify", "name"), previewBitmap)
     }
+    if (tweak.id == PALETTE_ID && on) KeptInView(scroll) { PalettePreview(state, previewBitmap) }
+    if (tweak.id == AFTERGLOW_ID && on) KeptInView(scroll) { AfterglowPreview(state, previewBitmap) }
     if (tweak.id == CABINET_ID && on) CabinetSettings(state, scroll, previewBitmap) { option, value -> model.setTweakOption(CABINET_ID, option, value) }
     else if (tweak.id != CABINET_ID) TweakOptionsCard(tweak, state, model, on)
     // One screen has nothing to choose between, unless a backup from a phone with two brought a choice along.
@@ -2144,6 +2146,8 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
                             { model.setTweakOption(tweak.id, option.id, if (it) TweakOptions.ON else TweakOptions.OFF) }, tag, enabled = on)
                         // Only Cabinet has an order, on a page of its own (CabinetSettings).
                         is TweakOption.Order -> Unit
+                        is TweakOption.Apps -> TweakAppsRow(label, pickerApps(state), TweakOptions.apps(state.tweakOptions, tweak.id, option.id), tag, on)
+                            { model.setTweakOption(tweak.id, option.id, TweakOptions.appsValue(it)) }
                         is TweakOption.Choice -> if (option.slider) TweakSliderRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value, tag, on)
                             { model.setTweakOption(tweak.id, option.id, it) } else IosMenuRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value,
                             { model.setTweakOption(tweak.id, option.id, it) }, tag = tag, enabled = on)
