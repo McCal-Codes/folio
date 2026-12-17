@@ -3102,10 +3102,7 @@
     <string name="standby2_hours">%1$d h</string>
     <string name="standby2_minutes">%1$d min</string>
     <string name="standby2_tent_never_note">Off the charger, Never turns the light off after 30 minutes. Sliding on the clock starts the time over.</string>
-    <string name="standby2_ram_avail">RAM Avail: %1$s</string>
-    <string name="standby2_vitals_charging">Charging</string>
     <string name="standby2_vitals_battery">On Battery</string>
-    <string name="standby2_vitals_free">Free</string>
     <string name="standby2_preview_time">Time of day</string>
     <string name="standby2_preview_day">Day</string>
     <string name="standby2_preview_night">Night</string>
@@ -3141,6 +3138,15 @@
     <string name="standby2_sample_artist">Artist</string>
     <string name="standby2_month_year_pattern">MMMM yyyy</string>
     <string name="standby2_it_is">IT IS</string>
+    <string name="standby2_words_language" translatable="false">en</string>
+    <string name="standby2_sunrise_at">Sunrise %1$s</string>
+    <string name="standby2_sunset_at">Sunset %1$s</string>
+    <string name="standby2_now_until">Now, until %1$s</string>
+    <string name="standby2_time_and_place">%1$s · %2$s</string>
+    <string name="standby2_battery_cable">Charging by cable</string>
+    <string name="standby2_battery_wireless">Charging wirelessly</string>
+    <string name="standby2_battery_held">Plugged in, charging paused</string>
+    <string name="standby2_battery_at">Battery at %1$s</string>
     <string name="folder_swipe_shortcut">Swipe up on folder</string>
     <string name="case_fit_edge_clearance">Case-fit edge clearance</string>
     <string name="case_fit_none">None</string>

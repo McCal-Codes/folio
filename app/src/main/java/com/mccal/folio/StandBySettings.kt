@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +88,12 @@ internal fun StandBySettings(state: LauncherState, scroll: ScrollState, onSet: (
             part = next
             preview.scene = preview.scene.facing(next, preview.body.postures)
         }
+    }
+    // Found with Settings search: open the part its row is on, so there is a row to scroll to.
+    val resources = context.resources
+    LaunchedEffect(SettingsFocus.label) {
+        val label = SettingsFocus.label ?: return@LaunchedEffect
+        TweakOptions.of(STANDBY2_ID).firstOrNull { resources.getString(it.label) == label }?.let { StandByPart.of(it.id) }?.let(open)
     }
     StandByPreviewArea(config, scroll, preview, onPart = open) {
         PictureTabs(parts, part, { open(it) }, { stringResource(it.label) }, { "standby-part-${it.name.lowercase()}" }) { item, ink ->

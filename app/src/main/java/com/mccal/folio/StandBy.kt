@@ -20,6 +20,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.lifecycle.Lifecycle
@@ -2025,6 +2026,11 @@ internal fun cityName(zone: ZoneId): String =
     runCatching { android.icu.text.TimeZoneNames.getInstance(android.icu.util.ULocale.getDefault()).getExemplarLocationName(zone.id) }.getOrNull()
         ?: zone.id.substringAfterLast('/').replace('_', ' ')
 
+/** "7:30 AM" or "07:30", in the order and words of the phone's language. */
+internal fun clockTime(at: LocalDateTime, is24: Boolean): String = runCatching {
+    at.format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), if (is24) "HHmm" else "hmma"))) // english-only
+}.getOrElse { at.format(DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a")) } // english-only
+
 /** "Tue 7:30 AM" in the order and words of the phone's language. */
 internal fun dayAndTime(at: LocalDateTime, is24: Boolean): String {
     val plain = if (is24) "EEE HH:mm" else "EEE h:mm a" // english-only
@@ -2076,12 +2082,12 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.standby2_utc), color = soft, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold)
-                Text(utcTime.format(DateTimeFormatter.ofPattern("HH:mm")), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
+                Text(clockTime(utcTime, is24), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
             }
             Box(Modifier.width(1.dp).height(24.dp).background(soft.copy(alpha = 0.3f)))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(cityName(otherZone).uppercase(), color = soft, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold)
-                Text(otherTime.format(DateTimeFormatter.ofPattern("HH:mm")), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
+                Text(clockTime(otherTime, is24), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
             }
         }
     }
@@ -2260,51 +2266,10 @@ private fun StackClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
     }
 }
 
-internal fun formatTimeWords(hour: Int, minute: Int): Pair<String, String> {
-    val hourWords = arrayOf(
-        "TWELVE", "ONE", "TWO", "THREE", "FOUR", "FIVE",
-        "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN", "TWELVE"
-    )
-    val h = if (hour % 12 == 0) 12 else hour % 12
-    val nextH = if ((hour + 1) % 12 == 0) 12 else (hour + 1) % 12
-    val currentHourName = hourWords[h]
-    val nextHourName = hourWords[nextH]
-
-    return when (minute) {
-        0 -> Pair(currentHourName, "O'CLOCK")
-        15 -> Pair("QUARTER PAST", currentHourName)
-        30 -> Pair("HALF PAST", currentHourName)
-        45 -> Pair("QUARTER TO", nextHourName)
-        in 1..29 -> Pair("${minuteToWords(minute)} PAST", currentHourName)
-        else -> Pair("${minuteToWords(60 - minute)} TO", nextHourName)
-    }
-}
-
-private fun minuteToWords(min: Int): String = when (min) {
-    1 -> "ONE"
-    2 -> "TWO"
-    3 -> "THREE"
-    4 -> "FOUR"
-    5 -> "FIVE"
-    6 -> "SIX"
-    7 -> "SEVEN"
-    8 -> "EIGHT"
-    9 -> "NINE"
-    10 -> "TEN"
-    11 -> "ELEVEN"
-    12 -> "TWELVE"
-    13 -> "THIRTEEN"
-    14 -> "FOURTEEN"
-    20 -> "TWENTY"
-    in 21..29 -> "TWENTY-${minuteToWords(min - 20)}"
-    else -> "$min"
-}
-
 @Composable
 private fun WordsClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolean, modifier: Modifier) {
-    val (line1, line2) = remember(now.hour, now.minute) {
-        formatTimeWords(now.hour, now.minute)
-    }
+    val language = stringResource(R.string.standby2_words_language)
+    val (line1, line2) = remember(now.hour, now.minute, language) { timeWords(now.hour, now.minute, language) }
     val moves = standByDigitsMove(night)
     val wordsFs = 30.sp
     val wordsDateFs = 18.sp
@@ -2407,14 +2372,10 @@ private fun SolarClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
     val context = LocalContext.current
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
     val timePattern = if (is24) "HH:mm" else "h:mm"
-    val totalMinutes = now.hour * 60 + now.minute
-    val isDay = totalMinutes in 360..1080
-    val sunProgress = if (isDay) {
-        (totalMinutes - 360) / 720f
-    } else {
-        val nightMin = if (totalMinutes > 1080) totalMinutes - 1080 else totalMinutes + 360
-        nightMin / 720f
-    }
+    val place = remember(now.toLocalDate()) { sunPlace(context) }
+    val sun = remember(now.toLocalDate(), place) { place?.let { sunOn(now.toLocalDate(), it) } }
+    val (isDay, sunProgress) = sunAlong(now, sun)
+    val turn = remember(now, place) { place?.let { nextSunTurn(now, it) } }
 
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.size(width = 240.dp, height = 90.dp)) {
@@ -2479,6 +2440,10 @@ private fun SolarClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
             fontSize = solarDateFs,
             fontWeight = FontWeight.Medium
         )
+        if (!LocalStandBySample.current) turn?.let { (rises, at) ->
+            Text(stringResource(if (rises) R.string.standby2_sunrise_at else R.string.standby2_sunset_at, clockTime(at, is24)), Modifier.testTag("standby-sun"),
+                color = soft, fontSize = FolioType.BODY.sp)
+        }
     }
 }
 
@@ -2751,9 +2716,11 @@ private fun StandByCards(
     }
 
     // Up Next / Interactive Widget Carousel while nothing is playing
-    val next by produceState<UpNextEvent?>(null, tick, lockHide) {
-        value = if (lockHide) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { UpNext.events(context, limit = 1).firstOrNull() }
+    // Null until the calendar has been read, so the first card isn't picked before it's known whether anything is coming.
+    val upcoming by produceState<List<UpNextEvent>?>(null, tick, lockHide) {
+        value = if (lockHide) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { UpNext.events(context, limit = 1) }
     }
+    val next = upcoming?.firstOrNull()
     // What it said stays while it fades out.
     val lastCall = remember { mutableStateOf(call) }
     if (call != null) lastCall.value = call
@@ -2764,7 +2731,10 @@ private fun StandByCards(
         Column(verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val cards = standByCards(config.upNext && UpNext.hasCalendar(context), LocalStandByRoomHeight.current, config.infoCards)
             if (!showMedia && cards.isNotEmpty() && !lockHide) {
-                StandByWidgetCarousel(
+                val ready = upcoming != null || StandByCard.UP_NEXT !in cards
+                // Holding its place for the moment the calendar takes, instead of showing one card and then another.
+                androidx.compose.runtime.key(ready) { StandByWidgetCarousel(
+                    modifier = Modifier.alpha(if (ready) 1f else 0f),
                     shown = cards,
                     now = now,
                     status = status,
@@ -2774,7 +2744,7 @@ private fun StandByCards(
                     cardBg = cardBg,
                     accentColor = if (night) soft else standByClockColor(config.clockColor),
                     night = night,
-                )
+                ) }
             }
 
             if (showMedia && media != null) {
@@ -2817,6 +2787,16 @@ internal fun standByCards(calendar: Boolean, height: Float, info: Boolean = true
     }
 }
 
+/**
+ * The card to open on: the [last] one left there, unless it isn't here or is Up Next with nothing coming ([hasEvent] false); then the
+ * first one with something on it.
+ */
+internal fun standByFirstCard(shown: List<StandByCard>, last: String?, hasEvent: Boolean): Int {
+    fun empty(card: StandByCard) = card == StandByCard.UP_NEXT && !hasEvent
+    val first = shown.firstOrNull { it.name == last && !empty(it) } ?: shown.firstOrNull { !empty(it) }
+    return shown.indexOf(first).coerceAtLeast(0)
+}
+
 @Composable
 private fun StandByWidgetCarousel(
     shown: List<StandByCard>,
@@ -2828,33 +2808,35 @@ private fun StandByWidgetCarousel(
     cardBg: Color,
     accentColor: Color,
     night: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
     val cards = shown.size
-    var widgetIndex by remember(shown) { mutableIntStateOf(0) }
+    val prefs = LocalContext.current.getSharedPreferences(SettingKeys.PREFS, 0)
+    var widgetIndex by remember(shown) { mutableIntStateOf(standByFirstCard(shown, prefs.getString(SettingKeys.STANDBY_CARD, null), next != null)) }
     var swipeDirection by remember { mutableIntStateOf(1) }
+    fun turn(by: Int) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        swipeDirection = by
+        widgetIndex = (widgetIndex + by + cards) % cards
+        prefs.edit().putString(SettingKeys.STANDBY_CARD, shown[widgetIndex].name).apply()
+    }
     var dragAccumulator by remember { mutableFloatStateOf(0f) }
     val threshold = with(LocalDensity.current) { 24.dp.toPx() }
     val place = stringResource(R.string.count_of_total, widgetIndex + 1, cards)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .widthIn(max = 420.dp)
             .fillMaxWidth()
-            .pointerInput(cards) {
+            .pointerInput(shown) {
                 detectVerticalDragGestures(
                     onDragStart = { dragAccumulator = 0f },
                     onDragEnd = {
                         if (dragAccumulator < -threshold) {
-                            // Swiped up -> advance to next card
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            swipeDirection = 1
-                            widgetIndex = (widgetIndex + 1) % cards
+                            turn(1)
                         } else if (dragAccumulator > threshold) {
-                            // Swiped down -> previous card
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            swipeDirection = -1
-                            widgetIndex = (widgetIndex - 1 + cards) % cards
+                            turn(-1)
                         }
                         dragAccumulator = 0f
                     },
@@ -2865,11 +2847,7 @@ private fun StandByWidgetCarousel(
                 }
             }
             .semantics { stateDescription = place }
-            .clickable(remember { MutableInteractionSource() }, null, onClickLabel = stringResource(R.string.next)) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                swipeDirection = 1
-                widgetIndex = (widgetIndex + 1) % cards
-            },
+            .clickable(remember { MutableInteractionSource() }, null, onClickLabel = stringResource(R.string.next)) { turn(1) },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -2893,7 +2871,7 @@ private fun StandByWidgetCarousel(
                 when (shown.getOrNull(index)) {
                     StandByCard.MONTH -> StandByMonthWidget(now, ink, soft, cardBg, accentColor, night)
                     StandByCard.VITALS -> StandByVitalsWidget(status, ink, soft, cardBg, accentColor, night)
-                    StandByCard.UP_NEXT -> StandByUpNextCard(next, ink, soft, cardBg, accentColor, night)
+                    StandByCard.UP_NEXT -> StandByUpNextCard(next, now, ink, soft, cardBg, accentColor, night)
                     null -> Unit
                 }
             }
@@ -2916,16 +2894,33 @@ private fun StandByWidgetCarousel(
     }
 }
 
+/** "Tue 2:00 PM", or "Now, until 3:00 PM" once it has started, then where it is. */
+@Composable
+internal fun upNextWhen(event: UpNextEvent, now: LocalDateTime): String {
+    val is24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    fun local(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault())
+    val begin = local(event.begin)
+    val end = local(event.end)
+    val time = when {
+        event.allDay -> stringResource(R.string.all_day)
+        begin > now -> dayAndTime(begin, is24)
+        else -> stringResource(R.string.standby2_now_until, if (end.toLocalDate() == now.toLocalDate()) clockTime(end, is24) else dayAndTime(end, is24))
+    }
+    // A video call's place is its link, which says nothing to a person across the room.
+    val place = event.location?.lineSequence()?.first()?.trim()?.takeIf { it.isNotEmpty() && "://" !in it }
+    return if (place == null) time else stringResource(R.string.standby2_time_and_place, time, place)
+}
+
 @Composable
 private fun StandByUpNextCard(
     next: UpNextEvent?,
+    now: LocalDateTime,
     ink: Color,
     soft: Color,
     cardBg: Color,
     accentColor: Color,
     night: Boolean,
 ) {
-    val context = LocalContext.current
     val cardRadius = RoundedCornerShape(FolioRadius.SHEET_TOP.dp)
     val barRadius = RoundedCornerShape(FolioSpace.HAIR.dp)
 
@@ -2948,8 +2943,7 @@ private fun StandByUpNextCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(next.title, color = ink, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val begin = LocalDateTime.ofInstant(Instant.ofEpochMilli(next.begin), ZoneId.systemDefault())
-                Text(if (next.allDay) stringResource(R.string.all_day) else dayAndTime(begin, android.text.format.DateFormat.is24HourFormat(context)), color = soft, fontSize = FolioType.COMPACT.sp)
+                Text(upNextWhen(next, now), color = soft, fontSize = FolioType.COMPACT.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     } else {
@@ -3076,6 +3070,23 @@ internal fun standByVitalsTint(charging: Boolean, night: Boolean, accent: Color,
     else -> idle
 }
 
+/** Where the power comes from, for the battery card. */
+@androidx.annotation.StringRes
+internal fun batteryPowerLine(status: DeviceStatus): Int = when {
+    status.charging && status.wireless -> R.string.standby2_battery_wireless
+    status.charging -> R.string.standby2_battery_cable
+    status.chargeOnHold -> R.string.standby2_battery_held
+    else -> R.string.standby2_vitals_battery
+}
+
+/** "88°F" or "31°C", in the unit the phone's region uses for the weather. */
+internal fun batteryTemperature(celsius: Int, locale: java.util.Locale = java.util.Locale.getDefault()): String {
+    val fahrenheit = weatherUnitFor(locale.country) == WeatherUnit.FAHRENHEIT
+    val measure = if (fahrenheit) android.icu.util.Measure(Math.round(celsius * 9 / 5f + 32), android.icu.util.MeasureUnit.FAHRENHEIT)
+        else android.icu.util.Measure(celsius, android.icu.util.MeasureUnit.CELSIUS)
+    return android.icu.text.MeasureFormat.getInstance(locale, android.icu.text.MeasureFormat.FormatWidth.SHORT).format(measure)
+}
+
 @Composable
 private fun StandByVitalsWidget(
     status: DeviceStatus,
@@ -3085,17 +3096,6 @@ private fun StandByVitalsWidget(
     accentColor: Color,
     night: Boolean,
 ) {
-    val context = LocalContext.current
-    val batteryPct = status.battery ?: 100
-    val memoryInfo = remember {
-        val am = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-        val mi = android.app.ActivityManager.MemoryInfo()
-        am?.getMemoryInfo(mi)
-        mi
-    }
-    val availGb = remember(memoryInfo) {
-        memoryInfo?.availMem?.let { String.format("%.1f GB", it / (1024.0 * 1024.0 * 1024.0)) } ?: context.getString(R.string.standby2_vitals_free)
-    }
     val vitalsShape = RoundedCornerShape(FolioRadius.SHEET_TOP.dp)
 
     Column(
@@ -3112,9 +3112,9 @@ private fun StandByVitalsWidget(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(stringResource(R.string.standby2_widget_vitals), color = if (night) soft else accentColor, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text(stringResource(R.string.battery), color = if (night) soft else accentColor, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Icon(
-                imageVector = if (status.charging) Icons.Rounded.Bolt else Icons.Rounded.Favorite,
+                imageVector = if (status.charging) Icons.Rounded.Bolt else Icons.Rounded.BatteryFull,
                 contentDescription = null,
                 tint = standByVitalsTint(status.charging, night, accentColor, idle = FolioColors.RedLight),
                 modifier = Modifier.size(18.dp)
@@ -3122,7 +3122,7 @@ private fun StandByVitalsWidget(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceAround,
+            horizontalArrangement = Arrangement.spacedBy(FolioSpace.LARGE.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
@@ -3141,18 +3141,18 @@ private fun StandByVitalsWidget(
                     drawArc(
                         color = standByVitalsTint(status.charging, night, accentColor, idle = accentColor),
                         startAngle = -90f,
-                        sweepAngle = 360f * (batteryPct / 100f),
+                        sweepAngle = 360f * ((status.battery ?: 0) / 100f),
                         useCenter = false,
                         style = Stroke(strokeWidth, cap = StrokeCap.Round),
                         size = Size(size.width - strokeWidth, size.height - strokeWidth),
                         topLeft = Offset(pad, pad)
                     )
                 }
-                Text("$batteryPct%", color = ink, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.Bold)
+                Text(status.battery?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) } ?: "–", color = ink, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.Bold)
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(stringResource(if (status.charging) R.string.standby2_vitals_charging else R.string.standby2_vitals_battery), color = ink, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.standby2_ram_avail, availGb), color = soft, fontSize = FolioType.CAPTION.sp)
+                Text(stringResource(batteryPowerLine(status)), color = ink, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
+                status.batteryCelsius?.let { Text(stringResource(R.string.standby2_battery_at, batteryTemperature(it)), color = soft, fontSize = FolioType.CAPTION.sp) }
             }
         }
     }

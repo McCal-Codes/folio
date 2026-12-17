@@ -3018,10 +3018,7 @@
     <string name="standby2_hours">%1$d 小时</string>
     <string name="standby2_minutes">%1$d 分钟</string>
     <string name="standby2_tent_never_note">未充电时，即使选择“永不”，灯光也会在 30 分钟后关闭。在时钟上滑动可重新计时。</string>
-    <string name="standby2_ram_avail">可用运行内存: %1$s</string>
-    <string name="standby2_vitals_charging">正在充电</string>
     <string name="standby2_vitals_battery">电池供电</string>
-    <string name="standby2_vitals_free">可用</string>
     <string name="standby2_preview_time">时段</string>
     <string name="standby2_preview_day">白天</string>
     <string name="standby2_preview_night">夜间</string>
@@ -3057,6 +3054,15 @@
     <string name="standby2_sample_artist">艺人</string>
     <string name="standby2_month_year_pattern">yyyy年MMMM</string>
     <string name="standby2_it_is">现在是</string>
+    <string name="standby2_words_language" translatable="false">zh</string>
+    <string name="standby2_sunrise_at">日出 %1$s</string>
+    <string name="standby2_sunset_at">日落 %1$s</string>
+    <string name="standby2_now_until">正在进行，至 %1$s</string>
+    <string name="standby2_time_and_place">%1$s · %2$s</string>
+    <string name="standby2_battery_cable">有线充电中</string>
+    <string name="standby2_battery_wireless">无线充电中</string>
+    <string name="standby2_battery_held">已接通电源，暂停充电</string>
+    <string name="standby2_battery_at">电池温度 %1$s</string>
     <string name="folder_swipe_shortcut">向上轻扫文件夹</string>
     <string name="case_fit_edge_clearance">保护壳边距适配</string>
     <string name="case_fit_none">无</string>

@@ -29,6 +29,10 @@ data class DeviceStatus(
     val chargeFullInMs: Long? = null,
     /** Plugged in at a battery-protection limit (e.g. holding at 80% without actively charging). */
     val chargeOnHold: Boolean = false,
+    /** Charging on a pad rather than by cable. */
+    val wireless: Boolean = false,
+    /** How warm the battery is, in whole degrees so it doesn't change every few seconds; null when the phone doesn't say. */
+    val batteryCelsius: Int? = null,
     val wifiConnected: Boolean = false,
     val wifiLevel: Int? = null,
     /** The joined network's name, when Android hands it over (it needs the location permission, which Folio does not ask for); null otherwise. */
@@ -163,6 +167,8 @@ class DeviceStatusMonitor(private val context: Context) : DefaultLifecycleObserv
                         charging = chargingNow,
                         chargeFullInMs = remainingMs,
                         chargeOnHold = onHold,
+                        wireless = plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS != 0,
+                        batteryCelsius = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0).takeIf { tenths -> tenths != 0 }?.let { tenths -> Math.round(tenths / 10f) },
                     )
                 }
             }
