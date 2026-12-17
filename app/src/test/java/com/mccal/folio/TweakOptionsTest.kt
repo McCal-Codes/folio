@@ -16,7 +16,7 @@ class TweakOptionsTest {
 
     @Test fun `an untouched tweak reads its defaults, which are what it always did`() {
         assertEquals("standard", TweakOptions.value(none, "dockMagnify", "amount"))
-        assertEquals(.38f, TweakOptions.magnifyAmount(none), 0f)
+        assertEquals("1.4x, as its slider says", .4f, TweakOptions.magnifyAmount(none), 0f)
         assertTrue(TweakOptions.on(none, "dockMagnify", "tick"))
         assertTrue(TweakOptions.on(none, "tintMedia", "card"))
         assertTrue(TweakOptions.on(none, "tintMedia", "island"))
@@ -53,7 +53,7 @@ class TweakOptionsTest {
     }
 
     @Test fun `every option has a default that is one of its own choices`() {
-        listOf("dockMagnify", "tintMedia", STANDBY2_ID).flatMap { TweakOptions.of(it) }.forEach { option ->
+        listOf("dockMagnify", "tintMedia", STANDBY2_ID, CABINET_ID).flatMap { TweakOptions.of(it) }.forEach { option ->
             if (option is TweakOption.Choice) assertTrue("${option.id} default", option.choices.any { it.first == option.default })
             if (option is TweakOption.Toggle) assertTrue(option.default == TweakOptions.ON || option.default == TweakOptions.OFF)
         }

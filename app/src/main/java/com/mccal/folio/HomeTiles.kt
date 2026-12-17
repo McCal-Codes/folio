@@ -123,10 +123,11 @@ internal fun DockAppColumn(
     target: DropTarget?,
     onLaunch: (AppEntry, android.graphics.Rect?) -> Unit,
     onChoose: (Int) -> Unit,
-    magnify: Boolean = false,
-    /** How far the icon under the finger swells at its peak (Harborline's Amount), and whether crossing apps ticks. */
-    magnifyAmount: Float = .38f,
+    /** Harborline's swell (see [rememberDockSlide]), or null where it is off; and whether crossing apps ticks. */
+    slide: DockSlide? = null,
     magnifyTick: Boolean = true,
+    /** Whether the slide takes the touch. A dock that scrolls takes it by scrolling instead. */
+    slideTakesTouch: Boolean = true,
     leftHanded: Boolean = false,
     /** Lay the dock out left to right (the bottom bar) instead of top to bottom (the side rail). */
     horizontal: Boolean = false,
@@ -164,27 +165,39 @@ internal fun DockAppColumn(
     }
     val density = LocalDensity.current
     val rowHeightPx = with(density) { rowHeight.dp.toPx() }
-    // Harbor-style magnification: icons swell under the finger as it slides along the dock (touches pass through).
-    var touchY by remember { mutableStateOf<Float?>(null) }
     val haptic = LocalHapticFeedback.current
     // An icon being carried, or Home being edited, is not a finger looking along the dock: no swell and no ticks.
     val busy by rememberUpdatedState(drag.active || edit.active)
     Box((if (horizontal) Modifier.fillMaxHeight().width((rowHeight * savedDock.size).dp) else Modifier.fillMaxWidth().height((rowHeight * savedDock.size).dp))
-        .then(if (!magnify) Modifier else Modifier.pointerInput(horizontal, magnifyTick, rowHeightPx) {
+        // The icons swell under a finger as it slides along the dock (the touches still reach them).
+        .then(if (slide == null) Modifier else Modifier.pointerInput(slide, horizontal, magnifyTick, slideTakesTouch, rowHeightPx) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
             fun at(position: Offset) = dockSwellAt(position, horizontal, size.width.toFloat(), size.height.toFloat(), rowHeightPx)
-            touchY = at(down.position)
-            var lastRow = touchY?.let { (it / rowHeightPx).toInt() } ?: -1
-            while (true) {
-                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
-                touchY = at(change.position)
-                val row = touchY?.let { (it / rowHeightPx).toInt() } ?: continue
-                if (row != lastRow) { lastRow = row; if (magnifyTick && !busy) haptic.perform(FolioHaptic.Scrub) }
-            }
-            touchY = null
+            // Off the dock, the swell settles where the finger last was.
+            fun follow(position: Offset): Int? = at(position).also { slide.held = it != null }?.let { slide.at = it; slide.place }
+            slide.slid = false
+            var lastRow = follow(down.position) ?: -1
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    // Taken before it got here, the touch is a page being turned or an icon being carried.
+                    if (!change.pressed || change.isConsumed) break
+                    val row = follow(change.position)
+                    val moved = change.position - down.position
+                    val (along, across) = if (horizontal) moved.x to moved.y else moved.y to moved.x
+                    if (kotlin.math.abs(along) > viewConfiguration.touchSlop && kotlin.math.abs(along) >= kotlin.math.abs(across)) slide.slid = true
+                    if (row != null && row != lastRow) { lastRow = row; if (magnifyTick && !busy) haptic.perform(FolioHaptic.Scrub) }
+                    // A finger that slides is not holding an icon down, however slowly it goes: without this its menu opened and the icon was
+                    // picked up. The icons see the move first, so a flick up still opens Cabinet.
+                    if (slide.slid && slideTakesTouch) {
+                        val own = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Main).changes.firstOrNull { it.id == down.id } ?: break
+                        if (own.isConsumed) break
+                        own.consume()
+                    }
+                }
+            } finally { slide.held = false }
         }
     })) {
         savedDock.indices.forEach { index ->
@@ -254,12 +267,11 @@ internal fun DockAppColumn(
                         .onGloballyPositioned { if (savedIndex >= 0) { launchBounds[savedIndex].set(it.boundsInWindow().toAndroidBounds()); IconBounds.update(id, launchBounds[savedIndex]) } }
                         .jiggle(id).foldMotionIcon()) {
                         val removedIcons = LocalRemovedIcons.current
-                        val magnification by animateFloatAsState(touchY?.takeUnless { busy }?.let { y ->
-                            val center = (renderIndex + .5f) * rowHeightPx
-                            1f + magnifyAmount * (1f - kotlin.math.abs(center - y) / (rowHeightPx * 1.5f)).coerceAtLeast(0f)
-                        } ?: 1f, FolioMotion.spring(FolioMotion.Control), label = "dock magnify $id") // english-only
                         AppIcon(app, null, Modifier.fillMaxSize().graphicsLayer {
-                            val s = slotScales[renderIndex].value * magnification; scaleX = s; scaleY = s; alpha = slotAlphas[renderIndex].value * (if (app.available) 1f else UNAVAILABLE_APP_ALPHA)
+                            val swell = slide?.swollen
+                            val s = slotScales[renderIndex].value * (swell?.scale?.getOrNull(renderIndex) ?: 1f); scaleX = s; scaleY = s
+                            (swell?.shift?.getOrNull(renderIndex) ?: 0f).let { if (horizontal) translationX = it else translationY = it }
+                            alpha = slotAlphas[renderIndex].value * (if (app.available) 1f else UNAVAILABLE_APP_ALPHA)
                             // Grow toward the screen, away from the edge the dock sits on.
                             transformOrigin = if (horizontal) androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
                                 else androidx.compose.ui.graphics.TransformOrigin(if (leftHanded) 0f else 1f, .5f)
@@ -273,6 +285,7 @@ internal fun DockAppColumn(
                     // Recent-app dot (Beta): below the icon in a horizontal dock, on the screen side of a side dock.
                     if (!edit.active && app.iconFrom == null && app.packageName in LocalRecentPackages.current) Box(Modifier
                         .align(if (horizontal) Alignment.BottomCenter else if (leftHanded) Alignment.CenterEnd else Alignment.CenterStart)
+                        .graphicsLayer { (slide?.swollen?.shift?.getOrNull(renderIndex) ?: 0f).let { if (horizontal) translationX = it else translationY = it } }
                         .size(5.dp).background(Color.White.copy(alpha = .8f), CircleShape)
                         .semantics { contentDescription = usedRecentlyLabel })
                 }

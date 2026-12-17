@@ -1,21 +1,41 @@
 package com.mccal.folio
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.RoundedCorner
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
 /*
@@ -73,6 +93,51 @@ internal fun PhoneRowPicture(pose: (PhoneBody) -> PhonePose) {
     val body = rememberPhoneBody()
     Canvas(Modifier.padding(end = FolioSpace.MEDIUM.dp).size(38.dp, 30.dp)) { phoneGlyph(body, pose(body), ROW_INK, lerp(Color.Black, ROW_INK, .3f)) }
 }
+
+/**
+ * This phone lying on its side with [content] on its screen: a Fold's outside screen, or the one screen of any other phone. The content is
+ * the size it is drawn at, so text and icons in it stay sharp; it is a picture, so a screen reader passes over it.
+ */
+@Composable
+internal fun PhonePicture(modifier: Modifier = Modifier, wallpaper: Bitmap? = null, content: @Composable BoxScope.() -> Unit) {
+    val body = rememberPhoneBody()
+    val frame = remember(body) { phoneFrame(body) }
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)).background(FolioColors.StandByBg)
+        .background(Brush.verticalGradient(listOf(FolioColors.SecondaryBackground, Color.Transparent))).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+        val scale = minOf((maxWidth.value - 2 * FolioSpace.MEDIUM) / frame.width, (maxHeight.value - 2 * FolioSpace.MEDIUM) / frame.height).coerceAtLeast(0f)
+        val edge = (BEZEL * scale).coerceAtLeast(3f)
+        val corner = body.corner * scale
+        val inside = RoundedCornerShape((corner - edge).coerceAtLeast(2f).dp)
+        Box(Modifier.size((frame.width * scale).dp, (frame.height * scale).dp).background(Color.Black, RoundedCornerShape(corner.dp))
+            .border(1.5.dp, FolioColors.PhoneEdge, RoundedCornerShape(corner.dp)).padding(edge.dp)) {
+            Box(Modifier.fillMaxSize().clip(inside).background(Brush.linearGradient(listOf(WALLPAPER_TOP, WALLPAPER_FOOT)))) {
+                if (wallpaper != null) {
+                    Image(wallpaper.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)))
+                }
+                // A picture's words don't grow with the phone's text size; the settings beside it do.
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) { content() }
+            }
+            frame.camera?.let { hole ->
+                val r = (hole.radius * scale).coerceAtLeast(2f)
+                Box(Modifier.offset((hole.x * scale - edge - r).dp, (hole.y * scale - edge - r).dp).size((r * 2).dp).background(Color.Black, CircleShape))
+            }
+        }
+    }
+}
+
+/** A phone lying on its side, in dp: how wide and tall it is, and where the camera hole of the screen you see is. */
+internal data class PhoneFrame(val width: Float, val height: Float, val camera: PhoneCamera?)
+
+internal fun phoneFrame(body: PhoneBody): PhoneFrame {
+    if (body.kind == PhoneKind.FOLD) return PhoneFrame(body.long, body.half, body.cameras.firstOrNull { it.screen == PhoneScreen.OUTSIDE })
+    // The halves of any other phone are its top and its foot, so on its side its width is both of them.
+    val hole = body.cameras.firstOrNull { it.screen != PhoneScreen.OUTSIDE }
+    return PhoneFrame(body.half * 2, body.long, hole?.copy(x = hole.y + if (hole.screen == PhoneScreen.INSIDE_BACK) body.half else 0f, y = body.long - hole.x))
+}
+
+private val WALLPAPER_TOP = lerp(FolioColors.SecondaryBackground, FolioColors.Blue, .22f)
+private val WALLPAPER_FOOT = lerp(Color.Black, FolioColors.Blue, .16f)
 
 private val ROW_INK = lerp(Color.Black, Color.White, .8f)
 

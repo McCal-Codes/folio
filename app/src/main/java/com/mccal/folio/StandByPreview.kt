@@ -257,7 +257,7 @@ internal fun <T> PictureTabs(items: List<T>, selected: T, onSelect: (T) -> Unit,
  * On a screen too short to share, it scrolls away like everything else.
  */
 @Composable
-private fun KeptInView(scroll: ScrollState, content: @Composable () -> Unit) {
+internal fun KeptInView(scroll: ScrollState, content: @Composable () -> Unit) {
     var top by remember { mutableIntStateOf(0) }
     BoxWithConstraints(Modifier.fillMaxWidth().zIndex(1f).onPlaced { top = it.positionInParent().y.roundToInt() }) {
         Box(Modifier.fillMaxWidth().height(standByPreviewHeight(maxWidth, LocalConfiguration.current.screenHeightDp.dp)).layout { measurable, constraints ->

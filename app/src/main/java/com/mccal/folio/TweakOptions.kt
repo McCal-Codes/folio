@@ -31,7 +31,19 @@ internal sealed interface TweakOption {
         override val default: String,
         @StringRes override val section: Int? = null,
         val anyColor: Boolean = false,
+        /** The choices are in order, from least to most, so they are stops on a slider rather than a menu. */
+        val slider: Boolean = false,
     ) : TweakOption
+
+    /** The order of a few parts. Stored as their names with commas between; every part is in it exactly once. */
+    data class Order(
+        override val id: String,
+        @StringRes override val label: Int,
+        val parts: List<Pair<String, Int>>,
+        @StringRes override val section: Int? = null,
+    ) : TweakOption {
+        override val default get() = parts.joinToString(",") { it.first }
+    }
 }
 
 /**
@@ -44,13 +56,22 @@ internal object TweakOptions {
     const val OFF = "off"
 
     private val table: Map<String, List<TweakOption>> = mapOf(
-        // Harbor's swell: how far the icon under your finger grows (the old fixed value is Standard), and the tick
-        // you feel as the finger crosses from one app to the next.
+        // Harborline's swell: how large the icon under your finger gets, how many apps on each side of it grow too, its name, and the tick
+        // you feel as the finger crosses from one app to the next. The named sizes are the three it first had.
         "dockMagnify" to listOf(
-            TweakOption.Choice("amount", R.string.tweak_opt_amount, listOf(
-                "subtle" to R.string.tweak_opt_subtle, "standard" to R.string.standard, "strong" to R.string.tweak_opt_strong), "standard"),
+            TweakOption.Choice("amount", R.string.size, listOf("subtle" to R.string.tweak_swell_12, "1.3" to R.string.tweak_swell_13,
+                "standard" to R.string.tweak_swell_14, "1.5" to R.string.tweak_swell_15, "strong" to R.string.tweak_swell_16, "1.8" to R.string.tweak_swell_18,
+                "2" to R.string.tweak_swell_20), "standard", slider = true),
+            TweakOption.Choice("reach", R.string.tweak_opt_reach, listOf("1" to R.string.tweak_reach_1, "2" to R.string.tweak_reach_2,
+                "3" to R.string.tweak_reach_3, "4" to R.string.tweak_reach_4), "2", slider = true),
+            TweakOption.Toggle("name", R.string.tweak_opt_app_name, on = true),
             TweakOption.Toggle("tick", R.string.tweak_opt_tick, on = true),
         ),
+        // Cabinet: which parts the panel over an app has, in what order, and where it goes while the phone is half folded.
+        CABINET_ID to listOf(
+            TweakOption.Order("order", R.string.cabinet_parts, CabinetPart.entries.map { it.id to it.label }, section = R.string.cabinet_parts),
+        ) + CabinetPart.entries.map { TweakOption.Toggle(it.id, it.label, on = it.shownAtFirst, section = R.string.cabinet_parts) } +
+            TweakOption.Toggle("flatHalf", R.string.cabinet_flat_half, on = true, section = R.string.options),
         // ColorFlow's two places: the Now Playing card, and the sound bars in the island. Both on is what it always did.
         "tintMedia" to listOf(
             TweakOption.Toggle("card", R.string.tweak_opt_music_card, on = true),
@@ -197,13 +218,18 @@ internal object TweakOptions {
 
     private fun isValid(option: TweakOption, value: String) = when (option) {
         is TweakOption.Toggle -> value == ON || value == OFF
+        is TweakOption.Order -> value.split(",").let { it.size == option.parts.size && it.toSet() == option.parts.mapTo(mutableSetOf()) { part -> part.first } }
         is TweakOption.Choice -> option.choices.any { it.first == value } || (option.anyColor && value.startsWith("#") && parseHex(value) != null)
     }
 
-    /** Harborline's swell at the peak: 1.0 plus this, at the icon under the finger. Standard is the value it always had. */
-    fun magnifyAmount(options: Map<String, Map<String, String>>): Float = when (value(options, "dockMagnify", "amount")) {
+    /** Harborline's swell at the peak: 1.0 plus this, at the icon under the finger. */
+    fun magnifyAmount(options: Map<String, Map<String, String>>): Float = when (val amount = value(options, "dockMagnify", "amount")) {
         "subtle" -> .2f
-        "strong" -> .55f
-        else -> .38f
+        "standard" -> .4f
+        "strong" -> .6f
+        else -> amount.toFloat() - 1f
     }
+
+    /** How many apps on each side of the one under the finger grow with it. */
+    fun magnifyReach(options: Map<String, Map<String, String>>): Float = value(options, "dockMagnify", "reach").toFloat()
 }

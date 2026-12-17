@@ -252,8 +252,11 @@ a string:
 
 | Tweak | Key | Values |
 |---|---|---|
-| `dockMagnify` | `amount` | `subtle`, `standard`, `strong` |
-| | `tick` | switch |
+| `dockMagnify` | `amount` | `subtle`, `1.3`, `standard`, `1.5`, `strong`, `1.8`, `2`, from small to large |
+| | `reach` | `1`, `2`, `3`, `4`: how many apps on each side grow too |
+| | `name`, `tick` | switches |
+| `appPanels` | `order` | `media`, `notifications`, `shortcuts` and `screenTime`, each once, with commas between |
+| | `media`, `notifications`, `shortcuts`, `screenTime`, `flatHalf` | switches |
 | `tintMedia` | `card`, `island` | switches |
 | `tintNotifications` | `appMenu`, `island` | switches |
 | `standby2` | `clock` | `thin`, `bold`, `analog`, `numerals`, `flip`, `world`, `solar`, `words`, `stack`, `neon`, `nixie`, `minimal` |
