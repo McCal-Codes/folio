@@ -483,7 +483,7 @@ private fun NotificationPreviewPane(item: NotificationItem?, modifier: Modifier,
  * With Reduce Motion it only fades: it takes its new place at once (DYN-11).
  */
 @Composable
-private fun androidx.compose.foundation.lazy.LazyItemScope.settle(): Modifier {
+internal fun androidx.compose.foundation.lazy.LazyItemScope.settle(): Modifier {
     val reduce = LocalReduceMotion.current
     return Modifier.animateItem(fadeInSpec = FolioMotion.spring(FolioMotion.Settle),
         placementSpec = if (reduce) androidx.compose.animation.core.snap<androidx.compose.ui.unit.IntOffset>() else FolioMotion.spring<androidx.compose.ui.unit.IntOffset>(FolioMotion.Settle))

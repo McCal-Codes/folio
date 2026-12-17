@@ -266,10 +266,12 @@ internal fun <T> PictureTabs(items: List<T>, selected: T, onSelect: (T) -> Unit,
 @Composable
 internal fun KeptInView(scroll: ScrollState, content: @Composable () -> Unit) {
     var top by remember { mutableIntStateOf(0) }
+    // Inside a ContentSwap its parent is the swap, not the page: add how far down the page the swap is.
+    val above = LocalSwapTop.current
     BoxWithConstraints(Modifier.fillMaxWidth().zIndex(1f).onPlaced { top = it.positionInParent().y.roundToInt() }) {
         Box(Modifier.fillMaxWidth().height(standByPreviewHeight(maxWidth, LocalConfiguration.current.screenHeightDp.dp)).layout { measurable, constraints ->
             val kept = standByPreviewKept(scroll.viewportSize.toDp())?.roundToPx()
-            val past = if (kept == null) 0 else (scroll.value - top).coerceAtLeast(0)
+            val past = if (kept == null) 0 else (scroll.value - top - above()).coerceAtLeast(0)
             val tall = if (kept == null) constraints.maxHeight else maxOf(constraints.maxHeight - past, minOf(kept, constraints.maxHeight))
             val stage = measurable.measure(Constraints.fixed(constraints.maxWidth, tall))
             layout(constraints.maxWidth, constraints.maxHeight) { stage.place(0, past) }

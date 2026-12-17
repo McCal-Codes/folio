@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,7 +19,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -95,3 +105,32 @@ internal fun SettingsReveal(visible: Boolean, note: Boolean = false, content: @C
             else shrinkVertically(FolioMotion.spring<IntSize>(FolioMotion.Appear)) + fadeOut(FolioMotion.spring<Float>(FolioMotion.Appear)),
         label = "settings reveal") { content() }
 }
+
+/**
+ * One part of a page shown two ways, such as a tweak before and after Get, or a message's Reply button and the field it opens: the new
+ * one fades in on [FolioMotion.Appear] as the old one fades out on [FolioMotion.Firm], and the room between them grows or shrinks on
+ * [FolioMotion.Sheet], so what is below glides instead of jumping. Under Reduce Motion it swaps at once, as before.
+ */
+@Composable
+internal fun <T> ContentSwap(state: T, label: String, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    val reduce = LocalReduceMotion.current
+    val outer = LocalSwapTop.current
+    var top by remember { mutableIntStateOf(0) }
+    val below = remember(outer) { { outer() + top } }
+    CompositionLocalProvider(LocalSwapTop provides below) {
+        AnimatedContent(state, modifier.onPlaced { top = it.positionInParent().y.roundToInt() }, transitionSpec = {
+            if (reduce) EnterTransition.None togetherWith ExitTransition.None using SizeTransform { _, _ -> snap() }
+            else fadeIn(FolioMotion.spring<Float>(FolioMotion.Appear)) togetherWith fadeOut(FolioMotion.spring<Float>(FolioMotion.Firm)) using
+                SizeTransform { _, _ -> FolioMotion.spring<IntSize>(FolioMotion.Sheet) }
+        }, contentAlignment = Alignment.TopStart, label = label) { content(it) }
+    }
+}
+
+/** How far down the page a [ContentSwap] sits, for [KeptInView] inside one, which measures from its own parent. */
+internal val LocalSwapTop = compositionLocalOf<() -> Int> { { 0 } }
+
+/** How much a tweak's own settings show while it is off ([tweakDependentAlpha]): eased there on [FolioMotion.Firm] instead of in one frame. */
+@Composable
+internal fun rememberTweakDim(on: Boolean): State<Float> =
+    animateFloatAsState(tweakDependentAlpha(on), if (LocalReduceMotion.current) snap() else FolioMotion.spring(FolioMotion.Firm), label = "tweak dim") // english-only
+

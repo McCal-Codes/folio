@@ -239,10 +239,13 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
                                     if (item.canReply || item.canMarkRead) {
                                         var replying by remember(item.key) { mutableStateOf(false) }
                                         val place = Modifier.padding(start = FolioSpace.MEDIUM.dp, end = FolioSpace.MEDIUM.dp, bottom = FolioSpace.SMALL.dp)
-                                        if (replying) QuickReplyField(item.title, place, onSend = { IslandListenerService.reply(context, item.key, it) }, onDone = { replying = false })
-                                        else FlowRow(place, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
-                                            if (item.canReply) MessageActionPill(stringResource(R.string.reply)) { replying = true }
-                                            if (item.canMarkRead) MessageActionPill(stringResource(R.string.mark_as_read)) { IslandListenerService.markRead(item.key) }
+                                        // The buttons and the field crossfade, and the panel grows to hold the field instead of jumping.
+                                        ContentSwap(replying, "cabinet reply", Modifier.fillMaxWidth()) { now -> // english-only
+                                            if (now) QuickReplyField(item.title, place, onSend = { IslandListenerService.reply(context, item.key, it) }, onDone = { replying = false })
+                                            else FlowRow(place, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+                                                if (item.canReply) MessageActionPill(stringResource(R.string.reply)) { replying = true }
+                                                if (item.canMarkRead) MessageActionPill(stringResource(R.string.mark_as_read)) { IslandListenerService.markRead(item.key) }
+                                            }
                                         }
                                     }
                                 }

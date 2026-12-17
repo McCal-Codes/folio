@@ -92,6 +92,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -1296,7 +1297,7 @@ private fun MarketTabs(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
  * content keeps the height it has, which is the scarce direction there.
  */
 @Composable
-private fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
+internal fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
     val glide = rememberGlide(selected.ordinal)
     var itemHeight by remember { mutableIntStateOf(0) }
     BoxWithConstraints(Modifier.width(76.dp).fillMaxHeight().background(FolioColors.SecondaryBackground)) {
@@ -1305,7 +1306,11 @@ private fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
     // What is left of the rail after five icons, one line of label each (it grows with the font scale) and the rail's own padding,
     // shared by the ten paddings above and below the tabs, never more than the usual.
     val fontScale = LocalDensity.current.fontScale
-    val itemPad = ((maxHeight.value - 16f - 5f * (26f + 18f * fontScale)) / 10f).coerceIn(0f, FolioSpace.COMPACT.toFloat()).dp
+    // Shorter still (the keyboard up on a cover lying on its side), the names don't fit even then and were cut in half: the tabs are
+    // icons alone, each still named for TalkBack, and the names come back with the room.
+    val label = 26f + 18f * fontScale
+    val named = maxHeight.value >= 16f + 5f * label
+    val itemPad = ((maxHeight.value - 16f - 5f * (if (named) label else 26f)) / 10f).coerceIn(0f, FolioSpace.COMPACT.toFloat()).dp
     Column(
         Modifier.fillMaxSize().padding(vertical = FolioSpace.SMALL.dp),
         verticalArrangement = Arrangement.Center,
@@ -1326,7 +1331,14 @@ private fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
                             .marketTab(tab, onSelect).padding(vertical = itemPad),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
-                    ) { MarketTabIcon(tab, tab == selected); MarketTabLabel(tab, tab == selected) }
+                    ) {
+                        if (named) { MarketTabIcon(tab, tab == selected); MarketTabLabel(tab, tab == selected) }
+                        else {
+                            val name = stringResource(tab.label)
+                            val on = tab == selected
+                            Box(Modifier.semantics { contentDescription = name; this.selected = on }) { MarketTabIcon(tab, on) }
+                        }
+                    }
                 }
             }
         }
