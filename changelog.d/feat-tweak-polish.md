@@ -1,3 +1,13 @@
+### Added
+- **Your next event under the music:** While a song plays, StandBy shows what is next in one line under the player. It leaves it out where there is no room. <!-- beta 10 -->
+- **Your own night hours for StandBy:** Pick when its night starts and ends. It can also end with your alarm. <!-- beta 10 -->
+- **AM and PM on every StandBy clock:** A switch puts it beside the date on 12-hour phones. It is off at first. <!-- beta 10 -->
+- **Pick the World clock's cities:** Choose both small clocks from a list you can search. <!-- beta 10 -->
+- **Reply from Cabinet:** Answer a message or mark it as read right in an app's panel, where the app allows it. <!-- beta 10 -->
+- **Let go to open with Harborline:** Slide along the dock and let go on an app to open it. Slide off the dock to cancel. It is off at first. <!-- beta 10 -->
+- **Hold an app in Roll Call:** Open it, change its notification settings, or clear only its notifications. <!-- beta 10 -->
+- **Flipbook strength:** One slider makes every page effect gentler, and the previews show it. <!-- beta 10 -->
+- **Pick a color for an app in Palette:** It replaces the color from the app's icon. Words on it stay readable. <!-- beta 10 -->
 ### Changed
 - **The battery card says more:** It shows how the phone charges and how warm the battery is. It says nothing about the level until the phone has told it. Free memory is gone, as it was read once and went out of date. <!-- beta 10 -->
 - **StandBy opens on the card you left:** The card beside the clock stays the one you picked. With nothing coming up, the empty event card waits its turn. <!-- beta 10 -->

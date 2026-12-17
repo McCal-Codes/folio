@@ -2275,6 +2275,9 @@
     <string name="tweak_swell_18" translatable="false">1.8×</string>
     <string name="tweak_swell_20" translatable="false">2.0×</string>
     <string name="tweak_opt_tick">Tick as you slide</string>
+    <string name="tweak_opt_let_go">Let go to open the app</string>
+    <string name="tweak_opt_app_colors">App colors of your own</string>
+    <string name="tweak_icon_color">Use the icon’s color</string>
     <string name="tweak_options_after_get">Options appear here once you get it.</string>
     <string name="tweak_where">Where it shows</string>
     <string name="tweak_album_color">Album</string>
@@ -3096,7 +3099,6 @@
     <string name="standby2_ambient_lamp_detail">Glows softly on the outer screen while folded in StandBy, turning your device into a warm bedside lamp.</string>
     <string name="standby2_steady">Keep the clock steady</string>
     <string name="standby2_no_events">No upcoming events</string>
-    <string name="standby2_utc" translatable="false">UTC</string>
     <string name="standby2_info_cards">Month and battery</string>
     <string name="standby2_hours_minutes">%1$d h %2$d min</string>
     <string name="standby2_hours">%1$d h</string>
@@ -3138,6 +3140,13 @@
     <string name="standby2_sample_artist">Artist</string>
     <string name="standby2_month_year_pattern">MMMM yyyy</string>
     <string name="standby2_it_is">IT IS</string>
+    <string name="standby2_am_pm">AM and PM</string>
+    <string name="standby2_city_one">First city</string>
+    <string name="standby2_city_two">Second city</string>
+    <string name="standby2_night_start">Night starts</string>
+    <string name="standby2_night_end">Night ends</string>
+    <string name="standby2_night_alarm">End with my alarm</string>
+    <string name="standby2_night_alarm_note">The night ends when your alarm rings, if one is set near the end of it. Otherwise it ends at the time above.</string>
     <string name="standby2_words_language" translatable="false">en</string>
     <string name="standby2_sunrise_at">Sunrise %1$s</string>
     <string name="standby2_sunset_at">Sunset %1$s</string>

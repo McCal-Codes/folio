@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -87,14 +91,17 @@ internal data class AlbumTint(val soft: Boolean = false, val strength: Float = 1
 internal fun albumTint(options: Map<String, Map<String, String>>) =
     AlbumTint(TweakOptions.value(options, AFTERGLOW_ID, "look") == "soft", TweakOptions.value(options, AFTERGLOW_ID, "strength").toFloat() / 100f)
 
-/** The color Palette takes from [icon], or null for an app it is asked to leave alone. */
+/** The color Palette gives an app: the one picked for it, else its [icon]'s, and null for an app it is asked to leave alone. */
 @Composable
-internal fun rememberAppTint(icon: Bitmap?, packageName: String?): Color? =
-    if (packageName != null && packageName in LocalTintOptions.current.plain) null else rememberAccent(icon)
+internal fun rememberAppTint(icon: Bitmap?, packageName: String?): Color? {
+    val tint = LocalTintOptions.current
+    if (packageName != null && packageName in tint.plain) return null
+    return tint.own[packageName]?.let { Color(it) } ?: rememberAccent(icon)
+}
 
 /**
- * This phone with notifications from its own apps, colored as Palette is set. When an app is left plain, one of those is the last card,
- * so the picture shows what that does.
+ * This phone with notifications from its own apps, colored as Palette is set. Apps with a color of their own come first. When an app is
+ * left plain, one of those is the last card, so the picture shows what that does.
  */
 @Composable
 internal fun PalettePreview(state: LauncherState, wallpaper: Bitmap?) = PhonePicture(Modifier.fillMaxSize().testTag("palette-preview"), wallpaper) {
@@ -102,9 +109,10 @@ internal fun PalettePreview(state: LauncherState, wallpaper: Bitmap?) = PhonePic
     val plain = TweakOptions.apps(options, PALETTE_ID, "plain")
     val cards = TweakOptions.on(options, PALETTE_ID, "cards")
     val strength = paletteStrength(options)
-    val shown = remember(state.dock, state.apps, plain) {
+    val own = TweakOptions.appColors(TweakOptions.value(options, PALETTE_ID, "colors"))
+    val shown = remember(state.dock, state.apps, plain, own.keys) {
         val (left, colored) = (dockApps(state) + state.apps).distinctBy { it.packageName }.partition { it.packageName in plain }
-        colored.take(if (left.isEmpty()) 3 else 2) + left.take(1)
+        colored.sortedByDescending { it.packageName in own }.take(if (left.isEmpty()) 3 else 2) + left.take(1)
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(FolioSpace.SMALL.dp), contentAlignment = Alignment.Center) {
         val gap = if (maxHeight < 90.dp) FolioSpace.TINY else FolioSpace.SNUG
@@ -112,7 +120,7 @@ internal fun PalettePreview(state: LauncherState, wallpaper: Bitmap?) = PhonePic
         val words = line >= 24f
         Column(Modifier.width(minOf(maxWidth.value * .78f, 280f).dp), verticalArrangement = Arrangement.spacedBy(gap.dp)) {
             shown.forEach { app ->
-                val accent = if (cards && app.packageName !in plain) rememberAccent(app.icon) else null
+                val accent = if (cards && app.packageName !in plain) own[app.packageName]?.let { Color(it) } ?: rememberAccent(app.icon) else null
                 Row(Modifier.fillMaxWidth().height(line.dp).background(paletteTint(FolioGlass.card, accent, PALETTE_CARD * strength), RoundedCornerShape((line * .36f).dp))
                     .padding(horizontal = (line * .22f).dp), verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(app, null, Modifier.size((line * .58f).dp), shape = RoundedCornerShape((line * .15f).dp), badge = false)
@@ -203,27 +211,13 @@ internal fun TweakAppsRow(label: String, apps: List<AppEntry>, picked: Set<Strin
     // One row for an app that has two icons, or a copy in the work profile: the color goes by package.
     val each = remember(apps) { apps.distinctBy { it.packageName } }
     val chosen = each.filter { it.packageName in picked }
-    Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.NAV.dp).settingsFocus(label).clickable(enabled = enabled, role = Role.Button) { open = true }.testTag(tag),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp), color = Color.White, fontSize = FolioType.BODY.sp)
-        if (chosen.isEmpty()) Text(stringResource(R.string.none), color = Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp)
-        else Row(horizontalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
-            chosen.take(ROW_ICONS).forEach { AppIcon(it, null, Modifier.size(28.dp), shape = RoundedCornerShape(FolioRadius.SEGMENT.dp), badge = false) }
-            if (chosen.size > ROW_ICONS) Text("+${chosen.size - ROW_ICONS}", color = Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp)
-        }
-        Icon(Icons.Rounded.ChevronRight, null, tint = Color.White.copy(alpha = .3f), modifier = Modifier.mirroredForRtl())
-    }
+    PickedAppsRow(label, chosen, tag, enabled) { open = true }
     if (open) ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         var query by remember { mutableStateOf("") }
         // The ones already picked lead the list, as they were when it opened, so nothing moves under the finger.
         val sorted = remember(each) { each.sortedByDescending { it.packageName in picked } }
         Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).padding(horizontal = FolioSpace.LARGE.dp).testTag("$tag-sheet")) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.weight(1f), color = Color.White, fontSize = FolioType.TITLE.sp, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.done), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable(role = Role.Button) { open = false }.heightIn(min = FolioTouch.MIN.dp)
-                        .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.MEDIUM.dp).testTag("$tag-done"))
-            }
+            PickedAppsTitle(label, tag) { open = false }
             AppCheckList(sorted.filter { appMatches(it, query.trim()) }, query, { query = it }, checked = { it.packageName in picked }, enabled = { true },
                 checkedLabel = stringResource(R.string.app_selected), uncheckedLabel = stringResource(R.string.app_not_selected),
                 onToggle = { onSet(if (it.packageName in picked) picked - it.packageName else picked + it.packageName) }, modifier = Modifier.weight(1f))
@@ -233,3 +227,80 @@ internal fun TweakAppsRow(label: String, apps: List<AppEntry>, picked: Set<Strin
 
 /** How many app icons fit on the row before the rest are a number. */
 private const val ROW_ICONS = 3
+
+/** The row that opens a list of apps: the icons of the ones picked, or None. */
+@Composable
+private fun PickedAppsRow(label: String, chosen: List<AppEntry>, tag: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.NAV.dp).settingsFocus(label).clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp), color = Color.White, fontSize = FolioType.BODY.sp)
+        if (chosen.isEmpty()) Text(stringResource(R.string.none), color = Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp)
+        else Row(horizontalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
+            chosen.take(ROW_ICONS).forEach { AppIcon(it, null, Modifier.size(28.dp), shape = RoundedCornerShape(FolioRadius.SEGMENT.dp), badge = false) }
+            if (chosen.size > ROW_ICONS) Text("+${chosen.size - ROW_ICONS}", color = Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = Color.White.copy(alpha = .3f), modifier = Modifier.mirroredForRtl())
+    }
+}
+
+@Composable
+private fun PickedAppsTitle(label: String, tag: String, onDone: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(label, Modifier.weight(1f), color = Color.White, fontSize = FolioType.TITLE.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.done), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable(role = Role.Button, onClick = onDone).heightIn(min = FolioTouch.MIN.dp)
+            .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.MEDIUM.dp).testTag("$tag-done"))
+}
+
+/**
+ * Palette's colors for single apps: the apps that have one on the row, and every app on the sheet it opens, each on a card in the color its
+ * notifications get. Tap one to change it under its name. [onSet] takes the app's package, and null to go back to the icon's color.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppColorsRow(label: String, apps: List<AppEntry>, colors: Map<String, Int>, plain: Set<String>, strength: Float, tag: String, enabled: Boolean,
+    onSet: (String, Int?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val each = remember(apps) { apps.distinctBy { it.packageName } }
+    PickedAppsRow(label, each.filter { it.packageName in colors }, tag, enabled) { open = true }
+    if (open) ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        AppColorsSheet(label, each, colors, plain, strength, tag, { open = false }, onSet)
+    }
+}
+
+@Composable
+internal fun AppColorsSheet(label: String, apps: List<AppEntry>, colors: Map<String, Int>, plain: Set<String>, strength: Float, tag: String,
+    onDone: () -> Unit, onSet: (String, Int?) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<String?>(null) }
+    // The color under the finger, kept once it is let go.
+    var draft by remember(editing) { mutableStateOf<Int?>(null) }
+    val sorted = remember(apps) { apps.sortedByDescending { it.packageName in colors } }
+    Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).padding(horizontal = FolioSpace.LARGE.dp).testTag("$tag-sheet")) {
+        PickedAppsTitle(label, tag, onDone)
+        IosSearchField(query, { query = it }, stringResource(R.string.search_apps), Modifier.padding(vertical = FolioSpace.MEDIUM.dp))
+        val list = rememberLazyListState()
+        LazyColumn(Modifier.weight(1f).edgeFade(list), state = list, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+            items(sorted.filter { appMatches(it, query.trim()) }, key = { it.packageName }) { app ->
+                val id = app.packageName
+                val opened = editing == id
+                val own = draft?.takeIf { opened } ?: colors[id]
+                val icons = rememberAccent(app.icon)
+                val shown = if (own != null) Color(own) else icons.takeIf { id !in plain }
+                Column(Modifier.fillMaxWidth().background(paletteTint(FolioGlass.card, shown, PALETTE_CARD * strength), RoundedCornerShape(FolioRadius.CARD.dp))) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.NAV.dp).clip(RoundedCornerShape(FolioRadius.CARD.dp))
+                        .clickable(role = Role.Button) { editing = if (opened) null else id }.testTag("$tag-app-$id")
+                        .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AppIcon(app, null, Modifier.size(32.dp), shape = RoundedCornerShape(FolioRadius.SEGMENT.dp), badge = false)
+                        Text(app.label, Modifier.weight(1f).padding(horizontal = FolioSpace.MEDIUM.dp), color = Color.White, fontSize = FolioType.BODY.sp)
+                        if (own != null) Text(hexOf(own), color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp)
+                    }
+                    if (opened) Column(Modifier.padding(start = FolioSpace.MEDIUM.dp, end = FolioSpace.MEDIUM.dp, bottom = FolioSpace.SMALL.dp)) {
+                        FolioColorPicker(own ?: (icons ?: FolioColors.Blue).toArgb(), { draft = it }, { draft = null; onSet(id, it) },
+                            suggestions = emptyList(), saved = emptyList(), recent = emptyList(), onSave = null, onDropper = null, readable = null)
+                        if (id in colors) IosActionRow(stringResource(R.string.tweak_icon_color), "$tag-icon-color") { draft = null; onSet(id, null) }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -97,7 +97,7 @@ class StandByScreenSaver : DreamService() {
         super.onAttachedToWindow()
         isInteractive = true
         isFullscreen = true
-        isScreenBright = !isStandByNight(LocalDateTime.now())
+        isScreenBright = !StandByNightHours().isNight(LocalDateTime.now())
         // A window after the first went: Android rebuilt the dream's activity (the screen turned, the phone folded),
         // and a lifecycle that has ended can't run again.
         if (owners.ended) owners = newOwners()
@@ -248,7 +248,7 @@ private fun ScreenSaverFace(
     } else {
         StandByEffectiveConfig.LEGACY_0_6_9
     }
-    val scheduleNight = isStandByNight(displayNow(tick))
+    val scheduleNight = rememberNightByHours(config, tick)
     val roomDark = rememberRoomLightNight(
         enabled = config.activePackage && config.nightMode == StandByNightMode.ROOM_LIGHT,
         initialNight = scheduleNight,

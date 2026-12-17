@@ -208,6 +208,10 @@ data class PageEffectSpec(
 ) {
     enum class Pivot { SEAM, CENTER }
 
+    /** The same effect, turning, shrinking and moving [share] as much. Its pivots and camera stay, so pages that meet still meet. */
+    fun atStrength(share: Float): PageEffectSpec =
+        if (share == 1f) this else copy(maxRotation = maxRotation * share, shrink = shrink * share, channels = channels?.atStrength(share))
+
     fun rotationY(position: Float): Float =
         channels?.rotationY?.let { PageEffectChannels.odd(it, position) } ?: (maxRotation * position.coerceIn(-1f, 1f))
 
@@ -332,6 +336,14 @@ data class PageEffectChannels(
         TRANSLATE_X("translateX", -1f, 1f, 0f, true),
         TRANSLATE_Y("translateY", 0f, .25f, 0f, false),
         SCALE("scale", .6f, 1f, 1f, false),
+    }
+
+    /** Every curve [share] of the way from its resting value to what it was. */
+    fun atStrength(share: Float): PageEffectChannels {
+        fun Curve.at(channel: Channel) = copy(keys = keys.map { it.copy(value = channel.identity + (it.value - channel.identity) * share) })
+        return copy(rotationYCurve = rotationYCurve?.at(Channel.ROTATION_Y), rotationZCurve = rotationZCurve?.at(Channel.ROTATION_Z),
+            translateXCurve = translateXCurve?.at(Channel.TRANSLATE_X), translateYCurve = translateYCurve?.at(Channel.TRANSLATE_Y),
+            scaleCurve = scaleCurve?.at(Channel.SCALE))
     }
 
     /** A value at [at] pages out, 0 to 1. */

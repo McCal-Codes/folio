@@ -163,7 +163,8 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
         var origin by remember { mutableStateOf(Offset.Zero) }
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionOnScreen() }
             .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }.background(Color.Black.copy(alpha = .3f))
-            .then(dismissScrim(close))) {
+            // A reply is typed above the keyboard: the panel moves up with it.
+            .then(dismissScrim(close)).imePadding()) {
             val icon = IconBounds.of(app.id)
             val gap = with(density) { 12.dp.toPx() }
             var panelH by remember { mutableIntStateOf(0) }
@@ -233,6 +234,16 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
                                         .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.COMPACT.dp), verticalArrangement = Arrangement.Center) {
                                         Text(item.title ?: item.appLabel, color = Color.White, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         item.text?.let { Text(it, color = Color.White.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                    }
+                                    // What Notification Center offers too, where the app does.
+                                    if (item.canReply || item.canMarkRead) {
+                                        var replying by remember(item.key) { mutableStateOf(false) }
+                                        val place = Modifier.padding(start = FolioSpace.MEDIUM.dp, end = FolioSpace.MEDIUM.dp, bottom = FolioSpace.SMALL.dp)
+                                        if (replying) QuickReplyField(item.title, place, onSend = { IslandListenerService.reply(context, item.key, it) }, onDone = { replying = false })
+                                        else FlowRow(place, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+                                            if (item.canReply) MessageActionPill(stringResource(R.string.reply)) { replying = true }
+                                            if (item.canMarkRead) MessageActionPill(stringResource(R.string.mark_as_read)) { IslandListenerService.markRead(item.key) }
+                                        }
                                     }
                                 }
                             }

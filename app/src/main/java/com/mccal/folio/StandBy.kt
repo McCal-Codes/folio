@@ -447,7 +447,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     }
 
     val tick by rememberMinuteTick()
-    val scheduleNight = isStandByNight(displayNow(tick))
+    val scheduleNight = rememberNightByHours(config, tick)
     val roomDark = rememberRoomLightNight(
         enabled = config.activePackage && config.nightMode == StandByNightMode.ROOM_LIGHT,
         initialNight = scheduleNight,
@@ -658,9 +658,6 @@ internal fun standByWaysOffered(hinge: Boolean, chargingOpen: Boolean): List<Sta
     if (chargingOpen) add(StandByWay.CHARGING)
     if (hinge && chargingOpen) add(StandByWay.TENT)
 }
-
-/** Red and dim from 10 PM to 6 AM. */
-internal fun isStandByNight(now: LocalDateTime): Boolean = now.hour >= 22 || now.hour < 6
 
 /**
  * How strong the secondary night text is drawn. At night the soft ink dimmed to .5 to .7 fell to about 2.3:1 on black;
@@ -1052,6 +1049,7 @@ internal fun StandByFace(
     CompositionLocalProvider(
         LocalStandBySteady provides config.steadyClock,
         LocalStandBySized provides config.activePackage,
+        LocalStandByClockWords provides config.clockWords,
         LocalStandByRingPress provides onRingPress,
         LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE)),
     ) {
@@ -1072,7 +1070,7 @@ private fun StandByFaceContent(
     val context = LocalContext.current
     val tick by rememberMinuteTick()
     val now = displayNow(tick)
-    val scheduleNight = isStandByNight(now)
+    val scheduleNight = rememberNightByHours(config, tick)
     val roomDark = rememberRoomLightNight(
         enabled = config.activePackage && config.nightMode == StandByNightMode.ROOM_LIGHT,
         initialNight = scheduleNight,
@@ -1685,6 +1683,20 @@ private val LocalStandByFont = androidx.compose.runtime.staticCompositionLocalOf
 /** True in the editor's small samples, where the date would be too small to read: they show the digits alone. */
 internal val LocalStandBySample = androidx.compose.runtime.staticCompositionLocalOf { false }
 
+/** What the clocks say besides the time: AM or PM before the date, and the World clock's two cities, by their zones. */
+internal data class StandByClockWords(val amPm: Boolean = false, val cityOne: String = "UTC", val cityTwo: String = "")
+internal val LocalStandByClockWords = androidx.compose.runtime.staticCompositionLocalOf { StandByClockWords() }
+
+/** "PM · ", in the phone's language. */
+private fun amPm(now: LocalDateTime) = now.format(DateTimeFormatter.ofPattern("a")) + " · " // english-only
+
+/** The line under a clock: "Thursday, December 17", or "PM · Thursday, December 17" where that was asked for and the phone has 12 hours. */
+@Composable
+private fun standByDate(now: LocalDateTime): String {
+    val date = now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d)))
+    return if (LocalStandByClockWords.current.amPm && !android.text.format.DateFormat.is24HourFormat(LocalContext.current)) amPm(now) + date else date
+}
+
 /** Digits that keep their place as the minute changes, in the clock's own font. */
 @Composable
 private fun clockDigits() = TextStyle(fontFeatureSettings = "tnum", fontFamily = LocalStandByFont.current)
@@ -1756,7 +1768,7 @@ internal fun StandByClockDrawing(style: StandByStyle, now: LocalDateTime, ink: C
                         )
                     }
                     if (!LocalStandBySample.current) Text(
-                        now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+                        standByDate(now),
                         color = soft,
                         fontSize = FolioType.TITLE3.sp,
                         fontWeight = FontWeight.Medium
@@ -1851,7 +1863,7 @@ private fun AnalogClock(now: LocalDateTime, ink: Color, soft: Color, night: Bool
             drawCircle(color = soft, radius = 2.5.dp.toPx() * line, center = center)
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        if (!LocalStandBySample.current) Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
+        if (!LocalStandBySample.current) Text(standByDate(now), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -2011,7 +2023,7 @@ private fun FlipClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolea
             FlipCard(mn, ink, night, cardBg)
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        if (!LocalStandBySample.current) Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
+        if (!LocalStandBySample.current) Text(standByDate(now), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -2047,9 +2059,11 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
     val pattern = if (is24) "HH:mm" else "h:mm"
     val localZone = ZoneId.systemDefault()
     val localInstant = now.atZone(localZone).toInstant()
-    val utcTime = localInstant.atZone(ZoneId.of("UTC")).toLocalDateTime()
-    val otherZone = standByOtherCity(localZone, localInstant)
-    val otherTime = localInstant.atZone(otherZone).toLocalDateTime()
+    val words = LocalStandByClockWords.current
+    val cities = listOf(words.cityOne, words.cityTwo).map { zone ->
+        val at = runCatching { ZoneId.of(zone) }.getOrElse { standByOtherCity(localZone, localInstant) }
+        cityOf(at.id) to localInstant.atZone(at).toLocalDateTime()
+    }
     val worldDigitSize = 76.sp
 
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2062,9 +2076,8 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
             style = clockDigits()
         )
         if (LocalStandBySample.current) return@Column
-        val amPmPrefix = if (!is24) now.format(DateTimeFormatter.ofPattern("a")) + " · " else ""
         Text(
-            amPmPrefix + "${cityName(localZone)} · " + now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+            (if (is24) "" else amPm(now)) + "${cityName(localZone)} · " + now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
             color = soft,
             fontSize = FolioType.BODY.sp,
             fontWeight = FontWeight.Normal,
@@ -2080,14 +2093,12 @@ private fun WorldClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.standby2_utc), color = soft, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold)
-                Text(clockTime(utcTime, is24), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
-            }
-            Box(Modifier.width(1.dp).height(24.dp).background(soft.copy(alpha = 0.3f)))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(cityName(otherZone).uppercase(), color = soft, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold)
-                Text(clockTime(otherTime, is24), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
+            cities.forEachIndexed { index, (city, time) ->
+                if (index > 0) Box(Modifier.width(1.dp).height(24.dp).background(soft.copy(alpha = 0.3f)))
+                Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(city.uppercase(), color = soft, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(clockTime(time, is24), color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.Bold, style = clockDigits())
+                }
             }
         }
     }
@@ -2221,7 +2232,7 @@ private fun NumeralsClock(now: LocalDateTime, ink: Color, soft: Color, night: Bo
             drawCircle(color = soft, radius = 2.5.dp.toPx() * line, center = center)
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        if (!LocalStandBySample.current) Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
+        if (!LocalStandBySample.current) Text(standByDate(now), color = soft, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -2258,7 +2269,7 @@ private fun StackClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
         )
         Spacer(Modifier.height(FolioSpace.SMALL.dp))
         if (!LocalStandBySample.current) Text(
-            now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+            standByDate(now),
             color = soft,
             fontSize = dateFs,
             fontWeight = FontWeight.Medium
@@ -2309,7 +2320,7 @@ private fun WordsClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
         )
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
         if (!LocalStandBySample.current) Text(
-            now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+            standByDate(now),
             color = soft,
             fontSize = wordsDateFs,
             fontWeight = FontWeight.Medium
@@ -2359,7 +2370,7 @@ private fun NeonClock(now: LocalDateTime, ink: Color, soft: Color, night: Boolea
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
         if (!LocalStandBySample.current) Text(
-            now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+            standByDate(now),
             color = soft,
             fontSize = FolioType.TITLE3.sp,
             fontWeight = FontWeight.Medium
@@ -2435,7 +2446,7 @@ private fun SolarClock(now: LocalDateTime, ink: Color, soft: Color, night: Boole
             style = clockDigits()
         )
         if (!LocalStandBySample.current) Text(
-            now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+            standByDate(now),
             color = soft,
             fontSize = solarDateFs,
             fontWeight = FontWeight.Medium
@@ -2483,7 +2494,7 @@ private fun NixieClock(
             NixieTube(mnStr[1].toString(), glowColor, filamentColor, flicker, moves)
         }
         Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
-        if (!LocalStandBySample.current) Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = soft, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
+        if (!LocalStandBySample.current) Text(standByDate(now), color = soft, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -2571,7 +2582,7 @@ private fun MinimalClock(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (!LocalStandBySample.current) Text(
-                now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+                standByDate(now),
                 color = soft,
                 fontSize = FolioType.FOOTNOTE.sp,
                 fontWeight = FontWeight.Medium
@@ -2760,6 +2771,11 @@ private fun StandByCards(
                     StandByPlayerStyle.LEGACY_SLAB -> StandByLegacyMediaSlab(media, ink, soft, cardBg, night)
                     StandByPlayerStyle.OFF -> Unit
                 }
+                // Only where there is room for it and the player, so nothing has to scroll.
+                val room = LocalStandByRoomHeight.current
+                if (next != null && config.activePackage && config.upNext && room >= if (config.playerStyle == StandByPlayerStyle.COMPACT) NEXT_LINE_COMPACT else NEXT_LINE_CARD) {
+                    StandByNextLine(next, now, ink, soft, if (night) soft else standByClockColor(config.clockColor), night, flatHalf)
+                }
             }
         }
     }
@@ -2894,21 +2910,38 @@ private fun StandByWidgetCarousel(
     }
 }
 
-/** "Tue 2:00 PM", or "Now, until 3:00 PM" once it has started, then where it is. */
+/** "2:00 PM", "Tue 2:00 PM" on another day, or "Now, until 3:00 PM" once it has started, then where it is. */
 @Composable
 internal fun upNextWhen(event: UpNextEvent, now: LocalDateTime): String {
     val is24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     fun local(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault())
+    // Today is under the clock already.
+    fun near(at: LocalDateTime) = if (at.toLocalDate() == now.toLocalDate()) clockTime(at, is24) else dayAndTime(at, is24)
     val begin = local(event.begin)
     val end = local(event.end)
     val time = when {
         event.allDay -> stringResource(R.string.all_day)
-        begin > now -> dayAndTime(begin, is24)
-        else -> stringResource(R.string.standby2_now_until, if (end.toLocalDate() == now.toLocalDate()) clockTime(end, is24) else dayAndTime(end, is24))
+        begin > now -> near(begin)
+        else -> stringResource(R.string.standby2_now_until, near(end))
     }
     // A video call's place is its link, which says nothing to a person across the room.
     val place = event.location?.lineSequence()?.first()?.trim()?.takeIf { it.isNotEmpty() && "://" !in it }
     return if (place == null) time else stringResource(R.string.standby2_time_and_place, time, place)
+}
+
+/** How tall the room has to be for the next event under the player, for the small player and for the card. */
+private const val NEXT_LINE_COMPACT = 190f
+private const val NEXT_LINE_CARD = 300f
+
+/** The next event on one line, under the player. */
+@Composable
+private fun StandByNextLine(event: UpNextEvent, now: LocalDateTime, ink: Color, soft: Color, accentColor: Color, night: Boolean, large: Boolean) {
+    Row(Modifier.widthIn(max = if (large) 560.dp else 420.dp).fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("standby-next-line"),
+        horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 3.dp, height = 18.dp).background(if (night) soft else event.color?.let { Color(it) } ?: accentColor, CircleShape))
+        Text(event.title, Modifier.weight(1f, fill = false), color = ink, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(upNextWhen(event.copy(location = null), now), color = soft, fontSize = FolioType.SUBHEAD.sp, maxLines = 1)
+    }
 }
 
 @Composable

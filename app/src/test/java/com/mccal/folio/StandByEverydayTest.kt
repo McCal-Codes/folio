@@ -121,11 +121,11 @@ class StandByEverydayTest {
         fun event(begin: Long, end: Long, place: String? = null, allDay: Boolean = false) =
             UpNextEvent(id = 1, title = "Design review", begin = begin, end = end, allDay = allDay, color = null, location = place)
         val events = listOf(event(at(14), at(15), "Room 4"), event(at(16), at(17)), event(at(14), at(9, 18)),
-            event(at(0), at(0, 18), allDay = true), event(at(16), at(17), "https://meet.example.com/abc"))
+            event(at(0), at(0, 18), allDay = true), event(at(16), at(17), "https://meet.example.com/abc"), event(at(9, 18), at(10, 18)))
         var said = emptyList<String>()
         compose.setContent { said = events.map { upNextWhen(it, now) } }
         compose.waitForIdle()
-        assertEquals(listOf("Now until 3:00 PM · Room 4", "Thu 4:00 PM", "Now until Fri 9:00 AM", "All Day", "Thu 4:00 PM"), said.map(::plain))
+        assertEquals(listOf("Now until 3:00 PM · Room 4", "4:00 PM", "Now until Fri 9:00 AM", "All Day", "4:00 PM", "Fri 9:00 AM"), said.map(::plain))
     }
 
     @Test fun `StandBy opens on the card it was left on, and an empty one waits`() {

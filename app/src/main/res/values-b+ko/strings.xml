@@ -2234,6 +2234,9 @@
     <string name="cabinet_flat_half">평평한 쪽에 표시</string>
     <string name="cabinet_flat_half_note">노트북처럼 세우면 패널이 엄지손가락 가까이 평평한 쪽에 열립니다. 책처럼 들면 힌지의 한쪽에만 표시됩니다.</string>
     <string name="tweak_opt_tick">슬라이드할 때 틱 진동</string>
+    <string name="tweak_opt_let_go">손을 떼면 앱 열기</string>
+    <string name="tweak_opt_app_colors">앱별로 직접 고른 색상</string>
+    <string name="tweak_icon_color">아이콘 색상 사용</string>
     <string name="tweak_options_after_get">받으면 여기에 옵션이 나타납니다.</string>
     <string name="tweak_where">표시할 곳</string>
     <string name="tweak_album_color">앨범</string>
@@ -3034,7 +3037,6 @@
     <string name="standby2_ambient_lamp_detail">스탠바이 중 반대쪽 커버 화면에 은은한 조명을 비추어 침대 옆 무드등으로 활용합니다.</string>
     <string name="standby2_steady">시계를 고정해 두기</string>
     <string name="standby2_no_events">예정된 일정 없음</string>
-    <string name="standby2_utc" translatable="false">UTC</string>
     <string name="standby2_info_cards">월간 달력 및 배터리</string>
     <string name="standby2_hours_minutes">%1$d시간 %2$d분</string>
     <string name="standby2_hours">%1$d시간</string>
@@ -3076,6 +3078,13 @@
     <string name="standby2_sample_artist">아티스트</string>
     <string name="standby2_month_year_pattern">yyyy년 MMMM</string>
     <string name="standby2_it_is">현재 시각</string>
+    <string name="standby2_am_pm">오전 및 오후 표시</string>
+    <string name="standby2_city_one">첫 번째 도시</string>
+    <string name="standby2_city_two">두 번째 도시</string>
+    <string name="standby2_night_start">야간 시작</string>
+    <string name="standby2_night_end">야간 종료</string>
+    <string name="standby2_night_alarm">알람에 맞춰 종료</string>
+    <string name="standby2_night_alarm_note">야간 종료 시각 무렵에 알람이 있으면 알람이 울릴 때 야간 모드가 끝납니다. 없으면 위의 시각에 끝납니다.</string>
     <string name="standby2_words_language" translatable="false">ko</string>
     <string name="standby2_sunrise_at">일출 %1$s</string>
     <string name="standby2_sunset_at">일몰 %1$s</string>

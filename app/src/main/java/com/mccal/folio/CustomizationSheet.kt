@@ -1965,7 +1965,7 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
     val hinge = hasHinge(context)
     return visibleTweaks(context).flatMap { tweak ->
         val own = TweakOptions.of(tweak.id).filter { it !is TweakOption.Order }
-            .filter { tweak.id != STANDBY2_ID || (standByOptionApplies(options, it.id) && (hinge || StandByPart.of(it.id) != StandByPart.LIGHT)) }
+            .filter { tweak.id != STANDBY2_ID || (standByOptionApplies(options, it.id) && standByOptionFits(context, it.id) && (hinge || StandByPart.of(it.id) != StandByPart.LIGHT)) }
             .map { option ->
                 val choices = (option as? TweakOption.Choice)?.choices.orEmpty().map { it.second }.filter { it != R.string.off }
                 val part = StandByPart.of(option.id)?.label.takeIf { tweak.id == STANDBY2_ID }
@@ -2121,7 +2121,7 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
         SettingsSwitch(stringResource(R.string.enabled), on, { tweak.set(model, it) }, "tweak-enabled-${tweak.id}")
         CardNote(stringResource(tweak.description))
     }
-    if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect)
+    if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect) { model.setTweakOption("pageEffects", "strength", it) }
     // Duet's look, only while it's on, like the fold settings always were.
     if (tweak.id == DUET_ID && on) DuetSettings(state, model, previewBitmap)
     if (tweak.id == STANDBY2_ID && on) StandBySettings(state, scroll) { option, value -> model.setTweakOption(STANDBY2_ID, option, value) }
@@ -2132,7 +2132,8 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
     if (tweak.id == PALETTE_ID && on) KeptInView(scroll) { PalettePreview(state, previewBitmap) }
     if (tweak.id == AFTERGLOW_ID && on) KeptInView(scroll) { AfterglowPreview(state, previewBitmap) }
     if (tweak.id == CABINET_ID && on) CabinetSettings(state, scroll, previewBitmap) { option, value -> model.setTweakOption(CABINET_ID, option, value) }
-    else if (tweak.id != CABINET_ID) TweakOptionsCard(tweak, state, model, on)
+    // Flipbook's strength is above its effects (FlipbookEffects).
+    else if (tweak.id != CABINET_ID && tweak.id != "pageEffects") TweakOptionsCard(tweak, state, model, on)
     // One screen has nothing to choose between, unless a backup from a phone with two brought a choice along.
     if (rememberHasInnerScreen() || FolioScreen.entries.any { FeatureScopes.value(state.featureScopes, tweak.id, it) != ScopeValue.DEFAULT }) SettingsCard(stringResource(R.string.use_on)) {
         Column(Modifier.alpha(tweakDependentAlpha(on))) {
@@ -2187,6 +2188,16 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
                             { model.setTweakOption(tweak.id, option.id, if (it) TweakOptions.ON else TweakOptions.OFF) }, tag, enabled = on)
                         // Only Cabinet has an order, on a page of its own (CabinetSettings).
                         is TweakOption.Order -> Unit
+                        // StandBy 2's are under its preview (StandBySettings).
+                        is TweakOption.Own -> if (option.kind == OwnKind.APP_COLORS) {
+                            val plain = TweakOptions.apps(state.tweakOptions, tweak.id, "plain")
+                            AppColorsRow(label, pickerApps(state), TweakOptions.appColors(value), plain, paletteStrength(state.tweakOptions), tag, on) { app, color ->
+                                val colors = TweakOptions.appColors(value).let { if (color == null) it - app else it + (app to color) }
+                                // An app given a color is no longer one to leave plain.
+                                model.changeTweakOptions(tweak.id, mapOf(option.id to TweakOptions.appColorsValue(colors)) +
+                                    if (color != null && app in plain) mapOf("plain" to TweakOptions.appsValue(plain - app)) else emptyMap())
+                            }
+                        }
                         is TweakOption.Apps -> TweakAppsRow(label, pickerApps(state), TweakOptions.apps(state.tweakOptions, tweak.id, option.id), tag, on)
                             { model.setTweakOption(tweak.id, option.id, TweakOptions.appsValue(it)) }
                         is TweakOption.Choice -> if (option.slider) TweakSliderRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value, tag, on)
@@ -2308,13 +2319,11 @@ internal fun focusRowStatus(context: android.content.Context, mode: FocusMode, o
         if (schedule != null) {
             val is24 = android.text.format.DateFormat.is24HourFormat(context)
             fun label(minute: Int) = java.time.LocalTime.of(minute / 60, minute % 60).format(java.time.format.DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a"))
-            fun pick(minute: Int, onPicked: (Int) -> Unit) = android.app.TimePickerDialog(context, android.R.style.Theme_DeviceDefault_Dialog_Alert,
-                { _, h, m -> onPicked(h * 60 + m) }, minute / 60, minute % 60, is24).show()
             // The row knows which end it sets by its own key, not by its label, which changes with the language.
             listOf(Triple("from", stringResource(R.string.from), schedule.startMinute),
                 Triple("to", stringResource(R.string.to), schedule.endMinute)).forEach { (key, name, minute) ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable {
-                    pick(minute) { picked -> model.updateFocusMode(mode.copy(schedule = if (key == "from") schedule.copy(startMinute = picked) else schedule.copy(endMinute = picked))) }
+                    pickTime(context, minute) { picked -> model.updateFocusMode(mode.copy(schedule = if (key == "from") schedule.copy(startMinute = picked) else schedule.copy(endMinute = picked))) }
                 }.testTag("focus-schedule-$key"), verticalAlignment = Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f))
                     Text(label(minute), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp)

@@ -99,6 +99,9 @@ internal enum class StandByAppType(val option: String, @StringRes val label: Int
     }
 }
 
+/** The times the night starts and ends, and whether it ends with an alarm. */
+private val NIGHT_HOURS = setOf("nightStart", "nightEnd", "nightAlarm")
+
 /** Whether a setting that only matters with another one has anything to do now. The rest always do. */
 internal fun standByOptionApplies(options: Map<String, Map<String, String>>, id: String): Boolean {
     val idle = { TweakOptions.value(options, STANDBY2_ID, "idle") }
@@ -106,6 +109,9 @@ internal fun standByOptionApplies(options: Map<String, Map<String, String>>, id:
         id == "idleAfter" -> idle() != "bright"
         id.startsWith("dim") -> idle() == "dim"
         id.startsWith("dot") -> TweakOptions.value(options, STANDBY2_ID, "notif") == "types"
+        id in NIGHT_HOURS -> TweakOptions.value(options, STANDBY2_ID, "nightMode") == "schedule"
+        // In any posture: each can have a clock of its own.
+        id.startsWith("city") -> options[STANDBY2_ID].orEmpty().any { (name, value) -> value == "world" && (name == "clock" || name.endsWith(".clock")) }
         else -> true
     }
 }

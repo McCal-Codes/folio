@@ -443,8 +443,9 @@ fun LauncherScreen(
     // (DYN-11, A11Y-14), and off while an icon or widget is being moved, because a drop lands by coordinates and a
     // layer transform would move the coordinates under the finger.
     val pageEffectsOpen = rememberGateOpen(FeatureGate.PAGE_EFFECTS)
+    val chosenEffect = remember(state) { state.pageEffectSpec() }
     val pageEffect = if (pageEffectsOpen && !LocalReduceMotion.current && !drag.active && !resize.active && widgetSession == null)
-        state.pageEffectSpec() else PageEffect.NONE.spec
+        chosenEffect else PageEffect.NONE.spec
     var nativeMotion by remember { mutableStateOf(false) }
     DisposableEffect(nativePager) {
         val callback: (Float) -> Unit = { progress ->
@@ -1479,6 +1480,7 @@ fun LauncherScreen(
                         geometry.dockIcon, drag, insertionTarget,
                         onLaunch = onLaunchFrom, onChoose = { dockSlot = it; sheet = "dock" },
                         slide = dockSlide, slideTakesTouch = dockSlideGrows, magnifyTick = TweakOptions.on(state.tweakOptions, "dockMagnify", "tick"),
+                        letGoOpens = TweakOptions.on(state.tweakOptions, "dockMagnify", "letGo"),
                         leftHanded = state.leftHanded, horizontal = geometry.horizontalDock) }
                 }
                 if (dockSlide != null && dockSlideGrows && TweakOptions.on(state.tweakOptions, "dockMagnify", "name")) DockNameBubble(dockSlide,
