@@ -73,10 +73,10 @@ internal val TweakFeatures = listOf(
     TweakFeature("notificationAppRow", "Roll Call", "Axon by Nepeta", // english-only
         R.string.tweak_roll_call_detail,
         androidx.compose.material.icons.Icons.Rounded.Notifications, FolioColors.Value.RedLight, { it.notificationAppRow }, { m, v -> m.setNotificationAppRow(v) }, true),
-    TweakFeature("tintNotifications", "Palette", "Velvet by NoisyFlake & HiMyNameisUbik", // english-only
+    TweakFeature(PALETTE_ID, "Palette", "Velvet by NoisyFlake & HiMyNameisUbik", // english-only
         R.string.tweak_palette_detail,
         androidx.compose.material.icons.Icons.Rounded.Star, FolioColors.Value.Orange, { it.tintNotifications }, { m, v -> m.setTintNotifications(v) }, true),
-    TweakFeature("tintMedia", "Afterglow", "ColorFlow by David Goldman", // english-only
+    TweakFeature(AFTERGLOW_ID, "Afterglow", "ColorFlow by David Goldman", // english-only
         R.string.tweak_colored_albums_detail,
         androidx.compose.material.icons.Icons.Rounded.MusicNote, FolioColors.Value.Pink, { it.tintMedia }, { m, v -> m.setTintMedia(v) }, true, keywords = R.string.settings_keywords_afterglow),
     // The switch is on or off, and which effect it is lives on Flipbook's own page, beside the effects packages add

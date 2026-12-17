@@ -593,13 +593,13 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
         var cardBounds by remember { mutableStateOf(android.graphics.Rect()) }
         Box(Modifier.onGloballyPositioned { cardBounds = it.boundsInWindow().let { b -> android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()) } }) {
         if (options) NotificationOptions(item, cardBounds) { options = false }
-        val cardAccent = if (LocalTintOptions.current.notifications) rememberAccent(item.icon) else null
+        val cardAccent = if (LocalTintOptions.current.notifications) rememberAppTint(item.icon, item.packageName) else null
         val press = remember { MutableInteractionSource() }
         val pressed by press.collectIsPressedAsState()
         val pressScale by androidx.compose.animation.core.animateFloatAsState(if (pressed) .97f else 1f,
             FolioMotion.spring(FolioMotion.Control), label = "notification press")
         Row(Modifier.fillMaxWidth().graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-            .clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(paletteTint(NotifGlass, cardAccent, .32f))
+            .clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(paletteTint(NotifGlass, cardAccent, PALETTE_CARD * LocalTintOptions.current.palette))
             // The one the preview pane shows is lifted a step, as a selected row in iPad Mail is; TalkBack hears it as selected.
             .then(if (picked) Modifier.background(Color.White.copy(alpha = .12f)) else Modifier)
             .border(if (picked) androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = .45f)) else FolioGlass.edge, RoundedCornerShape(FolioRadius.NOTIFICATION.dp))
@@ -1929,10 +1929,11 @@ private const val MEDIA_TINT_CONTRAST = 4.5f
  * toward black, a tenth at a time, until white words on it reach 4.5:1, so light artwork (yellow, pastel) keeps the
  * title readable, and laid at [MEDIA_TINT_ALPHA] or the tile's own alpha if that is higher. The card is see-through, so
  * the contrast is measured as drawn over plain white, the brightest a wallpaper gets. No artwork color: the tile.
+ * At less than full strength the rest is a dark gray rather than the tile, whose see-through glass can't carry the words over a bright wallpaper.
  */
-internal fun mediaCardColor(tile: Color, accent: Color?): Color {
+internal fun mediaCardColor(tile: Color, accent: Color?, look: AlbumTint = AlbumTint()): Color {
     if (accent == null) return tile
-    var card = accent.copy(alpha = maxOf(tile.alpha, MEDIA_TINT_ALPHA))
+    var card = mixColor(FolioColors.SurfaceCard, look.of(accent), look.strength).copy(alpha = maxOf(tile.alpha, MEDIA_TINT_ALPHA))
     repeat(20) { if (whiteContrast(card.compositeOver(Color.White)) < MEDIA_TINT_CONTRAST) card = mixColor(card, Color.Black, .1f) }
     return card
 }
@@ -1947,7 +1948,7 @@ private const val PALETTE_QUIET_INK = .6f
  */
 internal fun paletteTint(base: Color, accent: Color?, amount: Float): Color {
     if (accent == null) return base
-    var tint = mixColor(base, accent, amount)
+    var tint = mixColor(base, accent, amount.coerceIn(0f, 1f))
     repeat(20) { if (quietContrast(tint) < MEDIA_TINT_CONTRAST) tint = mixColor(tint, Color.Black, .1f) }
     return tint
 }
@@ -1966,7 +1967,7 @@ internal fun whiteContrast(color: Color): Float = 1.05f / (color.luminance() + .
 @Composable
 internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: Dp, onOpen: () -> Unit, slim: Boolean) {
     val artAccent = if (LocalTintOptions.current.media) rememberAccent(media?.art) else null
-    val tint by androidx.compose.animation.animateColorAsState(mediaCardColor(LocalCcLook.current.tile, artAccent), label = "music tint")
+    val tint by androidx.compose.animation.animateColorAsState(mediaCardColor(LocalCcLook.current.tile, artAccent, LocalTintOptions.current.album), label = "music tint")
     val context = LocalContext.current
     val appLabel = media?.packageName?.let { pkg ->
         remember(pkg) { runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull() }
@@ -2553,7 +2554,7 @@ internal fun MusicWidgetCard(onEdit: () -> Unit) {
     val artAccent = if (LocalTintOptions.current.media) rememberAccent(media?.art) else null
     // Lifted the same way MediaModule's scrubber is: raw album-art colors are often too dark to read as a thin
     // line or a bar of wave bars against the Poster's blurred backdrop.
-    val accent = artAccent?.let { Color(vividTint(it.toArgb())) } ?: Color.White
+    val accent = artAccent?.let { LocalTintOptions.current.album.of(Color(vividTint(it.toArgb()))) } ?: Color.White
     val notPlayingLabel = stringResource(R.string.not_playing)
     val playingLabel = stringResource(R.string.playing)
     val pausedLabel = stringResource(R.string.paused)

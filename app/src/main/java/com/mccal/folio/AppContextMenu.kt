@@ -243,9 +243,9 @@ internal fun AppContextMenu(
             // so aligning to its bottom edge made the menu overlap the lifted icon.
             var menuH by remember { mutableIntStateOf(0) }
             val lift = iconSize * .05f
-            val appAccent = rememberAccent(app.icon)
+            val appAccent = rememberAppTint(app.icon, app.packageName)
             val tintMenu = LocalTintOptions.current.appMenu && appAccent != null
-            val menuBg = if (tintMenu) paletteTint(FolioColors.PopoverSurface.copy(alpha = .96f), appAccent, 0.45f) else FolioColors.PopoverSurface.copy(alpha = .96f)
+            val menuBg = if (tintMenu) paletteTint(FolioColors.PopoverSurface.copy(alpha = .96f), appAccent, PALETTE_PANEL * LocalTintOptions.current.palette) else FolioColors.PopoverSurface.copy(alpha = .96f)
             val menuBorder: BorderStroke = if (tintMenu) BorderStroke(1.2.dp, appAccent.copy(alpha = 0.45f)) else FolioGlass.edge
 
             Column(Modifier.absoluteOffset {

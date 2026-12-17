@@ -178,9 +178,9 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
             val above = iconTop - gap - panelH > safeTop
             val top = (if (above) iconTop - gap - panelH else (icon?.let { it.bottom - origin.y } ?: iconTop) + gap)
                 .coerceIn(safeTop, (with(density) { maxHeight.toPx() } - panelH - safeBottom).coerceAtLeast(safeTop))
-            val appAccent = rememberAccent(app.icon)
+            val appAccent = rememberAppTint(app.icon, app.packageName)
             val tintPanel = LocalTintOptions.current.appMenu && appAccent != null
-            val panelBg = if (tintPanel) paletteTint(FolioColors.PopoverSurface.copy(alpha = .97f), appAccent, 0.45f) else FolioColors.PopoverSurface.copy(alpha = .97f)
+            val panelBg = if (tintPanel) paletteTint(FolioColors.PopoverSurface.copy(alpha = .97f), appAccent, PALETTE_PANEL * LocalTintOptions.current.palette) else FolioColors.PopoverSurface.copy(alpha = .97f)
             val panelBorder: BorderStroke = if (tintPanel) BorderStroke(1.2.dp, appAccent.copy(alpha = 0.45f)) else FolioGlass.edge
             // Taller than the screen allows (large text): the panel stops here and its list scrolls, with the header and Open pinned.
             Column(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(with(density) { panelW.toDp() })
@@ -208,7 +208,8 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit,
                     shown.forEach { part ->
                         when (part) {
                             CabinetPart.MEDIA -> media?.let { m ->
-                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(Color.White.copy(alpha = .08f)).padding(FolioSpace.COMPACT.dp),
+                                val album = if (LocalTintOptions.current.mediaCabinet) rememberAccent(m.art) else null
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(mediaCardColor(Color.White.copy(alpha = .08f), album, LocalTintOptions.current.album)).padding(FolioSpace.COMPACT.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     (m.art ?: m.icon)?.let { Image(it.asImageBitmap(), null, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))) }
                                     Spacer(Modifier.width(10.dp))

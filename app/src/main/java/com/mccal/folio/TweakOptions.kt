@@ -44,6 +44,11 @@ internal sealed interface TweakOption {
     ) : TweakOption {
         override val default get() = parts.joinToString(",") { it.first }
     }
+
+    /** Some apps, none at first. Stored as their package names with commas between. */
+    data class Apps(override val id: String, @StringRes override val label: Int, @StringRes override val section: Int? = null) : TweakOption {
+        override val default get() = ""
+    }
 }
 
 /**
@@ -72,15 +77,25 @@ internal object TweakOptions {
             TweakOption.Order("order", R.string.cabinet_parts, CabinetPart.entries.map { it.id to it.label }, section = R.string.cabinet_parts),
         ) + CabinetPart.entries.map { TweakOption.Toggle(it.id, it.label, on = it.shownAtFirst, section = R.string.cabinet_parts) } +
             TweakOption.Toggle("flatHalf", R.string.cabinet_flat_half, on = true, section = R.string.options),
-        // ColorFlow's two places: the Now Playing card, and the sound bars in the island. Both on is what it always did.
-        "tintMedia" to listOf(
-            TweakOption.Toggle("card", R.string.tweak_opt_music_card, on = true),
-            TweakOption.Toggle("island", R.string.tweak_opt_island_bars, on = true),
+        // Afterglow: the album's own color or a quieter one, how much of it the music card takes, and where it shows. The card and the
+        // island's sound bars are ColorFlow's two places.
+        AFTERGLOW_ID to listOf(
+            TweakOption.Choice("look", R.string.look, listOf("album" to R.string.tweak_album_color, "soft" to R.string.soft), "album", section = R.string.color),
+            TweakOption.Choice("strength", R.string.liquid_strength, listOf("40" to R.string.standby2_bright_40, "60" to R.string.standby2_bright_60,
+                "80" to R.string.standby2_bright_80, "100" to R.string.standby2_bright_100), "100", section = R.string.color, slider = true),
+            TweakOption.Toggle("card", R.string.tweak_opt_music_card, on = true, section = R.string.tweak_where),
+            TweakOption.Toggle("island", R.string.tweak_opt_island_bars, on = true, section = R.string.tweak_where),
+            TweakOption.Toggle("cabinet", R.string.tweak_opt_cabinet_music, on = true, section = R.string.tweak_where),
+            TweakOption.Toggle("standby", R.string.tweak_opt_standby_clock, on = false, section = R.string.tweak_where),
         ),
-        // Palette: notification card colors, app shortcut menu, and dynamic island tinting.
-        "tintNotifications" to listOf(
-            TweakOption.Toggle("appMenu", R.string.tweak_opt_app_menu, on = true),
-            TweakOption.Toggle("island", R.string.tweak_opt_island_tint, on = true),
+        // Palette: how much of an app's color a surface takes, where, and the apps it leaves alone.
+        PALETTE_ID to listOf(
+            TweakOption.Choice("strength", R.string.liquid_strength, listOf("subtle" to R.string.duet_style_subtle, "balanced" to R.string.tweak_strength_balanced,
+                "rich" to R.string.tweak_strength_rich), "balanced", section = R.string.color, slider = true),
+            TweakOption.Toggle("cards", R.string.tweak_opt_notification_cards, on = true, section = R.string.tweak_where),
+            TweakOption.Toggle("appMenu", R.string.tweak_opt_app_menu_cabinet, on = true, section = R.string.tweak_where),
+            TweakOption.Toggle("island", R.string.tweak_opt_island_tint, on = true, section = R.string.tweak_where),
+            TweakOption.Apps("plain", R.string.tweak_opt_plain, section = R.string.apps),
         ),
         // StandBy 2: clock weight, player card style, Up Next, timers, notification colors, night mode, and night brightness.
         STANDBY2_ID to listOf(
@@ -219,8 +234,19 @@ internal object TweakOptions {
     private fun isValid(option: TweakOption, value: String) = when (option) {
         is TweakOption.Toggle -> value == ON || value == OFF
         is TweakOption.Order -> value.split(",").let { it.size == option.parts.size && it.toSet() == option.parts.mapTo(mutableSetOf()) { part -> part.first } }
+        is TweakOption.Apps -> value.isEmpty() || value.split(",").let { it.size <= MAX_APPS && it.all(PACKAGE_NAME::matches) }
         is TweakOption.Choice -> option.choices.any { it.first == value } || (option.anyColor && value.startsWith("#") && parseHex(value) != null)
     }
+
+    private const val MAX_APPS = 100
+    private val PACKAGE_NAME = Regex("[A-Za-z]\\w*(\\.\\w+)+")
+
+    /** The apps picked in a [TweakOption.Apps], as package names. */
+    fun apps(options: Map<String, Map<String, String>>, tweakId: String, optionId: String): Set<String> =
+        value(options, tweakId, optionId).split(",").filterTo(linkedSetOf()) { it.isNotEmpty() }
+
+    /** [apps] as [set] takes them, the first [MAX_APPS] of them. */
+    fun appsValue(apps: Collection<String>): String = apps.distinct().take(MAX_APPS).joinToString(",")
 
     /** Harborline's swell at the peak: 1.0 plus this, at the icon under the finger. */
     fun magnifyAmount(options: Map<String, Map<String, String>>): Float = when (val amount = value(options, "dockMagnify", "amount")) {

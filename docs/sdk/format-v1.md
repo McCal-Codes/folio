@@ -257,8 +257,12 @@ a string:
 | | `name`, `tick` | switches |
 | `appPanels` | `order` | `media`, `notifications`, `shortcuts` and `screenTime`, each once, with commas between |
 | | `media`, `notifications`, `shortcuts`, `screenTime`, `flatHalf` | switches |
-| `tintMedia` | `card`, `island` | switches |
-| `tintNotifications` | `appMenu`, `island` | switches |
+| `tintMedia` | `look` | `album`, `soft` |
+| | `strength` | `40`, `60`, `80`, `100` |
+| | `card`, `island`, `cabinet`, `standby` | switches |
+| `tintNotifications` | `strength` | `subtle`, `balanced`, `rich` |
+| | `plain` | package names of apps to leave uncolored, with commas between, up to 100 |
+| | `cards`, `appMenu`, `island` | switches |
 | `standby2` | `clock` | `thin`, `bold`, `analog`, `numerals`, `flip`, `world`, `solar`, `words`, `stack`, `neon`, `nixie`, `minimal` |
 | | `clockColor` | `white`, `amber`, `cyan`, `coral`, `mint`, `purple`, or `#RRGGBB` |
 | | `player` | `card`, `compact`, `off` |

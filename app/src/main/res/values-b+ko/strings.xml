@@ -2235,6 +2235,15 @@
     <string name="cabinet_flat_half_note">노트북처럼 세우면 패널이 엄지손가락 가까이 평평한 쪽에 열립니다. 책처럼 들면 힌지의 한쪽에만 표시됩니다.</string>
     <string name="tweak_opt_tick">슬라이드할 때 틱 진동</string>
     <string name="tweak_options_after_get">받으면 여기에 옵션이 나타납니다.</string>
+    <string name="tweak_where">표시할 곳</string>
+    <string name="tweak_album_color">앨범</string>
+    <string name="tweak_strength_balanced">균형</string>
+    <string name="tweak_strength_rich">진하게</string>
+    <string name="tweak_opt_notification_cards">알림 카드</string>
+    <string name="tweak_opt_app_menu_cabinet">앱 메뉴와 Cabinet</string>
+    <string name="tweak_opt_plain">색을 입히지 않을 앱</string>
+    <string name="tweak_opt_cabinet_music">Cabinet의 음악</string>
+    <string name="tweak_opt_standby_clock">StandBy 2 시계</string>
     <string name="tweak_opt_music_card">음악 카드</string>
     <string name="tweak_opt_island_bars">아일랜드 사운드 바</string>
     <string name="compatibility">호환성</string>
@@ -3009,7 +3018,6 @@
     <string name="standby2_color_warm">따뜻한 흰색</string>
     <string name="standby2_cards">카드</string>
     <string name="standby2_night_brightness_note">0%로 설정하면 화면을 터치할 때까지 꺼진 상태를 유지하여 OLED 화면에서 전력을 소모하지 않습니다.</string>
-    <string name="tweak_opt_app_menu">앱 바로가기 메뉴</string>
     <string name="tweak_opt_island_tint">아일랜드 알림 색조</string>
     <string name="island_notif_rolling">알림 롤링 티커</string>
     <string name="island_notif_rolling_detail">카드로 확장하는 대신 아일랜드 알약 위로 메시지 내용을 부드럽게 롤링합니다.</string>

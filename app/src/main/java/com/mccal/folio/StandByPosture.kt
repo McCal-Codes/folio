@@ -134,6 +134,8 @@ internal data class StandByEffectiveConfig(
     val steadyClock: Boolean = true,
     /** The tweak's saved options, which hold each posture's own clock ([StandByProfiles]). */
     val saved: Map<String, String> = emptyMap(),
+    /** Afterglow's StandBy clock: by day the clock takes the color of the song that is playing. */
+    val clockFollowsAlbum: Boolean = false,
 ) {
     companion object {
         val LEGACY_0_6_9 = StandByEffectiveConfig()
@@ -256,7 +258,10 @@ internal fun resolveStandByConfig(
         ambientLamp = ambientLamp,
         steadyClock = steadyClock,
         saved = opts[STANDBY2_ID].orEmpty(),
-    )
+    ).let {
+        val album = FeatureScopes.on(state.featureScopes, AFTERGLOW_ID, state.tintMedia, screenFor(wide = !onCover)) && TweakOptions.on(opts, AFTERGLOW_ID, "standby")
+        if (it.activePackage && album) it.copy(clockFollowsAlbum = true) else it
+    }
 }
 
 /**
