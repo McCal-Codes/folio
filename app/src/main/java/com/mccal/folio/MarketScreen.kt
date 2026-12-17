@@ -266,7 +266,9 @@ internal fun MarketScreen(
             is InstallResult.Installed -> {
                 // An update says it was updated, to which version; Undo puts the version before it back.
                 val updated = result.replaced?.takeIf { it.version != result.installed.version }
-                message = if (updated != null) context.getString(R.string.market_updated_to, result.installed.name, result.installed.version.text)
+                message = if (updated != null && result.installed.version < updated.version)
+                    context.getString(R.string.market_went_back_to, result.installed.name, result.installed.version.text)
+                else if (updated != null) context.getString(R.string.market_updated_to, result.installed.name, result.installed.version.text)
                     else context.getString(R.string.text_1_s_is_on, result.installed.name)
                 undo = result; said++
             }
@@ -321,6 +323,16 @@ internal fun MarketScreen(
         // One at a time. Two installs at once would each write the list of what's installed from a copy read before
         // the other started, so one package would be applied to Home and forgotten, with no way left to remove it.
         val started = MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install)) { session.get(entry) }
+        if (!started) say(context.getString(R.string.market_busy_try_again))
+    }
+
+    /**
+     * Go back to the older listing [entry] of an installed package, on the same one-at-a-time slot as an install. The
+     * banner says it and offers Undo, which puts the newer version back.
+     */
+    fun goBack(entry: MarketEntry) {
+        confirming = null
+        val started = MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install)) { session.goBack(entry) }
         if (!started) say(context.getString(R.string.market_busy_try_again))
     }
 
@@ -901,6 +913,10 @@ internal fun MarketScreen(
                                 onQueueRemove = { toggleQueuedRemoval(shown.id, installed[shown.id]?.name ?: shown.name) },
                                 held = shown.id in held,
                                 onHeld = { on -> setHeld(shown.id, on) },
+                                betas = session.prefs.betasFor(shown.id),
+                                onBetas = { on -> session.prefs.setBetasFor(shown.id, on); refresh() },
+                                onGoBack = { goBack(it) },
+                                onGetVersion = { onExternalOrConfirm(it) },
                                 onTryAgain = { tryAgain(shown.id, shown.name) },
                                 onShare = { share(context, it) },
                                 onReport = { report(context, index?.issuesUrl, it) },
@@ -1486,6 +1502,20 @@ private fun MarketList(
     // An app of its own opens its store instead, so Update All counts and queues the packages.
     val updateAll = remember(packageUpdates) { updateAllChanges(packageUpdates) }
     val waiting = entries.filter { offers[it] == UpdateOffer.NEEDS_NEWER_FOLIO || offers[it] == UpdateOffer.CANNOT }.toSet()
+    // Updates that need a newer Folio are listed apart, under "Waiting for Folio": no Update button, and Update All skips them.
+    val waitingRows = waitingForFolio(entries, installed, held, builtInIds) { offers[it] }
+    // What changed in each, from the package's own page. A page nobody opened is read here, once, so a row can say it
+    // (nothing is shown when a package has no notes). [pagesRead] makes the rows read again when one arrives.
+    var pagesRead by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(packageUpdates, waitingRows) {
+        var got = false
+        for (e in packageUpdates + waitingRows) {
+            if (MarketPagesRead.get(e.source.url, e.id, e.entry.version) != null) continue
+            session.pageOf(e.source, e.entry)?.let { MarketPagesRead.put(e.source.url, e.id, e.entry.version, it); got = true }
+        }
+        if (got) pagesRead++
+    }
+    fun noteFor(e: MarketEntry): String? = pagesRead.let { MarketPagesRead.get(e.source.url, e.id, e.entry.version)?.let { page -> updateChangelogLine(page, e.entry.version) } }
     // What the chips under the search offer: only tools that something listed here uses.
     val accessNames = com.mccal.folio.market.AccessTool.entries.associateWith { stringResource(accessLabel(it)) }
     val accessUsed = remember(entries) { entries.flatMap { it.entry.manifest?.systemAccess?.all.orEmpty() }.toSortedSet().toList() }
@@ -1497,7 +1527,7 @@ private fun MarketList(
             marketMatches(found.name, found.id, manifest?.author?.name?.english, manifest?.section?.id, query,
                 access = manifest?.systemAccess?.all.orEmpty().flatMap { listOf(it.id, accessNames.getValue(it)) })
         }
-        MarketTab.INSTALLED -> entries.filter { it.id in installed || it in appsOnPhone } - updates.toSet()
+        MarketTab.INSTALLED -> entries.filter { it.id in installed || it in appsOnPhone } - updates.toSet() - waitingRows.toSet()
         MarketTab.SOURCES, MarketTab.SETTINGS -> emptyList()
     }
     // Installed from a .foliopkg someone opened, and listed by no source: without these the package was on the phone
@@ -1610,8 +1640,7 @@ private fun MarketList(
             item(key = "updates") {
                 if (!lookStyle.classic) MarketLookGroup(lookStyle, updates, 1, Modifier.padding(bottom = FolioSpace.COMPACT.dp)) { entry, inset, divider ->
                     MarketRow(
-                        changelog = MarketPagesRead.get(entry.source.url, entry.id, entry.entry.version)
-                            ?.let { updateChangelogLine(it, entry.entry.version) },
+                        changelog = noteFor(entry),
                         session = session,
                         entry = entry,
                         installed = installed[entry.id],
@@ -1628,8 +1657,7 @@ private fun MarketList(
                 } else MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
                     for (entry in updates) {
                         MarketRow(
-                            changelog = MarketPagesRead.get(entry.source.url, entry.id, entry.entry.version)
-                                ?.let { updateChangelogLine(it, entry.entry.version) },
+                            changelog = noteFor(entry),
                             session = session,
                             entry = entry,
                             installed = installed[entry.id],
@@ -1642,6 +1670,35 @@ private fun MarketList(
                             onRemove = { onRemove(entry.id, entry.name) },
                         )
                     }
+                }
+            }
+        }
+        if (tab == MarketTab.INSTALLED && waitingRows.isNotEmpty()) {
+            item(key = "waiting-label") { MarketSectionLabel(stringResource(R.string.market_waiting_for_folio)) }
+            item(key = "waiting") {
+                val waitingRow: MarketLookRow<MarketEntry> = { entry, inset, divider ->
+                    val needs = folioNeeded(entry.entry.manifest?.let { session.listingCompatibility(it) }.orEmpty())
+                    MarketRow(
+                        changelog = noteFor(entry),
+                        session = session,
+                        entry = entry,
+                        installed = installed[entry.id],
+                        installedAll = installed,
+                        busy = false,
+                        update = true,
+                        waitingForFolio = true,
+                        needsLine = if (needs != null) stringResource(R.string.market_waiting_needs_folio, needs) else stringResource(R.string.market_waiting_needs_newer_folio),
+                        selected = entry.listingKey == openKey,
+                        onOpen = { onOpen(entry.listingKey) },
+                        onGet = {},
+                        onRemove = {},
+                        inset = inset,
+                        divider = divider,
+                    )
+                }
+                if (!lookStyle.classic) MarketLookGroup(lookStyle, waitingRows, 1, Modifier.padding(bottom = FolioSpace.COMPACT.dp), waitingRow)
+                else MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+                    for (entry in waitingRows) waitingRow(entry, 0.dp, true)
                 }
             }
         }
@@ -1671,7 +1728,7 @@ private fun MarketList(
                 }
             }
         }
-        if (shown.isEmpty() && tab == MarketTab.INSTALLED && updates.isEmpty() && fromFiles.isEmpty()) {
+        if (shown.isEmpty() && tab == MarketTab.INSTALLED && updates.isEmpty() && waitingRows.isEmpty() && fromFiles.isEmpty()) {
             item {
                 Text(
                     stringResource(R.string.nothing_yet_themes_and_tweaks_you_get),
@@ -1782,6 +1839,12 @@ private fun MarketRow(
     held: Boolean = false,
     /** On an Updates row: the first line of what changed in the offered version, from a page already read. */
     changelog: String? = null,
+    /**
+     * An update that needs a newer Folio ("Waiting for Folio"): no Update button, and the row says what it needs and that
+     * the version on the phone keeps working. [needsLine] is those words.
+     */
+    waitingForFolio: Boolean = false,
+    needsLine: String? = null,
 ) {
     val name = entry.name
     val author = entry.shown?.author?.name?.english.orEmpty()
@@ -1821,7 +1884,10 @@ private fun MarketRow(
         Spacer(Modifier.width(12.dp))
         // An Updates row is read as one line: its name, from which version to which, and what changed.
         val offered = update && !verdict.stopsGet && appUpdate == null && installed != null
-        val rowSaid = if (!offered || installed == null) null else if (changelog != null)
+        val rowSaid = if (waitingForFolio && installed != null) listOfNotNull(
+            stringResource(R.string.update_row_description, name, installed.version.text, entry.entry.version.text), changelog, needsLine,
+        ).joinToString(". ")
+        else if (!offered || installed == null) null else if (changelog != null)
             stringResource(R.string.update_row_description_changes, name, installed.version.text, entry.entry.version.text, changelog)
             else stringResource(R.string.update_row_description, name, installed.version.text, entry.entry.version.text)
         Column(Modifier.weight(1f)) {
@@ -1840,6 +1906,7 @@ private fun MarketRow(
                         entry.notApproved -> stringResource(R.string.not_from_an_approved_developer)
                         appUpdate != null -> "${appUpdate.versionName} → ${entry.entry.version}"
                         // A newer version this Folio can't put on: what is on the phone, and the line below says what the newer one needs.
+                        waitingForFolio -> "${installed?.version} → ${entry.entry.version}"
                         update && verdict.stopsGet -> stringResource(R.string.version_1, installed?.version?.text.orEmpty())
                         update -> "${installed?.version} → ${entry.entry.version}"
                         // A package from somewhere other than Folio says where it came from.
@@ -1854,7 +1921,7 @@ private fun MarketRow(
                     fontSize = FolioType.FOOTNOTE.sp,
                 )
                 // What the author says changed, when that version's page has been read; two lines at most.
-                if (offered && changelog != null) {
+                if ((offered || waitingForFolio) && changelog != null) {
                     Text(changelog, color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp,
                         maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
@@ -1862,7 +1929,9 @@ private fun MarketRow(
             if (held) {
                 Text(stringResource(R.string.updates_ignored), color = Color.White.copy(alpha = .55f), fontSize = FolioType.GROUP_LABEL.sp)
             }
-            compatSummary(compat)?.let { Text(it.rowText(), color = it.rowColor(), fontSize = FolioType.FOOTNOTE.sp) }
+            if (waitingForFolio && needsLine != null) {
+                Text(needsLine, color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp)
+            } else compatSummary(compat)?.let { Text(it.rowText(), color = it.rowColor(), fontSize = FolioType.FOOTNOTE.sp) }
             if (entry.unsigned) {
                 Text(stringResource(R.string.unsigned), color = FolioColors.Warning, fontSize = FolioType.GROUP_LABEL.sp)
             }
@@ -1877,6 +1946,8 @@ private fun MarketRow(
         val justInstalled = rememberJustInstalled(busy, installed?.version)
         when {
             busy -> InstallProgress(MarketWork.progress, words = false, name = name)
+            // Waiting for a newer Folio: there is nothing to tap but the page, which says more.
+            waitingForFolio -> MarketActionButton(R.string.market_details, name, onOpen)
             // The motion pass: the ring finishes with a check that pops in, then the row settles to its button.
             justInstalled -> InstallDonePop()
             // A revoked package can be removed but never installed again - including as an update, which is how a
@@ -2015,9 +2086,14 @@ private fun MarketOwnSettings(
 
 /** The Get / Remove pill. Its name says which package it belongs to, so a screen reader hears more than "Get". */
 @Composable
-private fun MarketActionButton(@androidx.annotation.StringRes label: Int, name: String, onClick: () -> Unit, enabled: Boolean = true) {
+private fun MarketActionButton(
+    @androidx.annotation.StringRes label: Int, name: String, onClick: () -> Unit, enabled: Boolean = true,
+    /** The version the button acts on, so TalkBack says which one ("Go back, Cabinet 1.0"). */
+    version: String? = null,
+) {
     // A semantics block isn't a composable scope, so the spoken name is read before the modifier chain.
-    val described = stringResource(R.string.text_1_s_2_s, stringResource(label), name)
+    val described = if (version == null) stringResource(R.string.text_1_s_2_s, stringResource(label), name)
+        else stringResource(R.string.market_button_description, stringResource(label), name, version)
     val look = LocalMarketLook.current
     if (!look.classic) { MarketLookAction(stringResource(label), described, look, enabled, onClick); return }
     Text(
@@ -2104,6 +2180,13 @@ private fun MarketPackagePage(
     /** Whether the person ignores this package's updates (Ignore Updates), and the switch that sets it. */
     held: Boolean = false,
     onHeld: (Boolean) -> Unit = {},
+    /** Whether the person asked for this package's `~beta` versions ("Get betas"), and the switch that sets it. */
+    betas: Boolean = false,
+    onBetas: (Boolean) -> Unit = {},
+    /** Goes back to an older listing from the Versions list. */
+    onGoBack: (MarketEntry) -> Unit = {},
+    /** Gets a newer listing from the Versions list. */
+    onGetVersion: (MarketEntry) -> Unit = {},
     onTryAgain: () -> Unit,
     onShare: (IndexPackage) -> Unit,
     onReport: (IndexPackage) -> Unit,
@@ -2122,7 +2205,8 @@ private fun MarketPackagePage(
     // only from a package already on the phone, so nothing from a source ever showed a screenshot, and an app -
     // which is never a package on the phone - never could. It is only words and pictures, drawn from the same closed
     // set of blocks as Folio's own; what the safety sheet says still comes from the signed index alone.
-    val sourcePage by produceState<com.mccal.folio.market.Depiction?>(null, source.url, entry.id, entry.version) {
+    // A page already read for its Updates row is shown at once.
+    val sourcePage by produceState(MarketPagesRead.get(source.url, entry.id, entry.version), source.url, entry.id, entry.version) {
         val path = entry.manifest?.depiction
         value = if (path == null) null else if (source.kind == Source.Kind.BUILT_IN) withContext(session.io) { session.depictionOf(entry.id) } else withContext(session.io) {
             session.sources.fetch(source, path, com.mccal.folio.market.Depiction.MAX_CHARS) { _, _ -> }
@@ -2342,6 +2426,8 @@ private fun MarketPackagePage(
         val blocks = page?.blocks.orEmpty()
         // The newest line of the changelog. With an update waiting it is why someone opened the page, so it goes first.
         val newest = blocks.filterIsInstance<DepictionBlock.Changelog>().flatMap { it.entries }.maxByOrNull { it.version }
+            // While the source's page is on its way the bundled one stands in, and its news is of an older version.
+            ?.takeUnless { source.kind != Source.Kind.BUILT_IN && sourcePage == null && it.version < entry.version }
         val updating = updateAvailable || appUpdate != null
         if (newest != null && updating) WhatsNewLine(newest.version.text, newest.notes.english)
         for (picture in bodyHeroes(blocks, heroInHeader)) {
@@ -2433,6 +2519,14 @@ private fun MarketPackagePage(
         if (installed != null && !external) {
             SheetGroupLabel(stringResource(R.string.updates))
             SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp)) {
+                // Only said where it is true: what an update or Go back moves in place keeps the person's settings.
+                if (installed.enabled && shown?.kinds?.let(com.mccal.folio.market.PackageVersions::settingsKept) == true) {
+                    UpdateSwitchRow(stringResource(R.string.market_your_settings), stringResource(R.string.market_your_settings_detail)) {
+                        Text(stringResource(R.string.market_settings_kept), color = FolioColors.Green, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("package-settings-kept"))
+                    }
+                    MenuDivider()
+                }
                 if (autoUpdates) {
                     var on by remember(installed.id) { mutableStateOf(!session.prefs.autoUpdateTurnedOff(installed.id)) }
                     val global = session.prefs.autoUpdatePackages
@@ -2442,9 +2536,31 @@ private fun MarketPackagePage(
                     }
                     MenuDivider()
                 }
+                // Betas for this package only. Off offers no beta; it never moves a package to an older version.
+                if (installed.origin == InstalledPackage.Origin.FOLIO_SOURCE && source.kind != Source.Kind.BUILT_IN) {
+                    val betaLabel = stringResource(R.string.market_get_betas)
+                    UpdateSwitchRow(betaLabel, stringResource(R.string.market_get_betas_detail)) {
+                        IosSwitch(betas, onBetas, Modifier.testTag("package-get-betas").semantics { contentDescription = betaLabel })
+                    }
+                    MenuDivider()
+                }
                 val ignoreLabel = stringResource(R.string.ignore_updates)
                 UpdateSwitchRow(ignoreLabel, stringResource(R.string.ignore_updates_detail)) {
                     IosSwitch(held, onHeld, Modifier.testTag("package-ignore-updates").semantics { contentDescription = ignoreLabel })
+                }
+            }
+            // The versions the source really lists: nothing here is made up, and a source with one version shows no list.
+            val versions by produceState(emptyList<Pair<com.mccal.folio.market.PackageVersions.Row, MarketEntry>>(), entry, installed.version, betas, MarketWork.busyId) {
+                val here = MarketEntry(entry, source, revokedReason = revoked, incompatibleReason = incompatible, notApproved = notApproved)
+                value = withContext(session.io) { session.versionRows(here, installed) }
+            }
+            if (versions.size > 1) {
+                SheetGroupLabel(stringResource(R.string.market_versions))
+                SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp).testTag("package-versions")) {
+                    versions.forEachIndexed { i, (row, listing) ->
+                        if (i > 0) MenuDivider()
+                        VersionRow(row, name, onGoBack = { onGoBack(listing) }, onUpdate = { onGetVersion(listing) })
+                    }
                 }
             }
         }
@@ -2758,6 +2874,35 @@ private fun sectionColor(section: com.mccal.folio.market.Section?): Color = when
     com.mccal.folio.market.Section.SCRIPTS -> FolioColors.Pink
     com.mccal.folio.market.Section.APPS -> FolioColors.Teal
     null -> FolioColors.Gray
+}
+
+/**
+ * One line of the Versions list: the version, whether it is Installed or a beta, and at the end Newest, a check for the
+ * installed one, or Go back on an older one. Go back says the package and the version to TalkBack.
+ */
+@Composable
+private fun VersionRow(row: com.mccal.folio.market.PackageVersions.Row, name: String, onGoBack: () -> Unit, onUpdate: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp)) {
+            Text(row.version.text, color = Color.White, fontSize = FolioType.BODY.sp)
+            val note = when {
+                row.installed -> stringResource(R.string.installed)
+                row.beta -> stringResource(R.string.market_beta)
+                row.newest && row.update -> stringResource(R.string.market_newest)
+                else -> null
+            }
+            note?.let { Text(it, color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp) }
+        }
+        when {
+            row.goBack -> MarketActionButton(R.string.market_go_back, name, onGoBack, version = row.version.text)
+            row.update -> MarketActionButton(R.string.update, name, onUpdate, version = row.version.text)
+            row.newest -> Text(stringResource(R.string.market_newest), color = Color.White.copy(alpha = .75f), fontSize = FolioType.SUBHEAD.sp)
+            row.installed -> Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White.copy(alpha = .75f), modifier = Modifier.size(20.dp))
+        }
+    }
 }
 
 /**

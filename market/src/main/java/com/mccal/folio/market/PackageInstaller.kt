@@ -520,11 +520,37 @@ class PackageInstaller(
         return put
     }
 
+    /**
+     * Goes back to an older version of an installed package, which [install] refuses (never backwards). Everything
+     * else is the same path: the size, checksum, author, approval and compatibility checks on the bytes, then the
+     * ordinary update, so what the version can move in place keeps the person's settings, and Undo puts the newer
+     * version back. Refused, changing nothing, unless the package is installed and these bytes are an older version of it.
+     */
+    fun goBack(
+        bytes: ByteArray,
+        expected: IndexPackage?,
+        origin: InstalledPackage.Origin = InstalledPackage.Origin.FOLIO_SOURCE,
+        sourceUrl: String? = null,
+    ): InstallResult {
+        val verified = when (val v = verify(bytes, expected)) {
+            is Verified.Stop -> return v.result
+            is Verified.Ok -> v
+        }
+        val installed = store.find(verified.pkg.id)
+            ?: return InstallResult.Failed(InstallResult.Reason.CONFLICT, "that package isn't installed, so there is no version to go back from")
+        if (verified.pkg.version >= installed.version) {
+            return InstallResult.Failed(InstallResult.Reason.CONFLICT, "${verified.pkg.version} isn't older than ${installed.version}, so nothing changed")
+        }
+        return apply(verified.pkg, origin, sourceUrl, pinning = verified.pinning, allowOlder = true)
+    }
+
     private fun apply(
         pkg: FolioPackage,
         origin: InstalledPackage.Origin,
         sourceUrl: String?,
         builtIn: Boolean = false,
+        /** Only [goBack]: the version may be older than the installed one. */
+        allowOlder: Boolean = false,
         /** The id and author key to remember, once this package is really on. */
         pinning: Pair<String, String>? = null,
     ): InstallResult {
@@ -536,7 +562,7 @@ class PackageInstaller(
         // Never backwards. The copy built into Folio can be older than one a source delivered since (Cabinet 1.0.0
         // inside the APK, 1.0.1 from Folio's tweaks source), and no Get, dependency or batch may quietly put the older
         // one over it. Undo and putting a version back go through their own paths, not this one.
-        olderThanInstalled(pkg, replaced)?.let { return it }
+        if (!allowOlder) olderThanInstalled(pkg, replaced)?.let { return it }
         // One change to Home at a time in this process, and a flag saying so, so recovering after a killed process
         // can never roll back an install that is still running.
         return synchronized(LOCK) {

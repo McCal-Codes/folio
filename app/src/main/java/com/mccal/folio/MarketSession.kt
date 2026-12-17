@@ -28,6 +28,7 @@ import com.mccal.folio.market.AuthorTrust
 import com.mccal.folio.market.MarketPrefs
 import com.mccal.folio.market.PackageInstaller
 import com.mccal.folio.market.PackageSafeMode
+import com.mccal.folio.market.PackageVersions
 import com.mccal.folio.market.RepoIndex
 import java.io.File
 
@@ -265,6 +266,7 @@ internal class MarketSession(
         // The whole compatibility answer, not only minFolio: a copy needing a capability, a Folio beta (`depends` on
         // Folio) or anything else this phone lacks leaves the working built-in package listed.
         worksHere = { manifest -> !com.mccal.folio.market.PackageCompatibility.verdict(compatibility(manifest)).stopsGet },
+        betaFor = prefs::betasFor,
     ).let(::withInstalledCopies)
 
     /**
@@ -435,7 +437,11 @@ internal class MarketSession(
     }
 
     /** A removed package's Ignore Updates goes with it: got again, it starts without one. */
-    private fun forgetRemovedHolds() = prefs.dropHoldsExcept(installed().map { it.id }.toSet())
+    private fun forgetRemovedHolds() {
+        val ids = installed().map { it.id }.toSet()
+        prefs.dropHoldsExcept(ids)
+        prefs.dropBetasExcept(ids)
+    }
 
     /**
      * Remove that Undo can take back: the record and what it changed are kept, and a removed wallpaper keeps its
@@ -711,8 +717,91 @@ internal class MarketSession(
      */
     fun updateOffer(entry: MarketEntry, installed: InstalledPackage?): UpdateOffer {
         if (installed == null || entry.entry.version <= installed.version) return UpdateOffer.NONE
+        // Betas only for a package the person turned them on for, and never a version they went back from ([PackageVersions.offered]).
+        if (!PackageVersions.offered(entry.entry.version, installed.version, prefs.betasFor(entry.id), prefs.wentBackFrom(entry.id))) return UpdateOffer.NONE
         val manifest = entry.entry.manifest ?: return UpdateOffer.NEEDS_NEWER_FOLIO
         return updateOffer(installed.version, entry.entry.version, listingCompatibility(manifest))
+    }
+
+    /**
+     * Every version [entry]'s own source lists of the package, each as a listing with what stops it worked out the way
+     * the list works it out. Only what the signed list really holds: nothing is made up for a source with one version.
+     */
+    fun listingsOf(entry: MarketEntry): List<MarketEntry> {
+        val snapshot = if (entry.source.kind == Source.Kind.BUILT_IN) null
+            else sources.cached().firstOrNull { com.mccal.folio.market.sameSource(it.source.url, entry.source.url) }?.snapshot
+        val listed = if (entry.source.kind == Source.Kind.BUILT_IN) index()?.packages.orEmpty() else snapshot?.index?.packages.orEmpty()
+        val folioList = source.revocations()
+        return listed.filter { it.id == entry.id }.map { listing ->
+            entry.copy(
+                entry = listing,
+                revokedReason = snapshot?.revokedReason(listing) ?: folioList?.reasonFor(listing.id, listing.version),
+                incompatibleReason = folioVersion?.let { (snapshot?.revocation ?: folioList)?.incompatibleReason(listing.id, listing.version, it) },
+                notApproved = !MarketApprovedDevelopers.listed(developers, listing),
+                installedCopy = null,
+            )
+        }
+    }
+
+    /** Whether [listing] can't be got here now: pulled, known broken, unapproved, unreadable, not downloadable, or refused by the phone. */
+    private fun stoppedFor(listing: MarketEntry): Boolean {
+        val manifest = listing.entry.manifest ?: return true
+        return listing.unavailable || listing.entry.needs.isNotEmpty() || !listing.entry.installable ||
+            com.mccal.folio.market.PackageCompatibility.verdict(listingCompatibility(manifest)).stopsGet
+    }
+
+    /**
+     * The package page's Versions list for [entry] ([PackageVersions.rows]), each row with the listing "Go back" would
+     * install. A built-in listing holds one version, so it never has more than one row.
+     */
+    fun versionRows(entry: MarketEntry, installed: InstalledPackage?): List<Pair<PackageVersions.Row, MarketEntry>> {
+        val listings = listingsOf(entry)
+        val rows = PackageVersions.rows(listings.map { PackageVersions.Listed(it.entry.version, !stoppedFor(it)) }, installed?.version, prefs.betasFor(entry.id))
+        return rows.mapNotNull { row -> listings.firstOrNull { it.entry.version == row.version }?.let { row to it } }
+    }
+
+    /**
+     * Goes back to the older listing [entry] of an installed package: the download, checks and install of any Get (the
+     * same refusals first), the person's settings kept, and the Undo an update has. The version that was replaced is
+     * not offered, or installed by itself, again until a newer one exists.
+     */
+    suspend fun goBack(entry: MarketEntry): InstallResult {
+        val from = store.find(entry.id)
+        val stop = when {
+            from == null || entry.entry.version >= from.version || entry.source.kind == Source.Kind.BUILT_IN ->
+                InstallResult.Failed(InstallResult.Reason.CONFLICT, appContext.getString(R.string.market_cannot_go_back, entry.name))
+            entry.revokedReason != null -> InstallResult.Failed(InstallResult.Reason.REVOKED,
+                appContext.getString(R.string.text_1_s_was_pulled_by_its_source_2_s, entry.name, entry.revokedReason))
+            entry.incompatibleReason != null -> incompatible(entry.name, entry.incompatibleReason)
+            entry.notApproved -> notApproved(entry.name)
+            else -> null
+        }
+        if (stop != null) return stop
+        val result = sources.download(
+            entry.entry, entry.source, installer,
+            onProgress = { bytes, total -> MarketWork.downloaded(bytes, total) },
+            onApplying = { MarketWork.applying() },
+            goingBack = true,
+        )
+        if (result is InstallResult.Installed) {
+            val left = result.replaced?.version ?: from!!.version
+            prefs.setWentBackFrom(entry.id, left)
+            // The same note as an undone automatic update, so nothing installs it by itself either.
+            prefs.skippedUpdates = prefs.skippedUpdates + "${entry.id}@$left"
+        }
+        return result
+    }
+
+    /**
+     * The page [pageEntry] names, read as words and pictures only: Folio's own bundled page, or the source's, from its
+     * cache or the network. Null when it names none or can't be read. Off the main thread.
+     */
+    suspend fun pageOf(source: Source, pageEntry: IndexPackage): com.mccal.folio.market.Depiction? = withContext(io) {
+        val path = pageEntry.manifest?.depiction ?: return@withContext null
+        if (source.kind == Source.Kind.BUILT_IN) depictionOf(pageEntry.id)
+        else sources.fetch(source, path, com.mccal.folio.market.Depiction.MAX_CHARS) { _, _ -> }
+            ?.decodeToString()
+            ?.let { (com.mccal.folio.market.Depiction.parse(it) as? com.mccal.folio.market.ParseResult.Ok)?.value }
     }
 
     /** Whether [entry] is an update to [installed] the person can put on ([isUpdate]): the Updates list and the notice both ask this. */
