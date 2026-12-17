@@ -81,7 +81,7 @@ internal object MarketImages {
     }
 
     private fun http(context: Context) =
-        UrlHttpClient(allowLocalhost = com.mccal.folio.market.MarketFeature.isDevBuild(context.packageName))
+        FolioConnections.client(context)
 
     /** A picture the gallery shows, from the app for Folio's own packages and from the source's host otherwise. Blocking: call off the main thread. */
     fun load(context: Context, source: Source, read: (String) -> ByteArray?, path: String): Loaded? {
@@ -148,7 +148,7 @@ internal object MarketImages {
         // previewing their listing is there to check. The release build still refuses anything but https.
         .components {
             add(SourceImageFetcher.Factory(
-                UrlHttpClient(allowLocalhost = com.mccal.folio.market.MarketFeature.isDevBuild(context.packageName)),
+                FolioConnections.client(context),
             ))
         }
         .memoryCache { MemoryCache.Builder().maxSizePercent(context, .1).build() }
