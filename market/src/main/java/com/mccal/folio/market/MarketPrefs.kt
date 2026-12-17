@@ -147,6 +147,44 @@ class MarketPrefs(private val store: KeyValueStore) {
         if (held.any { it !in installedIds }) heldUpdates = held intersect installedIds
     }
 
+    /**
+     * Packages whose `~beta` versions the person asked for ("Get betas" on the package's page), one id per line. Off for
+     * every package until it is turned on, so a phone that never chose is offered exactly what it was. Only ever stops
+     * or allows offers: turning it off never moves a package to an older version. Kept on this phone only.
+     */
+    private var betaOn: Set<String>
+        get() = store.get(BETAS)?.split('\n')?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+        set(value) { store.set(BETAS, value.takeIf { it.isNotEmpty() }?.sorted()?.joinToString("\n")) }
+
+    fun betasFor(id: String): Boolean = id in betaOn
+
+    fun setBetasFor(id: String, on: Boolean) { betaOn = if (on) betaOn + id else betaOn - id }
+
+    /** Forgets the beta choice of every package not in [installedIds]: a package removed and got again starts without one. */
+    fun dropBetasExcept(installedIds: Set<String>) {
+        val on = betaOn
+        if (on.any { it !in installedIds }) betaOn = on intersect installedIds
+    }
+
+    /**
+     * The newest version each package was gone back from ("id@version", one per line). Nothing at or below it is
+     * offered or installed by itself again; only a newer version is.
+     */
+    private var wentBack: Map<String, DebVersion>
+        get() = store.get(WENT_BACK)?.split('\n')?.mapNotNull { line ->
+            val at = line.lastIndexOf('@')
+            if (at <= 0) null else DebVersion.parse(line.substring(at + 1))?.let { line.substring(0, at) to it }
+        }?.toMap().orEmpty()
+        set(value) { store.set(WENT_BACK, value.takeIf { it.isNotEmpty() }?.toSortedMap()?.map { (id, v) -> "$id@${v.text}" }?.joinToString("\n")) }
+
+    fun wentBackFrom(id: String): DebVersion? = wentBack[id]
+
+    /** Notes that the person went back from [version] of [id]; an older note never replaces a newer one. */
+    fun setWentBackFrom(id: String, version: DebVersion) {
+        val now = wentBack
+        if (now[id].let { it == null || version > it }) wentBack = now + (id to version)
+    }
+
     /** What the last update notice listed, so the same updates are never announced twice. */
     var lastNotifiedUpdates: String?
         get() = store.get(LAST_NOTIFIED)
@@ -194,6 +232,8 @@ class MarketPrefs(private val store: KeyValueStore) {
         const val NOTIFY_UPDATES = "market:notify-updates"
         const val SKIPPED_UPDATES = "market:skipped-updates"
         const val HELD_UPDATES = "market:held-updates"
+        const val BETAS = "market:betas"
+        const val WENT_BACK = "market:went-back"
         const val AUTO_UPDATE_PACKAGES = "market:auto-update-packages"
         const val AUTO_UPDATE_OFF = "market:auto-update-off"
         const val UPDATES_QUESTION_SEEN = "market:updates-question-seen"

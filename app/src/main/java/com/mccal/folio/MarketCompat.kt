@@ -247,6 +247,34 @@ internal fun fromInstalledSource(entry: MarketEntry, installed: InstalledPackage
 }
 
 /**
+ * The updates that wait for a newer Folio: what the Updates list shows under "Waiting for Folio". The same listings
+ * [offeredUpdates] would count if this Folio could put them on (from the installed source, not ignored, not pulled, no
+ * name clash), one per package, the newest. They have no Update button and Update All skips them ([updateAllChanges]
+ * reads only [offeredUpdates]); the version on the phone keeps working as it is.
+ */
+internal fun waitingForFolio(
+    entries: List<MarketEntry>,
+    installed: Map<String, InstalledPackage>,
+    held: Set<String>,
+    builtInIds: Set<String>,
+    offerOf: (MarketEntry) -> UpdateOffer?,
+): List<MarketEntry> = entries.filter { entry ->
+    val from = installed[entry.id] ?: return@filter false
+    offerOf(entry) == UpdateOffer.NEEDS_NEWER_FOLIO && entry.id !in held && !entry.unavailable && entry.clash == null &&
+        fromInstalledSource(entry, from, builtInIds)
+}.groupBy { it.id }.values.map { same -> same.maxBy { it.entry.version } }
+
+/**
+ * The Folio release a version waits for, as the Updates row says it ("0.7.1"), or null when the listing doesn't say (a
+ * version this Folio can't read at all). From the same checks Get is refused on.
+ */
+internal fun folioNeeded(checks: List<CompatCheck>): String? {
+    checks.filterIsInstance<CompatCheck.Release>().firstOrNull { it.state == CompatState.BLOCKED }?.let { return it.needs.toString() }
+    return checks.filterIsInstance<CompatCheck.FolioNeeds>().firstOrNull { it.state == CompatState.BLOCKED }
+        ?.let { com.mccal.folio.market.FolioCore.floor(it.missing) }?.let(com.mccal.folio.market.FolioCore::display)
+}
+
+/**
  * What Update All puts in the Review queue: an update for each package in [offered], the newest one when two sources
  * offer the same package. The queue then runs, checks and undoes them as it does any other batch.
  */

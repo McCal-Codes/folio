@@ -9,6 +9,7 @@ import com.mccal.folio.market.InstallResult
 import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.PackageInstaller
 import com.mccal.folio.market.PackageManifest
+import com.mccal.folio.market.PackageVersions
 import com.mccal.folio.market.RefreshResult
 import com.mccal.folio.market.RepoClient
 import com.mccal.folio.market.RevocationList
@@ -95,12 +96,13 @@ private fun firstPartyUpdates(
     isFirstParty: (Source, SourceSnapshot) -> Boolean,
     worksHere: ((PackageManifest) -> Boolean)?,
     approved: (IndexPackage) -> Boolean = { true },
+    betaFor: (String) -> Boolean = { false },
 ): Map<String, Pair<Source, IndexPackage>> {
     val versions = builtIn.associate { it.id to it.version }
     return fromSources.filter { (source, snapshot) -> isFirstParty(source, snapshot) }.flatMap { (source, snapshot) ->
         snapshot.index.packages.filter { entry ->
             val current = versions[entry.id] ?: return@filter false
-            entry.version > current &&
+            entry.version > current && (betaFor(entry.id) || !PackageVersions.isBeta(entry.version)) &&
                 snapshot.revokedReason(entry) == null && revocations?.reasonFor(entry.id, entry.version) == null &&
                 (folio == null || snapshot.revocation?.incompatibleReason(entry.id, entry.version, folio) == null) &&
                 entry.installable &&
@@ -153,6 +155,12 @@ internal fun mergeEntries(
     worksHere: ((PackageManifest) -> Boolean)? = null,
     /** Whether a source's listing is an approved developer's ([MarketApprovedDevelopers.listed]). Folio's own always are. */
     approved: (IndexPackage) -> Boolean = { true },
+    /**
+     * Whether the person turned on "Get betas" for a package ([MarketPrefs.betasFor]). A source may list several versions
+     * of one package; the row stands for the newest, leaving `~beta` versions out unless this says yes
+     * ([PackageVersions.head]). The older ones are for the package page's Versions list ([MarketSession.versionRows]).
+     */
+    betaFor: (String) -> Boolean = { false },
 ): List<MarketEntry> = buildList {
     // Folio's own ids are reserved like a built-in package's: a source listing `com.mccal.folio` is claiming to be Folio.
     val builtInIds = builtIn.map { it.id }.toSet() + FolioCore.RESERVED
@@ -164,7 +172,7 @@ internal fun mergeEntries(
     }
     // A source speaks only for its own packages here (ADR 0013): Folio's list for Folio's, each source's for its own.
     fun incompatible(list: RevocationList?, entry: IndexPackage) = folio?.let { list?.incompatibleReason(entry.id, entry.version, it) }
-    val updates = firstPartyUpdates(builtIn, revocations, fromSources, folio, firstParty, worksHere, approved)
+    val updates = firstPartyUpdates(builtIn, revocations, fromSources, folio, firstParty, worksHere, approved, betaFor)
     builtIn.forEach {
         val update = updates[it.id]
         if (update != null) {
@@ -176,7 +184,7 @@ internal fun mergeEntries(
 
     // A pulled source doesn't count toward a name clash: it can't make an honest listing look contested.
     val seen = fromSources.filter { (source, _) -> pulledSource(source) == null }
-        .flatMap { (_, snapshot) -> snapshot.index.packages.map { it.id } }
+        .flatMap { (_, snapshot) -> snapshot.index.packages.map { it.id }.distinct() }
         .groupingBy { it }.eachCount()
 
     for ((source, snapshot) in fromSources) {
@@ -184,7 +192,8 @@ internal fun mergeEntries(
         // Folio's own copy of a built-in package already has its place above, as the update or not at all.
         val isOwn = firstParty(source, snapshot)
         val sourceReason = pulledSource(source)
-        snapshot.index.packages.forEach { entry ->
+        // One row per package: a source listing several versions stands for it with the newest ([betaFor]).
+        snapshot.index.packages.groupBy { it.id }.values.mapNotNull { same -> PackageVersions.head(same, betaFor(same.first().id)) { it.version } }.forEach { entry ->
             if (isOwn && entry.id in builtInIds) return@forEach
             val reason = snapshot.revokedReason(entry) ?: revocations?.reasonFor(entry.id, entry.version) ?: sourceReason
             val clash = when {
@@ -399,6 +408,8 @@ internal class MarketSources(
         /** Bytes so far and the length the source declared, for the ring in the Get button. */
         onProgress: (Long, Long) -> Unit = { _, _ -> },
         onApplying: () -> Unit = {},
+        /** Going back to an older version of what is installed: the same download and checks, through [PackageInstaller.goBack]. */
+        goingBack: Boolean = false,
     ): InstallResult = withContext(io) {
         if (stale(source)) {
             return@withContext InstallResult.Failed(InstallResult.Reason.ARCHIVE, text(R.string.install_list_too_old))
@@ -409,12 +420,9 @@ internal class MarketSources(
         when (val result = http.get(full, size, onProgress)) {
             is HttpResult.Body -> {
                 onApplying()
-                installer.install(
-                    result.bytes,
-                    expected = entry,
-                    origin = com.mccal.folio.market.InstalledPackage.Origin.FOLIO_SOURCE,
-                    sourceUrl = source.url,
-                )
+                val origin = com.mccal.folio.market.InstalledPackage.Origin.FOLIO_SOURCE
+                if (goingBack) installer.goBack(result.bytes, expected = entry, origin = origin, sourceUrl = source.url)
+                else installer.install(result.bytes, expected = entry, origin = origin, sourceUrl = source.url)
             }
             is HttpResult.TooLarge -> InstallResult.Failed(InstallResult.Reason.SIZE, text(R.string.install_bigger_than_said))
             is HttpResult.NotModified -> InstallResult.Failed(InstallResult.Reason.ARCHIVE, text(R.string.install_source_answered_oddly))
