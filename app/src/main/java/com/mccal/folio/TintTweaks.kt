@@ -1,5 +1,9 @@
 package com.mccal.folio
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import android.graphics.Bitmap
 import android.text.format.DateFormat
 import androidx.compose.foundation.Image
@@ -286,7 +290,11 @@ internal fun AppColorsSheet(label: String, apps: List<AppEntry>, colors: Map<Str
                 val own = draft?.takeIf { opened } ?: colors[id]
                 val icons = rememberAccent(app.icon)
                 val shown = if (own != null) Color(own) else icons.takeIf { id !in plain }
-                Column(Modifier.fillMaxWidth().background(paletteTint(FolioGlass.card, shown, PALETTE_CARD * strength), RoundedCornerShape(FolioRadius.CARD.dp))) {
+                // While its picker grows the list keeps the whole card in view, step by step with it, so it ends where it can be used.
+                val inView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                val follow = rememberCoroutineScope()
+                Column(Modifier.fillMaxWidth().bringIntoViewRequester(inView).onSizeChanged { if (opened) follow.launch { inView.bringIntoView() } }
+                    .background(paletteTint(FolioGlass.card, shown, PALETTE_CARD * strength), RoundedCornerShape(FolioRadius.CARD.dp))) {
                     Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.NAV.dp).clip(RoundedCornerShape(FolioRadius.CARD.dp))
                         .clickable(role = Role.Button) { editing = if (opened) null else id }.testTag("$tag-app-$id")
                         .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -294,10 +302,14 @@ internal fun AppColorsSheet(label: String, apps: List<AppEntry>, colors: Map<Str
                         Text(app.label, Modifier.weight(1f).padding(horizontal = FolioSpace.MEDIUM.dp), color = Color.White, fontSize = FolioType.BODY.sp)
                         if (own != null) Text(hexOf(own), color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp)
                     }
-                    if (opened) Column(Modifier.padding(start = FolioSpace.MEDIUM.dp, end = FolioSpace.MEDIUM.dp, bottom = FolioSpace.SMALL.dp)) {
-                        FolioColorPicker(own ?: (icons ?: FolioColors.Blue).toArgb(), { draft = it }, { draft = null; onSet(id, it) },
-                            suggestions = emptyList(), saved = emptyList(), recent = emptyList(), onSave = null, onDropper = null, readable = null)
-                        if (id in colors) IosActionRow(stringResource(R.string.tweak_icon_color), "$tag-icon-color") { draft = null; onSet(id, null) }
+                    // The picker grows open under its app, and the one left closes, instead of the list jumping. Near the bottom the list
+                    // follows it up, so it never opens out of sight.
+                    SettingsReveal(opened) {
+                        Column(Modifier.padding(start = FolioSpace.MEDIUM.dp, end = FolioSpace.MEDIUM.dp, bottom = FolioSpace.SMALL.dp)) {
+                            FolioColorPicker(own ?: (icons ?: FolioColors.Blue).toArgb(), { draft = it }, { draft = null; onSet(id, it) },
+                                suggestions = emptyList(), saved = emptyList(), recent = emptyList(), onSave = null, onDropper = null, readable = null)
+                            if (id in colors) IosActionRow(stringResource(R.string.tweak_icon_color), "$tag-icon-color") { draft = null; onSet(id, null) }
+                        }
                     }
                 }
             }

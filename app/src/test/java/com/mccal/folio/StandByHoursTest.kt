@@ -168,18 +168,63 @@ class StandByHoursTest {
         picture("preview am pm")
     }
 
-    @Test fun `while music plays the next event is a line under the player, where there is room`() {
+    /** A calendar with one event an hour from now, [title]. */
+    private fun calendar(title: () -> String = { "Design review with the whole team" }) {
         shadowOf(app).grantPermissions(android.Manifest.permission.READ_CALENDAR)
         val now = System.currentTimeMillis()
         ShadowContentResolver.registerProviderInternal("com.android.calendar", object : ContentProvider() {
             override fun onCreate() = true
             override fun query(uri: Uri, columns: Array<out String>?, where: String?, args: Array<out String>?, order: String?) = MatrixCursor(columns).apply {
-                addRow(arrayOf<Any?>(1L, "Design review with the whole team", now + 60 * 60_000, now + 120 * 60_000, 0, 0xFF34C759.toInt(), "Room 4", 0)) }
+                addRow(arrayOf<Any?>(1L, title(), now + 60 * 60_000, now + 120 * 60_000, 0, 0xFF34C759.toInt(), "Room 4", 0)) }
             override fun getType(uri: Uri): String? = null
             override fun insert(uri: Uri, values: ContentValues?): Uri? = null
             override fun delete(uri: Uri, where: String?, args: Array<out String>?) = 0
             override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<out String>?) = 0
         })
+    }
+
+    @Test fun `the next event line fades in and out as the player makes room, and the clock stays put`() {
+        calendar()
+        compose.mainClock.autoAdvance = false
+        IslandTester.music(dev)
+        var config by mutableStateOf(StandByEffectiveConfig(activePackage = true, nightMode = StandByNightMode.NEVER, playerStyle = StandByPlayerStyle.CARD))
+        compose.setContent {
+            view = LocalView.current
+            Box(Modifier.size(832.dp, 380.dp)) {
+                StandByFace(DeviceStatus(battery = 83, charging = true, chargeFullInMs = 49 * 60_000L), StandByPosture.LANDSCAPE, config = config)
+            }
+        }
+        fun frames(n: Int) = repeat(n) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeByFrame(); Thread.sleep(2) }
+        fun line() = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("standby-next-line")).fetchSemanticsNodes().isNotEmpty()
+        // The clock: the largest piece of text that reads as a time.
+        fun clockAt() = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("a time") { node ->
+            val said = (node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }.orEmpty().map { it.text } +
+                node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }.orEmpty())
+            said.any { Regex("\\d{1,2}:\\d{2}").containsMatchIn(it) }
+        }, useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.boundsInRoot.height }.boundsInRoot
+        fun pause() = compose.onNodeWithContentDescription("Pause").getUnclippedBoundsInRoot().top
+        frames(120)
+        assertTrue("shown", line())
+        val clockBefore = clockAt()
+        val shownAt = pause()
+        config = config.copy(upNext = false)
+        frames(4)
+        assertTrue("still fading out", line())
+        frames(120)
+        assertFalse("gone", line())
+        val hiddenAt = pause()
+        config = config.copy(upNext = true)
+        frames(4)
+        assertTrue("fading in", line())
+        val between = pause()
+        assertTrue("the player glides, $hiddenAt to $between to $shownAt", between != hiddenAt && between != shownAt)
+        frames(120)
+        assertEquals(shownAt, pause())
+        assertEquals("the clock beside it stays put", clockBefore, clockAt())
+    }
+
+    @Test fun `while music plays the next event is a line under the player, where there is room`() {
+        calendar()
         compose.mainClock.autoAdvance = false
         IslandTester.music(dev)
         var size by mutableStateOf(DpSize(832.dp, 380.dp))

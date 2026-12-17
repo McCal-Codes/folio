@@ -52,6 +52,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -2765,16 +2770,33 @@ private fun StandByCards(
                         onDismiss()
                     }
                 } else null
-                when (config.playerStyle) {
-                    StandByPlayerStyle.CARD -> StandByCleanPlayerCard(media, ink, soft, cardBg, night, config.nightColor, openMediaAction, flatHalf)
-                    StandByPlayerStyle.COMPACT -> StandByCompactPlayerRow(media, ink, soft, cardBg, night, config.nightColor, openMediaAction)
-                    StandByPlayerStyle.LEGACY_SLAB -> StandByLegacyMediaSlab(media, ink, soft, cardBg, night)
-                    StandByPlayerStyle.OFF -> Unit
-                }
-                // Only where there is room for it and the player, so nothing has to scroll.
-                val room = LocalStandByRoomHeight.current
-                if (next != null && config.activePackage && config.upNext && room >= if (config.playerStyle == StandByPlayerStyle.COMPACT) NEXT_LINE_COMPACT else NEXT_LINE_CARD) {
-                    StandByNextLine(next, now, ink, soft, if (night) soft else standByClockColor(config.clockColor), night, flatHalf)
+                // The player and the line under it are one piece, so the gap between them grows with the line instead of jumping.
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    when (config.playerStyle) {
+                        StandByPlayerStyle.CARD -> StandByCleanPlayerCard(media, ink, soft, cardBg, night, config.nightColor, openMediaAction, flatHalf)
+                        StandByPlayerStyle.COMPACT -> StandByCompactPlayerRow(media, ink, soft, cardBg, night, config.nightColor, openMediaAction)
+                        StandByPlayerStyle.LEGACY_SLAB -> StandByLegacyMediaSlab(media, ink, soft, cardBg, night)
+                        StandByPlayerStyle.OFF -> Unit
+                    }
+                    // Only where there is room for it and the player, so nothing has to scroll. It fades in as the player makes room, a new
+                    // event crossfades with the last, and what it said stays while it fades out. Once each, nothing repeats.
+                    val room = LocalStandByRoomHeight.current
+                    val lineShown = next != null && config.activePackage && config.upNext && room >= if (config.playerStyle == StandByPlayerStyle.COMPACT) NEXT_LINE_COMPACT else NEXT_LINE_CARD
+                    val lastNext = remember { mutableStateOf(next) }
+                    if (lineShown) lastNext.value = next
+                    val reduce = LocalReduceMotion.current
+                    AnimatedVisibility(lineShown,
+                        enter = if (reduce) EnterTransition.None
+                            else fadeIn(FolioMotion.spring<Float>(FolioMotion.Appear)) + expandVertically(FolioMotion.spring<IntSize>(FolioMotion.Settle)),
+                        exit = if (reduce) ExitTransition.None
+                            else fadeOut(FolioMotion.spring<Float>(FolioMotion.Firm)) + shrinkVertically(FolioMotion.spring<IntSize>(FolioMotion.Settle)),
+                        label = "standby next line") { // english-only
+                        lastNext.value?.let { shown ->
+                            ContentSwap(shown, "standby next event", Modifier.padding(top = FolioSpace.MEDIUM.dp)) { event -> // english-only
+                                StandByNextLine(event, now, ink, soft, if (night) soft else standByClockColor(config.clockColor), night, flatHalf)
+                            }
+                        }
+                    }
                 }
             }
         }

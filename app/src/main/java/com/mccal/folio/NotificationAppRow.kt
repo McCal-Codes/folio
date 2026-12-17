@@ -113,7 +113,8 @@ internal fun NotificationAppRow(groups: List<List<NotificationItem>>, chosen: St
             var place by remember { mutableStateOf<IntRect?>(null) }
             val haptic = LocalHapticFeedback.current
             Box(
-                Modifier.size(FolioTouch.MIN.dp).onGloballyPositioned { place = it.boundsInWindow().roundToIntRect() }.clip(RoundedCornerShape(13.dp))
+                // An app whose notifications are cleared fades out and the rest slide over, instead of jumping.
+                settle().size(FolioTouch.MIN.dp).onGloballyPositioned { place = it.boundsInWindow().roundToIntRect() }.clip(RoundedCornerShape(13.dp))
                     .background(if (only) Color.White.copy(alpha = .3f) else Color.Transparent)
                     .combinedClickable(onClickLabel = stringResource(R.string.show_notifications, first.appLabel), role = Role.Button,
                         onLongClickLabel = if (menu == null) null else stringResource(R.string.notification_options),

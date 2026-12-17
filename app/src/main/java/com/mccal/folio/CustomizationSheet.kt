@@ -2106,17 +2106,28 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
 @Composable private fun TweakPage(tweak: TweakFeature, state: LauncherState, model: LauncherModel, scroll: androidx.compose.foundation.ScrollState,
     previewBitmap: android.graphics.Bitmap? = null) {
     TweakPageHeader(tweak)
-    // Not installed yet: just what it does and Get, like a package page. Its settings appear once it's installed.
-    if (tweak.id !in state.installedTweaks) {
-        SettingsCard(stringResource(R.string.about)) {
-            CardNote(stringResource(tweak.description))
-            CardNote(tweakCredit(tweak))
+    // Not installed yet: just what it does and Get, like a package page. Its settings fade in once it's installed, and the page grows
+    // to hold them, instead of the page seeming to reload; Remove goes back the same way.
+    ContentSwap(tweak.id in state.installedTweaks, "tweak got", Modifier.fillMaxWidth()) { got -> // english-only
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
+            if (got) TweakSettings(tweak, state, model, scroll, previewBitmap)
+            else {
+                SettingsCard(stringResource(R.string.about)) {
+                    CardNote(stringResource(tweak.description))
+                    CardNote(tweakCredit(tweak))
+                }
+                SheetGroup { IosActionRow(stringResource(R.string.get_tweak, tweak.name), "tweak-get-${tweak.id}") { model.installTweak(tweak) } }
+                CardNote(stringResource(R.string.tweak_options_after_get), Modifier.padding(horizontal = FolioSpace.LARGE.dp))
+            }
         }
-        SheetGroup { IosActionRow(stringResource(R.string.get_tweak, tweak.name), "tweak-get-${tweak.id}") { model.installTweak(tweak) } }
-        CardNote(stringResource(R.string.tweak_options_after_get), Modifier.padding(horizontal = FolioSpace.LARGE.dp))
-        return
     }
+}
+
+/** A tweak's page once it is installed: the switch, its own settings, where it runs, then About with Reset and Remove. */
+@Composable private fun ColumnScope.TweakSettings(tweak: TweakFeature, state: LauncherState, model: LauncherModel, scroll: androidx.compose.foundation.ScrollState,
+    previewBitmap: android.graphics.Bitmap?) {
     val on = tweak.get(state)
+    val dim by rememberTweakDim(on)
     SettingsCard(tweak.name) {
         SettingsSwitch(stringResource(R.string.enabled), on, { tweak.set(model, it) }, "tweak-enabled-${tweak.id}")
         CardNote(stringResource(tweak.description))
@@ -2136,7 +2147,7 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
     else if (tweak.id != CABINET_ID && tweak.id != "pageEffects") TweakOptionsCard(tweak, state, model, on)
     // One screen has nothing to choose between, unless a backup from a phone with two brought a choice along.
     if (rememberHasInnerScreen() || FolioScreen.entries.any { FeatureScopes.value(state.featureScopes, tweak.id, it) != ScopeValue.DEFAULT }) SettingsCard(stringResource(R.string.use_on)) {
-        Column(Modifier.alpha(tweakDependentAlpha(on))) {
+        Column(Modifier.graphicsLayer { alpha = dim }) {
             FolioScreen.entries.forEach { screen ->
                 SettingsSwitch(stringResource(screen.label), FeatureScopes.value(state.featureScopes, tweak.id, screen) != ScopeValue.OFF,
                     { model.setFeatureScope(tweak.id, screen, if (it) ScopeValue.DEFAULT else ScopeValue.OFF) }, "scope-${tweak.id}-${screen.name.lowercase()}", enabled = on)
@@ -2155,6 +2166,7 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
 @Composable private fun TweakOptionsCard(tweak: TweakFeature, state: LauncherState, model: LauncherModel, on: Boolean) {
     val options = TweakOptions.of(tweak.id)
     if (options.isEmpty()) return
+    val dim by rememberTweakDim(on)
     val groups = remember(options) {
         val list = mutableListOf<Pair<Int?, List<TweakOption>>>()
         var currentSection: Int? = null
@@ -2178,7 +2190,7 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
         if (items.isEmpty()) continue
         val cardTitle = sectionRes?.let { stringResource(it) } ?: stringResource(R.string.options)
         SettingsCard(cardTitle) {
-            Column(Modifier.alpha(tweakDependentAlpha(on))) {
+            Column(Modifier.graphicsLayer { alpha = dim }) {
                 items.forEach { option ->
                     val label = stringResource(option.label)
                     val tag = "tweak-option-${tweak.id}-${option.id}"

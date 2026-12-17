@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -224,4 +226,117 @@ class TweakExtrasTest {
         compose.runOnIdle { assertEquals("40", TweakOptions.value(state.tweakOptions, "pageEffects", "strength")) }
         picture("flipbook 40")
     }
+
+    // Their motion: each change takes a few frames instead of one, and none with Reduce Motion.
+    private fun frames(n: Int) = repeat(n) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeByFrame() }
+    private fun count(tag: String) = compose.onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().size
+    private fun bounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+
+    @Test fun `a swap fades across while the room grows, and with Reduce Motion it is at once`() {
+        var got by mutableStateOf(false)
+        var reduce by mutableStateOf(false)
+        var swapTop = { -1 }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalReduceMotion provides reduce) {
+                Column {
+                    Box(Modifier.size(10.dp, 30.dp))
+                    ContentSwap(got, "test") { big -> // english-only
+                        swapTop = LocalSwapTop.current
+                        Box(Modifier.size(100.dp, if (big) 200.dp else 50.dp).testTag(if (big) "big" else "small"))
+                    }
+                    Box(Modifier.size(10.dp).testTag("below"))
+                }
+            }
+        }
+        frames(30)
+        assertEquals(80.dp, bounds("below").top)
+        got = true
+        frames(3)
+        assertEquals("both while they cross", 2, count("big") + count("small"))
+        val mid = bounds("below").top
+        assertTrue("the room grows, $mid", mid > 80.dp && mid < 230.dp)
+        frames(90)
+        assertEquals(0, count("small"))
+        assertEquals(230.dp, bounds("below").top)
+        // A preview kept in view inside it measures from the swap, so the swap says how far down it is.
+        compose.runOnIdle { assertEquals(with(compose.density) { 30.dp.roundToPx() }, swapTop()) }
+        reduce = true
+        got = false
+        frames(2)
+        assertEquals("at once", 0, count("big"))
+        assertEquals(80.dp, bounds("below").top)
+    }
+
+    @Test fun `turning a tweak off dims its settings over a few frames`() {
+        var on by mutableStateOf(true)
+        var dim = 0f
+        compose.mainClock.autoAdvance = false
+        compose.setContent { dim = rememberTweakDim(on).value }
+        frames(5)
+        assertEquals(1f, dim)
+        on = false
+        frames(3)
+        assertTrue("on its way, $dim", dim < 1f && dim > tweakDependentAlpha(false))
+        frames(60)
+        assertEquals(tweakDependentAlpha(false), dim)
+    }
+
+    @Test fun `a picker grows open under its app, the last one closes, and the list keeps it in view`() {
+        val apps = listOf("calendar", "chat", "mail", "maps", "notes", "weather", "wallet").map { app(it) }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            view = LocalView.current
+            Box(Modifier.height(460.dp).background(Color(0xFF1C1C1E))) {
+                AppColorsSheet("App colors of your own", apps, emptyMap(), emptySet(), 1f, "t", {}) { _, _ -> }
+            }
+        }
+        frames(30)
+        val sheet = bounds("t-sheet")
+        // The lowest app that shows whole, so its picker would open below the sheet.
+        val low = apps.map { "t-app-${it.packageName}" }.filter { count(it) > 0 }.last { bounds(it).bottom <= sheet.bottom }
+        compose.onNodeWithTag(low).performClick()
+        frames(3)
+        assertEquals("opening", 1, count("color-hue"))
+        frames(120)
+        assertTrue("in view, ${bounds("color-hue")} in $sheet", bounds("color-hue").bottom <= sheet.bottom)
+        picture("palette picker in view")
+        compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(androidx.compose.ui.test.hasTestTag("t-app-com.example.calendar"))
+        compose.onNodeWithTag("t-app-com.example.calendar").performClick()
+        frames(3)
+        assertEquals("one closing as the other opens", 2, count("color-hue"))
+        frames(120)
+        assertEquals(1, count("color-hue"))
+    }
+
+    @Test fun `an app cleared from Roll Call fades out and the next slides into its place`() {
+        val mail = NotificationItem("m", "com.example.mail", "Mail", icon(blue), "Sam", "Invoice", 1, true, null)
+        var groups by mutableStateOf(listOf(listOf(note("a")), listOf(mail)))
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Box(Modifier.padding(top = 40.dp).height(300.dp)) { NotificationAppRow(groups, null) {} } }
+        frames(30)
+        val chatAt = compose.onNodeWithContentDescription("Chat").getUnclippedBoundsInRoot().left
+        val mailAt = compose.onNodeWithContentDescription("Mail").getUnclippedBoundsInRoot().left
+        groups = listOf(listOf(mail))
+        frames(4)
+        val sliding = compose.onNodeWithContentDescription("Mail").getUnclippedBoundsInRoot().left
+        assertTrue("on its way, $mailAt to $sliding to $chatAt", sliding < mailAt && sliding > chatAt)
+        frames(120)
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Chat")).fetchSemanticsNodes().size)
+        assertEquals(chatAt, compose.onNodeWithContentDescription("Mail").getUnclippedBoundsInRoot().left)
+    }
+
+    @Test fun `Cabinet's buttons and its reply field cross over`() {
+        IslandListenerService.notificationsMutable.value = listOf(note("a", reply = true, read = true))
+        compose.mainClock.autoAdvance = false
+        compose.setContent { AppPanel(app("chat"), onDismiss = {}, onOpen = {}) }
+        frames(60)
+        compose.onNodeWithText("Reply").performClick()
+        frames(3)
+        assertEquals("both while they cross", 1, compose.onAllNodesWithText("Mark as Read").fetchSemanticsNodes().size)
+        compose.onNode(hasSetTextAction()).assertExists()
+        frames(120)
+        compose.onNodeWithText("Mark as Read").assertDoesNotExist()
+    }
 }
+
