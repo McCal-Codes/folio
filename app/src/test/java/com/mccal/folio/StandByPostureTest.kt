@@ -409,6 +409,7 @@ class StandByPostureTest {
     @Test fun `formatStandByChargeLine formats Full in, On hold at N percent, and hides when disabled or unknown`() {
         val onHoldFmt = { pct: Int -> "On hold at $pct%" }
         val fullInFmt = { dur: String -> "Full in $dur" }
+        val durationFmt = { hours: Int, minutes: Int -> "$hours h $minutes min" }
 
         // Legacy 0.6.9 (showChargingLine = false) never shows a charging line
         assertEquals(
@@ -421,6 +422,7 @@ class StandByPostureTest {
                 chargeOnHold = false,
                 onHoldFormat = onHoldFmt,
                 fullInFormat = fullInFmt,
+                durationFormat = durationFmt,
             )
         )
 
@@ -435,6 +437,7 @@ class StandByPostureTest {
                 chargeOnHold = false,
                 onHoldFormat = onHoldFmt,
                 fullInFormat = fullInFmt,
+                durationFormat = durationFmt,
             )
         )
 
@@ -449,6 +452,7 @@ class StandByPostureTest {
                 chargeOnHold = false,
                 onHoldFormat = onHoldFmt,
                 fullInFormat = fullInFmt,
+                durationFormat = durationFmt,
             )
         )
 
@@ -463,6 +467,7 @@ class StandByPostureTest {
                 chargeOnHold = true,
                 onHoldFormat = onHoldFmt,
                 fullInFormat = fullInFmt,
+                durationFormat = durationFmt,
             )
         )
 
@@ -477,8 +482,16 @@ class StandByPostureTest {
                 chargeOnHold = false,
                 onHoldFormat = onHoldFmt,
                 fullInFormat = fullInFmt,
+                durationFormat = durationFmt,
             )
         )
+    }
+
+    @Test fun `charge time is rounded up to a whole minute`() {
+        assertEquals(1 to 20, standByChargeTime(80 * 60_000L))
+        assertEquals(0 to 1, standByChargeTime(1_000L))
+        assertEquals(2 to 0, standByChargeTime(119 * 60_000L + 1))
+        assertEquals(null, standByChargeTime(-1L))
     }
 
     @Test fun `isChargeOnHold detects battery protection pause when plugged in and not charging below 100 percent`() {

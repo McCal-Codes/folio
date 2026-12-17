@@ -117,6 +117,8 @@ internal data class StandByEffectiveConfig(
     val clockLook: StandByClockLook = StandByClockLook.THIN,
     val playerStyle: StandByPlayerStyle = StandByPlayerStyle.LEGACY_SLAB,
     val upNext: Boolean = true,
+    /** The month and the battery and status cards. */
+    val infoCards: Boolean = true,
     val timersBesideMedia: Boolean = false,
     val notifMode: StandByNotifMode = StandByNotifMode.OFF,
     val nightMode: StandByNightMode = StandByNightMode.SCHEDULE,
@@ -145,6 +147,7 @@ internal fun resolveStandByConfig(
     clockLook: StandByClockLook = StandByClockLook.THIN,
     playerStyle: StandByPlayerStyle = StandByPlayerStyle.CARD,
     upNext: Boolean = true,
+    infoCards: Boolean = true,
     timersBesideMedia: Boolean = true,
     notifMode: StandByNotifMode = StandByNotifMode.COLORS,
     nightMode: StandByNightMode = StandByNightMode.SCHEDULE,
@@ -163,6 +166,7 @@ internal fun resolveStandByConfig(
         clockLook = clockLook,
         playerStyle = playerStyle,
         upNext = upNext,
+        infoCards = infoCards,
         timersBesideMedia = timersBesideMedia,
         notifMode = notifMode,
         nightMode = nightMode,
@@ -210,6 +214,7 @@ internal fun resolveStandByConfig(
         else -> StandByPlayerStyle.CARD
     }
     val upNext = TweakOptions.on(opts, STANDBY2_ID, "upNext")
+    val infoCards = TweakOptions.on(opts, STANDBY2_ID, "infoCards")
     val timers = TweakOptions.on(opts, STANDBY2_ID, "timers")
     val notifMode = when (TweakOptions.value(opts, STANDBY2_ID, "notif")) {
         "count" -> StandByNotifMode.COUNT_ONLY
@@ -239,6 +244,7 @@ internal fun resolveStandByConfig(
         clockLook = clockLook,
         playerStyle = playerStyle,
         upNext = upNext,
+        infoCards = infoCards,
         timersBesideMedia = timers,
         notifMode = notifMode,
         nightMode = nightMode,
@@ -374,19 +380,13 @@ internal fun formatStandByTimer(baseMs: Long, nowMs: Long, countDown: Boolean): 
 }
 
 /**
- * Formats a positive `BatteryManager.computeChargeTimeRemaining()` millisecond duration into `"1 h 20 min"` / `"45 min"`,
- * or returns `null` when unknown (`<= 0L`).
+ * The hours and minutes of a positive `BatteryManager.computeChargeTimeRemaining()`, rounded up to a minute, or `null` when unknown
+ * (`<= 0L`).
  */
-internal fun formatStandByChargeDuration(remainingMs: Long): String? {
+internal fun standByChargeTime(remainingMs: Long): Pair<Int, Int>? {
     if (remainingMs <= 0L) return null
-    val totalMinutes = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-    val hours = totalMinutes / 60L
-    val minutes = totalMinutes % 60L
-    return when {
-        hours > 0L && minutes > 0L -> "$hours h $minutes min" // english-only
-        hours > 0L -> "$hours h" // english-only
-        else -> "$minutes min" // english-only
-    }
+    val minutes = ((remainingMs + 59_999L) / 60_000L).toInt()
+    return minutes / 60 to minutes % 60
 }
 
 /**
@@ -401,11 +401,12 @@ internal fun formatStandByChargeLine(
     chargeOnHold: Boolean,
     onHoldFormat: (Int) -> String,
     fullInFormat: (String) -> String,
+    durationFormat: (hours: Int, minutes: Int) -> String,
 ): String? {
     if (!showChargingLine || !charging) return null
     if (chargeOnHold && battery != null) return onHoldFormat(battery)
-    val duration = chargeFullInMs?.let(::formatStandByChargeDuration) ?: return null
-    return fullInFormat(duration)
+    val (hours, minutes) = chargeFullInMs?.let(::standByChargeTime) ?: return null
+    return fullInFormat(durationFormat(hours, minutes))
 }
 
 /**
