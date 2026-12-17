@@ -225,8 +225,11 @@ on both sides.
 
 #### Tweak options
 
-A `tweaks.json` entry can carry an `options` object with that tweak's own settings. Only Duet (`duet`) takes options
-today:
+A `tweaks.json` entry can carry an `options` object with that tweak's own settings. An update can change them, and it
+keeps what the person chose: a setting they moved stays theirs, and one they left alone takes the new value. Removing the
+package puts back the options it replaced.
+
+Duet (`duet`):
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -241,12 +244,41 @@ today:
 ```
 
 A value outside its range, or a style Folio doesn't have, is refused when the package is read. Keys this Folio doesn't
-know are skipped and reported, so a newer package still installs; the schema is stricter and rejects them (and any
-`options` on a tweak that takes none), so a misspelled key is caught while you write the package. Only the keys a
-package sets change, and removing the package puts back the options it replaced. A package that sets `"enabled": false`
-turns the tweak off and sets no options.
+know are skipped and reported, so a newer package still installs; the schema is stricter and rejects them, so a
+misspelled key is caught while you write the package.
 
-Options configure a built-in tweak that is a setting (Duet's look). A tweak whose variants are things you add, such as
+The other tweaks (Folio 0.7.0 beta 10) take the settings on their own pages. A switch is `true` or `false`, and anything else is
+a string:
+
+| Tweak | Key | Values |
+|---|---|---|
+| `dockMagnify` | `amount` | `subtle`, `standard`, `strong` |
+| | `tick` | switch |
+| `tintMedia` | `card`, `island` | switches |
+| `tintNotifications` | `appMenu`, `island` | switches |
+| `standby2` | `clock` | `thin`, `bold`, `analog`, `numerals`, `flip`, `world`, `solar`, `words`, `stack`, `neon`, `nixie`, `minimal` |
+| | `clockColor` | `white`, `amber`, `cyan`, `coral`, `mint`, `purple`, or `#RRGGBB` |
+| | `player` | `card`, `compact`, `off` |
+| | `tentColor` | `clock`, `album`, `warm`, `white`, `amber`, `coral`, `mint`, `cyan`, `purple`, or `#RRGGBB` |
+| | `tentBrightness` | `20`, `40`, `60`, `80`, `100` |
+| | `tentOff` | minutes: `0` (never), `15`, `30`, `60`, `120` |
+| | `notif` | `colors`, `count`, `off` |
+| | `nightMode` | `schedule`, `room`, `never` |
+| | `nightColor` | `red`, `amber`, `blue` |
+| | `nightBrightness` | `0`, `20`, `40`, `60`, `80`, `100` |
+| | `ambientLamp`, `steady`, `tentLight`, `upNext`, `timers`, `sunrise`, `offCharger` | switches |
+
+```json
+{ "format": 1, "tweaks": [{ "id": "standby2", "enabled": true, "options": { "clock": "flip", "upNext": false } }] }
+```
+
+A name or value this Folio doesn't have is skipped, so a package can use one that only a newer Folio has. A Folio older
+than 0.7.0 beta 10 skips them all and turns the tweak on as it comes; add `"depends": ["com.mccal.folio (>= 0.7.0~beta.10)"]` if the
+package is nothing without them.
+
+Only the keys a package sets change. A package that sets `"enabled": false` turns the tweak off and sets no options.
+
+Options configure a built-in tweak that is a setting (Duet's look, StandBy 2's clock). A tweak whose variants are things you add, such as
 Flipbook's page effects, takes them as their own package kind instead (see Page effects above). Pick `options` when
 the choice is a number or a name from a fixed list, and a kind when it is a file. See
 [`examples/duet-deep/`](examples/duet-deep/).

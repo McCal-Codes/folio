@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -120,6 +121,51 @@ class MarketScreenRenderTest {
 
     /** The SDK's Tilt example as a .foliopkg. The example says 0.6.9; this build may be older, and the version check
      *  isn't what these tests are about. */
+    // The Settings tab and the Market are one window, so the list has to notice a tweak turned on there while it is open.
+    @Test fun `a tweak turned on in Settings shows as installed, and one turned off again doesn't`() {
+        val launcher = NoopLauncher()
+        val session = MarketSession(ApplicationProvider.getApplicationContext(), launcher, kotlinx.coroutines.Dispatchers.Unconfined)
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.installed().forEach { session.remove(it.id) }
+        val on = androidx.compose.runtime.mutableStateOf(emptySet<String>())
+        fun settings(tweaks: Set<String>) { launcher.state = LauncherState(installedTweaks = tweaks); on.value = tweaks }
+        compose.setContent { MarketScreen(session, on.value, onClose = {}) }
+        compose.onNodeWithTag("market-tab-packages").performClick()
+        compose.onNodeWithContentDescription("Get Harborline").assertExists()
+
+        compose.runOnIdle { settings(setOf("dockMagnify")) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Get Harborline").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("com.mccal.folio.harborline"), session.installed().map { it.id })
+
+        compose.runOnIdle { settings(emptySet()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Get Harborline").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(emptyList<String>(), session.installed().map { it.id })
+    }
+
+    // Skipped while other package work held the one-at-a-time slot, the change would have stayed unseen until the next one.
+    @Test fun `a tweak turned on while a package is going on shows once that is done`() {
+        val launcher = NoopLauncher()
+        val session = MarketSession(ApplicationProvider.getApplicationContext(), launcher, kotlinx.coroutines.Dispatchers.Unconfined)
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.installed().forEach { session.remove(it.id) }
+        val on = androidx.compose.runtime.mutableStateOf(emptySet<String>())
+        compose.setContent { MarketScreen(session, on.value, onClose = {}) }
+        compose.onNodeWithTag("market-tab-packages").performClick()
+        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { MarketWork.exclusive("another") { done.await() } }
+        compose.waitUntil(5_000) { MarketWork.busy }
+
+        compose.runOnIdle { launcher.state = LauncherState(installedTweaks = setOf("dockMagnify")); on.value = setOf("dockMagnify") }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), session.installed().map { it.id })
+
+        done.complete(Unit)
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Get Harborline").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("com.mccal.folio.harborline"), session.installed().map { it.id })
+    }
+
     private fun tiltPackage(): ByteArray {
         val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
         val example = java.io.File(root, "docs/sdk/examples/page-effect-tilt")

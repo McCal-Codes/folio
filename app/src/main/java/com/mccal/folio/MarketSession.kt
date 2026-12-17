@@ -98,6 +98,32 @@ internal class MarketSession(
     /** What [loadInstalled] read about each installed version, for rows to ask without touching the disk. */
     private val installedRead = com.mccal.folio.market.InstalledChecks()
 
+    /** The tweaks that were on when [followTweaks] last ran, so it only looks again once one is turned on or off. */
+    private var followed: Set<String>? = null
+
+    /**
+     * Tweaks turned on in Settings count as installed here, so they get updates like the ones that came from the Market
+     * ([PackageInstaller.followHome]). Not in Safe Mode, and it waits its turn while a package is going on: skipped, a tweak
+     * changed at that moment would look wrong until the next one changed. Returns whether it looked, so the list is worth reading again.
+     */
+    suspend fun followTweaks(): Boolean {
+        val on = launcher.state.installedTweaks
+        if (on == followed || SafeMode.isOn(appContext)) return false
+        // Forgotten until it is done: one cut off part way by the next change has to be looked at again.
+        followed = null
+        return caught("Market: tweaks turned on in Settings") {
+            val shipped = source.packages()
+            var changed: Boolean? = null
+            // The one-at-a-time slot is only taken when there is something to write down.
+            while (changed == null) {
+                changed = if (!synchronized(RESTORE) { installer.followHome(shipped, write = false) }) false
+                else MarketWork.exclusive("tweaks") { synchronized(RESTORE) { installer.followHome(shipped) } }
+                if (changed == null) kotlinx.coroutines.delay(FOLLOW_AGAIN_MS)
+            }
+            followed = on
+        }.isSuccess
+    }
+
     /**
      * The installed list for the screen, read off the main thread, with what [installedStatus] answers from: each
      * package's manifest (kept at install, or else on a list Folio trusts) is read here, once per read of the list,
@@ -205,6 +231,10 @@ internal class MarketSession(
          * for the process, because Home's session prunes too.
          */
         @Volatile var artKept: Set<String> = emptySet()
+
+        /** Held while a backup's packages go back and while [followTweaks] reads the list. Both can run in two sessions at once. */
+        val RESTORE = Any()
+        const val FOLLOW_AGAIN_MS = 250L
     }
 
     /** The package list, or null when the bundled files are unreadable, which only a broken build can cause. */
@@ -569,11 +599,14 @@ internal class MarketSession(
         }
         // The restore removes this phone's packages through the installer itself, past remove() above, so it prunes
         // for itself too: a wallpaper the backup doesn't carry would otherwise stay in the Installed grid.
-        return installer.restoreBackup(
-            text, offReason, restoreChecks, fromThisPhone = fromThisPhone,
-            uncheckedReason = appContext.getString(R.string.market_needs_check),
-            unapprovedReason = appContext.getString(R.string.not_approved_after_restore), putLayoutBack = putLayoutBack,
-        ).also(Diagnostics::marketRestored).also { pruneArt() }
+        // The tweaks come back with the layout, before their packages do: [followTweaks] waits until both are there.
+        return synchronized(RESTORE) {
+            installer.restoreBackup(
+                text, offReason, restoreChecks, fromThisPhone = fromThisPhone,
+                uncheckedReason = appContext.getString(R.string.market_needs_check),
+                unapprovedReason = appContext.getString(R.string.not_approved_after_restore), putLayoutBack = putLayoutBack,
+            )
+        }.also(Diagnostics::marketRestored).also { pruneArt() }
     }
 
     /** What a restore asks instead of taking the backup's word: Folio's own packages and the lists its sources signed. */
