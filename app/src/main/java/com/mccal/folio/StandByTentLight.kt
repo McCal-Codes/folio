@@ -8,8 +8,11 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -337,9 +340,24 @@ internal fun TentLight(lamp: TentLamp, night: Boolean, nightColor: Color, reduce
     val brightness by animateFloatAsState(lamp.brightness, tween(TENT_DIM_MS), label = "tent light brightness")
     // It goes a little every second, and all of it can come back at once.
     val left by animateFloatAsState(lamp.left, tween(TENT_BACK_MS), label = "tent light left")
-    Box(modifier.fillMaxSize().background(tentLightShown(lamp.copy(color = color, brightness = brightness, left = left, sunrise = sunrise), nightness, nightColor)))
+    // Coming on, it opens from the fold. Only from dark: a light that is still going out just comes back.
+    val open = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(lamp.lit) {
+        if (!lamp.lit || reduceMotion) return@LaunchedEffect
+        if (left < LIGHT_IS_OUT) open.snapTo(0f)
+        open.animateTo(1f, tween(TENT_OPENS_MS, easing = LinearOutSlowInEasing))
+    }
+    val hinge = LocalHinge.current
+    Canvas(modifier.fillMaxSize().background(Color.Black)) {
+        val vertical = hinge?.vertical ?: true
+        val fold = if (hinge == null) .5f else (hinge.startPx + hinge.endPx) / 2f / (if (vertical) size.width else size.height)
+        val shown = tentLightShown(lamp.copy(color = color, brightness = brightness, left = left, sunrise = sunrise), nightness, nightColor)
+        lightFromFold(shown, open.value, fold.coerceIn(0f, 1f), vertical)
+    }
 }
 
+private const val TENT_OPENS_MS = 1_200
+private const val LIGHT_IS_OUT = .05f
 private const val TENT_COLOR_MS = 2_000
 private const val TENT_DIM_MS = 350
 private const val TENT_BACK_MS = 1_000

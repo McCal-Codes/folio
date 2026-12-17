@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,6 +43,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -206,11 +208,14 @@ internal fun StandByDimFace(now: LocalDateTime, style: StandByStyle, clock: Colo
         CompositionLocalProvider(LocalStandByDim provides true, LocalStandBySteady provides true) {
         Column(Modifier.fillMaxSize().padding(FolioSpace.LARGE.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(Modifier.then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken })
+                MorphingClock(onDim = true) { Box(Modifier.then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken })
                     .clockSize(style.sizePercent, LocalStandBySized.current)) {
                     StandByClockDrawing(style, now, clock, text, night = true, cardBg = Color.Transparent)
-                }
+                } }
             }
+            // Last to come, once the clock is past the cards that were here.
+            val morph = LocalClockMorph.current
+            Column(Modifier.graphicsLayer { alpha = morph?.factsShown ?: 1f }, horizontalAlignment = Alignment.CenterHorizontally) {
             CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale)) {
                 val line = facts.battery != null || facts.alarm != null || facts.song != null
                 if (line) Spacer(Modifier.height(FolioSpace.LARGE.dp))
@@ -228,6 +233,7 @@ internal fun StandByDimFace(now: LocalDateTime, style: StandByStyle, clock: Colo
                     Spacer(Modifier.height(FolioSpace.LARGE.dp))
                     StandByNotifRow(facts.notifs, text, night, shapes)
                 }
+            }
             }
         }
         }
@@ -250,10 +256,10 @@ private fun DimFact(icon: androidx.compose.ui.graphics.vector.ImageVector, text:
 internal fun StandByTypeMarks(types: List<StandByAppType>, ink: Color, night: Boolean, shapes: Boolean, size: Dp = FolioSpace.MEDIUM.dp) {
     val names = types.map { stringResource(it.label) }.joinToString(", ")
     val share = if (LocalStandByDim.current) DIM_MARK else 1f
-    Row(Modifier.testTag("standby-types").clearAndSetSemantics { contentDescription = names }, Arrangement.spacedBy(FolioSpace.COMFY.dp), Alignment.CenterVertically) {
+    Row(Modifier.testTag("standby-types").clearAndSetSemantics { contentDescription = names }, verticalAlignment = Alignment.CenterVertically) {
         types.forEach { type ->
             val color = if (night) ink else standByDimColor(type.color, share)
-            Canvas(Modifier.size(size)) { if (night || shapes) typeShape(type, color) else drawCircle(color) }
+            key(type) { NewMark(type, FolioSpace.COMFY.dp) { Canvas(Modifier.size(size)) { if (night || shapes) typeShape(type, color) else drawCircle(color) } } }
         }
     }
 }
