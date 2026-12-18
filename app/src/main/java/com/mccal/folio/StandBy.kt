@@ -397,7 +397,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     LaunchedEffect(tentLight) { dimmer.reset() }
     LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
     // Between a laptop pose and a tent nothing is half open and nothing faces the table yet. With both screens on, StandBy waits for it.
-    val turning = active && wantTent && cover.value && (table.bent || table.near || screenLamp)
+    val turning = active && wantTent && cover.value && (table.bent || table.near)
     LaunchedEffect(ready, tentLight, leftTent, turning) {
         if (ready || tentLight) return@LaunchedEffect
         if (turning) delay(TENT_TURN_MS)

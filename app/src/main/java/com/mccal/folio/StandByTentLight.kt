@@ -111,6 +111,7 @@ internal class TentTurn {
     private var readings = 0
     private var downAt: Long? = null
     private var nearAt: Long? = null
+    private var nearSince: Long? = null
 
     fun add(x: Float, y: Float, z: Float, hinge: Float?, atMs: Long): TableSide {
         val now = floatArrayOf(x, y, z)
@@ -121,12 +122,16 @@ internal class TentTurn {
         else if (!bent || atMs - (downAt ?: atMs) > DOWN_LASTS_MS) downAt = null
         // Straight from the sensor: here the first sign counts, and a wrong one lights nothing.
         if (tentMayCome(x, z, hinge)) nearAt = atMs else if (atMs - (nearAt ?: atMs) > NEAR_LASTS_MS) nearAt = null
-        return TableSide(down = downAt != null, near = nearAt != null, bent = bent)
+        // Held open like that and never folded, someone is lying down with it: the cover goes dark until the phone has been turned back.
+        if (nearAt == null) nearSince = null else if (nearSince == null || bent) nearSince = atMs
+        val near = atMs - (nearSince ?: atMs) <= NEAR_OPEN_MS
+        return TableSide(down = downAt != null, near = nearAt != null && near, bent = bent)
     }
 }
 
 private const val DOWN_LASTS_MS = 1_500L
 private const val NEAR_LASTS_MS = 3_000L
+private const val NEAR_OPEN_MS = 10_000L
 private const val SHUT_HINGE = 45f
 private const val OPEN_TIPS_AWAY = 1f
 private const val HALF_OPEN_TIPS = 3f

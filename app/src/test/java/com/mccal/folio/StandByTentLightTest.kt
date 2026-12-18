@@ -62,6 +62,17 @@ class StandByTentLightTest {
         assertFalse("but a laptop pose that stays is no tent", read(0f, 9.2f, 3.4f, times = 60).down)
     }
 
+    @Test fun `read lying down, an open phone doesn't keep the cover on`() {
+        val turn = TentTurn()
+        var at = 0L
+        fun read(seconds: Int, x: Float, z: Float, hinge: Float): TableSide { var last = TableSide(); repeat(seconds * 10) { at += 100; last = turn.add(x, .2f, z, hinge, at) }; return last }
+        assertTrue("it may be a tent", read(5, -9.6f, -1f, 180f).near)
+        assertFalse("it wasn't", read(60, -9.6f, -1f, 180f).near)
+        assertTrue("folding after all", read(1, -9.6f, -1f, 90f).near)
+        assertFalse("turned back", read(5, 0f, 9.6f, 180f).near)
+        assertTrue("and on its side again", read(1, -9.6f, -1f, 180f).near)
+    }
+
     @Test fun `opened flat, the light ends at once`() {
         val turn = TentTurn()
         repeat(10) { turn.add(-8.5f, .2f, -4.9f, 90f, it * 60L) }
