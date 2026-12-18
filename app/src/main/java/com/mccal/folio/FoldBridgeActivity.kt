@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.compose.runtime.mutableStateOf
 import java.lang.ref.WeakReference
 
 /**
@@ -44,6 +45,7 @@ class FoldBridgeActivity : Activity() {
             hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         }
         instance = WeakReference(this)
+        overHome.value = true // also when the one before it was still closing as this one was asked for
         if (!wanted) { finishQuietly("cancelled before start"); return }
         handler.postDelayed(giveUp, TIMEOUT_MS)
     }
@@ -66,7 +68,7 @@ class FoldBridgeActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        if (instance.get() === this) instance.clear()
+        if (instance.get() === this) { instance.clear(); overHome.value = false }
         super.onDestroy()
     }
 
@@ -85,14 +87,18 @@ class FoldBridgeActivity : Activity() {
         /** Set by start(), cleared by cancel(): an activity created after cancel finishes at once. */
         @Volatile private var wanted = false
 
+        /** True from the moment the bridge is asked for until it is gone: Home is paused then, yet still what the person is looking at. */
+        val overHome = mutableStateOf(false)
+
         fun start(context: Context) {
             wanted = true
             if (instance.get()?.isFinishing == false) return
+            overHome.value = true
             val options = ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
             runCatching {
                 context.startActivity(Intent(context, FoldBridgeActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION), options)
-            }.onFailure { Log.w(TAG, "bridge failed", it) }
+            }.onFailure { overHome.value = false; Log.w(TAG, "bridge failed", it) }
         }
 
         fun cancel() { wanted = false; coverFirst = false; instance.get()?.finishQuietly("reopened") }

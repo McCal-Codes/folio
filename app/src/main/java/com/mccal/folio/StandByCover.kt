@@ -77,6 +77,20 @@ internal fun rememberAlarmIgnored(ringing: String?, pressed: MutableState<Set<St
 internal fun homeIsResumed(): Boolean = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
 
 /**
+ * [homeIsResumed], and also while Folio's own invisible fold helper lies over Home ([FoldBridgeActivity]). It comes up in the middle of
+ * every fold. Taken for another app, it ended the tent's light there: both screens were let go, and Android refuses them to a phone that
+ * is a tent by then (played back on a Fold8, 18 Dec 2026).
+ */
+@Composable
+internal fun homeIsInFront(): Boolean {
+    val state = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+    return homeInFront(state, FoldBridgeActivity.overHome.value)
+}
+
+internal fun homeInFront(state: Lifecycle.State, foldHelperUp: Boolean): Boolean =
+    state.isAtLeast(Lifecycle.State.RESUMED) || (foldHelperUp && state.isAtLeast(Lifecycle.State.STARTED))
+
+/**
  * Android always pops a ringing alarm up over the app in front, and no app can turn another's pop-up off. So while [show] is true,
  * StandBy draws the same face once more in a window of Folio's gestures service, which sits above pop-ups. The pop-up itself is left
  * alone underneath: should Folio stop, it is still there to silence the alarm. Without the service nothing is drawn and the pop-up shows.

@@ -382,7 +382,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     var leftTent by remember { mutableStateOf(false) }
     val wantTent = config.activePackage && tentLightOn(config)
     // Before StandBy is on, an open phone being folded into a tent is seen coming, since a tent can't ask for both screens any more.
-    val watching = !active && tentLightWatches(wantTent, ways, home = homeIsResumed(), onCover = signals.onCover, held = dismissed || blocked,
+    val watching = !active && tentLightWatches(wantTent, ways, home = homeIsInFront(), onCover = signals.onCover, held = dismissed || blocked,
         charging = status.charging, battery = status.battery)
     val table = rememberTableSide(activity, watch = watching || (active && wantTent && !signals.onCover) || (active && cover.value) || leftTent)
     val insideDown = table.down
@@ -598,6 +598,8 @@ private fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boolea
             controller.windowAreaInfos.collect { infos ->
                 val rearInfo = infos.firstOrNull { it.type == androidx.window.area.WindowAreaInfo.Type.TYPE_REAR_FACING }
                 val capability = rearInfo?.getCapability(androidx.window.area.WindowAreaCapability.Operation.OPERATION_PRESENT_ON_AREA)
+                // A fold's preview has the cover for a moment: ending it frees the cover, and Android then says so here.
+                if (RearPresentation.current == RearPresentation.Holder.FOLD) RearPresentation.claim(RearPresentation.Holder.STANDBY)
                 if (capability != null && capability.status == androidx.window.area.WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE &&
                     RearPresentation.claim(RearPresentation.Holder.STANDBY)) {
                     val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
