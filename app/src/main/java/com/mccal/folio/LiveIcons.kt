@@ -162,8 +162,11 @@ private fun IconShape.toShape(): androidx.compose.ui.graphics.Shape? = when (thi
     IconShape.ROUNDED -> RoundedCornerShape(22)
 }
 internal val LocalIconLook = androidx.compose.runtime.staticCompositionLocalOf { IconLook() }
-/** Whether most app icons are dark (null until measured), for Automatic live Clock and Calendar icons. */
-internal val LocalIconsAreDark = androidx.compose.runtime.staticCompositionLocalOf<Boolean?> { null }
+/**
+ * Whether most app icons are dark (null until measured), for Automatic live Clock and Calendar icons. Measured after each
+ * change to the app list. Not a static local: it changes while Home is open, and a static local's change rebuilds all of Home (see LocalHomeCovered).
+ */
+internal val LocalIconsAreDark = androidx.compose.runtime.compositionLocalOf<Boolean?> { null }
 
 private fun filterFor(look: IconLook): androidx.compose.ui.graphics.ColorFilter? = when (look.style) {
     IconStyle.DEFAULT -> null
