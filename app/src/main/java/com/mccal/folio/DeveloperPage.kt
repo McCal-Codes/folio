@@ -43,6 +43,7 @@ internal fun DeveloperPage(onShowBuild: () -> Unit, onClose: () -> Unit,
     }
     // Reads sensors while it is open and changes nothing, so it needs no warning either.
     FoldReadoutCard(standBy, stands)
+    TentLightCard()
     // Made-up island activity only; it changes nothing on the phone, so it needs no warning.
     IslandTesterCard(onClose)
 }

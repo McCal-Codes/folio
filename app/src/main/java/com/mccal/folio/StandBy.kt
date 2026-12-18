@@ -387,8 +387,22 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val table = rememberTableSide(activity, watch = watching || (active && wantTent && !signals.onCover) || (active && cover.value) || leftTent)
     val insideDown = table.down
     // Both screens are asked for as the phone is turned on its side: once Android calls it a tent they are refused.
-    val tentComing = watching && (insideDown || table.near)
+    // Out of a tent the phone was shut before, the inside can light only if it is opened flat and folded back: it is ready at once.
+    val fromTent = rememberOutOfTent(signals.onCover, signals.tentState == true)
+    val tentComing = watching && (insideDown || table.near || fromTent)
     val tentLight = active && cover.value && insideDown && wantTent
+    if (TentLightLog.on || activity?.let(DevBuild::isDevApp) == true) TentLightRecorder(activity,
+        tentLightNeeds(config.activePackage, tentLightOn(config), ways, status.charging, status.battery, homeApp = rememberIsHomeApp()),
+        buildString {
+            append(if (signals.onCover) "Cover" else "Inner").append(if (active) ", StandBy on" else ", StandBy off") // english-only
+            append(if (watching) ", watching" else if (!active) ", not watching" else "") // english-only
+            if (!watching && !active) append(when { blocked -> " (Settings or a panel is open)"; dismissed -> " (closed by hand)"; !homeIsInFront() -> " (Home is covered)"; else -> "" }) // english-only
+            if (table.near) append(", may be a tent") // english-only
+            if (fromTent) append(", just out of a tent") // english-only
+            if (table.down) append(", inside faces down") // english-only
+            if (cover.value) append(", both screens on") // english-only
+            if (tentLight) append(", LIGHT ON") // english-only
+        })
     val dimmer = rememberTentDimmer(config)
     // Outside a tent the lamp button makes the inner screen the light (StandByScreenLamp.kt).
     var screenLamp by remember { mutableStateOf(false) }
@@ -566,7 +580,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     var glowing by remember { mutableStateOf(false) }
     LaunchedEffect(active, insideDown) { if (!active) glowing = false else if (!insideDown) glowing = true }
     // A laptop or book pose and a lit lamp have both screens ready, since turned over into a tent the phone can't ask any more.
-    val readyForTent = wantTent && (insideDown || turning || screenLamp || (pose != null && !signals.onCover && tentLightHoldsScreen(status.charging, status.battery)))
+    val readyForTent = wantTent && (insideDown || turning || screenLamp || fromTent || (pose != null && !signals.onCover && tentLightHoldsScreen(status.charging, status.battery)))
     StandByOtherScreen((active && (wantAmbient || readyForTent)) || tentComing, activity, onUp = { cover.value = it }) { context ->
         Crossfade(tentLight, animationSpec = FolioMotion.fade(reduceMotion, POSTURE_FADE_MS), label = "cover in a tent") { clock ->
             // The cover has no crease of its own to lay out around.
@@ -585,7 +599,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
  */
 @OptIn(androidx.window.core.ExperimentalWindowApi::class)
 @Composable
-private fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boolean) -> Unit, content: @Composable (android.content.Context) -> Unit) {
+internal fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boolean) -> Unit, content: @Composable (android.content.Context) -> Unit) {
     val shown by rememberUpdatedState(content)
     val parent = rememberCompositionContext()
     val controller = remember(activity) {
@@ -594,10 +608,14 @@ private fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boolea
     LaunchedEffect(want, activity, controller) {
         if (!want || activity == null || controller == null) return@LaunchedEffect
         val glow = StandByRearGlow(parent, onUp) { shown(it) }
+        var told: String? = null
+        TentLightLog.add("Both screens wanted") // english-only
         try {
             controller.windowAreaInfos.collect { infos ->
                 val rearInfo = infos.firstOrNull { it.type == androidx.window.area.WindowAreaInfo.Type.TYPE_REAR_FACING }
                 val capability = rearInfo?.getCapability(androidx.window.area.WindowAreaCapability.Operation.OPERATION_PRESENT_ON_AREA)
+                val says = capability?.status?.toString()?.substringAfterLast('_') ?: "nothing"
+                if (says != told) { told = says; TentLightLog.add("Both screens are $says") } // english-only
                 // A fold's preview has the cover for a moment: ending it frees the cover, and Android then says so here.
                 if (RearPresentation.current == RearPresentation.Holder.FOLD) RearPresentation.claim(RearPresentation.Holder.STANDBY)
                 if (capability != null && capability.status == androidx.window.area.WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE &&
@@ -608,6 +626,7 @@ private fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boolea
             }
         } catch (_: Throwable) {
         } finally {
+            TentLightLog.add("Both screens no longer wanted") // english-only
             glow.close()
             RearPresentation.release(RearPresentation.Holder.STANDBY)
         }
@@ -640,11 +659,13 @@ internal class StandByRearGlow(
     fun ask(present: () -> Unit) {
         if (asked || asks >= MAX_ASKS) return
         asked = true; asks++
-        try { present() } catch (_: RuntimeException) { asked = false }
+        TentLightLog.add("Asked, try $asks") // english-only
+        try { present() } catch (e: RuntimeException) { asked = false; TentLightLog.add("Refused: ${e.message}") } // english-only
     }
 
     override fun onSessionStarted(session: androidx.window.area.WindowAreaSessionPresenter) {
         this.session = session
+        TentLightLog.add(if (closed) "Both screens came on too late" else "Both screens came on") // english-only
         if (closed) return end() // StandBy ended while Android was still starting it
         val glowOwner = OverlayOwner().also { it.start(); owner = it }
         caught("StandBy's cover glow") { // english-only
@@ -658,7 +679,7 @@ internal class StandByRearGlow(
         }.onFailure { end() }
     }
 
-    override fun onSessionEnded(t: Throwable?) { session = null; end() }
+    override fun onSessionEnded(t: Throwable?) { TentLightLog.add("Android ended both screens${t?.message?.let { ": $it" } ?: ""}"); session = null; end() } // english-only
     override fun onContainerVisibilityChanged(isVisible: Boolean) = Unit
 
     /** StandBy no longer wants the glow: a session that is up closes, and one still on its way closes as it arrives. */

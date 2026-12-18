@@ -3082,7 +3082,7 @@
     <string name="standby2_tent_light_note">From the Home Screen, turn the open phone on its side and fold it into a tent, and its inside lights the table. If the phone was shut, open it first: Android keeps the inside off until then. Half open, or open on a charger, the lamp button lights the inner screen. At night the light uses your night color.</string>
     <string name="standby2_lamp_note">Slide up or down for the brightness. Tap for the clock</string>
     <string name="standby2_lamp_off">Show the clock</string>
-    <string name="standby2_tent_cant">The inner screen can\'t light from here. Next time, open the phone first, then stand it up</string>
+    <string name="standby2_tent_cant">To light the table, open the phone flat, then fold it back into the tent</string>
     <string name="standby2_color_warm">Warm white</string>
     <string name="standby2_cards">Cards</string>
     <string name="standby2_night_brightness_note">Zero keeps the screen black until you touch it, drawing no power on OLED displays.</string>

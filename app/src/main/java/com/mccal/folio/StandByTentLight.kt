@@ -148,6 +148,27 @@ private const val TENT_LIGHT_MIN_BATTERY = 20
 internal fun tentLightHoldsScreen(charging: Boolean, battery: Int?): Boolean = charging || battery == null || battery >= TENT_LIGHT_MIN_BATTERY
 
 /**
+ * True for a while after a phone that stood as a tent on its cover ([tent]) was opened to its inner screen. That is how the light is
+ * started from a shut phone: Android turns the inside on only once it is open, and by the time it is folded back, however it was held,
+ * both screens have to be on.
+ */
+@Composable
+internal fun rememberOutOfTent(onCover: Boolean, tent: Boolean): Boolean {
+    var wasTent by remember { mutableStateOf(false) }
+    var out by remember { mutableStateOf(false) }
+    LaunchedEffect(onCover, tent) {
+        if (onCover) { out = false; if (tent) wasTent = true else { delay(OUT_OF_TENT_GAP_MS); wasTent = false } }
+        else if (wasTent) { wasTent = false; out = true; delay(OUT_OF_TENT_MS); out = false }
+    }
+    return out && !onCover
+}
+
+/** Android may say the tent is over a moment before Home is on the inner screen. */
+private const val OUT_OF_TENT_GAP_MS = 2_000L
+/** Long enough to open the phone, turn it and fold it back. */
+private const val OUT_OF_TENT_MS = 15_000L
+
+/**
  * [TentTurn] while [watch]: only with Home in front on the open phone, or StandBy up. Motion is read slowly until the phone folds. The
  * hinge can't be what starts it, since it speaks too late for a tent on its side (see the top of this file).
  */
