@@ -23,8 +23,8 @@ class DevCommandsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val dev: Context = object : ContextWrapper(app) { override fun getPackageName() = "com.mccal.folio.dev" }
 
-    @Before fun fresh() { IslandTester.clear(dev) }
-    @After fun done() { IslandTester.clear(dev) }
+    @Before fun fresh() { IslandTester.clear(dev); StandByPause.pauseFor(0) }
+    @After fun done() { IslandTester.clear(dev); StandByPause.pauseFor(0) }
 
     private fun send(action: String, kind: String? = null) =
         DevCommands().onReceive(dev, Intent(DevCommands.action(dev, action)).apply { kind?.let { putExtra("kind", it) } })
@@ -45,5 +45,18 @@ class DevCommandsTest {
         send(DevCommands.ISLAND, "nope")
         send(DevCommands.ISLAND)
         assertNull(IslandTester.fake.value)
+    }
+
+    @Test fun `the StandBy pause command holds StandBy off, and 0 lets it back`() {
+        DevCommands().onReceive(dev, Intent(DevCommands.action(dev, DevCommands.STANDBY_PAUSE)).putExtra("minutes", 5))
+        assertTrue(StandByPause.paused())
+        DevCommands().onReceive(dev, Intent(DevCommands.action(dev, DevCommands.STANDBY_PAUSE)).putExtra("minutes", 0))
+        assertFalse(StandByPause.paused())
+    }
+
+    @Test fun `the StandBy pause command without minutes holds it off for ten`() {
+        val before = android.os.SystemClock.elapsedRealtime()
+        send(DevCommands.STANDBY_PAUSE)
+        assertTrue(StandByPause.until.longValue >= before + 10 * 60_000L)
     }
 }
