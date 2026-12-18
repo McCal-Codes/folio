@@ -59,6 +59,9 @@ by an earlier start): Home's apps in at 53 ms (was 139), fully drawn 120 ms (was
   re-record the profile when a journey's code changes a lot.
 - **PRF-4 SHOULD** add a Macrobenchmark with `FrameTimingMetric` or `StartupTimingMetric` for any journey whose
   performance a change claims to improve.
+- **PRF-4a SHOULD** run `tools/idle-check.sh` (add `-i` on a Fold) before merging a change to Home, the status rail,
+  the island, an animation or a layout listener. An idle Home draws at most 20 frames in 10 s; a nonstop redraw draws
+  hundreds, and it hides behind smooth-looking frames.
 
 ### Compose
 
