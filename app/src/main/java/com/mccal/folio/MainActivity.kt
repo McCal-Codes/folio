@@ -391,6 +391,9 @@ class MainActivity : ComponentActivity() {
             val seenBadges = if (clearsBadgesWhenOpened) state.badgesSeen else emptyMap()
             val badgeCounts = androidx.compose.runtime.remember(postedBadges, seenBadges) { BadgesWhenOpened.visible(postedBadges, seenBadges) }
             if (clearsBadgesWhenOpened) androidx.compose.runtime.LaunchedEffect(postedBadges) { model.trimBadgesSeen(postedBadges) }
+            // Handed to Home as States that never change, so a badge change rebuilds only the icons whose count changed.
+            val badgeCountsNow = androidx.compose.runtime.rememberUpdatedState(badgeCounts)
+            val badgeDotsNow = androidx.compose.runtime.rememberUpdatedState(badgeDots)
             androidx.compose.runtime.SideEffect { latestNotifications = notificationItems }
             val wallpaperTone = rememberWallpaperTone(state.systemWallpaper, LocalDuoPalette.current.dark)
             // Re-read on every resume so turning Remove animations on/off applies without restarting.
@@ -452,7 +455,7 @@ class MainActivity : ComponentActivity() {
                 LocalIconsAreDark provides iconsAreDark,
                 LocalRecentPackages provides recentPackages,
                 LocalSwappedApps provides androidx.compose.runtime.remember(state.apps) { swappedByPackage(state.apps) },
-                LocalBadgeCounts provides badgeCounts, LocalBadgeDots provides badgeDots, LocalInstallProgress provides installProgress, LocalNewApps provides newApps, LocalFolderColors provides state.folderColors) { FoldTransitionHost(!duoFoldLive && FeatureScopes.on(state.featureScopes, DUET_ID, state.foldEffect,
+                LocalBadgeCounts provides badgeCountsNow, LocalBadgeDots provides badgeDotsNow, LocalInstallProgress provides installProgress, LocalNewApps provides newApps, LocalFolderColors provides state.folderColors) { FoldTransitionHost(!duoFoldLive && FeatureScopes.on(state.featureScopes, DUET_ID, state.foldEffect,
                     screenFor(androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout())), state.foldIntensity, state.stayAwakeOnFold && !duoFoldLive,
                     // Reduce Motion: a plain shade, no frost, tilt, shrink or picture moving (DYN-11: motion becomes a fade).
                     state.foldSnapshot && !reduceMotion, state.haptics,

@@ -315,8 +315,8 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
     /** The free space left of and above the tile that the minus's target may take (see [JiggleRemoveButton]). */
     removeRoom: androidx.compose.ui.unit.DpSize = androidx.compose.ui.unit.DpSize.Zero,
     onClick: () -> Unit) {
-    val counts0 = LocalBadgeCounts.current
-    val unread = folder.appIds.mapNotNull { apps[it]?.let(BadgeKey::of) }.distinct().sumOf { counts0[it] ?: 0 }
+    val keys = remember(folder.appIds, apps) { folder.appIds.mapNotNull { apps[it]?.let(BadgeKey::of) }.distinct() }
+    val (unread, anyUnsure) = badgeTotalOf(keys)
     val folderApps = pluralStringResource(R.plurals.folder_apps, folder.appIds.size, folder.title, folder.appIds.size)
     val folderLabel = if (unread > 0) pluralStringResource(R.plurals.folder_unread, unread, folderApps, unread) else folderApps
     // The whole cell takes the drop, not just the icon, so an app held near a folder's label still goes in.
@@ -372,12 +372,9 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
             .jiggle(folder.id).foldMotionIcon().pressFeedback(pressed || opening, lifted, size * .24f, kind = PressFeedback.Kind.FOLDER)) {
             // Like iOS: a folder's badge is the total of its apps' badges (each app counted once).
             val look = LocalIconLook.current
-            val counts = LocalBadgeCounts.current
-            val dots = LocalBadgeDots.current
-            val keys = folder.appIds.mapNotNull { apps[it]?.let(BadgeKey::of) }.distinct()
-            val total = if (look.badges == BadgeStyle.OFF) 0 else keys.sumOf { counts[it] ?: 0 }
+            val total = if (look.badges == BadgeStyle.OFF) 0 else unread
             // One app with a count Folio cannot trust makes the folder's total just as unsure.
-            val folderBadge = badgeShape(look.badges, keys.any { it in dots && (counts[it] ?: 0) > 0 })
+            val folderBadge = badgeShape(look.badges, anyUnsure)
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape((size * .24f).dp))
                 .background(tint?.copy(alpha = .78f) ?: Glass.copy(alpha = .72f)).border(1.dp, Color.White.copy(alpha = .55f), RoundedCornerShape((size * .24f).dp))
                 .testTag("folder-drop-${folder.id}")) {
@@ -459,8 +456,8 @@ internal fun AppTile(app: AppEntry, size: Float, labels: Boolean, modifier: Modi
     // The drawn badge is not read on its own, so its count joins the icon's name: "Messages, 5 notifications" (or "has notifications" for a dot).
     val badgeLook = LocalIconLook.current
     val badgeKey = BadgeKey.of(app)
-    val badgeCount = if (badgeLook.badges == BadgeStyle.OFF || app.iconFrom != null) 0 else LocalBadgeCounts.current[badgeKey] ?: 0
-    val spokenLabel = when (badgeSpeech(badgeCount, badgeShape(badgeLook.badges, badgeKey in LocalBadgeDots.current))) {
+    val badgeCount = if (badgeLook.badges == BadgeStyle.OFF || app.iconFrom != null) 0 else badgeCountOf(badgeKey)
+    val spokenLabel = when (badgeSpeech(badgeCount, badgeShape(badgeLook.badges, badgeIsDot(badgeKey)))) {
         BadgeSpeech.COUNT -> pluralStringResource(R.plurals.folder_unread, badgeCount, app.label, badgeCount)
         BadgeSpeech.DOT -> stringResource(R.string.app_has_notifications, app.label)
         BadgeSpeech.NONE -> app.label

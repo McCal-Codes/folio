@@ -226,7 +226,7 @@ internal fun AppContextMenu(
             val spaceBelow = screenH - (iconTop + iconSize * 1.1f + gap) - safeBottom
             val spaceAbove = iconTop - gap - safeTop
             // Folio's own rows: Edit Home Screen, Remove/Add, More, plus Clear Badge when the app has one.
-            val folioRows = 3 + iconActions.size + (if (openPanel != null) 1 else 0) + if ((LocalBadgeCounts.current[BadgeKey.of(app)] ?: 0) > 0 && LocalIconLook.current.badges != BadgeStyle.OFF && lockedBy == null) 1 else 0
+            val folioRows = 3 + iconActions.size + (if (openPanel != null) 1 else 0) + if (badgeCountOf(BadgeKey.of(app)) > 0 && LocalIconLook.current.badges != BadgeStyle.OFF && lockedBy == null) 1 else 0
             // Change Category lists every category: it is placed for its own height, and scrolls within the room it gets.
             val pickRows = if (picking) categoryChoice?.choices?.size ?: 0 else 0
             val estimatedH = with(density) { (49.dp * (if (picking) pickRows else actions.size + folioRows) + 8.dp).toPx() }
@@ -295,7 +295,7 @@ internal fun AppContextMenu(
                 } else {
                 MenuRow(stringResource(R.string.edit_home_screen), Icons.Rounded.AppRegistration) { onMove() }
                 MenuDivider()
-                if ((LocalBadgeCounts.current[BadgeKey.of(app)] ?: 0) > 0 && LocalIconLook.current.badges != BadgeStyle.OFF) {
+                if (badgeCountOf(BadgeKey.of(app)) > 0 && LocalIconLook.current.badges != BadgeStyle.OFF) {
                     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
                     MenuRow(stringResource(R.string.clear_badge), Icons.Rounded.NotificationsOff) {
                         activity?.let { BadgeClears.clear(app.packageName, it.latestNotifications, app.user) }; onDismiss()

@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -136,10 +137,42 @@ internal data class IconLook(val style: IconStyle = IconStyle.DEFAULT, val tint:
     val badgeColor: BadgeColor = BadgeColor.RED, val liveIcons: Boolean = true, val liveLook: String = "AUTO",
     val badgeLook: BadgeLook = BadgeLook.IOS, val badgeSize: BadgeSize = BadgeSize.STANDARD)
 
-/** Unread notification counts per package, for icon badges. */
-internal val LocalBadgeCounts = androidx.compose.runtime.compositionLocalOf { emptyMap<String, Int>() }
+/**
+ * Unread notification counts per badge key, for icon badges. Handed out as one State that never changes, read through
+ * [badgeCountOf] and [badgeTotalOf]: each icon then rebuilds only when its own count changes, not when any app's does
+ * (a badge change rebuilt every icon on Home, one ~40 ms frame).
+ */
+internal val LocalBadgeCounts = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Map<String, Int>>> {
+    androidx.compose.runtime.mutableStateOf(emptyMap())
+}
 /** Badge keys whose count is not reliable, drawn as a dot even when the badge style is a number ([BadgeClears.dots]). */
-internal val LocalBadgeDots = androidx.compose.runtime.compositionLocalOf { emptySet<String>() }
+internal val LocalBadgeDots = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Set<String>>> {
+    androidx.compose.runtime.mutableStateOf(emptySet())
+}
+
+/** [key]'s unread count (0 for none), read so only a change to this count rebuilds the caller. */
+@Composable
+internal fun badgeCountOf(key: String): Int {
+    val all = LocalBadgeCounts.current
+    return remember(all, key) { derivedStateOf { all.value[key] ?: 0 } }.value
+}
+
+/** Whether [key]'s count is unsure and draws as a dot, read so only a change to this key rebuilds the caller. */
+@Composable
+internal fun badgeIsDot(key: String): Boolean {
+    val all = LocalBadgeDots.current
+    return remember(all, key) { derivedStateOf { key in all.value } }.value
+}
+
+/** The total of [keys]' counts, and whether any counted one is unsure (a folder's badge, like iOS: each app once). */
+@Composable
+internal fun badgeTotalOf(keys: List<String>): Pair<Int, Boolean> {
+    val counts = LocalBadgeCounts.current
+    val dots = LocalBadgeDots.current
+    return remember(counts, dots, keys) {
+        derivedStateOf { keys.sumOf { counts.value[it] ?: 0 } to keys.any { it in dots.value && (counts.value[it] ?: 0) > 0 } }
+    }.value
+}
 
 private val SquircleShape = androidx.compose.foundation.shape.GenericShape { size, _ ->
     // Superellipse (n = 4), the iOS-style continuous-corner icon shape.
@@ -239,8 +272,8 @@ internal fun AppIcon(app: AppEntry, contentDescription: String?, modifier: Modif
         else -> LivePalette.of(if (look.style == IconStyle.DEFAULT && darkSource) IconStyle.DARK else look.style, accent)
     }
     val badgeKey = BadgeKey.of(src.component.packageName, app.user)
-    val badgeCount = if (!badge || look.badges == BadgeStyle.OFF || app.iconFrom != null) 0 else LocalBadgeCounts.current[badgeKey] ?: 0
-    val badgeStyle = badgeShape(look.badges, badgeKey in LocalBadgeDots.current)
+    val badgeCount = if (!badge || look.badges == BadgeStyle.OFF || app.iconFrom != null) 0 else badgeCountOf(badgeKey)
+    val badgeStyle = badgeShape(look.badges, badgeIsDot(badgeKey))
     Box(modifier.semantics { contentDescription?.let { this.contentDescription = it } }) {
         val fill = Modifier.fillMaxSize().then(if (clipShape != null) Modifier.clip(clipShape) else Modifier)
         // App icon bitmaps carry a small transparent margin; inset the drawn live icons to the same visual size.
