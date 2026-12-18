@@ -12,7 +12,7 @@ import org.junit.Test
  */
 class StandBySteadyGuardTest {
     private val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
-    private val standByFiles = java.io.File(root, "app/src/main/java/com/mccal/folio").listFiles { f -> f.name.startsWith("StandBy") && f.extension == "kt" }!!.toList()
+    private val standByFiles = SourceFiles.mainKotlin().filter { it.name.startsWith("StandBy") }
 
     private val loop = Regex("""rememberInfiniteTransition\(|infiniteRepeatable\(|RepeatMode\.""")
 

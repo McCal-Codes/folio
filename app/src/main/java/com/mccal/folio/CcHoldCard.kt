@@ -119,17 +119,6 @@ internal fun CcHoldAction(text: String, onClick: () -> Unit) {
     }
 }
 
-/** A switch row on a hold card, in the card's own light-on-dark colors (the Settings switch row draws dark text for a light sheet). */
-@Composable
-internal fun CcHoldSwitch(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp)
-        .toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChecked),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = Color.White, fontSize = FolioType.SUBHEAD.sp, modifier = Modifier.weight(1f))
-        androidx.compose.material3.Switch(checked, null)
-    }
-}
-
 /**
  * The hold view of a slider that fills the screen the way iOS's does (Brightness): the page dims behind, the control stands tall in the
  * middle with its icon above it, and round switches sit under it ([toggles]). A tap outside, or Back, closes it. Under Reduce Motion it

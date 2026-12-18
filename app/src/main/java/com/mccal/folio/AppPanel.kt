@@ -11,8 +11,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -33,8 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionOnScreen
@@ -56,30 +52,10 @@ import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Opens an app's quick panel (provided by LauncherScreen; null when the gesture is off). */
 internal val LocalAppPanel = staticCompositionLocalOf<((AppEntry) -> Unit)?> { null }
-
-/**
- * Velox-style gesture (idea from Velox by Phillip Tennen): a quick upward flick on an app icon opens its panel.
- * Only claims clearly vertical upward flicks, so taps, long-presses and page swipes behave as before.
- */
-internal fun Modifier.swipeUpForPanel(onSwipeUp: (() -> Unit)?): Modifier = if (onSwipeUp == null) this else pointerInput(onSwipeUp) {
-    val threshold = 28.dp.toPx()
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Main)
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (!change.pressed || change.isConsumed) break
-            val d = change.position - down.position
-            if (-d.y > threshold && abs(d.x) < -d.y * .6f) { change.consume(); onSwipeUp(); break }
-            if (d.y > threshold || abs(d.x) > threshold) break
-        }
-    }
-}
 
 /** The panel as a TalkBack action on its icon (A11Y-2), so reaching it never depends on the flick. Empty where the panel is off. */
 @Composable

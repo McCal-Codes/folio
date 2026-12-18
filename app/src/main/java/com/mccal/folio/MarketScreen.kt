@@ -100,7 +100,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import com.mccal.folio.market.Capability
 import com.mccal.folio.market.DepictionBlock
 import com.mccal.folio.market.IndexPackage
 import com.mccal.folio.market.InstallResult
@@ -2715,21 +2714,6 @@ private fun MarketMessage(
 
 /** How long a plain message stays, before Android lengthens it for anyone who needs longer. */
 private const val MESSAGE_MILLIS = 4_000
-
-/** What Folio can do today, for the "Needs a newer Folio" check. Kept next to the screen that shows it. */
-internal val MARKET_CAPABILITIES: Set<Capability> = MarketHost(NoLauncher).capabilities
-
-private object NoLauncher : MarketLauncher {
-    override val state = LauncherState()
-    override fun installTweak(feature: TweakFeature) = Unit
-    override fun removeTweak(feature: TweakFeature) = Unit
-    override fun setFeatureScope(id: String, screen: FolioScreen, value: ScopeValue) = Unit
-    override fun applyTheme(theme: FolioTheme) = Unit
-    override fun applyArtBackground(art: Artwork, bytes: ByteArray, sha256: String): String =
-        error("this launcher applies nothing")
-
-    override fun restoreArtBackground(artId: String, snapshot: String) = Unit
-}
 
 /**
  * What the Market opens on when something asks for "Folio's settings" by name: Android's gear (APPLICATION_PREFERENCES), which
