@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,12 +43,22 @@ class MarketRailTest {
         compose.waitForIdle()
         MarketTab.entries.forEach { tab ->
             assertEquals("no half names", 0, compose.onAllNodesWithText(context(tab)).fetchSemanticsNodes().size)
-            compose.onNodeWithContentDescription(context(tab)).assertIsDisplayed()
             val tabAt = compose.onNodeWithTag("market-tab-${tab.name.lowercase()}").getUnclippedBoundsInRoot()
-            assertTrue("$tab inside the rail: $tabAt", tabAt.bottom <= 170.dp)
+            assertTrue("$tab a finger's size: $tabAt", tabAt.bottom - tabAt.top >= 48.dp)
         }
-        compose.onNodeWithTag("market-tab-installed").performClick()
+        // Five 48 dp taps don't fit in 170 dp: the rail scrolls to the ones below.
+        compose.onNodeWithTag("market-tab-installed").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(MarketTab.INSTALLED, picked) }
+        compose.onNodeWithContentDescription(context(MarketTab.INSTALLED)).assertIsDisplayed()
+    }
+
+    @Test fun `every tab keeps a finger's size when all five fit`() {
+        compose.setContent { Box(Modifier.height(280.dp)) { MarketRail(MarketTab.entries.first()) { } } }
+        MarketTab.entries.forEach { tab ->
+            val tabAt = compose.onNodeWithTag("market-tab-${tab.name.lowercase()}").getUnclippedBoundsInRoot()
+            assertTrue("$tab a finger's size: $tabAt", tabAt.bottom - tabAt.top >= 48.dp)
+            assertTrue("$tab inside the rail: $tabAt", tabAt.bottom <= 280.dp)
+        }
     }
 
     private fun context(tab: MarketTab) = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>().getString(tab.label)

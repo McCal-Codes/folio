@@ -198,8 +198,8 @@ class IslandListenerService : NotificationListenerService() {
         publish()
         // An alarm doesn't wait for the next pass: StandBy should be over Android's pop-up before it has slid in.
         if (AlarmControls.isRinging(sbn.packageName, sbn.notification)) workerHandler.post { ringingMutable.value = runCatching { currentRinging() }.getOrNull() }
-        if (Messaging.isMessage(sbn.notification)) workerHandler.post { runCatching { announceMessage(sbn, rankingMap) } }
-        else if (isAlert(sbn)) workerHandler.post { runCatching { announceAlert(sbn, rankingMap) } }
+        if (Messaging.isMessage(sbn.notification)) workerHandler.post { traced("message") { runCatching { announceMessage(sbn, rankingMap) } } }
+        else if (isAlert(sbn)) workerHandler.post { traced("alert") { runCatching { announceAlert(sbn, rankingMap) } } }
     }
 
     /** Last alerting post time per notification key, so updates that don't alert don't pop up again. */
@@ -251,8 +251,8 @@ class IslandListenerService : NotificationListenerService() {
         val person = last?.person?.name?.toString() ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
         val sender = if (group != null && group != person) "$person · $group" else person
         val text = (last?.text ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()
-        val avatar = runCatching { last?.person?.icon?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
-            ?: runCatching { n.getLargeIcon()?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
+        val avatar = pictureOf(last?.person?.icon?.let { runCatching { it.toIcon(this) }.getOrNull() })
+            ?: pictureOf(n.getLargeIcon())
         IslandEvents.post(IslandEvent.Message(sbn.key, sbn.packageName, appLabel(sbn.packageName), sender, text, avatar,
             appIcon(sbn.packageName), Messaging.replyAction(n) != null))
     }
@@ -270,7 +270,7 @@ class IslandListenerService : NotificationListenerService() {
         if (title == null && text == null) return
         // `when` is the app's own idea of when this was posted; postTime is Android's, and stands in when an app leaves it unset.
         if (isRepeat(sbn.key, title, text, n.`when`.takeIf { it > 0L } ?: sbn.postTime)) return
-        val picture = runCatching { n.getLargeIcon()?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
+        val picture = pictureOf(n.getLargeIcon())
         IslandEvents.post(IslandEvent.Message(sbn.key, sbn.packageName, label, title ?: label, text, picture,
             appIcon(sbn.packageName), Messaging.replyAction(n) != null, alert = true))
     }
@@ -300,18 +300,24 @@ class IslandListenerService : NotificationListenerService() {
 
     private fun publishNow() {
         if (destroyed || !connected.value) return
-        val controllers = runCatching { sessions?.getActiveSessions(component(this)) }.getOrNull().orEmpty()
-        watch(controllers) // every pass, so ended sessions are unregistered even during a call
+        // Each step is named in a system trace (atrace view), so a pass that costs too much shows which part did.
+        val controllers = traced("sessions") { runCatching { sessions?.getActiveSessions(component(this)) }.getOrNull().orEmpty() }
+        traced("watch") { watch(controllers) } // every pass, so ended sessions are unregistered even during a call
         // The island shows one thing at a time (a call or timer comes before the music), but the Music widget shows the track
         // whatever else is going on, so the media is read on its own as well.
-        val media = runCatching { currentMedia(controllers) }.getOrNull()
+        val media = traced("media") { runCatching { currentMedia(controllers) }.getOrNull() }
         mediaMutable.value = media
-        val ongoing = runCatching { currentOngoing() }.getOrNull()
-        timerMutable.value = (ongoing as? IslandActivity.Timer) ?: runCatching { currentTimer() }.getOrNull()
-        mutable.value = ongoing ?: media ?: runCatching { currentProgress() }.getOrNull()
-        ringingMutable.value = runCatching { currentRinging() }.getOrNull()
-        notificationsMutable.value = runCatching { currentNotifications() }.getOrDefault(emptyList())
-        runCatching { rememberMessageChannels() }
+        val ongoing = traced("ongoing") { runCatching { currentOngoing() }.getOrNull() }
+        timerMutable.value = (ongoing as? IslandActivity.Timer) ?: traced("timer") { runCatching { currentTimer() }.getOrNull() }
+        mutable.value = ongoing ?: media ?: traced("progress") { runCatching { currentProgress() }.getOrNull() }
+        ringingMutable.value = traced("ringing") { runCatching { currentRinging() }.getOrNull() }
+        notificationsMutable.value = traced("notifications") { runCatching { currentNotifications() }.getOrDefault(emptyList()) }
+        traced("channels") { runCatching { rememberMessageChannels() } }
+    }
+
+    private inline fun <T> traced(step: String, block: () -> T): T {
+        androidx.tracing.Trace.beginSection("Island:$step") // english-only
+        try { return block() } finally { androidx.tracing.Trace.endSection() }
     }
 
     private data class PopUpSettings(val avoidDouble: Boolean, val alerts: Boolean, val alertAppsOff: Set<String>)
@@ -409,8 +415,8 @@ class IslandListenerService : NotificationListenerService() {
             val incoming = CallControls.isIncoming(n)
             val since = n.`when`.takeIf { !incoming && (n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) || it > 0) }
             val person = runCatching { androidx.core.os.BundleCompat.getParcelable(n.extras, Notification.EXTRA_CALL_PERSON, android.app.Person::class.java) }.getOrNull()
-            val avatar = runCatching { person?.icon?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
-                ?: runCatching { n.getLargeIcon()?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
+            val avatar = pictureOf(person?.icon)
+                ?: pictureOf(n.getLargeIcon())
             return IslandActivity.Call(sbn.packageName, person?.name?.toString() ?: title(sbn) ?: getString(R.string.island_call), appIcon(sbn.packageName), since, sbn.key,
                 incoming = incoming, avatar = avatar,
                 canAnswer = CallControls.intent(n, CallControls.Kind.ANSWER) != null,
@@ -551,6 +557,23 @@ class IslandListenerService : NotificationListenerService() {
         controllerCallbacks.clear()
     }
 
+    /**
+     * A notification's picture (a sender, a large icon) at the island's size. One an app names by resource or address is kept, so an app
+     * that updates its notification every second (a timer, a download) doesn't have the same picture decoded again every second.
+     */
+    private fun pictureOf(icon: android.graphics.drawable.Icon?): Bitmap? {
+        icon ?: return null
+        val key = runCatching {
+            when (icon.type) {
+                android.graphics.drawable.Icon.TYPE_RESOURCE -> "res:${icon.resPackage}:${icon.resId}"
+                android.graphics.drawable.Icon.TYPE_URI, android.graphics.drawable.Icon.TYPE_URI_ADAPTIVE_BITMAP -> "uri:${icon.uri}"
+                else -> null
+            }
+        }.getOrNull()
+        key?.let(pictureCache::get)?.let { return it }
+        return runCatching { icon.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()?.also { picture -> key?.let { pictureCache.put(it, picture) } }
+    }
+
     private fun appIcon(pkg: String): Bitmap? = iconCache.get(pkg) ?: loadIcon(pkg)?.also { iconCache.put(pkg, it) }
     private fun loadIcon(pkg: String): Bitmap? = run {
         runCatching { packageManager.getApplicationIcon(pkg).toBitmap(96, 96) }.getOrNull()
@@ -661,6 +684,7 @@ class IslandListenerService : NotificationListenerService() {
         private const val PUBLISH_COALESCE_MS = 120L
         private val iconCache = android.util.LruCache<String, Bitmap>(64)
         private val artCache = android.util.LruCache<String, Bitmap>(8)
+        private val pictureCache = android.util.LruCache<String, Bitmap>(32)
         /** When each app's playback was first seen paused, so a forgotten session doesn't sit in the island forever. */
         private val pausedSince = mutableMapOf<String, Long>()
         /** How long a paused track stays in the island: long enough to come back to, short enough not to be clutter. */

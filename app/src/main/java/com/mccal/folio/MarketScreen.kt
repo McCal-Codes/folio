@@ -1311,12 +1311,28 @@ internal fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
     val label = 26f + 18f * fontScale
     val named = maxHeight.value >= 16f + 5f * label
     val itemPad = ((maxHeight.value - 16f - 5f * (if (named) label else 26f)) / 10f).coerceIn(0f, FolioSpace.COMPACT.toFloat()).dp
+    // Shortest of all, five icons can't each keep a finger's 48 dp: they keep it anyway and the rail scrolls, following the tab that's open.
+    // Each tab's tap is inside 2 dp of space above and below.
+    val tabMin = FolioTouch.MIN + 4
+    val crowded = !named && maxHeight.value < 16f + 5f * tabMin
+    val scroll = rememberScrollState()
+    val reduceMotion = LocalReduceMotion.current
+    LaunchedEffect(selected, crowded, itemHeight) {
+        if (!crowded || itemHeight == 0) return@LaunchedEffect
+        val top = itemHeight * selected.ordinal
+        val target = when {
+            top < scroll.value -> top
+            top + itemHeight > scroll.value + scroll.viewportSize -> top + itemHeight - scroll.viewportSize
+            else -> return@LaunchedEffect
+        }.coerceIn(0, scroll.maxValue)
+        if (reduceMotion) scroll.scrollTo(target) else scroll.animateScrollTo(target, FolioMotion.spring(FolioMotion.Glide))
+    }
     Column(
         Modifier.fillMaxSize().padding(vertical = FolioSpace.SMALL.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        Box(Modifier.fillMaxWidth().weight(1f, fill = false).then(if (crowded) Modifier.verticalScroll(scroll) else Modifier)) {
             if (FolioMotion.v2 && itemHeight > 0) Box(
                 Modifier.fillMaxWidth().height(with(LocalDensity.current) { itemHeight.toDp() })
                     .graphicsLayer { translationY = glide.value * itemHeight }
@@ -1326,7 +1342,9 @@ internal fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
             Column(Modifier.fillMaxWidth()) {
                 for ((index, tab) in MarketTab.entries.withIndex()) {
                     Column(
-                        Modifier.fillMaxWidth().weight(1f, fill = false).then(if (index == 0) Modifier.onSizeChanged { itemHeight = it.height } else Modifier)
+                        Modifier.fillMaxWidth().then(if (crowded) Modifier.height(tabMin.dp) else Modifier.weight(1f, fill = false))
+                            .then(if (named) Modifier else Modifier.heightIn(min = tabMin.dp))
+                            .then(if (index == 0) Modifier.onSizeChanged { itemHeight = it.height } else Modifier)
                             .padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp))
                             .marketTab(tab, onSelect).padding(vertical = itemPad),
                         verticalArrangement = Arrangement.Center,
