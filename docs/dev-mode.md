@@ -56,6 +56,9 @@ adb shell atrace -t 3 view -a com.mccal.folio.dev
 With COMPOSE_TRACE on, each "Compose:recompose" in the trace is followed by sections named after the composables
 rebuilt, with file and line (for example `com.mccal.folio.StatusRail (StatusRail.kt:250)`). Use it to find what keeps a
 screen redrawing when nothing on it should move.
+Each state change made outside a composition also gets a `write ...` section holding its call stack (first 24 frames).
+The fast build shrinks names, so map them back with that build's `app/build/outputs/mapping/fast/mapping.txt`. This shows
+what set off a recomposition, not only what was rebuilt.
 
 Kinds: `incoming-call`, `ongoing-call`, `countdown`, `alarm`, `alarm-deaf`, `navigation`, `progress`, `music`,
 `message`, `other-app`, `long-message`, `notice`, `notice-undo`, `charging`, `silent-on`, `silent-off`, `focus`,
