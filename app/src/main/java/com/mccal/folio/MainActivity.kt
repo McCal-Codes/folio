@@ -291,9 +291,9 @@ class MainActivity : ComponentActivity() {
             val backdropBlur = androidx.compose.runtime.remember(backdropBlurPx) {
                 androidx.compose.ui.graphics.BlurEffect(backdropBlurPx, backdropBlurPx, androidx.compose.ui.graphics.TileMode.Clamp)
             }
-            // Behind Notification Center and Control Center the blur is one picture: Home is captured once when the panel opens, blurred once off
-            // the main thread and faded in, instead of blurring Home's live layer on every frame of the open and the close (PNL-8). Spotlight and
-            // the sheets keep the live blur. If the picture cannot be made, the live blur is used for that panel.
+            // Behind Notification Center, Control Center and Spotlight the blur is one picture: Home is captured once when one of them opens, blurred
+            // once off the main thread and faded in, instead of blurring Home's live layer on every frame of the open and the close (PNL-8). The
+            // sheets keep the live blur. If the picture cannot be made, the live blur is used for that panel or Spotlight.
             val homeLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val smallLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val folderBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
@@ -304,7 +304,8 @@ class MainActivity : ComponentActivity() {
             val panelBackdropHolder = androidx.compose.runtime.remember { PanelBackdropHolder() }
             val panelBackdrop = panelBackdropHolder.image
             var panelSnapshotFailed by androidx.compose.runtime.remember { mutableStateOf(false) }
-            val panelOpen = topPanel.value != null
+            // A panel or Spotlight: one session and one picture, so going from one to the other keeps the picture already taken.
+            val panelOpen = homeBackdropOpen(topPanel.value != null, spotlightVisible.value)
             // A picture is on its way (the same early exits as the capture below), so the panel shows frosted glass until it arrives.
             val panelStandIn = (panelOpen || panelSession) && panelBackdrop == null && !panelSnapshotFailed && !SafeMode.active &&
                 !(state.systemWallpaper && this@MainActivity.showsWallpaper) &&
@@ -334,9 +335,9 @@ class MainActivity : ComponentActivity() {
                     panelBackdropHolder.put(blurred)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { panelSnapshotFailed = true }
             }
-            // Gone with the panel's close, not before: the picture stays under the dim while it settles shut.
+            // Gone with the panel's (or Spotlight's) close, not before: the picture stays under the dim while it settles shut.
             androidx.compose.runtime.LaunchedEffect(Unit) {
-                snapshotFlow { overlayProgress <= .02f && topPanel.value == null }.collect { settled ->
+                snapshotFlow { homeBackdropSettled(overlayProgress, topPanel.value != null, spotlightVisible.value) }.collect { settled ->
                     if (settled) {
                         panelSession = false; panelBackdropHolder.drop()
                         // The reference is gone now; the bitmap is given back after two frames, when none can still be drawing it.
@@ -587,7 +588,6 @@ class MainActivity : ComponentActivity() {
                     ccSize = state.ccSize, ccCentered = state.ccCentered, ccLeft = state.ccLeft, ncLayout = state.ncLayout, ccLook = state.ccLook, ccOptions = state.ccOptions,
                     focusModes = state.focusModes, activeFocus = state.activeFocus, onFocus = model::setFocus,
                     onSwitchPanel = { topPanel.value = it }) }
-                }
                 HapticSurfaceHost(HapticSurface.SPOTLIGHT, state.hapticOff) { SpotlightOverlay(spotlightVisible.value, { OverlayBack.shown(overlayProgress, OverlayBack.swipe.value) }, state, onClose = { spotlightVisible.value = false },
                     onLaunch = { launchApp(it) },
                     // A Folio setting found in Spotlight: Settings opens on its page and scrolls to the row, as a result in Settings search does.
@@ -597,6 +597,7 @@ class MainActivity : ComponentActivity() {
                         model.setPinned(app.id, true)
                         IslandEvents.notice(this@MainActivity, getString(R.string.added_to_home, app.label), app.icon)
                     }) }
+                }
                 // Last, so the corners sit above everything in Home's window.
                 if (state.roundedCorners) RoundedScreenCorners(state.cornerRadius.dp)
             } } }
@@ -1112,6 +1113,16 @@ internal class RequestLatch {
     fun take(request: Int): Boolean = (request > handled).also { if (it) handled = request }
 }
 
-/** Whether a panel opening over Home takes the one-off picture it blurs behind itself: blur is on, nothing else is over Home, and Safe Mode is off. */
+/** Whether Home's blurred picture is wanted: a panel or Spotlight is open over Home. They share one session, so switching keeps the picture. */
+internal fun homeBackdropOpen(panelOpen: Boolean, spotlightOpen: Boolean): Boolean = panelOpen || spotlightOpen
+
+/**
+ * Whether the panel or Spotlight has settled shut, so its picture can be dropped. While either is still open, or the overlay spring has not
+ * finished closing, the picture may still be on screen.
+ */
+internal fun homeBackdropSettled(progress: Float, panelOpen: Boolean, spotlightOpen: Boolean): Boolean =
+    progress <= .02f && !panelOpen && !spotlightOpen
+
+/** Whether a panel (or Spotlight) opening over Home takes the one-off picture it blurs behind itself: blur is on, nothing else is over Home, and Safe Mode is off. */
 internal fun panelBackdropSnapshotWanted(blurPx: Float, pagesOpen: Boolean, settingsPeeking: Boolean, safeMode: Boolean): Boolean =
     !safeMode && blurPx >= 2f && !pagesOpen && !settingsPeeking

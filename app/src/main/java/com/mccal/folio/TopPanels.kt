@@ -169,13 +169,8 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
         // Where the backdrop is a picture (over an app that cannot blur its window, or Home behind a panel): the picture, blurred once, fades in
         // under a dim. Over an app with no picture yet or none possible, Folio's frosted glass stands in.
         val picture = LocalShadeBackdropImage.current
-        val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) SHADE_PICTURE_ALPHA else 0f, FolioMotion.fadeInSpec(LocalReduceMotion.current), label = "backdrop picture")
-        // The picture is taken after the panel has begun to open: until it exists the frosted glass holds the place, so the tiles never sit on sharp Home.
-        val standIn = shadeStandInAlpha(LocalShadeBackdropPending.current, picture != null, fadeIn)
-        if (standIn > 0f) FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = standIn })
+        ShadeBackdropPicture(picture, LocalShadeBackdropPending.current)
         if (picture != null) {
-            androidx.compose.foundation.Image(picture, null, Modifier.fillMaxSize().graphicsLayer { alpha = fadeIn },
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = tone.dim)))
         } else if (LocalShadeOverApps.current && !LocalShadeBackdropBlur.current) {
             FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = .86f })
@@ -710,6 +705,19 @@ internal fun shadeStandInAlpha(pending: Boolean, hasPicture: Boolean, fade: Floa
     pending -> SHADE_STAND_IN_ALPHA
     hasPicture -> SHADE_STAND_IN_ALPHA * (1f - (fade / fadeEnd).coerceIn(0f, 1f))
     else -> 0f
+}
+
+/**
+ * Home's blurred [picture] fading in over the frosted stand-in that holds its place while it is [pending] (the picture is taken after the panel
+ * or Spotlight has begun to open, so the content never sits on sharp Home). Draws nothing when there is neither. Shared by the panels and Spotlight.
+ */
+@Composable
+internal fun ShadeBackdropPicture(picture: androidx.compose.ui.graphics.ImageBitmap?, pending: Boolean) {
+    val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) SHADE_PICTURE_ALPHA else 0f, FolioMotion.fadeInSpec(LocalReduceMotion.current), label = "backdrop picture")
+    val standIn = shadeStandInAlpha(pending, picture != null, fadeIn)
+    if (standIn > 0f) FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = standIn })
+    if (picture != null) androidx.compose.foundation.Image(picture, null, Modifier.fillMaxSize().graphicsLayer { alpha = fadeIn },
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
 }
 
 /** Over another app, what Reply does: starts a box to type in (the overlay cannot take the keyboard). Null on Home, where the card has its own field. */
