@@ -533,7 +533,8 @@ class MainActivity : ComponentActivity() {
                 val standByPaused = standByPaused()
                 StandByOverlay(standByWay(standByWays, standBySignals).takeUnless { standByPaused },
                     !standByPaused && standByWay(standByWays, standBySignals.copy(still = true)) != null,
-                    halfOpenPose, blocked = overlayOpen || standByPaused, status = deviceStatus, onShowing = { standByShowing.value = it }, config = standByConfig, signals = standBySignals, ways = standByWays)
+                    halfOpenPose, blocked = overlayOpen || standByPaused, status = deviceStatus, onShowing = { standByShowing.value = it }, config = standByConfig, signals = standBySignals, ways = standByWays,
+                    paused = standByPaused)
                 LockCover(lockCoverVisible.value && state.lockCover) { lockCoverVisible.value = false }
                 // Simple Mode: nothing appears by itself over Simple Home. Held, not marked seen, so each still shows after.
                 val simpleQuiet = state.simple != null

@@ -364,7 +364,8 @@ internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugg
 @Composable
 internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeature.Orientation?, blocked: Boolean, status: DeviceStatus,
     onShowing: (Boolean) -> Unit = {}, config: StandByEffectiveConfig = StandByEffectiveConfig.LEGACY_0_6_9,
-    signals: StandBySignals = StandBySignals(), ways: StandByWays = StandByWays(halfOpen = false, charging = false, tent = false)) {
+    signals: StandBySignals = StandBySignals(), ways: StandByWays = StandByWays(halfOpen = false, charging = false, tent = false),
+    paused: Boolean = false) {
     var active by remember { mutableStateOf(false) }
     var dismissed by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<StandByWay?>(null) }
@@ -394,6 +395,9 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
     LaunchedEffect(ready, tentLight, leftTent) { if (!ready && !tentLight) { active = false; if (!leftTent) dismissed = false } }
     val leave = { leftTent = tentLight; active = false; dismissed = true }
+    // Folio Dev's pause (StandByPause) takes StandBy down however it came on, the tent's lamp included, and leaves nothing held:
+    // once it ends, StandBy comes back the usual way.
+    LaunchedEffect(paused) { if (paused) { active = false; leftTent = false; dismissed = false } }
     val context = LocalContext.current
     LaunchedEffect(way, blocked) {
         if (way == null || blocked || dismissed || active) return@LaunchedEffect
