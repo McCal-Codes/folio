@@ -2995,9 +2995,10 @@
     <string name="standby2_tent_off_30">30 分钟</string>
     <string name="standby2_tent_off_60">1 小时</string>
     <string name="standby2_tent_off_120">2 小时</string>
-    <string name="standby2_tent_light_note">在主屏幕上将展开的手机折成帐篷形，内屏会照亮桌面。如果手机原本合着，Android 不会点亮内屏，灯光按钮会改为点亮外屏。夜间使用夜间颜色。</string>
-    <string name="standby2_cover_lamp_note">从合上状态直接立起时内屏不会亮，所以由这块屏幕照明。轻点可显示时钟</string>
-    <string name="standby2_cover_lamp_off">显示时钟</string>
+    <string name="standby2_tent_light_note">在主屏幕上将展开的手机折成帐篷形，内屏会照亮桌面。如果手机原本合着，Android 不会点亮内屏，灯光按钮会改为点亮外屏。在 StandBy 的其他姿态下，灯光按钮会点亮您正在看的屏幕。夜间使用夜间颜色。</string>
+    <string name="standby2_lamp_note">上下滑动可调节亮度，轻点可显示时钟</string>
+    <string name="standby2_lamp_note_tent">从合上状态直接立起时内屏不会亮，所以由这块屏幕照明。轻点可显示时钟</string>
+    <string name="standby2_lamp_off">显示时钟</string>
     <string name="standby2_tent_cant">此时无法点亮内屏。下次请先展开手机，再把它立起来</string>
     <string name="standby2_color_warm">暖白</string>
     <string name="standby2_cards">卡片</string>

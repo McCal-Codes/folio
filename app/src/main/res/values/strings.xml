@@ -3079,9 +3079,10 @@
     <string name="standby2_tent_off_30">30 minutes</string>
     <string name="standby2_tent_off_60">1 hour</string>
     <string name="standby2_tent_off_120">2 hours</string>
-    <string name="standby2_tent_light_note">Fold an open phone into a tent from the Home Screen and its inside lights the table. If the phone was shut first, Android keeps the inside off, and the lamp button lights the outside screen instead. At night the light uses your night color.</string>
-    <string name="standby2_cover_lamp_note">Opened from shut, the inner screen stays off, so this screen is the light. Tap for the clock</string>
-    <string name="standby2_cover_lamp_off">Show the clock</string>
+    <string name="standby2_tent_light_note">Fold an open phone into a tent from the Home Screen and its inside lights the table. If the phone was shut first, Android keeps the inside off, and the lamp button lights the outside screen instead. In StandBy\'s other poses the lamp button lights the screen you are looking at. At night the light uses your night color.</string>
+    <string name="standby2_lamp_note">Slide up or down for the brightness. Tap for the clock</string>
+    <string name="standby2_lamp_note_tent">Opened from shut, the inner screen stays off, so this screen is the light. Tap for the clock</string>
+    <string name="standby2_lamp_off">Show the clock</string>
     <string name="standby2_tent_cant">The inner screen can\'t light from here. Next time, open the phone first, then stand it up</string>
     <string name="standby2_color_warm">Warm white</string>
     <string name="standby2_cards">Cards</string>

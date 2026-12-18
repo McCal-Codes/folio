@@ -389,9 +389,9 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val tentComing = watching && insideDown
     val tentLight = active && cover.value && insideDown && wantTent
     val dimmer = rememberTentDimmer(config)
-    // A phone shut first and then stood up as a tent: its inside stays off, so the lamp button makes the cover the light (StandByCoverLamp.kt).
-    var coverLamp by remember { mutableStateOf(false) }
-    val lamp = rememberTentLamp(tentLight || coverLamp, config, status.charging, dimmer)
+    // With one screen to look at, the lamp button makes that screen the light (StandByScreenLamp.kt).
+    var screenLamp by remember { mutableStateOf(false) }
+    val lamp = rememberTentLamp(tentLight || screenLamp, config, status.charging, dimmer)
     androidx.compose.runtime.SideEffect { dimmer.lit = lamp.lit }
     LaunchedEffect(tentLight) { dimmer.reset() }
     LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
@@ -425,7 +425,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         }
     }
     val view = LocalView.current
-    val awake = active && if (tentLight || coverLamp) lamp.lit && tentLightHoldsScreen(status.charging, status.battery) else standByHoldsScreen(shown, status.charging)
+    val awake = active && if (tentLight || screenLamp) lamp.lit && tentLightHoldsScreen(status.charging, status.battery) else standByHoldsScreen(shown, status.charging)
     DisposableEffect(awake) { view.keepScreenOn = awake; onDispose { view.keepScreenOn = false } }
     // On the cover, StandBy is sideways even when Home doesn't turn (auto-rotate off): ask for landscape while it's up.
     // Android honors that below 600 dp; the inner screen has the fold to lay out by instead. A stand that holds the phone
@@ -503,10 +503,10 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
             flip = signals.flip,
         )
     )
-    // StandBy keeps its tent layout until it leaves, so the phone's own word that the tent is over ends the light.
-    val lampOffered = coverLampOffered(active, signals.onCover, posture == StandByPosture.TENT && signals.tentState != false, wantTent, innerLit = tentLight)
-    // Picked up, opened, closed, or its time up: the clock is back, and the next press starts a new light.
-    LaunchedEffect(lampOffered, coverLamp, lamp.lit) { if (coverLamp && (!lampOffered || !lamp.lit)) coverLamp = false }
+    val lampOffered = screenLampOffered(active, wantTent, innerLit = tentLight, folds = rememberPhoneFolds(), tent = posture == StandByPosture.TENT,
+        tentOver = signals.tentState == false)
+    // StandBy gone, the tent over or lit inside, or its time up: the clock is back, and the next press starts a new light.
+    LaunchedEffect(lampOffered, screenLamp, lamp.lit) { if (screenLamp && (!lampOffered || !lamp.lit)) screenLamp = false }
     val (dx, dy) = rememberBurnInOffset(tick)
     val enterTransition = if (reduceMotion) androidx.compose.animation.EnterTransition.None else fadeIn(tween(StandBySafetyCaps.ENTER_FADE_MS))
     val exitTransition = if (reduceMotion) androidx.compose.animation.ExitTransition.None else fadeOut(tween(StandBySafetyCaps.EXIT_FADE_MS))
@@ -530,17 +530,17 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
             )
         }
     }
-    val lightCover = remember(dimmer) { { dimmer.reset(); coverLamp = true } }
+    val lightScreen = remember(dimmer) { { dimmer.reset(); screenLamp = true } }
     AnimatedVisibility(active, enter = enterTransition, exit = exitTransition) {
         // A ringing alarm or call is part of StandBy: the same face goes over Android's own pop-up for it, unless it ignores its buttons.
         val alarm = IslandListenerService.ringing.collectAsStateWithLifecycle().value?.key
         val call = IslandListenerService.activity.collectAsStateWithLifecycle().value as? IslandActivity.Call
         val ringing = if (config.activePackage && !tentLight) standByRingsOnTop(alarm, call) else null
         // A ringing alarm or call has its buttons on the clock, so the light makes way for it.
-        val lampShows = coverLamp && lampOffered && ringing == null
+        val lampShows = screenLamp && lampOffered && ringing == null
         // Someone in Folio's settings hasn't left StandBy alone.
-        CompositionLocalProvider(LocalStandByCovered provides blocked, LocalCoverLamp provides lightCover.takeIf { lampOffered }) {
-            // Under the lit cover nothing of the clock is there for a screen reader either.
+        CompositionLocalProvider(LocalStandByCovered provides blocked, LocalScreenLamp provides lightScreen.takeIf { lampOffered }) {
+            // Under the light nothing of the clock is there for a screen reader either.
             face(posture, if (lampShows) Modifier.safeDrawingPadding().clearAndSetSemantics { } else Modifier.safeDrawingPadding())
         }
         // Over the face rather than instead of it, so a clock being edited is still there when the phone comes back up. It keeps the
@@ -549,9 +549,9 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
             TentLight(lamp, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion, Modifier.keepTouches())
         }
         val ignored = rememberAlarmIgnored(ringing, pressed)
-        BackHandler(lampShows) { coverLamp = false }
+        BackHandler(lampShows) { screenLamp = false }
         FullBrightness(lampShows && !ambientNight, activity)
-        CoverLamp(lampShows, lamp, dimmer, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion) { coverLamp = false }
+        ScreenLamp(lampShows, posture == StandByPosture.TENT, lamp, dimmer, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion) { screenLamp = false }
         StandByOnTop(rememberStandByOnTop(active, homeIsResumed(), ringing != null && !ignored)) { insets -> face(posture, Modifier.padding(insets)) }
     }
 
@@ -1478,9 +1478,10 @@ private fun StandByFaceContent(
                 var asked by remember { mutableIntStateOf(0) }
                 var tells by remember { mutableStateOf(false) }
                 LaunchedEffect(asked) { if (asked > 0) { tells = true; delay(TENT_HOW_MS); tells = false } }
-                val lightCover = LocalCoverLamp.current
+                val lightScreen = LocalScreenLamp.current
                 Row(Modifier.align(Alignment.TopEnd).padding(FolioSpace.MEDIUM.dp)) {
-                    if (posture == StandByPosture.TENT && config.activePackage && tentLightOn(config)) TentLampButton(LocalTentDimmer.current, soft) { lightCover?.invoke() ?: asked++ }
+                    if (lightScreen != null || (posture == StandByPosture.TENT && config.activePackage && tentLightOn(config)))
+                        TentLampButton(LocalTentDimmer.current, soft) { lightScreen?.invoke() ?: asked++ }
                     if (!config.tapEmptySpaceCloses) StandByCornerButton(Icons.Rounded.Close, stringResource(R.string.standby2_close), soft, Modifier.clickable(onClick = onDismiss))
                 }
                 StandByPill(tells && LocalTentDimmer.current == null, Icons.Rounded.Lightbulb, stringResource(R.string.standby2_tent_cant), night, dayOrNight(FolioColors.SecondaryBackground, palette.card), ink,

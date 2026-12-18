@@ -64,7 +64,7 @@ import kotlinx.coroutines.withContext
  * So the light has to ask for both screens before the phone is a tent. An open phone with Home in front is watched for its inside
  * turning to the table ([rememberTableSide]), and both screens are asked for right then, whether or not StandBy was on. A phone
  * opened straight from shut into a tent can't: Android keeps its inside off, so there the cover's lamp button lights the cover instead
- * ([CoverLamp]).
+ * ([ScreenLamp]).
  */
 
 /** Which way the inner screen faces: [down] to the table ([insideFacesDown]), and [still] once the phone has been set down like that. */
@@ -319,13 +319,13 @@ internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charg
 }
 
 /**
- * The lamp button on a tent's clock. With [dimmer] the inside is lit, and it switches that light off and on. Without it Android has the
- * inner screen off, and [onAsk] lights the cover instead ([CoverLamp]) or says why there is no light.
+ * The lamp button on StandBy's clock. With [dimmer] the inside of a tent is lit, and it switches that light off and on. Without it [onAsk]
+ * makes this screen the light ([ScreenLamp]), or says why there is none.
  */
 @Composable
 internal fun TentLampButton(dimmer: TentDimmer?, tint: Color, onAsk: () -> Unit) {
     val lit = dimmer?.lit == true
-    StandByCornerButton(if (lit) Icons.Rounded.Lightbulb else Icons.Outlined.Lightbulb, stringResource(R.string.standby2_tent_light), tint,
+    StandByCornerButton(if (lit) Icons.Rounded.Lightbulb else Icons.Outlined.Lightbulb, stringResource(R.string.standby2_part_light), tint,
         (if (dimmer != null) Modifier.toggleable(lit, role = Role.Switch) { dimmer.press() } else Modifier.clickable(role = Role.Button, onClick = onAsk)).testTag("standby-tent-lamp"))
 }
 
