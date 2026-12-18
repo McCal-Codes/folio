@@ -72,9 +72,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * Which way the inner screen faces: [down] to the table ([insideFacesDown]), and [still] once the phone has been set down like that.
- * [near] is a phone that may be about to ([tentMayCome]), and [bent] one that isn't open flat.
+ * [near] is a phone that may be about to ([tentMayCome]), and [bent] one that isn't open flat. [rotation] is how the cover has to be drawn
+ * to stand upright ([uprightRotation]).
  */
-internal data class TableSide(val down: Boolean = false, val still: Boolean = false, val near: Boolean = false, val bent: Boolean = false)
+internal data class TableSide(val down: Boolean = false, val still: Boolean = false, val near: Boolean = false, val bent: Boolean = false,
+    val rotation: Int? = null)
 
 /**
  * Whether Home should watch for a tent to light the table under, before StandBy is on: only the open phone's Home, in front, with a way
@@ -112,6 +114,7 @@ internal class TentTurn {
     private var downAt: Long? = null
     private var nearAt: Long? = null
     private var nearSince: Long? = null
+    private var rotation: Int? = null
 
     fun add(x: Float, y: Float, z: Float, hinge: Float?, atMs: Long): TableSide {
         val now = floatArrayOf(x, y, z)
@@ -125,7 +128,8 @@ internal class TentTurn {
         // Held open like that and never folded, someone is lying down with it: the cover goes dark until the phone has been turned back.
         if (nearAt == null) nearSince = null else if (nearSince == null || bent) nearSince = atMs
         val near = atMs - (nearSince ?: atMs) <= NEAR_OPEN_MS
-        return TableSide(down = downAt != null, near = nearAt != null && near, bent = bent)
+        rotation = uprightRotation(gravity[0], gravity[1], rotation)
+        return TableSide(down = downAt != null, near = nearAt != null && near, bent = bent, rotation = rotation)
     }
 }
 

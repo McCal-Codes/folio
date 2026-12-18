@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -56,6 +57,7 @@ private object TentText {
     const val FOLD_NOW = "Now fold the phone into a tent. Tap here to stop." // english-only
     const val WAITING = "Asking Android for both screens" // english-only
     const val COVER_ON = "Both screens are on" // english-only
+    const val NOT_HERE = "Android says no from here. Open the phone flat first, then press the button again. Tap here to stop." // english-only
 }
 
 /**
@@ -150,9 +152,11 @@ internal fun TentLightCard() {
     StandByOtherScreen(trying, activity, onUp = { up = it }) { CoverNote() }
     if (trying) Dialog(onDismissRequest = { trying = false }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
+        var waited by remember { mutableStateOf(false) }
+        LaunchedEffect(up) { waited = false; delay(1_500); waited = !up }
         DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false; TentLightLog.add("Stopped") } } // english-only
         Box(Modifier.fillMaxSize().background(tentLightColor("warm", "white")).clickable { trying = false }.testTag("tent-light-lit"), contentAlignment = Alignment.Center) {
-            Text(if (up) TentText.FOLD_NOW else TentText.WAITING, Modifier.padding(FolioSpace.XXL.dp), color = Color.Black, fontSize = 22.sp, textAlign = TextAlign.Center)
+            Text(if (up) TentText.FOLD_NOW else if (waited) TentText.NOT_HERE else TentText.WAITING, Modifier.padding(FolioSpace.XXL.dp), color = Color.Black, fontSize = 22.sp, textAlign = TextAlign.Center)
         }
     }
 }
