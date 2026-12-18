@@ -63,8 +63,8 @@ import kotlinx.coroutines.withContext
  *
  * So the light has to ask for both screens before the phone is a tent. An open phone with Home in front is watched for its inside
  * turning to the table ([rememberTableSide]), and both screens are asked for right then, whether or not StandBy was on. A phone
- * opened straight from shut into a tent gets the clock alone: asking there does nothing (measured 17 Dec 2026), so the cover's lamp
- * button says what to do instead.
+ * opened straight from shut into a tent can't: Android keeps its inside off, so there the cover's lamp button lights the cover instead
+ * ([CoverLamp]).
  */
 
 /** Which way the inner screen faces: [down] to the table ([insideFacesDown]), and [still] once the phone has been set down like that. */
@@ -305,7 +305,8 @@ internal fun Modifier.slidesLight(dimmer: TentDimmer): Modifier {
 internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charging: Boolean, dimmer: TentDimmer): TentLamp {
     val context = LocalContext.current
     val minutes = tentLightMinutes(TweakOptions.value(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentOff").toIntOrNull() ?: 0, charging)
-    var left by remember { mutableFloatStateOf(1f) }
+    // Full again in the same frame the light is asked for, so a light that ran out last time isn't read as out the moment it comes back.
+    var left by remember(on, minutes, dimmer.slides) { mutableFloatStateOf(1f) }
     LaunchedEffect(on, minutes, dimmer.slides) {
         left = 1f
         val since = SystemClock.elapsedRealtime()
@@ -318,8 +319,8 @@ internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charg
 }
 
 /**
- * The lamp button on a tent's clock. With [dimmer] it switches the light off and on. Without it Android has the inner screen off and
- * Folio can't turn it on, so it says how to get the light ([onAsk]).
+ * The lamp button on a tent's clock. With [dimmer] the inside is lit, and it switches that light off and on. Without it Android has the
+ * inner screen off, and [onAsk] lights the cover instead ([CoverLamp]) or says why there is no light.
  */
 @Composable
 internal fun TentLampButton(dimmer: TentDimmer?, tint: Color, onAsk: () -> Unit) {
