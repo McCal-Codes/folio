@@ -161,8 +161,13 @@ internal fun SpotlightOverlay(visible: Boolean, progress: () -> Float, state: La
     val lift = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.toPx() }
     // Reduce Motion: the card only fades (the Lab's "Spotlight summon"), no lift and no scale; the back swipe does not preview either.
     val still = LocalReduceMotion.current
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress() }.background(FolioGlass.scrim)
-        .then(if (visible) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClose) else Modifier))
+    // Home's blurred picture (or the frosted stand-in until it arrives) sits under the scrim and fades with it, so Home is not blurred
+    // again on every frame of the open and the close (PNL-8). With no picture, Home's live blur is behind and only the scrim is drawn.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress() }
+        .then(if (visible) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClose) else Modifier)) {
+        ShadeBackdropPicture(LocalShadeBackdropImage.current, LocalShadeBackdropPending.current)
+        Box(Modifier.fillMaxSize().background(FolioGlass.scrim))
+    }
     Box(Modifier.fillMaxSize().graphicsLayer {
         val p = progress()
         // Moves with the back swipe's preview, fades only as it closes (OverlayBack).
