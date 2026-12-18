@@ -34,6 +34,42 @@ class StandByTentLightTest {
         assertFalse(down(-9.7f, .2f, 0f, before = true))
     }
 
+    @Test fun `a phone turned on its side gets both screens ready before it is a tent`() {
+        assertTrue("open flat and tipping away, the hinge still says open", tentMayCome(-9.6f, -1.5f, 180f))
+        assertTrue("the other way round", tentMayCome(9.6f, -1.5f, 180f))
+        assertTrue("half open on its side, still facing up", tentMayCome(-9f, 2.5f, 90f))
+        assertFalse("open flat and being looked at", tentMayCome(-7f, 6.5f, 180f))
+        assertFalse("held upright, being put away", tentMayCome(.4f, 2f, 90f))
+        assertFalse("lying on its back", tentMayCome(-1f, 9.7f, 180f))
+        assertFalse("shut: Android has the inside off", tentMayCome(-9f, -2f, 0f))
+        assertFalse("the hinge hasn't spoken", tentMayCome(-9f, 1f, null))
+    }
+
+    @Test fun `the hinge jumps from open to shut, and both screens were asked for before it did`() {
+        val turn = TentTurn()
+        assertTrue("turned over while open", turn.add(-9.4f, .3f, -2f, 180f, 0).near)
+        assertTrue("still wanted as it lands", turn.add(-8.5f, .2f, -4.9f, 0f, 600).near)
+        assertTrue(turn.add(-8.5f, .2f, -4.9f, 0f, 800).down)
+    }
+
+    @Test fun `turning a tent from upright to its side keeps the light`() {
+        val turn = TentTurn()
+        var at = 0L
+        fun read(x: Float, y: Float, z: Float, hinge: Float? = 90f, times: Int = 10): TableSide { var last = TableSide(); repeat(times) { at += 60; last = turn.add(x, y, z, hinge, at) }; return last }
+        assertTrue("upright", read(.2f, 8.5f, -4.9f).down)
+        assertTrue("on its face on the way over", read(1f, 1f, -9.7f).down)
+        assertTrue("on its side", read(-8.5f, .2f, -4.9f).down)
+        assertFalse("but a laptop pose that stays is no tent", read(0f, 9.2f, 3.4f, times = 60).down)
+    }
+
+    @Test fun `opened flat, the light ends at once`() {
+        val turn = TentTurn()
+        repeat(10) { turn.add(-8.5f, .2f, -4.9f, 90f, it * 60L) }
+        val open = turn.add(-8.5f, .2f, -4.9f, 178f, 660L)
+        assertFalse(open.down)
+        assertFalse(open.bent)
+    }
+
     @Test fun `an open phone on Home is watched for a tent, and nothing else is`() {
         val ways = StandByWays(halfOpen = true, charging = false, tent = false)
         fun watches(wanted: Boolean = true, w: StandByWays = ways, home: Boolean = true, onCover: Boolean = false, held: Boolean = false, charging: Boolean = false, battery: Int = 60) =

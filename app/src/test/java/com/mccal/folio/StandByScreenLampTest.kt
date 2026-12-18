@@ -15,20 +15,18 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The lamp button makes the one screen StandBy is on the light: on a charger, half open, and in a tent stood up from a shut phone. */
+/** Outside a tent the lamp button makes the inner screen the light, and never the cover. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w900dp-h420dp-land")
+@Config(sdk = [34], qualifiers = "w933dp-h704dp-land")
 class StandByScreenLampTest {
     @get:Rule val compose = createComposeRule()
-    private val signals = mutableStateOf(StandBySignals(onCover = true, tentState = true, sideways = true, still = true))
+    private val signals = mutableStateOf(StandBySignals(halfOpen = true))
 
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val dev: Context = object : ContextWrapper(app) { override fun getPackageName() = "com.mccal.folio.dev" }
@@ -37,9 +35,8 @@ class StandByScreenLampTest {
 
     private fun wait(quarters: Int = 8) { compose.waitForIdle(); repeat(quarters) { compose.mainClock.advanceTimeBy(250) } }
 
-    private fun phoneFolds() = app.getSharedPreferences("folio", 0).edit().putFloat("fold_open_ms", 300f).commit()
-
-    private fun show(way: StandByWay = StandByWay.TENT) {
+    private fun show(way: StandByWay = StandByWay.HALF_OPEN, folds: Boolean = true) {
+        app.getSharedPreferences("folio", 0).edit().apply { if (folds) putFloat("fold_open_ms", 300f) else remove("fold_open_ms") }.commit()
         compose.mainClock.autoAdvance = false
         compose.setContent {
             // Robolectric's activity has no display to ask about the other screen.
@@ -73,12 +70,12 @@ class StandByScreenLampTest {
         compose.onNodeWithTag("standby-screen-lamp").assertIsDisplayed()
     }
 
-    @Test fun `the light ends with the tent`() {
+    @Test fun `the light ends when StandBy goes to the cover`() {
         show()
         compose.onNodeWithTag("standby-tent-lamp").performClick()
         wait()
         compose.onNodeWithTag("standby-screen-lamp").assertIsDisplayed()
-        compose.runOnUiThread { signals.value = signals.value.copy(tentState = false) }
+        compose.runOnUiThread { signals.value = StandBySignals(onCover = true, tentState = true, sideways = true, still = true) }
         wait()
         lamps().assertCountEquals(0)
     }
@@ -95,34 +92,25 @@ class StandByScreenLampTest {
         compose.onNodeWithContentDescription("Decline").assertExists() // english-only
     }
 
-    @Test fun `on a charger the lamp button is there too, and the light stays with StandBy`() {
-        phoneFolds()
-        signals.value = StandBySignals(onCover = true, plugged = true, sideways = true, still = true)
-        show(StandByWay.CHARGING)
+    @Test @Config(qualifiers = "w900dp-h420dp-land")
+    fun `in a tent on the cover the button says why there is no light, and lights nothing`() {
+        signals.value = StandBySignals(onCover = true, tentState = true, sideways = true, still = true)
+        show(StandByWay.TENT)
         compose.onNodeWithTag("standby-tent-lamp").performClick()
-        wait()
-        compose.onNodeWithTag("standby-screen-lamp").assertIsDisplayed()
-        compose.onNodeWithTag("standby-screen-lamp").performClick()
-        wait()
-        compose.onNodeWithTag("standby-tent-lamp").assertIsDisplayed()
+        wait(2)
+        lamps().assertCountEquals(0)
+        compose.onNodeWithTag("standby-tent-how").assertIsDisplayed()
     }
 
-    @Test fun `a phone that never folds has no lamp button, as it has no light settings`() {
-        signals.value = StandBySignals(plugged = true, sideways = true, still = true)
+    @Test @Config(qualifiers = "w900dp-h420dp-land")
+    fun `on the cover on a charger there is no lamp button`() {
+        signals.value = StandBySignals(onCover = true, plugged = true, sideways = true, still = true)
         show(StandByWay.CHARGING)
         compose.onAllNodesWithTag("standby-tent-lamp").assertCountEquals(0)
     }
 
-    @Test fun `it is offered wherever StandBy has one screen, and not while the inside is lit`() {
-        fun offered(up: Boolean = true, wanted: Boolean = true, inner: Boolean = false, folds: Boolean = true, tent: Boolean = false, over: Boolean = false) =
-            screenLampOffered(up, wanted, inner, folds, tent, over)
-        assertTrue(offered())
-        assertTrue(offered(tent = true))
-        assertTrue("no tent is over where there is none", offered(over = true))
-        assertFalse(offered(up = false))
-        assertFalse(offered(wanted = false))
-        assertFalse(offered(inner = true))
-        assertFalse(offered(folds = false))
-        assertFalse(offered(tent = true, over = true))
+    @Test fun `a phone that never folds has no lamp button, as it has no light settings`() {
+        show(StandByWay.CHARGING, folds = false)
+        compose.onAllNodesWithTag("standby-tent-lamp").assertCountEquals(0)
     }
 }

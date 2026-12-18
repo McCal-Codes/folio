@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -61,14 +62,19 @@ import kotlinx.coroutines.withContext
  * something on both keeps them when it is turned over into a tent, though (measured on a Fold8, 16 Dec 2026). StandBy's laptop and
  * book poses do show both, so from there the two screens only trade places: Home's window becomes the light and the cover's the clock.
  *
- * So the light has to ask for both screens before the phone is a tent. An open phone with Home in front is watched for its inside
- * turning to the table ([rememberTableSide]), and both screens are asked for right then, whether or not StandBy was on. A phone
- * opened straight from shut into a tent can't: Android keeps its inside off, so there the cover's lamp button lights the cover instead
- * ([ScreenLamp]).
+ * So the light has to ask for both screens before Android calls the phone a tent. It calls it that only on its side, so upright there is
+ * time and sideways there is not: a Fold8's hinge says 0, 90 or 180 and nothing between, and by "90" a sideways fold is a tent already.
+ * Motion is the only earlier sign an ordinary app gets. An open phone with Home in front is watched, and both screens are asked for as
+ * soon as it is turned on its side with its inside tipping away ([tentMayCome]), whether or not StandBy was on. In a laptop or book pose,
+ * or with the lamp on, StandBy has them ready already. Once there they are kept while the phone turns over, through a reading that says
+ * otherwise ([TentTurn]). A phone opened straight from shut into a tent can't: Android keeps its inside off, and the lamp button says so.
  */
 
-/** Which way the inner screen faces: [down] to the table ([insideFacesDown]), and [still] once the phone has been set down like that. */
-internal data class TableSide(val down: Boolean = false, val still: Boolean = false)
+/**
+ * Which way the inner screen faces: [down] to the table ([insideFacesDown]), and [still] once the phone has been set down like that.
+ * [near] is a phone that may be about to ([tentMayCome]), and [bent] one that isn't open flat.
+ */
+internal data class TableSide(val down: Boolean = false, val still: Boolean = false, val near: Boolean = false, val bent: Boolean = false)
 
 /**
  * Whether Home should watch for a tent to light the table under, before StandBy is on: only the open phone's Home, in front, with a way
@@ -87,6 +93,44 @@ internal fun tentLightWatches(wanted: Boolean, ways: StandByWays, home: Boolean,
 internal fun insideFacesDown(before: Boolean, x: Float, y: Float, z: Float, hinge: Float?): Boolean =
     (hinge == null || hinge <= TENT_HINGE_MAX) && hypot(x, y) >= TENT_LEAN && z <= if (before) TENT_LEAVES else TENT_BEGINS
 
+/**
+ * Whether a tent may be next: the phone is on its side, and its inside is upright or tipping away from whoever holds it. Open flat that is
+ * how a phone is turned over before it is folded, and no way to look at it. Half open it can still face up, as a laptop
+ * pose does before it is turned over. It only gets both screens ready: nothing is lit before [insideFacesDown]. Shut, asking is no use.
+ */
+internal fun tentMayCome(x: Float, z: Float, hinge: Float?): Boolean = hinge != null && hinge >= SHUT_HINGE && abs(x) >= ON_ITS_SIDE &&
+    z <= if (hinge > TENT_HINGE_MAX) OPEN_TIPS_AWAY else HALF_OPEN_TIPS
+
+/**
+ * The readings while a phone folds and turns over, smoothed so a knock on the table isn't read as the phone turning. Turning it from
+ * upright to its side passes through poses that are no tent (on its face, or straight up), and dropping both screens there loses them
+ * for good, so each answer lasts a moment after the last reading that gave it. Opened flat, [TableSide.down] is over at once.
+ */
+internal class TentTurn {
+    private val gravity = FloatArray(3)
+    private var readings = 0
+    private var downAt: Long? = null
+    private var nearAt: Long? = null
+
+    fun add(x: Float, y: Float, z: Float, hinge: Float?, atMs: Long): TableSide {
+        val now = floatArrayOf(x, y, z)
+        for (i in 0..2) gravity[i] += (now[i] - gravity[i]) * if (readings == 0) 1f else GRAVITY_SMOOTHING
+        readings++
+        val bent = hinge == null || hinge <= TENT_HINGE_MAX
+        if (insideFacesDown(downAt != null, gravity[0], gravity[1], gravity[2], hinge)) downAt = atMs
+        else if (!bent || atMs - (downAt ?: atMs) > DOWN_LASTS_MS) downAt = null
+        // Straight from the sensor: here the first sign counts, and a wrong one lights nothing.
+        if (tentMayCome(x, z, hinge)) nearAt = atMs else if (atMs - (nearAt ?: atMs) > NEAR_LASTS_MS) nearAt = null
+        return TableSide(down = downAt != null, near = nearAt != null, bent = bent)
+    }
+}
+
+private const val DOWN_LASTS_MS = 1_500L
+private const val NEAR_LASTS_MS = 3_000L
+private const val SHUT_HINGE = 45f
+private const val OPEN_TIPS_AWAY = 1f
+private const val HALF_OPEN_TIPS = 3f
+private const val ON_ITS_SIDE = 5f
 private const val TENT_HINGE_MAX = 150f
 private const val TENT_LEAN = 4f
 private const val TENT_BEGINS = -1.5f
@@ -99,41 +143,38 @@ private const val TENT_LIGHT_MIN_BATTERY = 20
 internal fun tentLightHoldsScreen(charging: Boolean, battery: Int?): Boolean = charging || battery == null || battery >= TENT_LIGHT_MIN_BATTERY
 
 /**
- * [insideFacesDown] while [watch]. The sensors are off otherwise, and motion is read only once the fold has begun: a phone lying open
- * costs nothing but the hinge, which speaks only when it moves.
+ * [TentTurn] while [watch]: only with Home in front on the open phone, or StandBy up. Motion is read slowly until the phone folds. The
+ * hinge can't be what starts it, since it speaks too late for a tent on its side (see the top of this file).
  */
 @Composable
 internal fun rememberTableSide(activity: Activity?, watch: Boolean): TableSide {
     var side by remember { mutableStateOf(TableSide()) }
     val angle = remember { mutableStateOf<Float?>(null) }
+    val turn = remember(activity, watch) { TentTurn() }
+    val stillness = remember(activity, watch) { StillnessTracker() }
     DisposableEffect(activity, watch) {
         val sensors = activity?.getSystemService(SensorManager::class.java)
         val listener = hingeListener { angle.value = it }
-        if (watch) sensors?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let { sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL) }
-        onDispose { sensors?.unregisterListener(listener); angle.value = null }
+        if (watch) sensors?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let { sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
+        onDispose { sensors?.unregisterListener(listener); angle.value = null; side = TableSide() }
     }
-    val folded = watch && (angle.value ?: 0f) <= TENT_HINGE_MAX
-    DisposableEffect(activity, folded) {
+    val folded = (angle.value ?: 0f) <= TENT_HINGE_MAX
+    DisposableEffect(activity, watch, folded) {
         val sensors = activity?.getSystemService(SensorManager::class.java)
-        val gravity = FloatArray(3)
-        var readings = 0
-        val stillness = StillnessTracker()
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                // Smoothed, so a knock on the table isn't read as the phone turning over.
-                for (i in 0..2) gravity[i] += (event.values[i] - gravity[i]) * if (readings == 0) 1f else GRAVITY_SMOOTHING
-                readings++
-                val still = stillness.add(event.values[0], event.values[1], event.values[2], event.timestamp / 1_000_000).still
-                val down = insideFacesDown(side.down, gravity[0], gravity[1], gravity[2], angle.value)
-                side = TableSide(down, down && still)
+                val at = event.timestamp / 1_000_000
+                val still = stillness.add(event.values[0], event.values[1], event.values[2], at).still
+                val now = turn.add(event.values[0], event.values[1], event.values[2], angle.value, at)
+                side = now.copy(still = now.down && still)
             }
             override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
         }
-        // Faster than StandBy's other sensors: both screens have to be asked for before Android calls the phone a tent.
-        if (folded) sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
-        onDispose { sensors?.unregisterListener(listener); side = TableSide() }
+        if (watch) sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            ?.let { sensors.registerListener(listener, it, if (folded) SensorManager.SENSOR_DELAY_UI else SensorManager.SENSOR_DELAY_NORMAL) }
+        onDispose { sensors?.unregisterListener(listener) }
     }
-    return if (folded) side else TableSide()
+    return if (watch) side else TableSide()
 }
 
 /** The light as its settings have it: [color] by day, and how much of it is left, from 1 down to 0 once its time is up. */
@@ -320,7 +361,7 @@ internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charg
 
 /**
  * The lamp button on StandBy's clock. With [dimmer] the inside of a tent is lit, and it switches that light off and on. Without it [onAsk]
- * makes this screen the light ([ScreenLamp]), or says why there is none.
+ * makes the inner screen the light where StandBy is on it ([ScreenLamp]), or says why there is none.
  */
 @Composable
 internal fun TentLampButton(dimmer: TentDimmer?, tint: Color, onAsk: () -> Unit) {

@@ -1,5 +1,5 @@
 ### Added
-- **A light in every StandBy pose:** The lamp button now turns the screen you are looking at into the light. It works on a charger, half open like a laptop, and as a tent. The light has the color, brightness and timer from StandBy 2's Light settings: slide up or down to change it, and tap for the clock. <!-- beta 10 -->
+- **The inner screen as a light:** Half open or open on a charger, StandBy's lamp button now lights the inner screen. Slide up or down for the brightness, and tap for the clock. It has the color, brightness and timer from StandBy 2's Light settings. <!-- beta 10 -->
 ### Fixed
-- **Tent light from a shut phone:** The lamp button lights the outside screen when the inside has to stay off. Android keeps the inner screen off when a shut phone is stood up as a tent, and no app can turn it on. <!-- beta 10 -->
+- **Tent light in a sideways tent:** The inner screen should now light in a sideways tent too. Folio now asks for both screens as you turn the open phone on its side, before the fold, and keeps them while you turn it over. From a shut phone, open it halfway until StandBy appears, then turn it into the tent. <!-- beta 10 -->
 - **StandBy turns sideways in every tent:** It stayed upright when the phone was folded from half open into a tent. <!-- beta 10 -->

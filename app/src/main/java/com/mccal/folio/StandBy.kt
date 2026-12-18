@@ -386,16 +386,24 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         charging = status.charging, battery = status.battery)
     val table = rememberTableSide(activity, watch = watching || (active && wantTent && !signals.onCover) || (active && cover.value) || leftTent)
     val insideDown = table.down
-    val tentComing = watching && insideDown
+    // Both screens are asked for as the phone is turned on its side: once Android calls it a tent they are refused.
+    val tentComing = watching && (insideDown || table.near)
     val tentLight = active && cover.value && insideDown && wantTent
     val dimmer = rememberTentDimmer(config)
-    // With one screen to look at, the lamp button makes that screen the light (StandByScreenLamp.kt).
+    // Outside a tent the lamp button makes the inner screen the light (StandByScreenLamp.kt).
     var screenLamp by remember { mutableStateOf(false) }
     val lamp = rememberTentLamp(tentLight || screenLamp, config, status.charging, dimmer)
     androidx.compose.runtime.SideEffect { dimmer.lit = lamp.lit }
     LaunchedEffect(tentLight) { dimmer.reset() }
     LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
-    LaunchedEffect(ready, tentLight, leftTent) { if (!ready && !tentLight) { active = false; if (!leftTent) dismissed = false } }
+    // Between a laptop pose and a tent nothing is half open and nothing faces the table yet. With both screens on, StandBy waits for it.
+    val turning = active && wantTent && cover.value && (table.bent || table.near || screenLamp)
+    LaunchedEffect(ready, tentLight, leftTent, turning) {
+        if (ready || tentLight) return@LaunchedEffect
+        if (turning) delay(TENT_TURN_MS)
+        active = false
+        if (!leftTent) dismissed = false
+    }
     val leave = { leftTent = tentLight; active = false; dismissed = true }
     // Folio Dev's pause (StandByPause) takes StandBy down however it came on, the tent's lamp included, and leaves nothing held:
     // once it ends, StandBy comes back the usual way.
@@ -411,7 +419,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         active = true
     }
     // Both screens are on and the phone has been set down as a tent: StandBy comes on as it does from a laptop pose.
-    val tentSet = tentComing && cover.value && table.still
+    val tentSet = watching && insideDown && cover.value && table.still
     LaunchedEffect(tentSet) {
         if (!tentSet) return@LaunchedEffect
         while (standByVideoPlaying(context)) delay(VIDEO_RECHECK_MS)
@@ -503,9 +511,8 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
             flip = signals.flip,
         )
     )
-    val lampOffered = screenLampOffered(active, wantTent, innerLit = tentLight, folds = rememberPhoneFolds(), tent = posture == StandByPosture.TENT,
-        tentOver = signals.tentState == false)
-    // StandBy gone, the tent over or lit inside, or its time up: the clock is back, and the next press starts a new light.
+    val lampOffered = screenLampOffered(active, wantTent, innerLit = tentLight, folds = rememberPhoneFolds(), onCover = signals.onCover)
+    // StandBy gone or on the cover, a tent lit inside, or its time up: the clock is back, and the next press starts a new light.
     LaunchedEffect(lampOffered, screenLamp, lamp.lit) { if (screenLamp && (!lampOffered || !lamp.lit)) screenLamp = false }
     val (dx, dy) = rememberBurnInOffset(tick)
     val enterTransition = if (reduceMotion) androidx.compose.animation.EnterTransition.None else fadeIn(tween(StandBySafetyCaps.ENTER_FADE_MS))
@@ -551,14 +558,16 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         val ignored = rememberAlarmIgnored(ringing, pressed)
         BackHandler(lampShows) { screenLamp = false }
         FullBrightness(lampShows && !ambientNight, activity)
-        ScreenLamp(lampShows, posture == StandByPosture.TENT, lamp, dimmer, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion) { screenLamp = false }
+        ScreenLamp(lampShows, lamp, dimmer, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion) { screenLamp = false }
         StandByOnTop(rememberStandByOnTop(active, homeIsResumed(), ringing != null && !ignored)) { insets -> face(posture, Modifier.padding(insets)) }
     }
 
     // The cover glows in a laptop or book pose. Folded straight into a tent it never does, so the clock fades in from black.
     var glowing by remember { mutableStateOf(false) }
     LaunchedEffect(active, insideDown) { if (!active) glowing = false else if (!insideDown) glowing = true }
-    StandByOtherScreen((active && (wantAmbient || (wantTent && insideDown))) || tentComing, activity, onUp = { cover.value = it }) { context ->
+    // A laptop or book pose and a lit lamp have both screens ready, since turned over into a tent the phone can't ask any more.
+    val readyForTent = wantTent && (insideDown || turning || screenLamp || (pose != null && !signals.onCover && tentLightHoldsScreen(status.charging, status.battery)))
+    StandByOtherScreen((active && (wantAmbient || readyForTent)) || tentComing, activity, onUp = { cover.value = it }) { context ->
         Crossfade(tentLight, animationSpec = FolioMotion.fade(reduceMotion, POSTURE_FADE_MS), label = "cover in a tent") { clock ->
             // The cover has no crease of its own to lay out around.
             if (clock) CompositionLocalProvider(LocalHinge provides null, LocalTentDimmer provides dimmer) { face(StandByPosture.TENT, Modifier.safeDrawingPadding()) }
@@ -1497,6 +1506,9 @@ private fun StandByFaceContent(
  * Compose looks no further than the first layer that listens, so listening is enough, and StandBy's own buttons still get their touches.
  */
 private fun Modifier.keepTouches() = pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+
+/** Long enough to turn a laptop pose over and set it down as a tent. */
+private const val TENT_TURN_MS = 5_000L
 
 /** Long enough to read the line and look at the phone. */
 private const val TENT_HOW_MS = 6_000L

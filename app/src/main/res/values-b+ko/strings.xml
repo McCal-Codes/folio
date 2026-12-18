@@ -3017,9 +3017,8 @@
     <string name="standby2_tent_off_30">30분</string>
     <string name="standby2_tent_off_60">1시간</string>
     <string name="standby2_tent_off_120">2시간</string>
-    <string name="standby2_tent_light_note">홈 화면에서 펼친 휴대폰을 텐트 모양으로 접으면 안쪽 화면이 테이블을 비춥니다. 접혀 있던 휴대폰을 바로 세우면 Android가 안쪽 화면을 켜지 않으므로, 조명 버튼이 바깥쪽 화면을 켭니다. StandBy의 다른 자세에서는 조명 버튼이 보고 있는 화면을 켭니다. 밤에는 야간 색상을 사용합니다.</string>
+    <string name="standby2_tent_light_note">홈 화면에서 펼친 휴대폰을 옆으로 돌린 다음 텐트 모양으로 접으면 안쪽 화면이 테이블을 비춥니다. 접혀 있었다면 먼저 펼치세요. 그 전에는 Android가 안쪽 화면을 켜지 않습니다. 반쯤 접었거나 펼쳐서 충전할 때는 조명 버튼이 안쪽 화면을 켭니다. 밤에는 야간 색상을 사용합니다.</string>
     <string name="standby2_lamp_note">위아래로 밀어 밝기를 조절하고, 탭하면 시계가 나타납니다</string>
-    <string name="standby2_lamp_note_tent">접힌 상태에서 세우면 안쪽 화면이 켜지지 않아 이 화면이 조명이 됩니다. 탭하면 시계가 나타납니다</string>
     <string name="standby2_lamp_off">시계 보기</string>
     <string name="standby2_tent_cant">여기서는 안쪽 화면을 켤 수 없어요. 다음에는 휴대폰을 먼저 펼친 다음 세워 주세요</string>
     <string name="standby2_color_warm">따뜻한 흰색</string>
