@@ -275,6 +275,14 @@ data class HomeGeometry(
     val controlShelf: Boolean = false,
 )
 
+/**
+ * This geometry for a Home page pane, which draws no dock: the dock's own sizes are left out. They change as a swipe reaches the
+ * App Library (the dock gets the room of the controls it hides there), and passing them on recomposed every Home page in the
+ * middle of the swipe for nothing. Only the dock and the rail beside it read these fields; a page pane never does.
+ */
+internal fun HomeGeometry.forPagePane(): HomeGeometry =
+    copy(dockTop = 0f, dockHeight = 0f, dockRowHeight = 0f, dockIcon = 0f, dockPitch = 0f, dockShownSlots = 0)
+
 /** The quiet glyph size beside the page dots on a window with room, as it has always been. */
 const val PAGE_CONTROL_GLYPH = 17f
 
