@@ -26,8 +26,8 @@ class TentLightCheckTest {
 
     @Test fun `what is missing is named`() {
         val off = StandByWays(halfOpen = false, charging = false, tent = false)
-        fun missing(package2: Boolean = true, light: Boolean = true, ways: StandByWays = off.copy(tent = true), charging: Boolean = false, battery: Int = 80, home: Boolean = true) =
-            tentLightNeeds(package2, light, ways, charging, battery, home).count { !it.second }
+        fun missing(package2: Boolean = true, light: Boolean = true, ways: StandByWays = off.copy(tent = true), charging: Boolean = false, battery: Int = 80, home: Boolean = true, rival: Boolean = false) =
+            tentLightNeeds(package2, light, ways, charging, battery, home, rival).count { !it.second }
         assertEquals(0, missing())
         assertEquals(1, missing(package2 = false))
         assertEquals(1, missing(light = false))
@@ -36,6 +36,7 @@ class TentLightCheckTest {
         assertEquals(0, missing(ways = off.copy(charging = true), charging = true))
         assertEquals(1, missing(battery = 5))
         assertEquals(1, missing(home = false))
+        assertEquals("another app wants the same screen", 1, missing(rival = true))
     }
 
     @Test fun `the copied record says what is missing above the steps`() {

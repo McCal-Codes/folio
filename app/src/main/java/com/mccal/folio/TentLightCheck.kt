@@ -1,9 +1,11 @@
 package com.mccal.folio
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import androidx.compose.foundation.background
@@ -78,12 +80,13 @@ internal object TentLightLog {
 }
 
 /** What StandBy's tent light is waiting for, in words. The first that fails is what stops it. */
-internal fun tentLightNeeds(package2: Boolean, light: Boolean, ways: StandByWays, charging: Boolean, battery: Int?, homeApp: Boolean): List<Pair<String, Boolean>> = listOf(
+internal fun tentLightNeeds(package2: Boolean, light: Boolean, ways: StandByWays, charging: Boolean, battery: Int?, homeApp: Boolean, rival: Boolean): List<Pair<String, Boolean>> = listOf(
     "StandBy 2 is installed and on" to package2, // english-only
     "Table light is on in StandBy 2" to light, // english-only
     "StandBy can start half open, in a tent or while charging now" to (ways.halfOpen || ways.tent || ways.offCharger || (ways.charging && charging)), // english-only
     "Charging, or enough battery" to tentLightHoldsScreen(charging, battery), // english-only
     "This app is the Home app" to homeApp, // english-only
+    "Duo Standby is off or not installed (only one app can have both screens)" to !rival, // english-only
 )
 
 /** Whether this app is the one Home opens: with Folio Dev beside Folio, the other one may be. Read again each time Home comes back. */
@@ -94,6 +97,14 @@ internal fun rememberIsHomeApp(): Boolean {
         runCatching { context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME) }.getOrDefault(false)
     }
 }
+
+/** Duo Standby asks Android for the same second screen, at the same moment, and Android gives it to one app. Switched off counts as gone. */
+internal fun rivalStandBy(context: Context): Boolean =
+    runCatching { context.packageManager.getApplicationInfo("app.setdownclock", 0).enabled }.getOrDefault(false)
+
+/** Whether the lock screen is up: Home is behind it, and can't ask for both screens. */
+internal fun phoneLocked(context: Context): Boolean =
+    runCatching { context.getSystemService(KeyguardManager::class.java).isKeyguardLocked }.getOrDefault(false)
 
 /** Keeps [TentLightLog] while Home is there, in Folio Dev only: the hinge's steps, Android's name for the pose, and [state] as it changes. */
 @Composable

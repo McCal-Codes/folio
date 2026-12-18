@@ -392,11 +392,11 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val tentComing = watching && (insideDown || table.near || fromTent)
     val tentLight = active && cover.value && insideDown && wantTent
     if (TentLightLog.on || activity?.let(DevBuild::isDevApp) == true) TentLightRecorder(activity,
-        tentLightNeeds(config.activePackage, tentLightOn(config), ways, status.charging, status.battery, homeApp = rememberIsHomeApp()),
+        tentLightNeeds(config.activePackage, tentLightOn(config), ways, status.charging, status.battery, homeApp = rememberIsHomeApp(), rival = activity?.let(::rivalStandBy) == true),
         buildString {
             append(if (signals.onCover) "Cover" else "Inner").append(if (active) ", StandBy on" else ", StandBy off") // english-only
             append(if (watching) ", watching" else if (!active) ", not watching" else "") // english-only
-            if (!watching && !active) append(when { blocked -> " (Settings or a panel is open)"; dismissed -> " (closed by hand)"; !homeIsInFront() -> " (Home is covered)"; else -> "" }) // english-only
+            if (!watching && !active) append(when { blocked -> " (Settings or a panel is open)"; dismissed -> " (closed by hand)"; !homeIsInFront() -> if (activity?.let(::phoneLocked) == true) " (the phone is locked)" else " (another app or window is in front)"; else -> "" }) // english-only
             if (table.near) append(", may be a tent") // english-only
             if (fromTent) append(", just out of a tent") // english-only
             if (table.down) append(", inside faces down") // english-only
