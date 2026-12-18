@@ -71,7 +71,7 @@ model functions          → persist, update state
 - **CMP-22 SHOULD** log failures instead of swallowing them: a `runCatching` that drops the error sends it to
   `Diagnostics` or `CrashLog`.
 - **CMP-23 MUST** use `compositionLocalOf`, not `staticCompositionLocalOf`, for any value that can change while the app
-  runs (state, maps, sets, settings); a change to a static local rebuilds everything below its provider.
+  runs (state, maps, sets, settings); a change to a static local rebuilds everything below its provider (`ChangingLocalsTest`).
 - **CMP-24 MUST NOT** write state from a layout, draw or `OnGlobalLayoutListener` callback unless the value changed, and
   never a counter: it makes every rebuild ask for another layout (`LayoutListenerLoopTest`).
 

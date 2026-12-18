@@ -120,7 +120,8 @@ fun appIconStylesToJson(map: Map<String, AppIconOverride>): org.json.JSONObject 
 fun appIconStylesFromJson(o: org.json.JSONObject?): Map<String, AppIconOverride> =
     o?.keys()?.asSequence()?.mapNotNull { id -> AppIconOverride.fromJson(o.optJSONObject(id)).takeUnless { it.isDefault }?.let { id to it } }?.toMap().orEmpty()
 
-internal val LocalAppIconStyles = androidx.compose.runtime.staticCompositionLocalOf { emptyMap<String, AppIconOverride>() }
+// Not static: an icon edit changes this while Home is open, and a static local would rebuild all of Home for it (CMP-23).
+internal val LocalAppIconStyles = androidx.compose.runtime.compositionLocalOf { emptyMap<String, AppIconOverride>() }
 
 enum class BadgeStyle(@androidx.annotation.StringRes val label: Int) { OFF(R.string.off), DOT(R.string.dot), COUNT(R.string.count) }
 enum class BadgeColor(@androidx.annotation.StringRes val label: Int, val fixed: Long? = null) {

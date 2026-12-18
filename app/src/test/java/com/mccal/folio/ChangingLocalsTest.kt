@@ -18,6 +18,8 @@ class ChangingLocalsTest {
         "LocalSwappedApps" to LocalSwappedApps,
         "LocalBadgeCounts" to LocalBadgeCounts,
         "LocalBadgeDots" to LocalBadgeDots,
+        "LocalAppIconStyles" to LocalAppIconStyles,
+        "LocalStackedApps" to LocalStackedApps,
     )
 
     @Test fun `locals that change while Home is open are not static`() {
