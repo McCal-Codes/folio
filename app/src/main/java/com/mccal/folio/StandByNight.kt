@@ -42,10 +42,12 @@ internal fun rememberNightByHours(config: StandByEffectiveConfig, tick: Any?): B
     val now = displayNow(tick)
     if (!hours.withAlarm) return hours.isNight(now)
     // Once it has rung, Android only tells of the next one, so the one this night ends with is kept.
-    var last by remember(hours) { mutableStateOf<LocalDateTime?>(null) }
+    // Saved as a time, so turning the screen or folding the phone after it rang doesn't bring the night back until the night's end.
+    var lastMs by androidx.compose.runtime.saveable.rememberSaveable(hours) { mutableStateOf<Long?>(null) }
     val next = remember(tick) { UpNext.nextAlarm(context)?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()) } }
     return remember(tick, next, hours) {
-        last = nightAlarm(hours, now, next, last)
+        val last = nightAlarm(hours, now, next, lastMs?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()) })
+        lastMs = last?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
         hours.isNight(now, last)
     }
 }

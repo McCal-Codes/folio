@@ -97,7 +97,12 @@ class StandByScreenSaver : DreamService() {
         super.onAttachedToWindow()
         isInteractive = true
         isFullscreen = true
-        isScreenBright = !StandByNightHours().isNight(LocalDateTime.now())
+        // Bright or dim from the first frame by the night's own hours, so a night set to start early doesn't open at full brightness and
+        // then dim a moment later. The face corrects it as soon as it knows more (an alarm, the room's light).
+        val saved = FolioSettingsBridge.liveModel?.get()?.state?.value ?: runCatching {
+            decodeLauncherState(getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}", null)
+        }.getOrNull()
+        isScreenBright = !(saved?.let { standByNightHoursOf(it.tweakOptions) } ?: StandByNightHours()).isNight(LocalDateTime.now())
         // A window after the first went: Android rebuilt the dream's activity (the screen turned, the phone folded),
         // and a lifecycle that has ended can't run again.
         if (owners.ended) owners = newOwners()

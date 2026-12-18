@@ -19,12 +19,14 @@ class DevCommands : BroadcastReceiver() {
                 if (!run(context, kind)) Log.i(TAG, "Unknown kind \"$kind\". Valid: ${kinds.keys.joinToString(", ")}") // english-only
             }
             action(context, MARK_SEEN) -> DevBuild.load(context)?.let { DevBuild.markSeen(context, it) }
+            action(context, COMPOSE_TRACE) -> { ComposeTrace.on(); Log.i(TAG, "Composition names are on until Folio restarts") } // english-only
         }
     }
 
     internal companion object {
         const val ISLAND = "ISLAND"
         const val MARK_SEEN = "MARK_SEEN"
+        const val COMPOSE_TRACE = "COMPOSE_TRACE"
         private const val TAG = "FolioDevCommands"
 
         /** The action is the app id plus the name, so it follows the app id the way the manifest does. */

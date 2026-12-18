@@ -146,9 +146,9 @@ internal fun RailNowPlaying(media: IslandActivity.Media, accent: Color, width: a
         // Too narrow for a full title: it scrolls, like a marquee on the island.
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp)) {
             Text(media.title, color = Color.White, fontSize = FolioType.CAPTION.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900))
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 900))
             media.subtitle?.let { Text(it, color = Color.White.copy(alpha = .6f), fontSize = 10.sp, maxLines = 1,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1400)) }
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 1400)) }
         }
         val progressText = if (duration != null && position != null) stringResource(R.string.progress_of, formatClock(position), formatClock(duration)) else ""
         if (duration != null && position != null) Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = .22f))
@@ -388,17 +388,24 @@ internal fun rememberSideIslandInsets(enabled: Boolean): androidx.compose.founda
     val view = androidx.compose.ui.platform.LocalView.current
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    var layoutTick by remember { mutableIntStateOf(0) }
-    DisposableEffect(view) {
-        val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener { layoutTick++ }
+    // Read again after each layout, but kept as values: Home rebuilds only when the camera or the window really changes. A counter bumped
+    // on every layout made each rebuild ask for another, and on a folded Fold with the island on, Home redrew 60 times a second for good.
+    fun findCamera() = view.rootWindowInsets?.displayCutout?.boundingRects?.filter { !it.isEmpty }?.minByOrNull { it.top }
+        ?: CameraArea.hiddenCamera(view.display)
+    var cameraNow by remember(config.orientation, config.screenWidthDp) { mutableStateOf(findCamera()) }
+    var w by remember { mutableIntStateOf(view.rootView.width) }
+    var h by remember { mutableIntStateOf(view.rootView.height) }
+    DisposableEffect(view, config.orientation, config.screenWidthDp) {
+        val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            cameraNow = findCamera()
+            w = view.rootView.width
+            h = view.rootView.height
+        }
         view.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        listener.onGlobalLayout()
         onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
     }
-    val camera = remember(layoutTick, config.orientation, config.screenWidthDp) {
-        view.rootWindowInsets?.displayCutout?.boundingRects?.filter { !it.isEmpty }?.minByOrNull { it.top }
-            ?: CameraArea.hiddenCamera(view.display)
-    }
-    val w = view.rootView.width; val h = view.rootView.height
+    val camera = cameraNow
     val side = if (enabled) cameraSideEdge(camera, w, h) else null
     return remember(side, camera, w, h) {
         if (side == null || camera == null) androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)

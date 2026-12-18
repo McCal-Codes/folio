@@ -1,5 +1,7 @@
 package com.mccal.folio
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -122,7 +124,13 @@ internal fun <T> ContentSwap(state: T, label: String, modifier: Modifier = Modif
             if (reduce) EnterTransition.None togetherWith ExitTransition.None using SizeTransform { _, _ -> snap() }
             else fadeIn(FolioMotion.spring<Float>(FolioMotion.Appear)) togetherWith fadeOut(FolioMotion.spring<Float>(FolioMotion.Firm)) using
                 SizeTransform { _, _ -> FolioMotion.spring<IntSize>(FolioMotion.Sheet) }
-        }, contentAlignment = Alignment.TopStart, label = label) { content(it) }
+        }, contentAlignment = Alignment.TopStart, label = label) { shown ->
+            // The side fading out is only a picture of what was: it can't be tapped a second time, and TalkBack reads only the new side.
+            val leaving = transition.targetState == androidx.compose.animation.EnterExitState.PostExit
+            androidx.compose.foundation.layout.Box(if (leaving) Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
+            } else Modifier) { content(shown) }
+        }
     }
 }
 

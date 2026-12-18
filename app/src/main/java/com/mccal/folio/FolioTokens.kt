@@ -381,6 +381,12 @@ internal object FolioMotion {
     /** Reduce Motion's stand-in for anything that would slide or grow in: a fade where it lands, this long. */
     const val FADE_MS = 150
 
+    /**
+     * How many times a name too long for its place slides by before it rests at its start. Forever, an island notice or a paused song's
+     * title kept Home redrawing 60 times a second for as long as it showed, and a loop is against Folio's motion rules.
+     */
+    const val MARQUEE_PASSES = 2
+
     /** The shared fade: in 180 ms, out 120 ms. The outgoing side is shorter so two fades crossing never leave both half shown for long. */
     const val FADE_IN_MS = 180
     const val FADE_OUT_MS = 120

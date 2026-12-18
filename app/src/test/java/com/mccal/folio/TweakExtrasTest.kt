@@ -253,7 +253,7 @@ class TweakExtrasTest {
         assertEquals(80.dp, bounds("below").top)
         got = true
         frames(3)
-        assertEquals("both while they cross", 2, count("big") + count("small"))
+        assertEquals("only the new side is read while they cross", 1 to 0, count("big") to count("small"))
         val mid = bounds("below").top
         assertTrue("the room grows, $mid", mid > 80.dp && mid < 230.dp)
         frames(90)
@@ -333,7 +333,7 @@ class TweakExtrasTest {
         frames(60)
         compose.onNodeWithText("Reply").performClick()
         frames(3)
-        assertEquals("both while they cross", 1, compose.onAllNodesWithText("Mark as Read").fetchSemanticsNodes().size)
+        assertEquals("the buttons fading out can't be tapped or read", 0, compose.onAllNodesWithText("Mark as Read").fetchSemanticsNodes().size)
         compose.onNode(hasSetTextAction()).assertExists()
         frames(120)
         compose.onNodeWithText("Mark as Read").assertDoesNotExist()

@@ -295,11 +295,7 @@ internal fun resolveStandByConfig(
             amPm = TweakOptions.on(opts, STANDBY2_ID, "amPm"),
             cityOne = TweakOptions.value(opts, STANDBY2_ID, "cityOne"),
             cityTwo = TweakOptions.value(opts, STANDBY2_ID, "cityTwo"),
-            nightHours = StandByNightHours(
-                start = minuteOf(TweakOptions.value(opts, STANDBY2_ID, "nightStart")) ?: StandByNightHours().start,
-                end = minuteOf(TweakOptions.value(opts, STANDBY2_ID, "nightEnd")) ?: StandByNightHours().end,
-                withAlarm = TweakOptions.on(opts, STANDBY2_ID, "nightAlarm"),
-            ),
+            nightHours = standByNightHoursOf(opts),
             // The id of an app is its component, with its profile in front for a copy. Read from the id, since the screen saver can run
             // without the list of apps.
             hiddenPackages = state.hiddenApps.mapTo(mutableSetOf()) { id -> (parseProfileAppId(id)?.component ?: id).substringBefore('/') },
@@ -659,4 +655,9 @@ internal fun shouldTriggerStandByGlow(
     return lastGlowElapsedMs < 0L || (nowElapsedMs - lastGlowElapsedMs) >= StandBySafetyCaps.MIN_GLOW_INTERVAL_MS
 }
 
-
+/** The hours of StandBy's night as set in its options, or 10 PM to 6 AM. */
+internal fun standByNightHoursOf(opts: Map<String, Map<String, String>>) = StandByNightHours(
+    start = minuteOf(TweakOptions.value(opts, STANDBY2_ID, "nightStart")) ?: StandByNightHours().start,
+    end = minuteOf(TweakOptions.value(opts, STANDBY2_ID, "nightEnd")) ?: StandByNightHours().end,
+    withAlarm = TweakOptions.on(opts, STANDBY2_ID, "nightAlarm"),
+)

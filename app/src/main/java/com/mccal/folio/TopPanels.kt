@@ -1735,7 +1735,7 @@ internal fun RailReadouts(status: DeviceStatus) {
     val noService = !status.airplane && status.cellularLevel == 0
     // A name too long for the rail slides sideways to show all of it (still ellipsized when the person asked for less motion).
     val reduceMotion = LocalReduceMotion.current
-    val slide = if (reduceMotion) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 600, velocity = 24.dp)
+    val slide = if (reduceMotion) Modifier else Modifier.basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 600, velocity = 24.dp)
     val slideEnd = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip
     val wordSize = FolioType.GROUP_LABEL.sp
     // A set line height, so ccRailReadoutsHeight knows how tall the marks are before the rail places its page buttons.
@@ -1785,7 +1785,7 @@ private fun ConnectivityState(item: ConnectivityItem) {
     val name = item.detail?.takeIf { item.on }
     Text(name ?: stringResource(if (item.on) R.string.state_on else R.string.state_off), color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp,
         maxLines = 1, overflow = if (reduce) TextOverflow.Ellipsis else TextOverflow.Clip,
-        modifier = if (name == null || reduce) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 600, velocity = 24.dp))
+        modifier = if (name == null || reduce) Modifier else Modifier.basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 600, velocity = 24.dp))
 }
 
 /** A big glass tile: the round toggle at the top left, the name and state at the bottom left. */
