@@ -81,6 +81,8 @@ by an earlier start): Home's apps in at 53 ms (was 139), fully drawn 120 ms (was
   comment.
 - **PRF-12 MUST** check new animations and gestures for jank on a real 120 Hz device before release.
 - **PRF-13 SHOULD** trace new heavy work with `androidx.tracing` sections so Perfetto shows it by name.
+- **PRF-14 SHOULD** hand a per-item widget only its own slice: pass the one entry (or a `State` read in the draw or layer
+  phase), not a whole map read through `.current` in every item.
 
 ## Where Folio is today
 

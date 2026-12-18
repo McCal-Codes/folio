@@ -107,6 +107,8 @@ Animation owner: HomeTiles dock row
 - **DYN-19 MUST** keep touch targets stable while something moves. A magnified or jiggling icon hits where it was.
 - **DYN-20 SHOULD** be deterministic enough to test: time comes from `Ticker` or an injected clock, and the
   state-to-visual mapping is a pure function.
+- **DYN-21 MUST** give every infinite animation and marquee a rest: it runs only while visible, active and not under
+  Reduce Motion, and stops when nothing changes (`MarqueeRestsTest`, `StandBySteadyGuardTest`, `tools/idle-check.sh`).
 
 ## Acceptance checklist
 
