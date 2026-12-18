@@ -12,7 +12,7 @@ class MarqueeRestsTest {
     private val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
 
     @Test fun `every marquee says how many times it slides, and none slides forever`() {
-        val files = java.io.File(root, "app/src/main/java/com/mccal/folio").listFiles { f -> f.extension == "kt" }!!.toList()
+        val files = SourceFiles.mainKotlin()
         val calls = files.flatMap { file ->
             Regex("""basicMarquee\(([^)]*)\)""").findAll(file.readText()).map { "${file.name}: ${it.value}" }.toList()
         }

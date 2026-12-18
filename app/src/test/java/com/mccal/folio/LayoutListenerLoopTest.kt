@@ -13,7 +13,7 @@ class LayoutListenerLoopTest {
 
     @Test fun `no layout listener bumps a counter`() {
         val counter = Regex("""OnGlobalLayoutListener\s*\{\s*\w+(\+\+|\s*\+=\s*1)\s*}""")
-        val hits = java.io.File(root, "app/src/main/java/com/mccal/folio").listFiles { f -> f.extension == "kt" }!!.flatMap { file ->
+        val hits = SourceFiles.mainKotlin().flatMap { file ->
             counter.findAll(file.readText()).map { "${file.name}: ${it.value}" }.toList()
         }
         assertEquals(emptyList<String>(), hits)
