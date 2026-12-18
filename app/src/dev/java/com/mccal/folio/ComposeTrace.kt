@@ -12,10 +12,26 @@ import androidx.compose.runtime.InternalComposeTracingApi
 @OptIn(InternalComposeTracingApi::class)
 internal object ComposeTrace {
     private const val MAX_SECTION = 120
+    private const val STACK_FRAMES = 24
+    private const val MAX_WRITE = 1000
 
-    fun on() = Composer.setTracer(object : CompositionTracer {
-        override fun isTraceInProgress() = androidx.tracing.Trace.isEnabled()
-        override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) = androidx.tracing.Trace.beginSection(info.take(MAX_SECTION))
-        override fun traceEventEnd() = androidx.tracing.Trace.endSection()
-    })
+    private var writes: androidx.compose.runtime.snapshots.ObserverHandle? = null
+
+    fun on() {
+        Composer.setTracer(object : CompositionTracer {
+            override fun isTraceInProgress() = androidx.tracing.Trace.isEnabled()
+            override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) = androidx.tracing.Trace.beginSection(info.take(MAX_SECTION))
+            override fun traceEventEnd() = androidx.tracing.Trace.endSection()
+        })
+        // Each state write outside a composition gets a section holding its call stack, so a trace shows what set off a
+        // recomposition, not only what was rebuilt.
+        if (writes == null) writes = androidx.compose.runtime.snapshots.Snapshot.registerGlobalWriteObserver { _ ->
+            if (androidx.tracing.Trace.isEnabled()) {
+                // The fast build shrinks names, so the stack is written whole (its first frames) for retrace to read back.
+                val stack = Throwable().stackTrace.drop(1).take(STACK_FRAMES).joinToString(" < ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                androidx.tracing.Trace.beginSection("write $stack".take(MAX_WRITE)) // english-only
+                androidx.tracing.Trace.endSection()
+            }
+        }
+    }
 }

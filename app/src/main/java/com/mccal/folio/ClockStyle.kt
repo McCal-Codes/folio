@@ -466,8 +466,12 @@ internal fun clockSampleFromTone(tone: WallpaperTone): ClockInkSample? = when (t
     WallpaperColorSource.NONE -> null
 }
 
-/** True while one of Folio's own sheets, pages, panels or Spotlight is over Home (or still fading off it). Set by MainActivity. */
-internal val LocalHomeCovered = androidx.compose.runtime.staticCompositionLocalOf { false }
+/**
+ * True while one of Folio's own sheets, pages, panels or Spotlight is over Home (or still fading off it). Set by MainActivity.
+ * Not a static local: it flips each time something opens or closes over Home, and a static local's change rebuilds everything
+ * under it (all of Home, about 40 ms on the inner screen) instead of only the clock ink samplers that read it.
+ */
+internal val LocalHomeCovered = androidx.compose.runtime.compositionLocalOf { false }
 
 /**
  * True while StandBy hides Home completely, so nothing on it needs to move. Unlike [LocalHomeCovered], a sheet that Home still shows
