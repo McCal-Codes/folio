@@ -61,7 +61,8 @@ internal object IconStacks {
 /** What an icon's downward swipe does: open its stack (provided by Home; null when there's no stack or while editing). */
 internal val LocalIconStack = staticCompositionLocalOf<((AppEntry) -> Unit)?> { null }
 /** Anchors that have a stack, for the layered look behind their icons. */
-internal val LocalStackedApps = staticCompositionLocalOf { emptySet<String>() }
+// Not static: stacking an app changes this while Home is open, and a static local would rebuild all of Home for it (CMP-23).
+internal val LocalStackedApps = androidx.compose.runtime.compositionLocalOf { emptySet<String>() }
 
 /** Swipe up (app panel) or down (icon stack) on an icon; taps and long-presses pass through. */
 internal fun Modifier.iconSwipes(
