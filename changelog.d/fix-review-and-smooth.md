@@ -1,4 +1,5 @@
 ### Fixed
+- **Home stops redrawing on the cover screen:** With the island on, a folded Fold rebuilt Home every frame with nothing moving. <!-- beta 10 -->
 - **Long names slide by, then rest:** Island notices and song titles slide twice instead of forever, so Home stops redrawing. <!-- beta 10 -->
 - **Home stops redrawing while charging:** The battery ring's comet plays two turns, then rests, and none when full. <!-- beta 10 -->
 - **Low battery and no signal rest too:** The ring breathes three times under 10%, and the offline fan sweeps three times. <!-- beta 10 -->
