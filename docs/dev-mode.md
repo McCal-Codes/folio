@@ -59,6 +59,9 @@ screen redrawing when nothing on it should move.
 Each state change made outside a composition also gets a `write ...` section holding its call stack (first 24 frames).
 The fast build shrinks names, so map them back with that build's `app/build/outputs/mapping/fast/mapping.txt`. This shows
 what set off a recomposition, not only what was rebuilt.
+To read a trace saved as text, use `tools/trace-report.py`. `slow` lists the frames over 12 ms with their biggest
+sections, `tree` prints the composable tree of one frame, and `under --anchor TEXT` sums the composables below a section.
+`writes --mapping mapping.txt` maps the names back and lists the state writes just before each slow frame.
 
 Kinds: `incoming-call`, `ongoing-call`, `countdown`, `alarm`, `alarm-deaf`, `navigation`, `progress`, `music`,
 `message`, `other-app`, `long-message`, `notice`, `notice-undo`, `charging`, `silent-on`, `silent-off`, `focus`,
