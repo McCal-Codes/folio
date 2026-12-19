@@ -7,8 +7,8 @@ import android.util.Log
 
 /**
  * Folio Dev only (debug and fast builds; the release has neither this class nor its manifest entry): lets a PC start the
- * Island tester's states, mark the "New build" page seen, name recompositions in traces and hold StandBy off with one adb
- * line, instead of tapping through Settings.
+ * Island tester's states, mark the "New build" page seen, name recompositions in traces, hold StandBy off and read the
+ * Tent light record with one adb line, instead of tapping through Settings.
  * The manifest asks senders to hold DUMP, which the adb shell does and ordinary apps do not.
  * See docs/dev-mode.md for the commands.
  */
@@ -21,6 +21,8 @@ class DevCommands : BroadcastReceiver() {
             }
             action(context, MARK_SEEN) -> DevBuild.load(context)?.let { DevBuild.markSeen(context, it) }
             action(context, COMPOSE_TRACE) -> { ComposeTrace.on(); Log.i(TAG, "Composition names are on until Folio restarts") } // english-only
+            // The answer goes to the sender alone (`am broadcast` prints it as data=), not to the log.
+            action(context, TENT_RECORD) -> if (isOrderedBroadcast) resultData = TentLightLog.text()
             action(context, STANDBY_PAUSE) -> {
                 val minutes = intent.getIntExtra("minutes", DEFAULT_PAUSE_MINUTES)
                 StandByPause.pauseFor(minutes)
@@ -35,6 +37,7 @@ class DevCommands : BroadcastReceiver() {
         const val MARK_SEEN = "MARK_SEEN"
         const val COMPOSE_TRACE = "COMPOSE_TRACE"
         const val STANDBY_PAUSE = "STANDBY_PAUSE"
+        const val TENT_RECORD = "TENT_RECORD"
         private const val DEFAULT_PAUSE_MINUTES = 10
         private const val TAG = "FolioDevCommands"
 

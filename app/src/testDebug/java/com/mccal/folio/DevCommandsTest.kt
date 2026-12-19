@@ -54,6 +54,21 @@ class DevCommandsTest {
         assertFalse(StandByPause.paused())
     }
 
+    @Test fun `the tent record command answers whoever asked`() {
+        val before = TentLightLog.on
+        TentLightLog.on = true
+        TentLightLog.add("Hinge 90")
+        send(DevCommands.TENT_RECORD) // Nobody waits for an answer: nothing to do, and no crash.
+        var answer: String? = null
+        app.registerReceiver(DevCommands(), android.content.IntentFilter(DevCommands.action(app, DevCommands.TENT_RECORD)), Context.RECEIVER_NOT_EXPORTED)
+        app.sendOrderedBroadcast(Intent(DevCommands.action(app, DevCommands.TENT_RECORD)).setPackage(app.packageName), null, object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { answer = resultData }
+        }, null, 0, null, null)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertTrue("$answer", answer.orEmpty().contains("Hinge 90"))
+        TentLightLog.lines.clear(); TentLightLog.on = before
+    }
+
     @Test fun `the StandBy pause command without minutes holds it off for ten`() {
         val before = android.os.SystemClock.elapsedRealtime()
         send(DevCommands.STANDBY_PAUSE)
