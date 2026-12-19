@@ -1,0 +1,352 @@
+diff --git a/PERMISSIONS.md b/PERMISSIONS.md
+index 716c6a6..511f339 100644
+--- a/PERMISSIONS.md
++++ b/PERMISSIONS.md
+@@ -25,6 +25,7 @@ say no. You can check this list against `app/src/main/AndroidManifest.xml`; noth
+ | `REQUEST_DELETE_PACKAGES` | Delete App (an app's menu › Remove App, or Delete App in the App Library) asks Android to uninstall that app (`AppRemoval.kt`). Android shows its own "uninstall?" confirmation every time, and nothing is deleted without it. Granted with the app, no prompt | Nothing to grant: without it, delete apps from Android's Settings |
+ | `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` | Installing a Folio update you asked for (`SoftwareUpdate.kt`), and an app from a Market source if you turn that on (`MarketApkInstall.kt`) | Update the APK yourself, and Market apps can't be installed |
+ | `BLUETOOTH_SCAN` | AirPods battery without root, only if you turn on "AirPods battery (uses Bluetooth scan)" in Settings › Dynamic Island (for supporters and Folio Dev first). Android calls it Nearby devices and asks you when you turn the switch on. While AirPods are your connected headphones and the headphones card, that Settings card or the System Bridge AirPods card is on screen, Folio scans for at most 5 seconds, at most once every 30 seconds, filtered to the battery message AirPods broadcast, and stops at once when the card goes away, the screen turns off, Bluetooth turns off or the permission is taken back. It is declared `neverForLocation`, so Folio gets no location from it and asks for no location permission. Other people's AirPods are dropped as they arrive; nothing is stored, logged or sent (`AirPodsBle.kt`) | No AirPods battery from the broadcast; the headphones card shows what it showed before |
++| `RECORD_AUDIO` (and `MODIFY_AUDIO_SETTINGS`) | Only if you turn on Settings › Dynamic Island › Beat-reactive bars (off until you do). Android requires the Microphone permission before an app may read the phone's audio output through its Visualizer API, and Folio uses that to make the island's sound bars follow the beat of the music playing, from any app. While music plays and the island or rail shows the bars, Folio reads four loudness levels (bass, low mids, mids, highs) from the audio output. It never opens the microphone, and no audio is recorded, stored, logged or sent (`BeatBars.kt`). `MODIFY_AUDIO_SETTINGS` is a normal permission: Android gives it with the app, no prompt | The bars keep their gentle animation. The same happens if the phone or the playing app won't share its audio |
+ | `BIND_APPWIDGET` | Declared the way launchers do. Android never grants it to an app like Folio: adding a widget still asks you each time (`WidgetController.kt`) | No difference |
+ 
+ **Notification access** (the separate "Notification access" screen, not a manifest permission) is what lets the Dynamic
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 406d5ca..1556752 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -32,6 +32,11 @@
+          never used for location, so no location permission (minSdk 31). See PERMISSIONS.md and docs/airpods-ble.md. -->
+     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
++    <!-- Optional: beat-reactive island bars (asked for only when Settings > Dynamic Island > Beat-reactive bars is turned on). Android requires the
++         microphone permission for its audio-output Visualizer API; only four loudness numbers are read from it, never recorded or sent.
++         MODIFY_AUDIO_SETTINGS is a normal permission: no prompt. See PERMISSIONS.md. -->
++    <uses-permission android:name="android.permission.RECORD_AUDIO" />
++    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+     <!-- Spotlight timers and alarms: hands a timer or alarm to the clock app, which shows it for you to confirm. A normal permission: no prompt. See PERMISSIONS.md. -->
+     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+     <queries>
+diff --git a/app/src/main/java/com/mccal/folio/BeatBars.kt b/app/src/main/java/com/mccal/folio/BeatBars.kt
+new file mode 100644
+index 0000000..0d9075f
+--- /dev/null
++++ b/app/src/main/java/com/mccal/folio/BeatBars.kt
+@@ -0,0 +1,183 @@
++package com.mccal.folio
++
++import android.Manifest
++import android.content.Context
++import android.content.pm.PackageManager
++import android.media.audiofx.Visualizer
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlin.math.hypot
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.pow
++
++/**
++ * Beat-following sound bars for the island (Settings › Dynamic Island › Beat-reactive bars, off until turned on).
++ *
++ * While music is playing and the switch is on, this reads the phone's own audio output through Android's [Visualizer]
++ * on the output mix (session 0) and turns its spectrum into four levels: bass, low mids, mids and highs. [Bars] draws
++ * them. Only loudness numbers per band leave this file: no audio is recorded, stored or sent. Android asks for the
++ * microphone permission for this API, which is why the switch asks for it in context.
++ *
++ * When the phone or the playing app will not give out its audio (some do not), [levels] is null and the bars keep
++ * their old gentle animation, so nothing is ever left standing still while music plays.
++ */
++internal object BeatAnalyzer {
++    private const val PREFS = "beat_bars"
++    private const val FRAMES_BEFORE_GIVING_UP = 90
++
++    fun switchOn(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on", false)
++    fun setSwitchOn(context: Context, on: Boolean) {
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply()
++    }
++    fun hasPermission(context: Context) = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
++    fun usable(context: Context) = switchOn(context) && hasPermission(context)
++
++    private val mutableLevels = MutableStateFlow<FloatArray?>(null)
++    /** Four levels from 0 to 1, bass first, while the analyzer is running and hearing something. Null otherwise. */
++    val levels: StateFlow<FloatArray?> = mutableLevels.asStateFlow()
++
++    private val lock = Any()
++    private var users = 0
++    private var visualizer: Visualizer? = null
++
++    // Per-band smoothing and a slowly falling peak, so a quiet track still moves and a loud one does not pin the bars at the top.
++    private val smooth = FloatArray(BANDS)
++    private val peak = FloatArray(BANDS) { .02f }
++    private var silentFrames = 0
++
++    /** Called by each [Bars] that wants the beat. The analyzer runs while at least one does. */
++    fun acquire(context: Context) {
++        synchronized(lock) {
++            users++
++            if (users == 1) startLocked(context.applicationContext)
++        }
++    }
++
++    fun release() {
++        synchronized(lock) {
++            users = max(0, users - 1)
++            if (users == 0) stopLocked()
++        }
++    }
++
++    private fun startLocked(context: Context) {
++        if (!usable(context) || visualizer != null) return
++        silentFrames = 0
++        smooth.fill(0f); peak.fill(.02f)
++        visualizer = runCatching {
++            Visualizer(0).apply {
++                enabled = false
++                captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
++                setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
++                    override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) = Unit
++                    override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
++                        if (fft != null) onFft(fft, samplingRate, v?.captureSize ?: fft.size)
++                    }
++                }, (Visualizer.getMaxCaptureRate() / 2).coerceAtLeast(10_000), false, true)
++                enabled = true
++            }
++        }.getOrNull()
++        if (visualizer == null) mutableLevels.value = null
++    }
++
++    private fun stopLocked() {
++        visualizer?.let { v -> runCatching { v.enabled = false; v.release() } }
++        visualizer = null
++        mutableLevels.value = null
++    }
++
++    private fun onFft(fft: ByteArray, samplingRateMilliHz: Int, captureSize: Int) {
++        // Layout of Android's FFT bytes: [0] is the DC real part, [1] the Nyquist real part, then a (real, imaginary)
++        // pair for every bin k = 1 until captureSize / 2.
++        val hzPerBin = samplingRateMilliHz / 1000f / captureSize
++        if (hzPerBin <= 0f) return
++        val raw = FloatArray(BANDS)
++        val count = IntArray(BANDS)
++        for (k in 1 until captureSize / 2) {
++            val i = k * 2
++            if (i + 1 >= fft.size) break
++            val hz = k * hzPerBin
++            val band = bandOf(hz)
++            if (band < 0) continue
++            raw[band] += hypot(fft[i].toFloat(), fft[i + 1].toFloat()) / 128f
++            count[band]++
++        }
++        var total = 0f
++        val out = FloatArray(BANDS)
++        for (b in 0 until BANDS) {
++            // Mean magnitude of the band, so a wide band (highs) is not louder than a narrow one (bass) just for having more bins.
++            val level = if (count[b] > 0) raw[b] / count[b] else 0f
++            total += level
++            peak[b] = max(level, peak[b] * .992f).coerceAtLeast(.02f)
++            val norm = (level / peak[b]).coerceIn(0f, 1f).pow(1.6f) // the power keeps beats sharp and the gaps between them low
++            // Quick to rise on a hit, slower to fall away.
++            smooth[b] = if (norm > smooth[b]) smooth[b] + (norm - smooth[b]) * .75f else smooth[b] + (norm - smooth[b]) * .22f
++            out[b] = min(1f, smooth[b])
++        }
++        if (total < .0005f) {
++            // All zeros: the phone or the playing app is not giving out its audio. After a moment, hand back to the old animation.
++            if (++silentFrames >= FRAMES_BEFORE_GIVING_UP) mutableLevels.value = null
++        } else {
++            silentFrames = 0
++            mutableLevels.value = out
++        }
++    }
++
++    private const val BANDS = 4
++    /** Bass, low mids, mids, highs. */
++    private fun bandOf(hz: Float): Int = when {
++        hz < 40f -> -1
++        hz < 200f -> 0
++        hz < 800f -> 1
++        hz < 3000f -> 2
++        hz < 10000f -> 3
++        else -> -1
++    }
++}
++
++/** Settings › Dynamic Island › Beat-reactive bars: the switch, and the microphone request in context. */
++@Composable
++internal fun BeatBarsSettingsCard() {
++    val context = LocalContext.current
++    var on by remember { mutableStateOf(BeatAnalyzer.switchOn(context)) }
++    var permitted by remember { mutableStateOf(BeatAnalyzer.hasPermission(context)) }
++    var asked by remember { mutableStateOf(false) }
++    val activity = androidx.activity.compose.LocalActivity.current
++    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
++        permitted = granted; asked = true
++    }
++    // After "Don't allow" twice Android stops asking, so the button opens Folio's page in Android Settings instead.
++    val viaSettings = asked && !permitted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false
++    fun request() {
++        if (viaSettings)
++            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))) }
++        else ask.launch(Manifest.permission.RECORD_AUDIO)
++    }
++    SettingsCard(stringResource(R.string.beat_bars_title)) {
++        CardNote(stringResource(R.string.beat_bars_note))
++        SettingsSwitch(stringResource(R.string.beat_bars_switch), on, { v ->
++            on = v
++            BeatAnalyzer.setSwitchOn(context, v)
++            if (v && !BeatAnalyzer.hasPermission(context)) request()
++        }, "island-beat-bars")
++        if (on && !permitted) {
++            CardNote(stringResource(R.string.beat_bars_permission_note), Modifier.testTag("island-beat-bars-permission"))
++            CardAction(stringResource(if (viaSettings) R.string.beat_bars_open_settings else R.string.beat_bars_allow),
++                Modifier.fillMaxWidth().testTag("island-beat-bars-allow"), onClick = ::request)
++        }
++    }
++}
+diff --git a/app/src/main/java/com/mccal/folio/CustomizationSheet.kt b/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
+index 971414c..98cb0c0 100644
+--- a/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
++++ b/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
+@@ -763,6 +763,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
+                     }
+                     // AirPods battery from the AirPods' own broadcast, no root: beside the Headphones & speakers switch it adds to (AirPodsBleCard.kt).
+                     if (page == CustomizationPage.ISLAND && rememberGateOpen(FeatureGate.AIRPODS_BLE)) AirPodsBleSettingsCard()
++                    // Sound bars that follow the real beat of what is playing (BeatBars.kt): off until turned on, asks for the microphone permission in context.
++                    if (page == CustomizationPage.ISLAND) BeatBarsSettingsCard()
+                     if (page == CustomizationPage.ISLAND) SettingsCard(stringResource(R.string.in_every_app)) {
+                         SettingsSwitch(stringResource(R.string.dynamic_island), state.islandEverywhere, { on ->
+                             model.setIslandEverywhere(on); if (on && !SystemShadeAccessibilityService.isConnected()) onShadeSetup()
+diff --git a/app/src/main/java/com/mccal/folio/CutoutIsland.kt b/app/src/main/java/com/mccal/folio/CutoutIsland.kt
+index 692c9db..c86c943 100644
+--- a/app/src/main/java/com/mccal/folio/CutoutIsland.kt
++++ b/app/src/main/java/com/mccal/folio/CutoutIsland.kt
+@@ -788,7 +788,7 @@ internal fun TrailingGlyph(content: IslandContent, size: Dp) {
+             is IslandEvent.Notice -> Unit
+         }
+         is IslandContent.Live -> when (val a = content.activity) {
+-            is IslandActivity.Media -> Bars(a.playing, musicAccent(a.art))
++            is IslandActivity.Media -> Bars(a.playing, musicAccent(a.art), followBeat = true)
+             is IslandActivity.Progress -> Ring(a.fraction, size)
+             is IslandActivity.Call -> Bars(playing = !a.incoming)
+             is IslandActivity.Timer -> Chronometer(a.base, a.countDown, IslandOrange)
+@@ -1055,9 +1055,18 @@ internal fun Chronometer(base: Long, countDown: Boolean, color: Color, fontSize:
+ }
+ 
+ @Composable
+-internal fun Bars(playing: Boolean, color: Color = IslandGreen) {
++internal fun Bars(playing: Boolean, color: Color = IslandGreen, followBeat: Boolean = false) {
+     // No infinite animation while paused, or with Reduce Motion on: then the bars stand still (I-9).
+     val still = LocalReduceMotion.current
++    // Music only: with Settings › Dynamic Island › Beat-reactive bars on, the bars follow the real sound (BeatBars.kt). Without it,
++    // or when the phone gives out no audio, they keep the gentle animation below.
++    val context = androidx.compose.ui.platform.LocalContext.current
++    val beat = followBeat && playing && !still
++    androidx.compose.runtime.DisposableEffect(beat) {
++        if (beat) BeatAnalyzer.acquire(context)
++        onDispose { if (beat) BeatAnalyzer.release() }
++    }
++    val beatLevels = BeatAnalyzer.levels.collectAsState()
+     // Kept as State and read only inside the Canvas draw block: reading .value here would recompose Bars every frame
+     // while music plays, when only the drawing needs to change.
+     val phaseState = if (playing && !still) {
+@@ -1066,9 +1075,14 @@ internal fun Bars(playing: Boolean, color: Color = IslandGreen) {
+     } else null
+     Canvas(Modifier.size(width = 20.dp, height = 14.dp)) {
+         val phase = phaseState?.value ?: 0f
++        val live = if (beat) beatLevels.value else null
+         val w = size.width / 7
+         for (i in 0 until 4) {
+-            val wave = if (playing) (kotlin.math.sin(phase * 2 * Math.PI + i * 1.3).toFloat() + 1f) / 2f else .15f
++            val wave = when {
++                live != null -> live[i].coerceIn(0f, 1f)
++                playing -> (kotlin.math.sin(phase * 2 * Math.PI + i * 1.3).toFloat() + 1f) / 2f
++                else -> .15f
++            }
+             val h = size.height * (.3f + .7f * wave)
+             drawLine(color, Offset(w * (1 + i * 1.7f), size.height / 2 + h / 2), Offset(w * (1 + i * 1.7f), size.height / 2 - h / 2),
+                 strokeWidth = w, cap = StrokeCap.Round)
+diff --git a/app/src/main/java/com/mccal/folio/RailActivity.kt b/app/src/main/java/com/mccal/folio/RailActivity.kt
+index 055b2a4..104e0e0 100644
+--- a/app/src/main/java/com/mccal/folio/RailActivity.kt
++++ b/app/src/main/java/com/mccal/folio/RailActivity.kt
+@@ -101,7 +101,7 @@ internal fun RailLiveActivity(activity: IslandActivity?, width: androidx.compose
+                                 .then(if (expanded) Modifier.clickable(onClickLabel = stringResource(R.string.open_named, current.title), onClick = open) else Modifier),
+                             contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                     }
+-                    if (!expanded) Box(Modifier.padding(bottom = FolioSpace.HAIR.dp).graphicsLayer { scaleX = 1.25f; scaleY = 1.25f }) { Bars(current.playing, accent) }
++                    if (!expanded) Box(Modifier.padding(bottom = FolioSpace.HAIR.dp).graphicsLayer { scaleX = 1.25f; scaleY = 1.25f }) { Bars(current.playing, accent, followBeat = true) }
+                     else RailNowPlaying(current, accent, glyph)
+                 }
+                 // The island's row layout (icon + timer) is too wide for the rail: stack it.
+@@ -271,7 +271,7 @@ internal fun VerticalIsland(content: IslandContent, camera: android.graphics.Rec
+             Column(Modifier.animateContentSize(if (reduceMotion) androidx.compose.animation.core.snap() else bouncy),
+                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+                 when (live) {
+-                    is IslandActivity.Media -> Bars(live.playing, accent)
++                    is IslandActivity.Media -> Bars(live.playing, accent, followBeat = true)
+                     is IslandActivity.Call -> if (!live.incoming) Chronometer(remember(live.key) { live.since ?: System.currentTimeMillis() }, false, IslandGreen, 10.sp)
+                     is IslandActivity.Timer -> Chronometer(live.base, live.countDown, IslandOrange, 10.sp)
+                     is IslandActivity.Progress -> Ring(live.fraction, 18.dp)
+diff --git a/app/src/main/res/values-b+ko/strings.xml b/app/src/main/res/values-b+ko/strings.xml
+index 0bd6c10..de06fa4 100644
+--- a/app/src/main/res/values-b+ko/strings.xml
++++ b/app/src/main/res/values-b+ko/strings.xml
+@@ -2512,6 +2512,12 @@
+     <string name="airpods_ble_permission_note">AirPods의 신호를 받으려면 근처 기기 권한이 필요합니다. 위치에는 절대 사용하지 않습니다.</string>
+     <string name="airpods_ble_allow">근처 기기 허용</string>
+     <string name="airpods_ble_open_settings">Android 설정에서 허용</string>
++    <string name="beat_bars_title">비트 반응 막대</string>
++    <string name="beat_bars_note">Dynamic Island의 사운드 막대가 어떤 앱에서든 휴대전화에서 재생 중인 음악의 비트를 따라 움직입니다. Folio는 휴대전화 오디오 출력에서 네 가지 음량 수준만 읽으며, 아무것도 녹음하거나 저장하거나 전송하지 않습니다. 휴대전화나 앱이 오디오를 공유하지 않으면 막대는 기본 애니메이션을 유지합니다.</string>
++    <string name="beat_bars_switch">비트 따라가기</string>
++    <string name="beat_bars_permission_note">Android는 앱이 휴대전화의 오디오 출력을 읽기 전에 마이크 권한을 요구합니다. Folio는 마이크로 소리를 듣지 않습니다.</string>
++    <string name="beat_bars_allow">마이크 허용</string>
++    <string name="beat_bars_open_settings">Android 설정에서 허용</string>
+     <string name="airpods_ble_scanning">AirPods를 찾는 중…</string>
+     <string name="airpods_ble_off">꺼짐</string>
+     <string name="airpods_ble_needs_permission">근처 기기 권한이 필요합니다.</string>
+diff --git a/app/src/main/res/values-b+zh+Hans/strings.xml b/app/src/main/res/values-b+zh+Hans/strings.xml
+index 8652e85..9759042 100644
+--- a/app/src/main/res/values-b+zh+Hans/strings.xml
++++ b/app/src/main/res/values-b+zh+Hans/strings.xml
+@@ -2491,6 +2491,12 @@
+     <string name="airpods_ble_permission_note">Folio 需要“附近的设备”权限才能接收你的 AirPods 广播。此权限绝不用于定位。</string>
+     <string name="airpods_ble_allow">允许“附近的设备”</string>
+     <string name="airpods_ble_open_settings">在 Android 设置中允许</string>
++    <string name="beat_bars_title">节拍律动条</string>
++    <string name="beat_bars_note">灵动岛中的声音条会跟随手机上任意应用正在播放的音乐节拍而跳动。Folio 只会从手机的音频输出中读取四个音量等级，不会录制、保存或发送任何内容。如果手机或应用不共享音频，声音条会保持原来的动画。</string>
++    <string name="beat_bars_switch">跟随节拍</string>
++    <string name="beat_bars_permission_note">Android 要求应用先获得麦克风权限，才能读取手机的音频输出。Folio 不会通过麦克风收音。</string>
++    <string name="beat_bars_allow">允许麦克风</string>
++    <string name="beat_bars_open_settings">在 Android 设置中允许</string>
+     <string name="airpods_ble_scanning">正在寻找你的 AirPods…</string>
+     <string name="airpods_ble_off">关闭</string>
+     <string name="airpods_ble_needs_permission">需要“附近的设备”权限。</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 80b3e9b..66bf655 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -2553,6 +2553,12 @@
+     <string name="airpods_ble_permission_note">Folio needs the Nearby devices permission to hear your AirPods’ broadcast. It is never used for location.</string>
+     <string name="airpods_ble_allow">Allow Nearby devices</string>
+     <string name="airpods_ble_open_settings">Allow in Android Settings</string>
++    <string name="beat_bars_title">Beat-reactive bars</string>
++    <string name="beat_bars_note">The sound bars in the island follow the beat of the music playing on your phone, from any app. Folio reads only four loudness levels from the phone’s audio output, and records, keeps and sends nothing. If your phone or the app won’t share its audio, the bars keep their normal animation.</string>
++    <string name="beat_bars_switch">Follow the beat</string>
++    <string name="beat_bars_permission_note">Android asks for the Microphone permission before an app may read the phone’s audio output. Folio never listens through the microphone.</string>
++    <string name="beat_bars_allow">Allow Microphone</string>
++    <string name="beat_bars_open_settings">Allow in Android Settings</string>
+     <string name="airpods_ble_scanning">Looking for your AirPods…</string>
+     <string name="airpods_ble_off">Off</string>
+     <string name="airpods_ble_needs_permission">Needs the Nearby devices permission.</string>
