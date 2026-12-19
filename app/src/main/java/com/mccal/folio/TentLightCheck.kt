@@ -91,27 +91,45 @@ internal fun tentLightNeeds(package2: Boolean, light: Boolean, ways: StandByWays
     "Duo Standby is off or not installed (only one app can have both screens)" to !rival, // english-only
 )
 
-/** Whether this app is the one Home opens: with Folio Dev beside Folio, the other one may be. Read again each time Home comes back. */
-@Composable
-internal fun rememberIsHomeApp(): Boolean {
-    val context = LocalContext.current
-    return remember(homeIsResumed()) {
-        runCatching { context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME) }.getOrDefault(false)
-    }
+/** What StandBy knows at one moment of a fold, for the record. */
+internal data class TentLightMoment(val onCover: Boolean, val active: Boolean, val watching: Boolean, val blocked: Boolean, val dismissed: Boolean,
+    val table: TableSide, val fromTent: Boolean, val bothOn: Boolean, val lit: Boolean) {
+    /** One line of the record. [homeInFront] and [locked] say why an open phone isn't watched. */
+    fun words(homeInFront: Boolean, locked: Boolean): String = listOfNotNull(
+        if (onCover) "Cover" else "Inner", // english-only
+        if (active) "StandBy on" else "StandBy off", // english-only
+        when {
+            watching -> "watching" // english-only
+            active -> null
+            blocked -> "not watching (Settings or a panel is open)" // english-only
+            dismissed -> "not watching (closed by hand)" // english-only
+            locked && !homeInFront -> "not watching (the phone is locked)" // english-only
+            !homeInFront -> "not watching (another app or window is in front)" // english-only
+            else -> "not watching" // english-only
+        },
+        "may be a tent".takeIf { table.near }, // english-only
+        "just out of a tent".takeIf { fromTent }, // english-only
+        "inside faces down".takeIf { table.down }, // english-only
+        "both screens on".takeIf { bothOn }, // english-only
+        "LIGHT ON".takeIf { lit }, // english-only
+    ).joinToString(", ")
 }
 
+/** Whether this app is the one Home opens: with Folio Dev beside Folio, the other one may be. */
+private fun isHomeApp(context: Context): Boolean =
+    runCatching { context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME) }.getOrDefault(false)
+
 /** Duo Standby asks Android for the same second screen, at the same moment, and Android gives it to one app. Switched off counts as gone. */
-internal fun rivalStandBy(context: Context): Boolean =
+private fun rivalStandBy(context: Context): Boolean =
     runCatching { context.packageManager.getApplicationInfo("app.setdownclock", 0).enabled }.getOrDefault(false)
 
 /** Whether the lock screen is up: Home is behind it, and can't ask for both screens. */
-internal fun phoneLocked(context: Context): Boolean =
+private fun phoneLocked(context: Context): Boolean =
     runCatching { context.getSystemService(KeyguardManager::class.java).isKeyguardLocked }.getOrDefault(false)
 
-/** Keeps [TentLightLog] while Home is there, in Folio Dev only: the hinge's steps, Android's name for the pose, and [state] as it changes. */
+/** Keeps [TentLightLog] while Home is there, in Folio Dev only: the hinge's steps, Android's name for the pose, and each [moment] that differs. */
 @Composable
-internal fun TentLightRecorder(activity: Activity?, needs: List<Pair<String, Boolean>>, state: String) {
-    if (activity == null || !DevBuild.isDevApp(activity)) return
+internal fun TentLightRecorder(activity: Activity, config: StandByEffectiveConfig, ways: StandByWays, status: DeviceStatus, moment: TentLightMoment) {
     DisposableEffect(activity) {
         TentLightLog.on = true
         val watcher = DeviceStateWatcher(activity, onName = { TentLightLog.add("Android says $it") }) {} // english-only
@@ -122,11 +140,18 @@ internal fun TentLightRecorder(activity: Activity?, needs: List<Pair<String, Boo
         sensors?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let { sensors.registerListener(hinge, it, SensorManager.SENSOR_DELAY_UI) }
         onDispose { watcher.stop(); sensors?.unregisterListener(hinge) }
     }
+    // Asked of Android when Home comes back, not each time StandBy is drawn.
+    val resumed = homeIsResumed()
+    val homeApp = remember(resumed) { isHomeApp(activity) }
+    val rival = remember(resumed) { rivalStandBy(activity) }
+    val needs = tentLightNeeds(config.activePackage, tentLightOn(config), ways, status.charging, status.battery, homeApp, rival)
     LaunchedEffect(needs) { TentLightLog.needs.value = needs }
-    LaunchedEffect(state) { TentLightLog.add(state) }
+    val inFront = homeIsInFront()
+    val line = remember(moment, inFront) { moment.words(inFront, locked = !inFront && phoneLocked(activity)) }
+    LaunchedEffect(line) { TentLightLog.add(line) }
 }
 
-/** Settings \u203a Advanced \u203a Developer \u203a Tent light (Folio Dev only). */
+/** Settings › Advanced › Developer › Tent light (Folio Dev only). */
 @Composable
 internal fun TentLightCard() {
     val activity = LocalContext.current.asActivity()

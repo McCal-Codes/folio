@@ -81,6 +81,17 @@ class StandByTentLightTest {
         assertFalse(open.bent)
     }
 
+    @Test fun `back in its tent the light comes on sooner, and never in a moving hand`() {
+        fun litAfter(soon: Boolean, upFor: Long = 0, x: (Long) -> Float = { -9.4f }): Long? {
+            val down = TentSetDown()
+            return (0L..4_000L step 60).firstOrNull { down.add(x(it), -.1f, -2.8f, upFor + it, soon) }
+        }
+        assertTrue("${litAfter(soon = true)}", litAfter(soon = true)!! in 700L..900L)
+        assertTrue("${litAfter(soon = false)}", litAfter(soon = false)!! >= 2_000L)
+        assertEquals("a phone that has been on for weeks keeps the same time", litAfter(soon = true), litAfter(soon = true, upFor = 27 * 86_400_000L))
+        assertEquals("a phone being shut or carried", null, litAfter(soon = true) { at -> if (at / 300 % 2 == 0L) -9.4f else -7f })
+    }
+
     @Test fun `an open phone on Home is watched for a tent, and nothing else is`() {
         val ways = StandByWays(halfOpen = true, charging = false, tent = false)
         fun watches(wanted: Boolean = true, w: StandByWays = ways, home: Boolean = true, onCover: Boolean = false, held: Boolean = false, charging: Boolean = false, battery: Int = 60) =

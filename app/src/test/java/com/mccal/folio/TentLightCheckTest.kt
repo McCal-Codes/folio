@@ -48,4 +48,14 @@ class TentLightCheckTest {
         assertTrue(text.trimEnd().endsWith("Both screens came on"))
         assertFalse(text.contains("yes"))
     }
+
+    @Test fun `a line of the record says what StandBy saw and why it isn't watching`() {
+        val lit = TentLightMoment(onCover = false, active = true, watching = false, blocked = false, dismissed = false,
+            table = TableSide(down = true, near = true), fromTent = true, bothOn = true, lit = true)
+        assertEquals("Inner, StandBy on, may be a tent, just out of a tent, inside faces down, both screens on, LIGHT ON", lit.words(homeInFront = true, locked = false))
+        val off = TentLightMoment(onCover = false, active = false, watching = false, blocked = false, dismissed = false, table = TableSide(), fromTent = false, bothOn = false, lit = false)
+        assertEquals("Inner, StandBy off, not watching (the phone is locked)", off.words(homeInFront = false, locked = true))
+        assertEquals("Inner, StandBy off, not watching (another app or window is in front)", off.words(homeInFront = false, locked = false))
+        assertEquals("Inner, StandBy off, watching", off.copy(watching = true).words(homeInFront = true, locked = false))
+    }
 }

@@ -285,21 +285,24 @@ internal data class MotionState(val sideways: Boolean = false, val still: Boolea
  * held upright to read; after that only a change of angle ends it.
  */
 internal class StillnessTracker(private val windowMs: Long = 2_500, private val tolerance: Float = .6f, private val stands: List<StandAngle> = emptyList()) {
-    private val samples = ArrayDeque<FloatArray>()
+    /** [at] stays a Long: a Float counts in steps of a quarter second once a phone has been on for 25 days. */
+    private class Reading(val x: Float, val y: Float, val z: Float, val at: Long)
+
+    private val samples = ArrayDeque<Reading>()
     private var onStand = false
 
     /** The way gravity pulled over the last [windowMs], or null before the first reading. */
     var average: StandAngle? = null; private set
 
     fun add(x: Float, y: Float, z: Float, timeMs: Long): MotionState {
-        samples.addLast(floatArrayOf(x, y, z, timeMs.toFloat()))
-        while (samples.size > 1 && timeMs - samples.first()[3] > windowMs) samples.removeFirst()
+        samples.addLast(Reading(x, y, z, timeMs))
+        while (samples.size > 1 && timeMs - samples.first().at > windowMs) samples.removeFirst()
         val n = samples.size
-        val mx = samples.sumOf { it[0].toDouble() }.toFloat() / n
-        val my = samples.sumOf { it[1].toDouble() }.toFloat() / n
-        val mz = samples.sumOf { it[2].toDouble() }.toFloat() / n
-        fun settled(within: Float) = timeMs - samples.first()[3] >= windowMs * .8f && samples.all {
-            val dx = it[0] - mx; val dy = it[1] - my; val dz = it[2] - mz
+        val mx = samples.sumOf { it.x.toDouble() }.toFloat() / n
+        val my = samples.sumOf { it.y.toDouble() }.toFloat() / n
+        val mz = samples.sumOf { it.z.toDouble() }.toFloat() / n
+        fun settled(within: Float) = timeMs - samples.first().at >= windowMs * .8 && samples.all {
+            val dx = it.x - mx; val dy = it.y - my; val dz = it.z - mz
             dx * dx + dy * dy + dz * dz <= within * within
         }
         average = StandAngle.of(mx, my, mz)
@@ -384,25 +387,16 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     // Before StandBy is on, an open phone being folded into a tent is seen coming, since a tent can't ask for both screens any more.
     val watching = !active && tentLightWatches(wantTent, ways, home = homeIsInFront(), onCover = signals.onCover, held = dismissed || blocked,
         charging = status.charging, battery = status.battery)
-    val table = rememberTableSide(activity, watch = watching || (active && wantTent && !signals.onCover) || (active && cover.value) || leftTent)
-    val insideDown = table.down
-    // Both screens are asked for as the phone is turned on its side: once Android calls it a tent they are refused.
     // Out of a tent the phone was shut before, the inside can light only if it is opened flat and folded back: it is ready at once.
     val fromTent = rememberOutOfTent(signals.onCover, signals.tentState == true)
+    val table = rememberTableSide(activity, watch = watching || (active && wantTent && !signals.onCover) || (active && cover.value) || leftTent,
+        soon = fromTent)
+    val insideDown = table.down
+    // Both screens are asked for as the phone is turned on its side: once Android calls it a tent they are refused.
     val tentComing = watching && (insideDown || table.near || fromTent)
     val tentLight = active && cover.value && insideDown && wantTent
-    if (TentLightLog.on || activity?.let(DevBuild::isDevApp) == true) TentLightRecorder(activity,
-        tentLightNeeds(config.activePackage, tentLightOn(config), ways, status.charging, status.battery, homeApp = rememberIsHomeApp(), rival = activity?.let(::rivalStandBy) == true),
-        buildString {
-            append(if (signals.onCover) "Cover" else "Inner").append(if (active) ", StandBy on" else ", StandBy off") // english-only
-            append(if (watching) ", watching" else if (!active) ", not watching" else "") // english-only
-            if (!watching && !active) append(when { blocked -> " (Settings or a panel is open)"; dismissed -> " (closed by hand)"; !homeIsInFront() -> if (activity?.let(::phoneLocked) == true) " (the phone is locked)" else " (another app or window is in front)"; else -> "" }) // english-only
-            if (table.near) append(", may be a tent") // english-only
-            if (fromTent) append(", just out of a tent") // english-only
-            if (table.down) append(", inside faces down") // english-only
-            if (cover.value) append(", both screens on") // english-only
-            if (tentLight) append(", LIGHT ON") // english-only
-        })
+    if (activity != null && DevBuild.isDevApp(activity)) TentLightRecorder(activity, config, ways, status, TentLightMoment(onCover = signals.onCover,
+        active = active, watching = watching, blocked = blocked, dismissed = dismissed, table = table, fromTent = fromTent, bothOn = cover.value, lit = tentLight))
     val dimmer = rememberTentDimmer(config)
     // Outside a tent the lamp button makes the inner screen the light (StandByScreenLamp.kt).
     var screenLamp by remember { mutableStateOf(false) }

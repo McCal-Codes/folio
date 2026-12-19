@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -173,15 +174,32 @@ private const val OUT_OF_TENT_GAP_MS = 2_000L
 private const val OUT_OF_TENT_MS = 15_000L
 
 /**
+ * Whether the phone has been set down. StandBy waits two seconds, so it doesn't come on in a hand. A phone opened out of a tent and folded
+ * back ([rememberOutOfTent]) is surely meant to be one again, so with `soon` it only has to stop moving: shutting it doesn't light it.
+ */
+internal class TentSetDown {
+    private val usual = StillnessTracker()
+    private val quick = StillnessTracker(windowMs = SOON_MS)
+
+    fun add(x: Float, y: Float, z: Float, atMs: Long, soon: Boolean): Boolean {
+        val still = usual.add(x, y, z, atMs).still
+        return quick.add(x, y, z, atMs).still && soon || still
+    }
+}
+
+private const val SOON_MS = 1_000L
+
+/**
  * [TentTurn] while [watch]: only with Home in front on the open phone, or StandBy up. Motion is read slowly until the phone folds. The
- * hinge can't be what starts it, since it speaks too late for a tent on its side (see the top of this file).
+ * hinge can't be what starts it, since it speaks too late for a tent on its side (see the top of this file). [soon] as in [TentSetDown].
  */
 @Composable
-internal fun rememberTableSide(activity: Activity?, watch: Boolean): TableSide {
+internal fun rememberTableSide(activity: Activity?, watch: Boolean, soon: Boolean = false): TableSide {
     var side by remember { mutableStateOf(TableSide()) }
     val angle = remember { mutableStateOf<Float?>(null) }
     val turn = remember(activity, watch) { TentTurn() }
-    val stillness = remember(activity, watch) { StillnessTracker() }
+    val setDown = remember(activity, watch) { TentSetDown() }
+    val soonNow by rememberUpdatedState(soon)
     DisposableEffect(activity, watch) {
         val sensors = activity?.getSystemService(SensorManager::class.java)
         val listener = hingeListener { angle.value = it }
@@ -194,7 +212,7 @@ internal fun rememberTableSide(activity: Activity?, watch: Boolean): TableSide {
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val at = event.timestamp / 1_000_000
-                val still = stillness.add(event.values[0], event.values[1], event.values[2], at).still
+                val still = setDown.add(event.values[0], event.values[1], event.values[2], at, soonNow)
                 val now = turn.add(event.values[0], event.values[1], event.values[2], angle.value, at)
                 side = now.copy(still = now.down && still)
             }
