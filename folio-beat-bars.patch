@@ -28,10 +28,10 @@ index 406d5ca..1556752 100644
      <queries>
 diff --git a/app/src/main/java/com/mccal/folio/BeatBars.kt b/app/src/main/java/com/mccal/folio/BeatBars.kt
 new file mode 100644
-index 0000000..48b6f91
+index 0000000..e6a3722
 --- /dev/null
 +++ b/app/src/main/java/com/mccal/folio/BeatBars.kt
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,228 @@
 +package com.mccal.folio
 +
 +import android.Manifest
@@ -100,6 +100,9 @@ index 0000000..48b6f91
 +    private val lock = Any()
 +    private var users = 0
 +    private var visualizer: Visualizer? = null
++    // Read once, right after it is set. Asking a Visualizer for its size from inside its callback crashes once it has been released
++    // ("getCaptureSize() called in wrong state: 0"), and a callback can still arrive after release.
++    @Volatile private var bins = 1024
 +
 +    // Per-band smoothing and a slowly falling peak, so a quiet track still moves and a loud one does not pin the bars at the top.
 +    private val smooth = FloatArray(BANDS)
@@ -134,10 +137,12 @@ index 0000000..48b6f91
 +            created = v
 +            v.enabled = false
 +            v.captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
++            bins = v.captureSize
 +            v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
 +                override fun onWaveFormDataCapture(src: Visualizer?, waveform: ByteArray?, samplingRate: Int) = Unit
 +                override fun onFftDataCapture(src: Visualizer?, fft: ByteArray?, samplingRate: Int) {
-+                    if (fft != null) onFft(fft, samplingRate, src?.captureSize ?: fft.size)
++                    // Nothing here may throw: this runs on the main thread, and a late callback after release must be ignored.
++                    if (fft != null && visualizer != null) runCatching { onFft(fft, samplingRate, bins) }
 +                }
 +            }, Visualizer.getMaxCaptureRate(), false, true)
 +            v.enabled = true
