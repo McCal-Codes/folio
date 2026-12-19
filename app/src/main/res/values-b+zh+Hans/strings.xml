@@ -2990,6 +2990,8 @@
     <string name="standby2_tent_slide_note">在外屏时钟上下滑动即可调节亮度。</string>
     <string name="standby2_tent_brightness">灯光亮度</string>
     <string name="standby2_tent_brightness_now">灯光亮度 %1$s</string>
+    <string name="standby2_tent_room">跟随房间亮度</string>
+    <string name="standby2_tent_room_note">房间变暗时，灯光会慢慢变暗，白光也会变得更暖。您设置的亮度是最高亮度。</string>
     <string name="standby2_tent_off">自动关闭</string>
     <string name="standby2_tent_off_15">15 分钟</string>
     <string name="standby2_tent_off_30">30 分钟</string>

@@ -70,6 +70,7 @@ class LightFadesTest {
         steady("dimming", listOf(255) + dimmed)
         assertTrue("dimmer in the end", dimmed.last() < 160)
         steady("another color", listOf(dimmed.last()) + change { lamp = TentLamp(Color.Blue, brightness = 1f) })
+        steady("the room going dark", listOf(brightness()) + change { lamp = TentLamp(Color.Blue, room = 0f) })
         val before = brightness()
         val going = change { on = false }
         steady("going out", listOf(before) + going)

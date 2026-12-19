@@ -52,7 +52,7 @@ import kotlin.math.roundToInt
 internal enum class StandByPart(@StringRes val label: Int, val icon: ImageVector, val options: List<String>) {
     CLOCK(R.string.standby2_clock, Icons.Rounded.Schedule, listOf("clock", "cityOne", "cityTwo", "amPm", "steady")),
     COLOR(R.string.color, Icons.Rounded.Palette, listOf("clockColor", "tentColor", "nightColor")),
-    LIGHT(R.string.standby2_part_light, Icons.Rounded.Lightbulb, listOf("tentLight", "tentBrightness", "tentOff", "ambientLamp")),
+    LIGHT(R.string.standby2_part_light, Icons.Rounded.Lightbulb, listOf("tentLight", "tentBrightness", "tentRoom", "tentOff", "ambientLamp")),
     NIGHT(R.string.standby2_preview_night, Icons.Rounded.Bedtime, listOf("nightMode", "nightStart", "nightEnd", "nightAlarm", "nightBrightness", "sunrise")),
     CARDS(R.string.standby2_cards, Icons.Rounded.ViewAgenda, listOf("player", "upNext", "infoCards", "timers", "notif"));
 
@@ -64,6 +64,7 @@ internal enum class StandByPart(@StringRes val label: Int, val icon: ImageVector
 
 /** Whether this phone can do what [option] is about. StandBy sees a tent by the hinge's angle, so its light needs the sensor. */
 internal fun standByOptionFits(context: android.content.Context, option: String): Boolean = when {
+    option == "tentRoom" -> hasHinge(context) && hasLightSensor(context)
     option.startsWith("tent") -> hasHinge(context)
     option == "amPm" -> !android.text.format.DateFormat.is24HourFormat(context)
     else -> true
@@ -149,6 +150,7 @@ private fun PartSettings(part: StandByPart, posture: StandByPosture, config: Sta
         StandByPart.CLOCK -> CardNote(stringResource(R.string.standby2_every_posture))
         StandByPart.LIGHT -> if (hinge) {
             CardNote(stringResource(R.string.standby2_tent_slide_note))
+            if (tentFollowsRoom(config) && standByOptionFits(context, "tentRoom")) CardNote(stringResource(R.string.standby2_tent_room_note))
             CardNote(stringResource(R.string.standby2_tent_light_note))
             if (TweakOptions.value(options, STANDBY2_ID, "tentOff") == "0") CardNote(stringResource(R.string.standby2_tent_never_note))
         }

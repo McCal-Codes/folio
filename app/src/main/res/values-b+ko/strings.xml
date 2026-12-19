@@ -3012,6 +3012,8 @@
     <string name="standby2_tent_slide_note">커버 화면의 시계를 위아래로 쓸어 밝기를 바꿀 수 있습니다.</string>
     <string name="standby2_tent_brightness">조명 밝기</string>
     <string name="standby2_tent_brightness_now">조명 밝기 %1$s</string>
+    <string name="standby2_tent_room">주변 밝기에 맞추기</string>
+    <string name="standby2_tent_room_note">방이 어두워지면 조명도 천천히 어두워지고, 흰색 조명은 더 따뜻해집니다. 설정한 밝기가 최대 밝기입니다.</string>
     <string name="standby2_tent_off">자동 끄기</string>
     <string name="standby2_tent_off_15">15분</string>
     <string name="standby2_tent_off_30">30분</string>

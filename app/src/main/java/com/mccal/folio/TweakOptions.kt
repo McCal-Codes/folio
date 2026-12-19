@@ -170,6 +170,8 @@ internal object TweakOptions {
             TweakOption.Choice("tentBrightness", R.string.standby2_tent_brightness, listOf(
                 "20" to R.string.standby2_bright_20, "40" to R.string.standby2_bright_40, "60" to R.string.standby2_bright_60,
                 "80" to R.string.standby2_bright_80, "100" to R.string.standby2_bright_100), "100", section = R.string.standby2_tent_light),
+            // Off at first: nobody's light goes dim after an update without being asked.
+            TweakOption.Toggle("tentRoom", R.string.standby2_tent_room, on = false, section = R.string.standby2_tent_light),
             TweakOption.Choice("tentOff", R.string.standby2_tent_off, listOf(
                 "0" to R.string.never, "15" to R.string.standby2_tent_off_15, "30" to R.string.standby2_tent_off_30,
                 "60" to R.string.standby2_tent_off_60, "120" to R.string.standby2_tent_off_120), "0", section = R.string.standby2_tent_light),

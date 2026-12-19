@@ -255,8 +255,12 @@ internal fun rememberTableSide(activity: Activity?, watch: Boolean, soon: Boolea
     return if (watch) side else TableSide()
 }
 
-/** The light as its settings have it: [color] by day, and how much of it is left, from 1 down to 0 once its time is up. */
-internal data class TentLamp(val color: Color, val brightness: Float = 1f, val left: Float = 1f, val sunrise: Float = 0f) {
+/**
+ * The light as its settings have it: [color] by day, and how much of it is [left], from 1 down to 0 once its time is up. [room] is how bright
+ * the room is for a light that follows it ([roomLevel]), and [warms] whether its color does too: a color you picked stays as it is.
+ */
+internal data class TentLamp(val color: Color, val brightness: Float = 1f, val left: Float = 1f, val sunrise: Float = 0f, val room: Float = 1f,
+    val warms: Boolean = false) {
     /** Once it is out, the screen times out and the phone locks, as StandBy on a charger always does ([standByHoldsScreen]). */
     val lit: Boolean get() = left > 0f || sunrise > 0f
 }
@@ -318,10 +322,15 @@ private fun smallPixels(art: Bitmap): IntArray = runCatching {
     IntArray(ALBUM_SIDE * ALBUM_SIDE).also { small.getPixels(it, 0, ALBUM_SIDE, 0, 0, ALBUM_SIDE, ALBUM_SIDE) }
 }.getOrDefault(IntArray(0))
 
-/** What [lamp] shows: its color by day, the [nightColor] kept dim at night, and the sunrise over both before an alarm. */
+/**
+ * What [lamp] shows: its color by day, the [nightColor] kept dim at night, and the sunrise over both before an alarm. The night look is
+ * made for a dark room already, so the room doesn't dim it a second time.
+ */
 internal fun tentLightShown(lamp: TentLamp, nightness: Float, nightColor: Color): Color {
-    val steady = lerp(lamp.color, lerp(Color.Black, nightColor, TENT_LIGHT_AT_NIGHT), nightness)
-    return lerp(lerp(Color.Black, steady, lamp.brightness * lamp.left), FolioColors.StandBySunrise, lamp.sunrise)
+    val day = if (lamp.warms) roomWarms(lamp.color, lamp.room) else lamp.color
+    val steady = lerp(day, lerp(Color.Black, nightColor, TENT_LIGHT_AT_NIGHT), nightness)
+    val room = roomDims(lamp.room + (1f - lamp.room) * nightness)
+    return lerp(lerp(Color.Black, steady, lamp.brightness * lamp.left * room), FolioColors.StandBySunrise, lamp.sunrise)
 }
 
 private const val TENT_LIGHT_AT_NIGHT = .45f
@@ -337,7 +346,9 @@ private fun tentBrightness(config: StandByEffectiveConfig): Int =
 /** The light as it is set, with none of its time gone, while a song with the color [album] plays. */
 internal fun tentLampOf(config: StandByEffectiveConfig, album: Color? = null): TentLamp {
     val clock = StandByProfiles.style(config.saved, StandByPosture.TENT, config.clockLook, config.clockColor).color
-    return TentLamp(tentLightColor(TweakOptions.value(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentColor"), clock, album), tentBrightness(config) / 100f)
+    val setting = TweakOptions.value(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentColor")
+    val color = tentLightColor(setting, clock, album)
+    return TentLamp(color, tentBrightness(config) / 100f, warms = color == tentLightColor("white", clock) || color == tentLightColor("warm", clock))
 }
 
 /**
@@ -434,7 +445,10 @@ internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charg
     val tick by rememberMinuteTick()
     val ringing = IslandListenerService.ringing.collectAsStateWithLifecycle().value.takeIf { on }
     val sunrise = rememberStandBySunrise(on && config.sunriseBeforeAlarm, tick, remember(tick, on) { if (on) UpNext.nextAlarm(context) else null }, ringing)
-    return tentLampOf(config, rememberAlbumLight(on && tentFollowsAlbum(config))).copy(left = if (dimmer.off) 0f else left, sunrise = sunrise, brightness = dimmer.percent / 100f)
+    val follows = tentFollowsRoom(config)
+    val room = rememberRoomStep(on && follows)
+    return tentLampOf(config, rememberAlbumLight(on && tentFollowsAlbum(config)))
+        .copy(left = if (dimmer.off) 0f else left, sunrise = sunrise, brightness = dimmer.percent / 100f, room = if (follows) room else 1f)
 }
 
 /**
@@ -458,6 +472,7 @@ internal fun TentLight(lamp: TentLamp, night: Boolean, nightColor: Color, reduce
     val sunrise by lightFadesTo(lamp.sunrise, SUNRISE_FADE_MS)
     val color by lightFadesTo(lamp.color, TENT_COLOR_MS)
     val brightness by lightFadesTo(lamp.brightness, TENT_DIM_MS)
+    val room by lightFadesTo(lamp.room, ROOM_FADE_MS)
     // It goes a little every second, and all of it can come back at once.
     val left by lightFadesTo(lamp.left, TENT_BACK_MS)
     // Coming on, it opens from the fold. Only from dark: a light that is still going out just comes back.
@@ -471,7 +486,7 @@ internal fun TentLight(lamp: TentLamp, night: Boolean, nightColor: Color, reduce
     Canvas(modifier.fillMaxSize().background(Color.Black)) {
         val vertical = hinge?.vertical ?: true
         val fold = if (hinge == null) .5f else (hinge.startPx + hinge.endPx) / 2f / (if (vertical) size.width else size.height)
-        val shown = tentLightShown(lamp.copy(color = color, brightness = brightness, left = left, sunrise = sunrise), nightness, nightColor)
+        val shown = tentLightShown(lamp.copy(color = color, brightness = brightness, left = left, sunrise = sunrise, room = room), nightness, nightColor)
         lightFromFold(shown, open.value, fold.coerceIn(0f, 1f), vertical)
     }
 }
