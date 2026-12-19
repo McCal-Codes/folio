@@ -388,24 +388,31 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val watching = !active && tentLightWatches(wantTent, ways, home = homeIsInFront(), onCover = signals.onCover, held = dismissed || blocked,
         charging = status.charging, battery = status.battery)
     // Out of a tent the phone was shut before, the inside can light only if it is opened flat and folded back: it is ready at once.
-    val fromTent = rememberOutOfTent(signals.onCover, signals.tentState == true)
+    var litNow by remember { mutableStateOf(false) }
+    val fromTent = rememberOutOfTent(signals.onCover, rememberTentOver(activity, wantTent), litNow, homeIsInFront(), closed = dismissed)
+    // Closing StandBy holds for the pose it was closed in. Opened out of that tent, the phone may be meant as a lamp again.
+    LaunchedEffect(fromTent) { if (fromTent) dismissed = false }
     val table = rememberTableSide(activity, watch = watching || (active && wantTent && !signals.onCover) || (active && cover.value) || leftTent,
         soon = fromTent)
     val insideDown = table.down
     // Both screens are asked for as the phone is turned on its side: once Android calls it a tent they are refused.
     val tentComing = watching && (insideDown || table.near || fromTent)
     val tentLight = active && cover.value && insideDown && wantTent
+    androidx.compose.runtime.SideEffect { litNow = tentLight }
+    val tentStands = cover.value && insideDown && wantTent
+    DisposableEffect(tentStands) { TentStands.now = tentStands; onDispose { TentStands.now = false } }
     if (activity != null && DevBuild.isDevApp(activity)) TentLightRecorder(activity, config, ways, status, TentLightMoment(onCover = signals.onCover,
         active = active, watching = watching, blocked = blocked, dismissed = dismissed, table = table, fromTent = fromTent, bothOn = cover.value, lit = tentLight))
     val dimmer = rememberTentDimmer(config)
     // Outside a tent the lamp button makes the inner screen the light (StandByScreenLamp.kt).
     var screenLamp by remember { mutableStateOf(false) }
-    val lamp = rememberTentLamp(tentLight || screenLamp, config, status.charging, dimmer)
+    val lamp = rememberTentLamp(tentLight || screenLamp, config, status.charging, dimmer, tent = tentLight)
     androidx.compose.runtime.SideEffect { dimmer.lit = lamp.lit }
     LaunchedEffect(tentLight) { dimmer.reset() }
     LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
     // Between a laptop pose and a tent nothing is half open and nothing faces the table yet. With both screens on, StandBy waits for it.
-    val turning = active && wantTent && cover.value && (table.bent || table.near)
+    // Opened flat it makes way for Home at once; both screens stay ready a little longer ([tentComing]).
+    val turning = active && wantTent && cover.value && table.bent
     LaunchedEffect(ready, tentLight, leftTent, turning) {
         if (ready || tentLight) return@LaunchedEffect
         if (turning) delay(TENT_TURN_MS)
@@ -560,7 +567,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         }
         // Over the face rather than instead of it, so a clock being edited is still there when the phone comes back up. It keeps the
         // table's touches to itself.
-        AnimatedVisibility(tentLight, enter = enterTransition, exit = exitTransition) {
+        LightLayer(tentLight) {
             TentLight(lamp, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion, Modifier.keepTouches())
         }
         val ignored = rememberAlarmIgnored(ringing, pressed)
@@ -599,9 +606,15 @@ internal fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boole
     val controller = remember(activity) {
         if (activity != null) runCatching { androidx.window.area.WindowAreaController.getOrCreate() }.getOrNull() else null
     }
-    LaunchedEffect(want, activity, controller) {
+    // Another app in front ends the session, and Android says the cover is free again while Home can't have it yet. Home back, it is asked anew.
+    var up by remember { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
+    var away by remember { mutableStateOf(false) }
+    val inFront = homeIsInFront()
+    LaunchedEffect(inFront) { if (!inFront) away = true else if (away) { away = false; if (!up) round++ } }
+    LaunchedEffect(want, activity, controller, round) {
         if (!want || activity == null || controller == null) return@LaunchedEffect
-        val glow = StandByRearGlow(parent, onUp) { shown(it) }
+        val glow = StandByRearGlow(parent, { up = it; onUp(it) }) { shown(it) }
         var told: String? = null
         TentLightLog.add("Both screens wanted") // english-only
         try {

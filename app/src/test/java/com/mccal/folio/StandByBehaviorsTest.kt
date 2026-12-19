@@ -57,6 +57,22 @@ class StandByBehaviorsTest {
         assertEquals(1f, lamp.left)
     }
 
+    @Test fun `a tent starts the light's time over, also when the lamp was on before it`() {
+        val dimmer = TentDimmer(listOf(50, 100), 100) { }
+        var lamp = TentLamp(Color.White)
+        val tent = androidx.compose.runtime.mutableStateOf(false)
+        val config = StandByEffectiveConfig(activePackage = true)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { lamp = rememberTentLamp(true, config, charging = false, dimmer = dimmer, tent = tent.value) }
+        compose.mainClock.advanceTimeByFrame()
+        android.os.SystemClock.setCurrentTimeMillis(android.os.SystemClock.elapsedRealtime() + 28 * 60_000L)
+        compose.mainClock.advanceTimeBy(2_500)
+        assertTrue("fading by now: ${lamp.left}", lamp.left in .1f.. .6f)
+        compose.runOnUiThread { tent.value = true; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(1_500)
+        assertEquals(1f, lamp.left)
+    }
+
     @Test fun `the room light sensor is off while another app is in front`() {
         val app = RuntimeEnvironment.getApplication()
         val sensors = shadowOf(app.getSystemService(android.hardware.SensorManager::class.java))

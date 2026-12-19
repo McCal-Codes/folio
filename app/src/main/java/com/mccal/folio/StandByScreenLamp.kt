@@ -61,7 +61,7 @@ internal val LocalScreenLamp = compositionLocalOf<(() -> Unit)?> { null }
  */
 @Composable
 internal fun ScreenLamp(on: Boolean, lamp: TentLamp, dimmer: TentDimmer, night: Boolean, nightColor: Color, reduceMotion: Boolean, onOff: () -> Unit) {
-    AnimatedVisibility(on, enter = fadeIn(tween(LAMP_FADE_MS)), exit = fadeOut(tween(LAMP_FADE_MS))) {
+    LightLayer(on) {
         Box(Modifier.fillMaxSize().testTag("standby-screen-lamp")
             .clickable(remember { MutableInteractionSource() }, null, onClickLabel = stringResource(R.string.standby2_lamp_off), role = Role.Button, onClick = onOff)
             .slidesLight(dimmer)) {
@@ -93,7 +93,7 @@ internal fun FullBrightness(on: Boolean, activity: Activity?) {
     }
 }
 
-private const val LAMP_FADE_MS = 600
+private const val LAMP_FADE_MS = LIGHT_FADE_MS
 /** Long enough to read why this screen is the light. */
 private const val LAMP_NOTE_MS = 6_000L
 private const val NOTE_SHADE = .72f

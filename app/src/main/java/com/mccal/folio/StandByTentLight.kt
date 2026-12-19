@@ -7,10 +7,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -153,25 +151,57 @@ private const val TENT_LIGHT_MIN_BATTERY = 20
 internal fun tentLightHoldsScreen(charging: Boolean, battery: Int?): Boolean = charging || battery == null || battery >= TENT_LIGHT_MIN_BATTERY
 
 /**
- * True for a while after a phone that stood as a tent on its cover ([tent]) was opened to its inner screen. That is how the light is
- * started from a shut phone: Android turns the inside on only once it is open, and by the time it is folded back, however it was held,
- * both screens have to be on.
+ * When Android last said the phone stopped being a tent, or null. Heard also while Home is stopped: a phone stood up locked shows the lock
+ * screen, not Home. Android only calls when the pose changes, so listening costs nothing.
  */
 @Composable
-internal fun rememberOutOfTent(onCover: Boolean, tent: Boolean): Boolean {
-    var wasTent by remember { mutableStateOf(false) }
-    var out by remember { mutableStateOf(false) }
-    LaunchedEffect(onCover, tent) {
-        if (onCover) { out = false; if (tent) wasTent = true else { delay(OUT_OF_TENT_GAP_MS); wasTent = false } }
-        else if (wasTent) { wasTent = false; out = true; delay(OUT_OF_TENT_MS); out = false }
+internal fun rememberTentOver(activity: Activity?, want: Boolean): Long? {
+    var over by remember { mutableStateOf<Long?>(null) }
+    DisposableEffect(activity, want) {
+        var tent = false
+        val watcher = if (want && activity != null) DeviceStateWatcher(activity) { now ->
+            if (tent && now != true) over = SystemClock.elapsedRealtime()
+            tent = now == true
+        }.also { it.start() } else null
+        onDispose { watcher?.stop() }
     }
-    return out && !onCover
+    return over
 }
 
-/** Android may say the tent is over a moment before Home is on the inner screen. */
-private const val OUT_OF_TENT_GAP_MS = 2_000L
+/**
+ * True for a while once the phone is open after it stood as a tent, until [over] ([rememberTentOver]) or with its table [lit]. That is how
+ * the light is started from a shut phone: Android turns the inside on only once it is open, and by the time it is folded back, however it
+ * was held, both screens have to be on. With Home not [inFront] yet (the lock screen), the time starts when it is.
+ */
+@Composable
+internal fun rememberOutOfTent(onCover: Boolean, over: Long?, lit: Boolean, inFront: Boolean, closed: Boolean = false, now: () -> Long = SystemClock::elapsedRealtime): Boolean {
+    var used by remember { mutableStateOf<Long?>(null) }
+    var wasLit by remember { mutableStateOf(false) }
+    var since by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(onCover, over, lit, inFront, closed) {
+        val stood = over != null && over != used && now() - over <= OPENS_WITHIN_MS
+        when {
+            lit -> wasLit = true
+            // Closed by hand where it stood: the light is wanted again only once the phone has really left the tent.
+            closed && !stood -> wasLit = false
+            onCover -> { wasLit = false; since = null }
+            inFront && (stood || wasLit) -> { used = over; wasLit = false; since = now() }
+        }
+    }
+    LaunchedEffect(since) { if (since != null) { delay(OUT_OF_TENT_MS); since = null } }
+    return since != null && !onCover
+}
+
+/** How long after the tent Home may come to the front: time to open the phone and unlock it. */
+private const val OPENS_WITHIN_MS = 30_000L
 /** Long enough to open the phone, turn it and fold it back. */
 private const val OUT_OF_TENT_MS = 15_000L
+
+/**
+ * Whether the phone stands with its inside lighting the table, or about to. Its hinge may read shut there with the open screen still on,
+ * which anywhere else is a hinge that is wrong ([FalseFoldGuard]).
+ */
+internal object TentStands { @Volatile var now = false }
 
 /**
  * Whether the phone has been set down. StandBy waits two seconds, so it doesn't come on in a hand. A phone opened out of a tent and folded
@@ -387,16 +417,16 @@ internal fun Modifier.slidesLight(dimmer: TentDimmer): Modifier {
 }
 
 /**
- * The lamp while [on], from StandBy 2's settings. Its time starts over each time the phone is put down as a tent, the charger goes in
+ * The lamp while [on], from StandBy 2's settings. Its time starts over each time the phone is put down as a [tent], the charger goes in
  * or out, and a finger slides on the clock ([TentDimmer.slides]), which also brings back a light that had turned itself off.
  */
 @Composable
-internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charging: Boolean, dimmer: TentDimmer): TentLamp {
+internal fun rememberTentLamp(on: Boolean, config: StandByEffectiveConfig, charging: Boolean, dimmer: TentDimmer, tent: Boolean = false): TentLamp {
     val context = LocalContext.current
     val minutes = tentLightMinutes(TweakOptions.value(mapOf(STANDBY2_ID to config.saved), STANDBY2_ID, "tentOff").toIntOrNull() ?: 0, charging)
     // Full again in the same frame the light is asked for, so a light that ran out last time isn't read as out the moment it comes back.
-    var left by remember(on, minutes, dimmer.slides) { mutableFloatStateOf(1f) }
-    LaunchedEffect(on, minutes, dimmer.slides) {
+    var left by remember(on, tent, minutes, dimmer.slides) { mutableFloatStateOf(1f) }
+    LaunchedEffect(on, tent, minutes, dimmer.slides) {
         left = 1f
         val since = SystemClock.elapsedRealtime()
         while (on && minutes > 0 && left > 0f) { delay(1_000); left = tentLightLeft(SystemClock.elapsedRealtime() - since, minutes) }
@@ -424,12 +454,12 @@ internal fun TentLampButton(dimmer: TentDimmer?, tint: Color, onAsk: () -> Unit)
  */
 @Composable
 internal fun TentLight(lamp: TentLamp, night: Boolean, nightColor: Color, reduceMotion: Boolean, modifier: Modifier = Modifier) {
-    val nightness by animateFloatAsState(if (night) 1f else 0f, FolioMotion.fade(reduceMotion, NIGHT_COMES_MS), label = "tent light night")
-    val sunrise by animateFloatAsState(lamp.sunrise, FolioMotion.fade(reduceMotion, SUNRISE_FADE_MS), label = "tent light sunrise")
-    val color by animateColorAsState(lamp.color, tween(TENT_COLOR_MS), label = "tent light color")
-    val brightness by animateFloatAsState(lamp.brightness, tween(TENT_DIM_MS), label = "tent light brightness")
+    val nightness by lightFadesTo(if (night) 1f else 0f, NIGHT_COMES_MS)
+    val sunrise by lightFadesTo(lamp.sunrise, SUNRISE_FADE_MS)
+    val color by lightFadesTo(lamp.color, TENT_COLOR_MS)
+    val brightness by lightFadesTo(lamp.brightness, TENT_DIM_MS)
     // It goes a little every second, and all of it can come back at once.
-    val left by animateFloatAsState(lamp.left, tween(TENT_BACK_MS), label = "tent light left")
+    val left by lightFadesTo(lamp.left, TENT_BACK_MS)
     // Coming on, it opens from the fold. Only from dark: a light that is still going out just comes back.
     val open = remember { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(lamp.lit) {

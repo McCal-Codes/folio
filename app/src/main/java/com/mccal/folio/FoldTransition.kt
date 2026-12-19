@@ -748,7 +748,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
      * The hinge read closed and the open screen stayed. With StandBy lighting the inside of a tent that is how it should be (a narrow tent
      * reads 0), and counting it would mute the fold, and the helper that keeps the phone awake, for minutes after each tent.
      */
-    private fun falseAlarm(now: Long) { if (RearPresentation.current != RearPresentation.Holder.STANDBY) falseFolds.falseAlarm(now) }
+    private fun falseAlarm(now: Long) { if (!TentStands.now) falseFolds.falseAlarm(now) }
 
     private fun startClosing(now: Long, value: Float) {
         followMs = FOLLOW_MS
