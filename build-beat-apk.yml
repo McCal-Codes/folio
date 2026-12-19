@@ -1,0 +1,36 @@
+name: Build beat-bars APK
+
+# Run this by hand: Actions tab > Build beat-bars APK > Run workflow.
+# It applies folio-beat-bars.patch from the repo root, builds a debug APK and attaches it to the run.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Apply the beat-bars patch
+        run: |
+          test -f folio-beat-bars.patch || { echo "folio-beat-bars.patch is missing from the repo root"; exit 1; }
+          if git apply --check -R folio-beat-bars.patch 2>/dev/null; then
+            echo "Patch is already applied in this branch, building as is."
+          else
+            git apply folio-beat-bars.patch
+          fi
+      - name: Build the debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon
+      - name: Keep the APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Folio-beat-bars-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
