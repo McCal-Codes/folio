@@ -35,6 +35,42 @@ throwaway ids were deleted and the rule is this table.
 The baseline profile is the one exception: `:baselineprofile` needs its own id to drive the app under test. Uninstall
 it when a run is finished, since it is rebuilt whenever the next run needs it.
 
+## Starting the test states from a PC
+
+The `fast` and `debug` builds listen for four adb commands, so the Island tester states and the "New build" page do not
+need the tap path through Settings. The receiver is not in the release build, and it only accepts senders that hold
+`android.permission.DUMP`, which the adb shell has.
+
+```bash
+# any state on the Island tester page, or clear
+adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.ISLAND --es kind countdown
+
+# mark this build's "New build" page as seen
+adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.MARK_SEEN
+
+# name each composable that recomposes in a system trace, until Folio restarts
+adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.COMPOSE_TRACE
+adb shell atrace -t 3 view -a com.mccal.folio.dev
+
+# hold StandBy off for 10 minutes (at most 120; 0 lets it come on again), so a phone on its charger or a stand shows Home
+adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.STANDBY_PAUSE --ei minutes 10
+```
+
+With COMPOSE_TRACE on, each "Compose:recompose" in the trace is followed by sections named after the composables
+rebuilt, with file and line (for example `com.mccal.folio.StatusRail (StatusRail.kt:250)`). Use it to find what keeps a
+screen redrawing when nothing on it should move.
+Each state change made outside a composition also gets a `write ...` section holding its call stack (first 24 frames).
+The fast build shrinks names, so map them back with that build's `app/build/outputs/mapping/fast/mapping.txt`. This shows
+what set off a recomposition, not only what was rebuilt.
+To read a trace saved as text, use `tools/trace-report.py`. `slow` lists the frames over 12 ms with their biggest
+sections, `tree` prints the composable tree of one frame, and `under --anchor TEXT` sums the composables below a section.
+`writes --mapping mapping.txt` maps the names back and lists the state writes just before each slow frame.
+
+Kinds: `incoming-call`, `ongoing-call`, `countdown`, `alarm`, `alarm-deaf`, `navigation`, `progress`, `music`,
+`message`, `other-app`, `long-message`, `notice`, `notice-undo`, `charging`, `silent-on`, `silent-off`, `focus`,
+`bluetooth`, `clear`. An unknown kind logs the list under the tag `FolioDevCommands`. The states clear themselves
+after a minute, as on the tester page.
+
 ## Making the key, once
 
 ```bash

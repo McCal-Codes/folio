@@ -5,16 +5,16 @@ import androidx.compose.material.icons.rounded.*
 /** Where a tweak can be overridden (Choicy-style scopes). Focus overrides come later. */
 enum class FolioScreen(@androidx.annotation.StringRes val label: Int) { COVER(R.string.cover_screen), INNER(R.string.inner_screen) }
 
-/** DEFAULT inherits the tweak's main switch; ON/OFF force it on that screen. */
-enum class ScopeValue(@androidx.annotation.StringRes val label: Int) { DEFAULT(R.string.default_choice), ON(R.string.on), OFF(R.string.off) }
+/** OFF keeps the tweak off that screen; DEFAULT and ON (an older Folio's "On") run it there while its main switch is on. */
+enum class ScopeValue { DEFAULT, ON, OFF }
 
 internal object FeatureScopes {
     fun value(scopes: Map<String, Map<String, String>>, id: String, screen: FolioScreen): ScopeValue =
         scopes[id]?.get(screen.name)?.let { name -> ScopeValue.entries.firstOrNull { it.name == name } } ?: ScopeValue.DEFAULT
 
-    /** Whether a feature is on for [screen]: an override wins, otherwise the main switch. */
+    /** Whether a feature is on for [screen]: the main switch off is off everywhere, and on is on wherever it isn't turned off. */
     fun on(scopes: Map<String, Map<String, String>>, id: String, global: Boolean, screen: FolioScreen): Boolean =
-        when (value(scopes, id, screen)) { ScopeValue.ON -> true; ScopeValue.OFF -> false; ScopeValue.DEFAULT -> global }
+        global && value(scopes, id, screen) != ScopeValue.OFF
 
     fun set(scopes: Map<String, Map<String, String>>, id: String, screen: FolioScreen, value: ScopeValue): Map<String, Map<String, String>> {
         val current = scopes[id].orEmpty()
@@ -58,10 +58,10 @@ internal data class TweakFeature(
  * by id even if this build would not offer it, or removing that package could not find what to put back. This is the
  * list a person is shown, which is the table minus anything whose gate is still shut. Without it a gated tweak would
  * sit in the Tweak Library with a switch that does nothing, because the gate is checked again where the effect is
- * actually drawn.
+ * actually drawn. Duet, the fold animation, is left out on a phone that doesn't fold.
  */
 internal fun visibleTweaks(context: android.content.Context): List<TweakFeature> =
-    TweakFeatures.filter { it.gate == null || it.gate.isOpen(context) }
+    TweakFeatures.filter { (it.gate == null || it.gate.isOpen(context)) && (it.id != DUET_ID || phoneFolds(context)) }
 
 internal val TweakFeatures = listOf(
     TweakFeature("appPanels", "Cabinet", "Velox by Phillip Tennen", // english-only
@@ -73,10 +73,10 @@ internal val TweakFeatures = listOf(
     TweakFeature("notificationAppRow", "Roll Call", "Axon by Nepeta", // english-only
         R.string.tweak_roll_call_detail,
         androidx.compose.material.icons.Icons.Rounded.Notifications, FolioColors.Value.RedLight, { it.notificationAppRow }, { m, v -> m.setNotificationAppRow(v) }, true),
-    TweakFeature("tintNotifications", "Palette", "Velvet by NoisyFlake & HiMyNameisUbik", // english-only
+    TweakFeature(PALETTE_ID, "Palette", "Velvet by NoisyFlake & HiMyNameisUbik", // english-only
         R.string.tweak_palette_detail,
         androidx.compose.material.icons.Icons.Rounded.Star, FolioColors.Value.Orange, { it.tintNotifications }, { m, v -> m.setTintNotifications(v) }, true),
-    TweakFeature("tintMedia", "Afterglow", "ColorFlow by David Goldman", // english-only
+    TweakFeature(AFTERGLOW_ID, "Afterglow", "ColorFlow by David Goldman", // english-only
         R.string.tweak_colored_albums_detail,
         androidx.compose.material.icons.Icons.Rounded.MusicNote, FolioColors.Value.Pink, { it.tintMedia }, { m, v -> m.setTintMedia(v) }, true, keywords = R.string.settings_keywords_afterglow),
     // The switch is on or off, and which effect it is lives on Flipbook's own page, beside the effects packages add

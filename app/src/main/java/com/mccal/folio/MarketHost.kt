@@ -158,6 +158,17 @@ internal class MarketHost(
     // Added from the Market or from Settings' Tweak Library: either way it's in installedTweaks.
     override fun hasTweak(id: String): Boolean = id in launcher.state.installedTweaks
 
+    override fun alreadyOn(change: PackageChange): String? {
+        val tweaks = (change as? PackageChange.Tweaks)?.bundle?.tweaks?.takeIf { it.isNotEmpty() } ?: return null
+        if (tweaks.any { !it.enabled || featureFor(it.id)?.id !in launcher.state.installedTweaks }) return null
+        // What Home was before someone turned the tweak on: without it. So Remove in the Market does what Remove in Settings does.
+        val off = LauncherState()
+        return JSONArray().also { all -> tweaks.forEach { all.put(tweakEntry(off, it, featureFor(it.id)!!).put(FROM_SETTINGS, true)) } }.toString()
+    }
+
+    override fun wasAlreadyOn(snapshot: String): Boolean =
+        snapshotEntries(snapshot).values.let { all -> all.isNotEmpty() && all.all { it.optBoolean(FROM_SETTINGS) } }
+
     // Read ahead of the change, so a kill between the change and the installer noting its snapshot can still put it back.
     // A wallpaper's snapshot comes from the picture store as it is applied, so that one is not recorded ahead of time.
     override fun snapshotBefore(change: PackageChange): String? = when (change) {
@@ -291,7 +302,8 @@ internal class MarketHost(
      *   version's value; then theirs stays ("Keep my changes", McCal 4 Oct).
      * - A tweak only the new version names goes on as at a first install; one only the old version named goes back to
      *   how it was before the package, as Remove would put it.
-     * - A tweak's options in Settings, which no package sets, are never touched.
+     * - A tweak's options in Settings follow the same rule, one by one ([TweakOptions.afterPackage]). One that neither
+     *   version names is never touched.
      *
      * Returns the snapshot the new version keeps: still what was there before the package, so Remove puts back the same
      * Home it would have before the update.
@@ -317,7 +329,8 @@ internal class MarketHost(
                     .put(DUET_RECORDED_LATER, true)
             }
             kept.put(entry)
-            if (was == null) applyTweak(setting) else moveTweak(was, setting, feature, untouchedLook)
+            val untouched = if (setting.id == TweakId.DUET) untouchedLook else before[setting.id.id] ?: JSONObject()
+            if (was == null) applyTweak(setting) else moveTweak(was, setting, feature, untouched)
         }
         // Last, so a tweak both versions name is settled first.
         for (gone in old.tweaks) {
@@ -347,8 +360,21 @@ internal class MarketHost(
                 launcher.setFeatureScope(feature.id, screen, scopeFor(to))
             }
         }
-        if (now.id == TweakId.DUET && now.enabled) moveDuet(was.options, now.options, before)
+        if (!now.enabled) return
+        if (now.id == TweakId.DUET) moveDuet(was.options, now.options, before)
+        else if (feature.id in launcher.state.installedTweaks) setOptions(feature, was.options, now.options, before.optJSONObject("options"), updating = true)
     }
+
+    /** Puts a package's options for a tweak other than Duet on that tweak's Settings page. */
+    private fun setOptions(feature: TweakFeature, was: Map<String, Any>, now: Map<String, Any>, before: JSONObject?, updating: Boolean) {
+        val saved = launcher.state.tweakOptions[feature.id].orEmpty()
+        val next = TweakOptions.afterPackage(saved, feature.id, words(was), words(now), savedOptions(before), updating)
+        if (next != saved) launcher.setTweakOptions(feature.id, next)
+    }
+
+    private fun words(options: Map<String, Any>): Map<String, String> = options.filterValues { it is String }.mapValues { it.value as String }
+
+    private fun savedOptions(json: JSONObject?): Map<String, String> = json?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty()
 
     /**
      * Duet's look, one key at a time by the same rule. A key neither version names stays as it is now. A key only
@@ -382,8 +408,10 @@ internal class MarketHost(
         if (setting.enabled) launcher.installTweak(feature) else launcher.removeTweak(feature)
         launcher.setFeatureScope(feature.id, FolioScreen.COVER, scopeFor(setting.cover))
         launcher.setFeatureScope(feature.id, FolioScreen.INNER, scopeFor(setting.inner))
-        // A package that turns Duet off sets no options for it.
-        if (setting.id == TweakId.DUET && setting.enabled && setting.options.isNotEmpty()) applyDuet(setting.options)
+        // A package that turns a tweak off sets no options for it.
+        if (!setting.enabled || setting.options.isEmpty()) return
+        if (setting.id == TweakId.DUET) applyDuet(setting.options)
+        else setOptions(feature, emptyMap(), setting.options, before = null, updating = false)
     }
 
     /** Only the keys the package set change; the rest keep what the person has. [DuetOptions.fromJson] clamps. */
@@ -409,7 +437,7 @@ internal class MarketHost(
             launcher.setFeatureScope(feature.id, screen, value)
         }
         // Turning a tweak off forgets its options, so removing the package has to put them back with it.
-        launcher.setTweakOptions(feature.id, json.optJSONObject("options")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty())
+        launcher.setTweakOptions(feature.id, savedOptions(json.optJSONObject("options")))
         // Removing the package puts back the look it replaced, not the default.
         json.optJSONObject("duet")?.let { launcher.setDuet(com.mccal.folio.duet.DuetOptions.fromJson(it), json.optDouble("foldIntensity", 1.0).toFloat()) }
     }
@@ -445,6 +473,8 @@ internal class MarketHost(
         const val INTENSITY = "intensity"
         /** On a snapshot entry: its Duet look was written at an update, not before the package first set one (bug A2). */
         const val DUET_RECORDED_LATER = "duetRecordedAtUpdate"
+        /** On a snapshot entry: the tweak was on before its package was written down, from Settings or a backup ([alreadyOn]). */
+        const val FROM_SETTINGS = "wasAlreadyOn"
 
         /** Duet's options a package may set, apart from [INTENSITY], which is the fold's own slider. */
         val DUET_KEYS = listOf("style", "frost", "darkening", "perspective", "direction")

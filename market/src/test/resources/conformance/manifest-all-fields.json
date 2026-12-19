@@ -10,6 +10,8 @@
   "kind": ["externalApp", "iconPackLink"],
   "permissions": ["icons", "home.appearance"],
   "screens": ["inner"],
+  "devices": ["foldable"],
+  "systemAccess": { "needs": ["shizuku"], "supports": ["root"] },
   "depends": ["com.mccal.folio.theme.classic (>= 1.0)", "com.mccal.folio.cabinet"],
   "conflicts": ["com.mccal.folio.theme.clear (<< 2:0)"],
   "icon": "assets/icon.png",

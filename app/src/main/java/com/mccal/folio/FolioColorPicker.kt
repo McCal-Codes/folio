@@ -186,7 +186,7 @@ internal const val LARGE_TEXT = 1.3f
 @Composable
 internal fun FolioColorPicker(
     color: Int, onColor: (Int) -> Unit, onSettled: (Int) -> Unit,
-    suggestions: List<Int>, saved: List<Int>, recent: List<Int>, onSave: (Int) -> Unit,
+    suggestions: List<Int>, saved: List<Int>, recent: List<Int>, onSave: ((Int) -> Unit)?,
     onDropper: (() -> Unit)?, readable: ((Int) -> Boolean)?, modifier: Modifier = Modifier,
     /** False when the color shown is not the one in use (Liquid Glass on Clear or Tinted), so no swatch is ringed as chosen. */
     showsSelection: Boolean = true,
@@ -203,22 +203,25 @@ internal fun FolioColorPicker(
     }
     val settle = { onSettled(hslToRgb(held.value[0], held.value[1], held.value[2])) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FolioSpace.TINY.dp)) {
-        Text(stringResource(R.string.color_from_background), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp)
-        FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp),
-            verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp)) {
-            if (onDropper != null) ToolDot(Icons.Rounded.Colorize, stringResource(R.string.color_pick_from_home), "color-dropper", onDropper)
-            suggestions.forEach { c ->
-                val ok = readable?.invoke(c)
-                ColorDot(c, showsSelection && rgbDistance(c, color) <= SAME_SWATCH, stringResource(if (ok == true) R.string.color_suggestion_readable else R.string.color_suggestion, hexOf(c)), ok == true) {
-                    onColor(c); onSettled(c)
+        // With nothing to offer, only the sliders.
+        if (onSave != null || onDropper != null || suggestions.isNotEmpty() || saved.isNotEmpty() || recent.isNotEmpty()) {
+            Text(stringResource(R.string.color_from_background), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp)
+            FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp),
+                verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp)) {
+                if (onDropper != null) ToolDot(Icons.Rounded.Colorize, stringResource(R.string.color_pick_from_home), "color-dropper", onDropper)
+                suggestions.forEach { c ->
+                    val ok = readable?.invoke(c)
+                    ColorDot(c, showsSelection && rgbDistance(c, color) <= SAME_SWATCH, stringResource(if (ok == true) R.string.color_suggestion_readable else R.string.color_suggestion, hexOf(c)), ok == true) {
+                        onColor(c); onSettled(c)
+                    }
                 }
+                // A saved or recent color that is already offered above is not shown a second time.
+                val kept = saved.filter { !isNear(it, suggestions) }
+                (kept.map { it to R.string.color_saved_named } + recent.filter { !isNear(it, suggestions) && !isNear(it, kept) }.map { it to R.string.color_recent_named }).forEach { (c, name) ->
+                    ColorDot(c, showsSelection && c == color, stringResource(name, hexOf(c)), false) { onColor(c); onSettled(c) }
+                }
+                if (onSave != null) ToolDot(Icons.Rounded.Add, stringResource(R.string.color_save_this), "color-save") { haptic.performHapticFeedback(HapticFeedbackType.Confirm); onSave(color) }
             }
-            // A saved or recent color that is already offered above is not shown a second time.
-            val kept = saved.filter { !isNear(it, suggestions) }
-            (kept.map { it to R.string.color_saved_named } + recent.filter { !isNear(it, suggestions) && !isNear(it, kept) }.map { it to R.string.color_recent_named }).forEach { (c, name) ->
-                ColorDot(c, showsSelection && c == color, stringResource(name, hexOf(c)), false) { onColor(c); onSettled(c) }
-            }
-            ToolDot(Icons.Rounded.Add, stringResource(R.string.color_save_this), "color-save") { haptic.performHapticFeedback(HapticFeedbackType.Confirm); onSave(color) }
         }
         val hues = remember { listOf(0f, 60f, 120f, 180f, 240f, 300f, 360f).map { Color(hslToRgb(it, 1f, .5f)) } }
         GradientSlider(stringResource(R.string.color_hue), "${hsl[0].roundToInt()}°", hsl[0] / 360f, hues,

@@ -33,10 +33,11 @@ private fun StandByRoute.labelRes(): Int = when (this) {
     StandByRoute.TENT -> R.string.standby_standing_as_a_tent
 }
 
-private fun StandByRequirement.labelRes(): Int = when (this) {
+/** [onStand]: a stand was taught, so a way that asks for the phone on its side takes that too (a tent doesn't). */
+private fun StandByRequirement.labelRes(onStand: Boolean): Int = when (this) {
     StandByRequirement.PLUGGED -> R.string.standby_check_plugged
     StandByRequirement.UNPLUGGED -> R.string.standby_check_unplugged
-    StandByRequirement.SIDEWAYS -> R.string.standby_check_sideways
+    StandByRequirement.SIDEWAYS -> if (onStand) R.string.standby_check_sideways_or_stand else R.string.standby_check_sideways
     StandByRequirement.STILL -> R.string.standby_check_still
     StandByRequirement.HALF_OPEN -> R.string.standby_check_half_open
     StandByRequirement.ON_COVER -> R.string.standby_check_on_cover
@@ -46,7 +47,7 @@ private fun StandByRequirement.labelRes(): Int = when (this) {
 
 /** Plugged in and the battery percent, read while the card is on screen. Null level until Android says. */
 @Composable
-private fun rememberPowerNow(context: Context): Pair<Boolean, Int?> {
+internal fun rememberPowerNow(context: Context): Pair<Boolean, Int?> {
     var power by remember { mutableStateOf(false to null as Int?) }
     DisposableEffect(context) {
         fun read(intent: Intent) {
@@ -70,26 +71,26 @@ private fun rememberPowerNow(context: Context): Pair<Boolean, Int?> {
  * goes in. Nothing is stored or sent.
  */
 @Composable
-internal fun StandByReadinessCard(activity: Activity, ways: StandByWays) {
+internal fun StandByReadinessCard(activity: Activity, ways: StandByWays, stands: List<StandAngle> = emptyList()) {
     val context = LocalContext.current
     val (plugged, battery) = rememberPowerNow(context)
-    val pose = rememberHalfOpenPose(activity)
+    val pose = rememberHalfOpenPose(activity, leaningToo = ways.halfOpen)
     // offCharger forces motion on in rememberStandBySignals; the real switch only decides which rows are listed.
-    val signals = rememberStandBySignals(activity, ways.copy(offCharger = true), plugged, pose != null, battery)
+    val signals = rememberStandBySignals(activity, ways.copy(offCharger = true), plugged, pose != null, battery, stands)
     val readiness = standByReadiness(ways, signals)
     if (readiness.isEmpty()) return
     val next = standByNextStep(readiness)
     SettingsCard(stringResource(R.string.standby_check_title)) {
         Text(
             if (next == null) stringResource(R.string.standby_check_ready)
-            else stringResource(R.string.standby_check_waiting, stringResource(next.labelRes())),
+            else stringResource(R.string.standby_check_waiting, stringResource(next.labelRes(stands.isNotEmpty() && (ways.charging || ways.offCharger)))),
             Modifier.fillMaxWidth().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp),
             style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
         for (route in readiness) {
             Text(stringResource(route.route.labelRes()), Modifier.fillMaxWidth().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp),
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             for ((requirement, met) in route.checks) {
-                val label = stringResource(requirement.labelRes())
+                val label = stringResource(requirement.labelRes(stands.isNotEmpty() && route.route != StandByRoute.TENT))
                 val value = stringResource(if (met) R.string.standby_check_yes else R.string.standby_check_not_yet)
                 Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp)
                     .semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

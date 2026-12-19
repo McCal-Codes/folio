@@ -79,6 +79,8 @@ internal object FolioColors {
     /** StandBy's cards at night (Up Next, Now Playing). */
     val StandByNightCard = Color(Value.StandByNightCard)
     val StandByBg = Color(0xFF0C0C0E)
+    /** The metal edge of the phone drawn in settings ([PhoneView]). */
+    val PhoneEdge = Color(0xFFB9BAC0)
     val StandByCardDark = Color(0xFF1E1E22)
     val StandByNeonBlue = Color(0xFF00E5FF)
     val StandByNeonCyan = Color(0xFFE0F7FA)
@@ -378,6 +380,12 @@ internal object FolioMotion {
 
     /** Reduce Motion's stand-in for anything that would slide or grow in: a fade where it lands, this long. */
     const val FADE_MS = 150
+
+    /**
+     * How many times a name too long for its place slides by before it rests at its start. Forever, an island notice or a paused song's
+     * title kept Home redrawing 60 times a second for as long as it showed, and a loop is against Folio's motion rules.
+     */
+    const val MARQUEE_PASSES = 2
 
     /** The shared fade: in 180 ms, out 120 ms. The outgoing side is shorter so two fades crossing never leave both half shown for long. */
     const val FADE_IN_MS = 180

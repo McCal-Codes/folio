@@ -59,6 +59,17 @@ class StandByNightContrastTest {
         assertEquals(.6f, standByNightTextAlpha(false, .6f), 0f)
     }
 
+    @Test fun `today's number on the month card reads on every clock color and at night`() {
+        val circles = STANDBY_CLOCK_COLORS.map { it.id to standByClockColor(it.id) } +
+            listOf("red", "amber", "blue").map { "night $it" to standByNightPalette(it).text }
+        for ((id, circle) in circles) {
+            val ratio = contrastRatio(STANDBY_TODAY_TEXT.toArgb(), circle.toArgb())
+            assertTrue("$id: $ratio", ratio >= 4.5f)
+        }
+        // White, what it was by day: 1.1:1 on the White clock and under 4.5:1 on the other five.
+        assertTrue(STANDBY_CLOCK_COLORS.all { contrastRatio(Color.White.toArgb(), standByClockColor(it.id).toArgb()) < 4.5f })
+    }
+
     @Test fun `the dock shake is two slow swings`() {
         assertEquals(listOf(-6f, 6f, 0f), DOCK_SHAKE_STEPS)
         assertTrue(DOCK_SHAKE_STEP_MS >= 120)

@@ -13,7 +13,8 @@ Short records of decisions that shape Folio, why they were made, and what they c
 | [0007](0007-release-trains.md) | One trunk, two audiences: features gated by the `beta` scope, betas are tags, and `versionCode` gets hotfix headroom | Proposed |
 | [0008](0008-platform-architecture.md) | A launcher first, then an extension platform, then an optional system bridge: six core primitives, privilege tiers A0 to A5, packages never inherit privilege | Proposed |
 | [0009](0009-duet-effect-engine.md) | Duet is the fold animation; its looks are a catalog ported only from pinned, MIT-licensed code | Proposed |
+| [0010](0010-site-standard.md) | The site and docs get a standard | Proposed |
 | [0011](0011-system-bridge.md) | The System Bridge is a broker, typed providers and a version handshake: no shell for packages, Shizuku in Folio's own APK first, everything above A2 off with one switch | Proposed |
 | [0012](0012-root-hinge-provider.md) | A continuous hinge angle is an optional root provider behind the broker: Folio's own code run through su, one pipe, public sensor always the way back | Accepted, built, off by default |
-| [0014](0014-changelog-fragments.md) | Release notes are one file per change in `changelog.d/`, folded into CHANGELOG.md by `tools/changelog.py collect` before each version bump; a line in CHANGELOG.md still counts | Accepted, built |
 | [0013](0013-package-compatibility-fields.md) | Package compatibility fields go into format 1 before the 0.7.0 freeze: an Android range (hard), a tested Folio range (advice), one-at-a-time slots and `breaks` in the manifest; access is derived, not declared; later breakage comes from the source | Accepted, not built |
+| [0014](0014-changelog-fragments.md) | Release notes are one file per change in `changelog.d/`, folded into CHANGELOG.md by `tools/changelog.py collect` before each version bump; a line in CHANGELOG.md still counts | Accepted, built |

@@ -181,10 +181,11 @@ internal enum class FeatureGate(
     /**
      * The Weather widget (today's forecast and the next three days, from Open-Meteo, for the phone's approximate location) in the
      * widget gallery. Weather is free and open source: it is never behind a supporter code. It is [devOnly] only until the owner has
-     * tried it on his phones in Folio Dev; then everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it (that opens it for
+     * tried it on his phones in Folio Dev; then everyone gets it in 0.7.0: flip [OPEN_WEATHER] to open it (that opens it for
      * everyone, supporters included, since an open gate needs no code). One already on Home (from a layout backup) keeps drawing either way.
+     * It has its own flag because the rest of 0.7.0 opened in beta 10 before the owner had tried it.
      */
-    WEATHER_WIDGET("weatherWidget", closedSince = "2026-12-07", opensIn = "0.7.0", { OPEN_IN_0_7_0 }, devOnly = true),
+    WEATHER_WIDGET("weatherWidget", closedSince = "2026-12-07", opensIn = "0.7.0", { OPEN_WEATHER }, devOnly = true),
 
     /**
      * Adjust island: pull a handle to make the island wider, nudge it, or fit it to the camera Android reports. A supporter on a
@@ -357,8 +358,14 @@ internal enum class FeatureGate(
         /** The features built during 0.6.9 for supporters to try first, which open together in the 0.6.9 release. They are open for the last beta and the stable. */
         private const val OPEN_IN_0_6_9 = true
 
-        /** The features built during 0.7.0 for supporters to try first, which open together in the 0.7.0 release. */
-        private const val OPEN_IN_0_7_0 = false
+        /**
+         * The features built during 0.7.0 for supporters to try first. They open together in 0.7.0-beta.10, the release
+         * candidate (McCal, 14 Dec 2026), so the candidate is the stable in everything but its version number (REL-4b).
+         */
+        private const val OPEN_IN_0_7_0 = true
+
+        /** The Weather widget, Folio Dev only until the owner has tried it; see [WEATHER_WIDGET]. */
+        private const val OPEN_WEATHER = false
 
         /**
          * The 0.7.0 features opened to everyone one beta early, in 0.7.0-beta.8 (McCal, 4 Dec 2026): StandBy 2, so its Market

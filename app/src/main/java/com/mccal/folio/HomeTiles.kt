@@ -99,6 +99,19 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+/**
+ * How far along the dock a finger at [position] swells the icons, or null once it has left the dock ([width] by [height]): past either
+ * end, or off its side onto Home. Half a place of room all round keeps the swell while a finger wanders a little.
+ */
+internal fun dockSwellAt(position: Offset, horizontal: Boolean, width: Float, height: Float, place: Float): Float? {
+    val along = if (horizontal) position.x else position.y
+    val across = if (horizontal) position.y else position.x
+    val length = if (horizontal) width else height
+    val room = place / 2
+    if (along < -room || along > length + room || across < -room || across > (if (horizontal) height else width) + room) return null
+    return along.coerceIn(0f, (length - 1f).coerceAtLeast(0f))
+}
+
 @Composable
 internal fun DockAppColumn(
     savedDock: List<String?>,
@@ -110,10 +123,13 @@ internal fun DockAppColumn(
     target: DropTarget?,
     onLaunch: (AppEntry, android.graphics.Rect?) -> Unit,
     onChoose: (Int) -> Unit,
-    magnify: Boolean = false,
-    /** How far the icon under the finger swells at its peak (Harborline's Amount), and whether crossing apps ticks. */
-    magnifyAmount: Float = .38f,
+    /** Harborline's swell (see [rememberDockSlide]), or null where it is off; and whether crossing apps ticks. */
+    slide: DockSlide? = null,
     magnifyTick: Boolean = true,
+    /** Letting go after a slide opens the app under the finger; off the dock, nothing. */
+    letGoOpens: Boolean = false,
+    /** Whether the slide takes the touch. A dock that scrolls takes it by scrolling instead. */
+    slideTakesTouch: Boolean = true,
     leftHanded: Boolean = false,
     /** Lay the dock out left to right (the bottom bar) instead of top to bottom (the side rail). */
     horizontal: Boolean = false,
@@ -151,25 +167,46 @@ internal fun DockAppColumn(
     }
     val density = LocalDensity.current
     val rowHeightPx = with(density) { rowHeight.dp.toPx() }
-    // Harbor-style magnification: icons swell under the finger as it slides along the dock (touches pass through).
-    var touchY by remember { mutableStateOf<Float?>(null) }
     val haptic = LocalHapticFeedback.current
-    fun along(position: Offset) = if (horizontal) position.x else position.y
+    // An icon being carried, or Home being edited, is not a finger looking along the dock: no swell and no ticks.
+    val busy by rememberUpdatedState(drag.active || edit.active)
+    val letGo by rememberUpdatedState { place: Int ->
+        if (letGoOpens && !busy) savedDock.getOrNull(place)?.let(appsById::get)?.let { if (FolioMotion.v2) launchingSlot = place; onLaunch(it, launchBounds[place]) }
+    }
     Box((if (horizontal) Modifier.fillMaxHeight().width((rowHeight * savedDock.size).dp) else Modifier.fillMaxWidth().height((rowHeight * savedDock.size).dp))
-        .then(if (!magnify) Modifier else Modifier.pointerInput(horizontal, magnifyTick) {
+        // The icons swell under a finger as it slides along the dock (the touches still reach them).
+        .then(if (slide == null) Modifier else Modifier.pointerInput(slide, horizontal, magnifyTick, slideTakesTouch, rowHeightPx) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-            touchY = along(down.position)
-            var lastRow = (along(down.position) / rowHeightPx).toInt()
-            while (true) {
-                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
-                touchY = along(change.position)
-                val row = (along(change.position) / rowHeightPx).toInt()
-                if (row != lastRow) { lastRow = row; if (magnifyTick) haptic.perform(FolioHaptic.Scrub) }
-            }
-            touchY = null
+            fun at(position: Offset) = dockSwellAt(position, horizontal, size.width.toFloat(), size.height.toFloat(), rowHeightPx)
+            // Off the dock, the swell settles where the finger last was.
+            fun follow(position: Offset): Int? = at(position).also { slide.held = it != null }?.let { slide.at = it; slide.place }
+            slide.slid = false
+            var lastRow = follow(down.position) ?: -1
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    // Taken before it got here, the touch is a page being turned or an icon being carried.
+                    if (change.isConsumed) break
+                    if (!change.pressed) {
+                        if (slide.slid && slideTakesTouch) follow(change.position)?.let { letGo(it) }
+                        break
+                    }
+                    val row = follow(change.position)
+                    val moved = change.position - down.position
+                    val (along, across) = if (horizontal) moved.x to moved.y else moved.y to moved.x
+                    if (kotlin.math.abs(along) > viewConfiguration.touchSlop && kotlin.math.abs(along) >= kotlin.math.abs(across)) slide.slid = true
+                    if (row != null && row != lastRow) { lastRow = row; if (magnifyTick && !busy) haptic.perform(FolioHaptic.Scrub) }
+                    // A finger that slides is not holding an icon down, however slowly it goes: without this its menu opened and the icon was
+                    // picked up. The icons see the move first, so a flick up still opens Cabinet.
+                    if (slide.slid && slideTakesTouch) {
+                        val own = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Main).changes.firstOrNull { it.id == down.id } ?: break
+                        if (own.isConsumed) break
+                        own.consume()
+                    }
+                }
+            } finally { slide.held = false }
         }
     })) {
         savedDock.indices.forEach { index ->
@@ -239,12 +276,11 @@ internal fun DockAppColumn(
                         .onGloballyPositioned { if (savedIndex >= 0) { launchBounds[savedIndex].set(it.boundsInWindow().toAndroidBounds()); IconBounds.update(id, launchBounds[savedIndex]) } }
                         .jiggle(id).foldMotionIcon()) {
                         val removedIcons = LocalRemovedIcons.current
-                        val magnification by animateFloatAsState(touchY?.let { y ->
-                            val center = (renderIndex + .5f) * rowHeightPx
-                            1f + magnifyAmount * (1f - kotlin.math.abs(center - y) / (rowHeightPx * 1.5f)).coerceAtLeast(0f)
-                        } ?: 1f, FolioMotion.spring(FolioMotion.Control), label = "dock magnify $id") // english-only
                         AppIcon(app, null, Modifier.fillMaxSize().graphicsLayer {
-                            val s = slotScales[renderIndex].value * magnification; scaleX = s; scaleY = s; alpha = slotAlphas[renderIndex].value * (if (app.available) 1f else UNAVAILABLE_APP_ALPHA)
+                            val swell = slide?.swollen
+                            val s = slotScales[renderIndex].value * (swell?.scale?.getOrNull(renderIndex) ?: 1f); scaleX = s; scaleY = s
+                            (swell?.shift?.getOrNull(renderIndex) ?: 0f).let { if (horizontal) translationX = it else translationY = it }
+                            alpha = slotAlphas[renderIndex].value * (if (app.available) 1f else UNAVAILABLE_APP_ALPHA)
                             // Grow toward the screen, away from the edge the dock sits on.
                             transformOrigin = if (horizontal) androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
                                 else androidx.compose.ui.graphics.TransformOrigin(if (leftHanded) 0f else 1f, .5f)
@@ -258,6 +294,7 @@ internal fun DockAppColumn(
                     // Recent-app dot (Beta): below the icon in a horizontal dock, on the screen side of a side dock.
                     if (!edit.active && app.iconFrom == null && app.packageName in LocalRecentPackages.current) Box(Modifier
                         .align(if (horizontal) Alignment.BottomCenter else if (leftHanded) Alignment.CenterEnd else Alignment.CenterStart)
+                        .graphicsLayer { (slide?.swollen?.shift?.getOrNull(renderIndex) ?: 0f).let { if (horizontal) translationX = it else translationY = it } }
                         .size(5.dp).background(Color.White.copy(alpha = .8f), CircleShape)
                         .semantics { contentDescription = usedRecentlyLabel })
                 }
@@ -278,8 +315,8 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
     /** The free space left of and above the tile that the minus's target may take (see [JiggleRemoveButton]). */
     removeRoom: androidx.compose.ui.unit.DpSize = androidx.compose.ui.unit.DpSize.Zero,
     onClick: () -> Unit) {
-    val counts0 = LocalBadgeCounts.current
-    val unread = folder.appIds.mapNotNull { apps[it]?.let(BadgeKey::of) }.distinct().sumOf { counts0[it] ?: 0 }
+    val keys = remember(folder.appIds, apps) { folder.appIds.mapNotNull { apps[it]?.let(BadgeKey::of) }.distinct() }
+    val (unread, anyUnsure) = badgeTotalOf(keys)
     val folderApps = pluralStringResource(R.plurals.folder_apps, folder.appIds.size, folder.title, folder.appIds.size)
     val folderLabel = if (unread > 0) pluralStringResource(R.plurals.folder_unread, unread, folderApps, unread) else folderApps
     // The whole cell takes the drop, not just the icon, so an app held near a folder's label still goes in.
@@ -335,12 +372,9 @@ internal fun FolderTile(folder: FolderEntry, apps: Map<String, AppEntry>, size: 
             .jiggle(folder.id).foldMotionIcon().pressFeedback(pressed || opening, lifted, size * .24f, kind = PressFeedback.Kind.FOLDER)) {
             // Like iOS: a folder's badge is the total of its apps' badges (each app counted once).
             val look = LocalIconLook.current
-            val counts = LocalBadgeCounts.current
-            val dots = LocalBadgeDots.current
-            val keys = folder.appIds.mapNotNull { apps[it]?.let(BadgeKey::of) }.distinct()
-            val total = if (look.badges == BadgeStyle.OFF) 0 else keys.sumOf { counts[it] ?: 0 }
+            val total = if (look.badges == BadgeStyle.OFF) 0 else unread
             // One app with a count Folio cannot trust makes the folder's total just as unsure.
-            val folderBadge = badgeShape(look.badges, keys.any { it in dots && (counts[it] ?: 0) > 0 })
+            val folderBadge = badgeShape(look.badges, anyUnsure)
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape((size * .24f).dp))
                 .background(tint?.copy(alpha = .78f) ?: Glass.copy(alpha = .72f)).border(1.dp, Color.White.copy(alpha = .55f), RoundedCornerShape((size * .24f).dp))
                 .testTag("folder-drop-${folder.id}")) {
@@ -422,8 +456,8 @@ internal fun AppTile(app: AppEntry, size: Float, labels: Boolean, modifier: Modi
     // The drawn badge is not read on its own, so its count joins the icon's name: "Messages, 5 notifications" (or "has notifications" for a dot).
     val badgeLook = LocalIconLook.current
     val badgeKey = BadgeKey.of(app)
-    val badgeCount = if (badgeLook.badges == BadgeStyle.OFF || app.iconFrom != null) 0 else LocalBadgeCounts.current[badgeKey] ?: 0
-    val spokenLabel = when (badgeSpeech(badgeCount, badgeShape(badgeLook.badges, badgeKey in LocalBadgeDots.current))) {
+    val badgeCount = if (badgeLook.badges == BadgeStyle.OFF || app.iconFrom != null) 0 else badgeCountOf(badgeKey)
+    val spokenLabel = when (badgeSpeech(badgeCount, badgeShape(badgeLook.badges, badgeIsDot(badgeKey)))) {
         BadgeSpeech.COUNT -> pluralStringResource(R.plurals.folder_unread, badgeCount, app.label, badgeCount)
         BadgeSpeech.DOT -> stringResource(R.string.app_has_notifications, app.label)
         BadgeSpeech.NONE -> app.label

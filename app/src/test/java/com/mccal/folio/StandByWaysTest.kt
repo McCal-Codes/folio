@@ -16,6 +16,18 @@ class StandByWaysTest {
     }
 
     // iPhone's rule: on the charger, on its side, and set down.
+    @Test fun `a phone leaning back like a laptop is half open once it is set down`() {
+        assertFalse("still moving", leaningHalfOpen(before = false, hingeHalfway = true, still = false))
+        assertTrue(leaningHalfOpen(before = false, hingeHalfway = true, still = true))
+        assertTrue("a bump doesn't end it", leaningHalfOpen(before = true, hingeHalfway = true, still = false))
+        assertFalse("opening or closing it does", leaningHalfOpen(before = true, hingeHalfway = false, still = true))
+    }
+
+    @Test fun `the hinge is halfway at its middle step, not flat, shut or unknown`() {
+        assertTrue(hingeIsHalfway(90f))
+        for (angle in listOf(0f, 180f, null)) assertFalse("$angle", hingeIsHalfway(angle))
+    }
+
     @Test fun `charging needs the cable, the side and stillness`() {
         assertEquals(StandByWay.CHARGING, standByWay(all, onStand))
         assertNull("unplugged", standByWay(all.copy(tent = false), onStand.copy(plugged = false)))

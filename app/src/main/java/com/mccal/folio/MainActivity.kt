@@ -128,9 +128,14 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Updates staged by the daily refresh while Folio was not running go in a little after start, once Home is up.
-        if (MarketAutoUpdate.enabled(this)) lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        // Tweaks turned on in Settings are written down first, so the daily refresh looks for their updates too.
+        if (MarketAccess.isOpen(this)) lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             kotlinx.coroutines.delay(20_000)
-            runCatching { MarketAutoUpdate.applyStaged(applicationContext, MarketSession(applicationContext, ModelLauncher(model, applicationContext))) }
+            runCatching {
+                val market = MarketSession(applicationContext, ModelLauncher(model, applicationContext))
+                market.followTweaks()
+                if (MarketAutoUpdate.enabled(applicationContext)) MarketAutoUpdate.applyStaged(applicationContext, market)
+            }
         }
         // USER_PRESENT is a protected system broadcast delivered to runtime receivers.
         androidx.core.content.ContextCompat.registerReceiver(this, unlockReceiver, android.content.IntentFilter(Intent.ACTION_USER_PRESENT),
@@ -286,9 +291,9 @@ class MainActivity : ComponentActivity() {
             val backdropBlur = androidx.compose.runtime.remember(backdropBlurPx) {
                 androidx.compose.ui.graphics.BlurEffect(backdropBlurPx, backdropBlurPx, androidx.compose.ui.graphics.TileMode.Clamp)
             }
-            // Behind Notification Center and Control Center the blur is one picture: Home is captured once when the panel opens, blurred once off
-            // the main thread and faded in, instead of blurring Home's live layer on every frame of the open and the close (PNL-8). Spotlight and
-            // the sheets keep the live blur. If the picture cannot be made, the live blur is used for that panel.
+            // Behind Notification Center, Control Center and Spotlight the blur is one picture: Home is captured once when one of them opens, blurred
+            // once off the main thread and faded in, instead of blurring Home's live layer on every frame of the open and the close (PNL-8). The
+            // sheets keep the live blur. If the picture cannot be made, the live blur is used for that panel or Spotlight.
             val homeLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val smallLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val folderBlurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
@@ -299,7 +304,8 @@ class MainActivity : ComponentActivity() {
             val panelBackdropHolder = androidx.compose.runtime.remember { PanelBackdropHolder() }
             val panelBackdrop = panelBackdropHolder.image
             var panelSnapshotFailed by androidx.compose.runtime.remember { mutableStateOf(false) }
-            val panelOpen = topPanel.value != null
+            // A panel or Spotlight: one session and one picture, so going from one to the other keeps the picture already taken.
+            val panelOpen = homeBackdropOpen(topPanel.value != null, spotlightVisible.value)
             // A picture is on its way (the same early exits as the capture below), so the panel shows frosted glass until it arrives.
             val panelStandIn = (panelOpen || panelSession) && panelBackdrop == null && !panelSnapshotFailed && !SafeMode.active &&
                 !(state.systemWallpaper && this@MainActivity.showsWallpaper) &&
@@ -329,9 +335,9 @@ class MainActivity : ComponentActivity() {
                     panelBackdropHolder.put(blurred)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { panelSnapshotFailed = true }
             }
-            // Gone with the panel's close, not before: the picture stays under the dim while it settles shut.
+            // Gone with the panel's (or Spotlight's) close, not before: the picture stays under the dim while it settles shut.
             androidx.compose.runtime.LaunchedEffect(Unit) {
-                snapshotFlow { overlayProgress <= .02f && topPanel.value == null }.collect { settled ->
+                snapshotFlow { homeBackdropSettled(overlayProgress, topPanel.value != null, spotlightVisible.value) }.collect { settled ->
                     if (settled) {
                         panelSession = false; panelBackdropHolder.drop()
                         // The reference is gone now; the bitmap is given back after two frames, when none can still be drawing it.
@@ -386,6 +392,9 @@ class MainActivity : ComponentActivity() {
             val seenBadges = if (clearsBadgesWhenOpened) state.badgesSeen else emptyMap()
             val badgeCounts = androidx.compose.runtime.remember(postedBadges, seenBadges) { BadgesWhenOpened.visible(postedBadges, seenBadges) }
             if (clearsBadgesWhenOpened) androidx.compose.runtime.LaunchedEffect(postedBadges) { model.trimBadgesSeen(postedBadges) }
+            // Handed to Home as States that never change, so a badge change rebuilds only the icons whose count changed.
+            val badgeCountsNow = androidx.compose.runtime.rememberUpdatedState(badgeCounts)
+            val badgeDotsNow = androidx.compose.runtime.rememberUpdatedState(badgeDots)
             androidx.compose.runtime.SideEffect { latestNotifications = notificationItems }
             val wallpaperTone = rememberWallpaperTone(state.systemWallpaper, LocalDuoPalette.current.dark)
             // Re-read on every resume so turning Remove animations on/off applies without restarting.
@@ -415,6 +424,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val iconTint = if (state.iconTintFromWallpaper) wallpaperIconTint(wallpaperTone)?.toLong()?.and(0xFFFFFFFFL) ?: state.iconTint else state.iconTint
+            val homeHidden = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalWallpaperTone provides wallpaperTone,
                 LocalGlassLook provides GlassLook(state.widgetGlass, state.glassOutline),
@@ -428,6 +438,7 @@ class MainActivity : ComponentActivity() {
                 LocalDeviceStatus provides deviceStatus,
                 LocalReduceMotion provides reduceMotion,
                 LocalHomeCovered provides homeCovered,
+                LocalHomeHidden provides homeHidden,
                 LocalHinge provides rememberHinge(this@MainActivity),
                 // Tablets and desktop windows draw Folio proportionally larger instead of a phone-sized layout lost in a
                 // big window; phones and foldables stay at exactly the system density (see uiScale).
@@ -445,7 +456,7 @@ class MainActivity : ComponentActivity() {
                 LocalIconsAreDark provides iconsAreDark,
                 LocalRecentPackages provides recentPackages,
                 LocalSwappedApps provides androidx.compose.runtime.remember(state.apps) { swappedByPackage(state.apps) },
-                LocalBadgeCounts provides badgeCounts, LocalBadgeDots provides badgeDots, LocalInstallProgress provides installProgress, LocalNewApps provides newApps, LocalFolderColors provides state.folderColors) { FoldTransitionHost(!duoFoldLive && FeatureScopes.on(state.featureScopes, DUET_ID, state.foldEffect,
+                LocalBadgeCounts provides badgeCountsNow, LocalBadgeDots provides badgeDotsNow, LocalInstallProgress provides installProgress, LocalNewApps provides newApps, LocalFolderColors provides state.folderColors) { FoldTransitionHost(!duoFoldLive && FeatureScopes.on(state.featureScopes, DUET_ID, state.foldEffect,
                     screenFor(androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout())), state.foldIntensity, state.stayAwakeOnFold && !duoFoldLive,
                     // Reduce Motion: a plain shade, no frost, tilt, shrink or picture moving (DYN-11: motion becomes a fade).
                     state.foldSnapshot && !reduceMotion, state.haptics,
@@ -507,7 +518,12 @@ class MainActivity : ComponentActivity() {
                     onCover = !androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout(),
                 )
                 val standByShowing = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                val halfOpenPose = rememberHalfOpenPose(this@MainActivity)
+                // Hidden once StandBy has finished fading in, and back the moment it starts to leave.
+                androidx.compose.runtime.LaunchedEffect(standByShowing.value) {
+                    if (standByShowing.value) kotlinx.coroutines.delay(StandBySafetyCaps.ENTER_FADE_MS + 100L)
+                    homeHidden.value = standByShowing.value
+                }
+                val halfOpenPose = rememberHalfOpenPose(this@MainActivity, leaningToo = state.standBy)
                 val hinge = androidx.compose.runtime.remember { hasHinge(this@MainActivity) }
                 val standByWays = StandByWays(
                     halfOpen = state.standBy && hinge,
@@ -515,9 +531,14 @@ class MainActivity : ComponentActivity() {
                     tent = standByMore && state.standByTent && hinge,
                     offCharger = standByConfig.activePackage && standByConfig.offCharger,
                 )
-                val standBySignals = rememberStandBySignals(this@MainActivity, standByWays, deviceStatus.charging, halfOpenPose != null, batteryLevel = deviceStatus.battery)
-                StandByOverlay(standByWay(standByWays, standBySignals), standByWay(standByWays, standBySignals.copy(still = true)) != null,
-                    halfOpenPose, blocked = overlayOpen, status = deviceStatus, onShowing = { standByShowing.value = it }, config = standByConfig)
+                val standBySignals = rememberStandBySignals(this@MainActivity, standByWays, deviceStatus.charging, halfOpenPose != null, batteryLevel = deviceStatus.battery,
+                    stands = state.standByStands)
+                // Folio Dev can hold StandBy off for a while (STANDBY_PAUSE), so a phone on its charger can be tested on Home.
+                val standByPaused = standByPaused()
+                StandByOverlay(standByWay(standByWays, standBySignals).takeUnless { standByPaused },
+                    !standByPaused && standByWay(standByWays, standBySignals.copy(still = true)) != null,
+                    halfOpenPose, blocked = overlayOpen || standByPaused, status = deviceStatus, onShowing = { standByShowing.value = it }, config = standByConfig, signals = standBySignals, ways = standByWays,
+                    paused = standByPaused)
                 LockCover(lockCoverVisible.value && state.lockCover) { lockCoverVisible.value = false }
                 // Simple Mode: nothing appears by itself over Simple Home. Held, not marked seen, so each still shows after.
                 val simpleQuiet = state.simple != null
@@ -567,7 +588,6 @@ class MainActivity : ComponentActivity() {
                     ccSize = state.ccSize, ccCentered = state.ccCentered, ccLeft = state.ccLeft, ncLayout = state.ncLayout, ccLook = state.ccLook, ccOptions = state.ccOptions,
                     focusModes = state.focusModes, activeFocus = state.activeFocus, onFocus = model::setFocus,
                     onSwitchPanel = { topPanel.value = it }) }
-                }
                 HapticSurfaceHost(HapticSurface.SPOTLIGHT, state.hapticOff) { SpotlightOverlay(spotlightVisible.value, { OverlayBack.shown(overlayProgress, OverlayBack.swipe.value) }, state, onClose = { spotlightVisible.value = false },
                     onLaunch = { launchApp(it) },
                     // A Folio setting found in Spotlight: Settings opens on its page and scrolls to the row, as a result in Settings search does.
@@ -577,6 +597,7 @@ class MainActivity : ComponentActivity() {
                         model.setPinned(app.id, true)
                         IslandEvents.notice(this@MainActivity, getString(R.string.added_to_home, app.label), app.icon)
                     }) }
+                }
                 // Last, so the corners sit above everything in Home's window.
                 if (state.roundedCorners) RoundedScreenCorners(state.cornerRadius.dp)
             } } }
@@ -1092,6 +1113,16 @@ internal class RequestLatch {
     fun take(request: Int): Boolean = (request > handled).also { if (it) handled = request }
 }
 
-/** Whether a panel opening over Home takes the one-off picture it blurs behind itself: blur is on, nothing else is over Home, and Safe Mode is off. */
+/** Whether Home's blurred picture is wanted: a panel or Spotlight is open over Home. They share one session, so switching keeps the picture. */
+internal fun homeBackdropOpen(panelOpen: Boolean, spotlightOpen: Boolean): Boolean = panelOpen || spotlightOpen
+
+/**
+ * Whether the panel or Spotlight has settled shut, so its picture can be dropped. While either is still open, or the overlay spring has not
+ * finished closing, the picture may still be on screen.
+ */
+internal fun homeBackdropSettled(progress: Float, panelOpen: Boolean, spotlightOpen: Boolean): Boolean =
+    progress <= .02f && !panelOpen && !spotlightOpen
+
+/** Whether a panel (or Spotlight) opening over Home takes the one-off picture it blurs behind itself: blur is on, nothing else is over Home, and Safe Mode is off. */
 internal fun panelBackdropSnapshotWanted(blurPx: Float, pagesOpen: Boolean, settingsPeeking: Boolean, safeMode: Boolean): Boolean =
     !safeMode && blurPx >= 2f && !pagesOpen && !settingsPeeking

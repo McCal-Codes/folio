@@ -16,12 +16,15 @@ import androidx.compose.ui.unit.dp
 import java.lang.ref.WeakReference
 
 /** Activator-style triggers (idea from Activator by Ryan Petrich): gestures and events that run an action. */
-enum class FolioTrigger(@androidx.annotation.StringRes val label: Int, val gesture: Boolean) {
+enum class FolioTrigger(@androidx.annotation.StringRes val label: Int, val gesture: Boolean, /** Set on the fold events, which only a phone that folds has. */ val fold: FoldState? = null) {
     DOUBLE_TAP(R.string.double_tap_home, true),
     TWO_FINGER_DOWN(R.string.two_finger_swipe_down_on_home, true),
     CHARGING(R.string.charger_connected, false),
     BLUETOOTH(R.string.bluetooth_headphones_or_speaker_connects, false),
     HEADPHONES(R.string.headphones_plugged_in, false),
+    OPENED(R.string.phone_opened, false, FoldState.UNFOLDED),
+    HALF_OPEN(R.string.phone_left_half_open, false, FoldState.TENT),
+    CLOSED(R.string.phone_closed, false, FoldState.COVER),
 }
 
 enum class FolioAction(@androidx.annotation.StringRes val label: Int) {

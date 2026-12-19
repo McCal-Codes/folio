@@ -37,6 +37,15 @@ interface PackageHost {
         error("this host can't update a change in place")
 
     /**
+     * The snapshot for [change] when it is already on Home without a package having put it there, such as a tweak turned on in
+     * Settings' Tweak Library: what Remove puts back. Null when it isn't on, or for a change that only a package makes.
+     */
+    fun alreadyOn(change: PackageChange): String? = null
+
+    /** Whether [snapshot] came from [alreadyOn]: the package was only written down, and Home had its change without it. */
+    fun wasAlreadyOn(snapshot: String): Boolean = false
+
+    /**
      * Whether the tweak [id] is on this phone, however it got there: from the Market or from Settings' Tweak Library,
      * which records no package. An add-on ([PackageKind.hostTweak]) is only installed where its host is. False unless
      * a host says otherwise, so a host that forgets to answer refuses add-ons rather than installing them bare.
@@ -99,7 +108,10 @@ data class InstalledPackage(
          * Restored from a backup with no manifest Folio could check it against: it stays off, with its settings, until
          * one is found ([PackageInstaller.enable] with it) or it is installed again. An older Folio reads it as no cause.
          */
-        UNCHECKED("unchecked");
+        UNCHECKED("unchecked"),
+
+        /** Not from an approved developer ([ApprovedDevelopers]): a backup put it back on a release Folio. Try Again can't help. */
+        UNAPPROVED("unapproved");
 
         companion object {
             fun from(id: String) = entries.firstOrNull { it.id == id }
@@ -130,8 +142,9 @@ sealed interface InstallResult {
     /**
      * [DOWNGRADE]: a newer version of the same package is already on the phone, and nothing goes backwards by itself.
      * [SLOT]: the package declares an exclusive `slot`, which this Folio refuses ([CompatCheck.Slot]).
+     * [UNAPPROVED]: no approved developer signed it ([ApprovedDevelopers]), on a release Folio.
      */
-    enum class Reason { HASH, SIZE, ARCHIVE, MANIFEST, MISMATCH, CONFLICT, DEPENDS, APPLY, REVOKED, NEEDS_NEWER, AUTHOR, ANDROID, BREAKS, INCOMPATIBLE, DOWNGRADE, SLOT }
+    enum class Reason { HASH, SIZE, ARCHIVE, MANIFEST, MISMATCH, CONFLICT, DEPENDS, APPLY, REVOKED, NEEDS_NEWER, AUTHOR, ANDROID, BREAKS, INCOMPATIBLE, DOWNGRADE, SLOT, UNAPPROVED }
 }
 
 /**
@@ -154,6 +167,11 @@ class PackageInstaller(
     private val androidSdk: Int? = null,
     /** This build as a package ([FolioCore.version]), for a `depends` on Folio. Null meets none. */
     private val folioPackage: DebVersion? = null,
+    /**
+     * The developers this build installs from ([ApprovedDevelopers]): a release Folio's list. Null installs from any
+     * developer, signed or not, which is Folio Dev (and the tests that aren't about this).
+     */
+    private val developers: ApprovedDevelopers? = null,
 ) {
     private val journal = ApplyJournal(store)
     private val batchJournal = BatchJournal(store)
@@ -367,6 +385,9 @@ class PackageInstaller(
         // Who wrote it, which is a different question from who handed it over. Checked here, against the bytes that
         // actually arrived, so a mirror can carry a package but can't alter it or publish under its author's name.
         var pinning: Pair<String, String>? = null
+        // The key whose signature was checked against these bytes, for [developers]. Only a signature that verified
+        // counts: one an index names but nothing checked (no checksum to check it over) is no signature at all.
+        var signer: String? = null
         if (expected?.sha256 != null) {
             when (val author = authors.check(expected.id, expected.version, expected.sha256, expected.signedBy)) {
                 is AuthorTrust.Result.FirstTime -> pinning = expected.id to author.keyBase64
@@ -374,6 +395,7 @@ class PackageInstaller(
                     return Verified.Stop(InstallResult.Failed(InstallResult.Reason.AUTHOR, author.message))
                 }
             }
+            if (expected.signedBy != null) signer = expected.signedBy.keyBase64
         }
         val pkg = when (val read = read(bytes)) {
             is ReadResult.Ok -> read.pkg
@@ -389,6 +411,12 @@ class PackageInstaller(
                     return Verified.Stop(InstallResult.Failed(InstallResult.Reason.AUTHOR, author.message))
                 }
             }
+            // checkFiles verified it, or refused above: a signature.json that doesn't verify never gets this far.
+            signer = AuthorSignature.fromFiles(pkg.files)?.keyBase64
+        }
+        // A release Folio installs only what an approved developer signed. Unsigned work stays in Folio Dev.
+        if (developers != null && !developers.approvesKey(signer)) {
+            return Verified.Stop(InstallResult.Failed(InstallResult.Reason.UNAPPROVED, ApprovedDevelopers.REFUSAL))
         }
         // What the user was shown comes from the index's copy of the manifest, so the package has to be what that
         // copy said: a mirror could otherwise label a tweak bundle "Appearance only" and have it applied anyway.
@@ -492,11 +520,37 @@ class PackageInstaller(
         return put
     }
 
+    /**
+     * Goes back to an older version of an installed package, which [install] refuses (never backwards). Everything
+     * else is the same path: the size, checksum, author, approval and compatibility checks on the bytes, then the
+     * ordinary update, so what the version can move in place keeps the person's settings, and Undo puts the newer
+     * version back. Refused, changing nothing, unless the package is installed and these bytes are an older version of it.
+     */
+    fun goBack(
+        bytes: ByteArray,
+        expected: IndexPackage?,
+        origin: InstalledPackage.Origin = InstalledPackage.Origin.FOLIO_SOURCE,
+        sourceUrl: String? = null,
+    ): InstallResult {
+        val verified = when (val v = verify(bytes, expected)) {
+            is Verified.Stop -> return v.result
+            is Verified.Ok -> v
+        }
+        val installed = store.find(verified.pkg.id)
+            ?: return InstallResult.Failed(InstallResult.Reason.CONFLICT, "that package isn't installed, so there is no version to go back from")
+        if (verified.pkg.version >= installed.version) {
+            return InstallResult.Failed(InstallResult.Reason.CONFLICT, "${verified.pkg.version} isn't older than ${installed.version}, so nothing changed")
+        }
+        return apply(verified.pkg, origin, sourceUrl, pinning = verified.pinning, allowOlder = true)
+    }
+
     private fun apply(
         pkg: FolioPackage,
         origin: InstalledPackage.Origin,
         sourceUrl: String?,
         builtIn: Boolean = false,
+        /** Only [goBack]: the version may be older than the installed one. */
+        allowOlder: Boolean = false,
         /** The id and author key to remember, once this package is really on. */
         pinning: Pair<String, String>? = null,
     ): InstallResult {
@@ -508,7 +562,7 @@ class PackageInstaller(
         // Never backwards. The copy built into Folio can be older than one a source delivered since (Cabinet 1.0.0
         // inside the APK, 1.0.1 from Folio's tweaks source), and no Get, dependency or batch may quietly put the older
         // one over it. Undo and putting a version back go through their own paths, not this one.
-        olderThanInstalled(pkg, replaced)?.let { return it }
+        if (!allowOlder) olderThanInstalled(pkg, replaced)?.let { return it }
         // One change to Home at a time in this process, and a flag saying so, so recovering after a killed process
         // can never roll back an install that is still running.
         return synchronized(LOCK) {
@@ -628,6 +682,48 @@ class PackageInstaller(
     }
 
     /**
+     * Keeps the installed list in step with tweaks turned on and off in Settings, which makes no package record. Without one the
+     * Market never offered those tweaks an update. Each package in [builtIn] (files by package id) whose tweaks are all on, and
+     * that no installed package already sets, is written down as installed; one written down that way whose tweak is gone again
+     * is dropped. Nothing on Home changes. Returns whether the list did, or, with [write] false, whether it would.
+     */
+    fun followHome(builtIn: Map<String, Map<String, ByteArray>>, write: Boolean = true): Boolean {
+        var changed = false
+        val claimed = mutableSetOf<TweakId>()
+        val records = store.installed()
+        for (record in records) {
+            val changes = store.changesFor(record.id, record.version).orEmpty()
+            if (onlyWrittenDown(record) && changes.any { host.alreadyOn(it) == null }) {
+                if (!write) return true
+                store.remove(record.id)
+                changed = true
+            } else claimed += tweaksOf(changes)
+        }
+        for ((id, files) in builtIn) {
+            if (records.any { it.id == id }) continue
+            val pkg = (readFiles(files) as? ReadResult.Ok)?.pkg ?: continue
+            val tweaks = tweaksOf(pkg.changes)
+            if (tweaks.isEmpty() || tweaks.any { it in claimed }) continue
+            val snapshots = pkg.changes.map { host.alreadyOn(it) ?: "" }
+            if (snapshots.any { it.isEmpty() }) continue
+            if (!write) return true
+            val record = InstalledPackage(pkg.id, pkg.version, pkg.manifest.name.english, InstalledPackage.Origin.FOLIO_SOURCE, sourceUrl = null,
+                installedAt = clock(), snapshots = snapshots)
+            if (!store.put(record, changes = pkg.changes)) continue
+            store.keepManifest(pkg.id, pkg.files[PackageArchive.MANIFEST]?.decodeToString())
+            claimed += tweaks
+            changed = true
+        }
+        return changed
+    }
+
+    private fun onlyWrittenDown(record: InstalledPackage) =
+        record.enabled && record.snapshots.isNotEmpty() && record.snapshots.all(host::wasAlreadyOn)
+
+    private fun tweaksOf(changes: List<PackageChange>): Set<TweakId> =
+        changes.filterIsInstance<PackageChange.Tweaks>().flatMapTo(mutableSetOf()) { change -> change.bundle.tweaks.map { it.id } }
+
+    /**
      * Turns a package off the way Safe Mode does: its changes come off the Home screen, and its record stays so it
      * can be put back with [enable].
      *
@@ -648,12 +744,17 @@ class PackageInstaller(
      *
      * The changes are the ones recorded when it was installed, applied again from where Home is now, so the
      * snapshots are new. If applying fails halfway it goes back off rather than being left half on.
+     *
+     * With [overHome] false a change that is already on stays as it is now. A restore puts the person's settings back first,
+     * and the package's own must not go over them.
      */
-    fun enable(id: String, manifest: PackageManifest? = null, manifestText: String? = null): Boolean {
+    fun enable(id: String, manifest: PackageManifest? = null, manifestText: String? = null, overHome: Boolean = true): Boolean {
         val installed = store.find(id)?.takeIf { !it.enabled } ?: return false
+        // Turned off because no approved developer signed it: only a signed copy, installed again, puts it back.
+        if (developers != null && installed.offCause == InstalledPackage.OffCause.UNAPPROVED) return false
         val changes = store.changesFor(installed.id, installed.version) ?: return false
         if (!allowedBack(installed, changes, manifest)) return false
-        if (!putOn(id, changes)) return false
+        if (!putOn(id, changes, overHome)) return false
         // Checked at last: it keeps what it was checked against, as an install does, so later checks have it.
         if (installed.offCause == InstalledPackage.OffCause.UNCHECKED && manifestText != null) {
             val text = (PackageManifest.parse(manifestText) as? ParseResult.Ok)?.value
@@ -662,14 +763,14 @@ class PackageInstaller(
         return true
     }
 
-    private fun putOn(id: String, changes: List<PackageChange>): Boolean {
+    private fun putOn(id: String, changes: List<PackageChange>, overHome: Boolean): Boolean {
         // As at install: an add-on whose host was removed since stays off, rather than going on to do nothing. This is
         // also what keeps one off when a backup is restored onto a phone without its host.
         if (missingHosts(changes).isNotEmpty()) return false
         safeMode.beginChange(id)
         val snapshots = mutableListOf<String>()
         try {
-            for (change in changes) snapshots += host.apply(change)
+            for (change in changes) snapshots += (if (overHome) null else host.alreadyOn(change)) ?: host.apply(change)
         } catch (e: Exception) {
             changes.take(snapshots.size).zip(snapshots).reversed().forEach { (change, snapshot) ->
                 runCatching { host.restore(change, snapshot) }
@@ -954,6 +1055,8 @@ class PackageInstaller(
         fromThisPhone: Boolean = false,
         /** What a package with no manifest to check it against is told: it stays off until one is found. */
         uncheckedReason: String = offReason,
+        /** What the user is told about a package that comes back off because no approved developer signed it. */
+        unapprovedReason: String = ApprovedDevelopers.REFUSAL,
         putLayoutBack: () -> Unit,
     ): Restore? {
         val read = store.readBackup(text)
@@ -977,6 +1080,7 @@ class PackageInstaller(
             .mapTo(mutableSetOf()) { "${it.record.id}@${it.record.version}" }
         val backup = InstalledStore.Backup(vetted.map { it.record }, read.changes + replacedChanges, read.manifests.filterKeys { it !in vouched })
         val refused = vetted.filter { !it.trusted }.mapTo(mutableSetOf()) { it.record.id }
+        val unapproved = vetted.filter { it.unapproved }.mapTo(mutableSetOf()) { it.record.id }
         val shipped = vetted.mapNotNull { v -> v.shipped?.let { v.record.id to it } }.toMap()
         // What the older version set, for moving to the shipped one the way an update does (keeping what the person
         // changed since). Only compared against, never applied.
@@ -987,7 +1091,8 @@ class PackageInstaller(
         fun keepFor(records: List<InstalledPackage>) = records.forEach { r ->
             kept[r.id]?.takeIf { it.first == r.version }?.second?.let { store.keepManifest(r.id, it) }
         }
-        store.installed().reversed().forEach { remove(it.id) }
+        // One that was only written down ([followHome]) did nothing to Home, so there is nothing of it to take off.
+        store.installed().reversed().forEach { if (onlyWrittenDown(it)) store.remove(it.id) else remove(it.id) }
         putLayoutBack()
         try {
             store.restore(backup)
@@ -996,7 +1101,7 @@ class PackageInstaller(
             mine?.let { own ->
                 runCatching { store.restore(own) }
                 runCatching { keepFor(own.records) }
-                own.wasOn.forEach { runCatching { enable(it) } }
+                own.wasOn.forEach { runCatching { enable(it, overHome = false) } }
             }
             throw e
         }
@@ -1005,8 +1110,10 @@ class PackageInstaller(
         // Nothing goes on that no manifest can be checked for: not Folio's, not on a trusted list, not carried by the
         // backup or kept on this phone. It stays off with its settings until one is found or it is installed again, and
         // so does one that was already off, so Try Again can't put it on unchecked later.
+        // Not one held as unapproved, though: "needs a check" offers Try Again once a manifest is found, and no manifest
+        // makes an unsigned package approved.
         val unchecked = backup.records.filter { r ->
-            shipped[r.id] == null && checks.listed(r).isEmpty() && store.find(r.id)?.let(store::manifestOf) == null
+            r.id !in unapproved && shipped[r.id] == null && checks.listed(r).isEmpty() && store.find(r.id)?.let(store::manifestOf) == null
         }.mapTo(mutableSetOf()) { it.id }
         for (r in backup.records.filter { it.id in unchecked && !it.enabled && it.offCause != InstalledPackage.OffCause.PULLED }) {
             store.setEnabled(r.id, enabled = false, reason = r.disabledReason, cause = InstalledPackage.OffCause.UNCHECKED)
@@ -1028,12 +1135,26 @@ class PackageInstaller(
             val changes = store.changesFor(record.id, record.version)
             val passes = id !in refused && changes != null && !checks.incompatible(record) &&
                 installable(record, changes, shipped[id], checks)
-            val on = if (!passes) false else movedFrom[id]?.let { enableOver(id, it) } ?: enable(id)
+            val on = if (!passes) false else movedFrom[id]?.let { enableOver(id, it) } ?: enable(id, overHome = false)
             if (on) {
                 store.find(id)?.let { wentOn += it }
+            } else if (id in unapproved) {
+                store.setEnabled(id, enabled = false, reason = unapprovedReason, cause = InstalledPackage.OffCause.UNAPPROVED)
+                store.find(id)?.let { failed += it }
             } else {
                 store.setEnabled(id, enabled = false, reason = offReason)
                 store.find(id)?.let { failed += it }
+            }
+        }
+        // One the backup had off is held off the same way: what a backup file says about why it was off (a crash,
+        // say, which offers Try Again) is the file's word, not this phone's. So is "pulled": it stays only when a list
+        // this phone trusts says so.
+        for (id in unapproved - backup.wasOn.toSet()) {
+            val pulled = store.find(id)?.let(checks::pulled)
+            if (pulled != null) {
+                store.setEnabled(id, enabled = false, reason = pulled, cause = InstalledPackage.OffCause.PULLED)
+            } else {
+                store.setEnabled(id, enabled = false, reason = unapprovedReason, cause = InstalledPackage.OffCause.UNAPPROVED)
             }
         }
         val couldNot = failed.mapTo(mutableSetOf()) { it.id }
@@ -1044,6 +1165,8 @@ class PackageInstaller(
     private class Vetted(
         val record: InstalledPackage,
         val trusted: Boolean,
+        /** Refused because this build installs only from approved developers, and a backup carries no signature. */
+        val unapproved: Boolean = false,
         val shipped: FolioPackage? = null,
         /** The shipped copy's changes, written down, when it stands in for an older version in the backup. */
         val shippedChanges: String? = null,
@@ -1057,6 +1180,13 @@ class PackageInstaller(
         // This phone's own package, unchanged: it passed every check when it went on here, so its origin is its own.
         val own = mine?.records?.firstOrNull { it.id == record.id && it.version == record.version }
             ?.takeIf { changes != null && mine.changes[key] == changes }
+            // One a restore here already held off for want of an approved developer is still that: restoring the same
+            // backup again must not make it this phone's own and put it on. Nor is one held off as pulled: a restore
+            // holds that before asking for an approved developer, so it never passed that check here.
+            ?.takeIf {
+                developers == null ||
+                    (it.offCause != InstalledPackage.OffCause.UNAPPROVED && it.offCause != InstalledPackage.OffCause.PULLED)
+            }
         if (own != null) return Vetted(record.copy(origin = own.origin, sourceUrl = own.sourceUrl), trusted = true)
         val asFile = record.copy(origin = InstalledPackage.Origin.FILE, sourceUrl = null)
         // A name Folio ships is Folio's: the backup's copy is that package only if it changes exactly what it does.
@@ -1074,9 +1204,12 @@ class PackageInstaller(
                     olderChanges = changes?.let(store::decodeChanges).orEmpty(),
                 )
             }
-            return Vetted(asFile, trusted = false)
+            // Under Folio's own name, so the backup's changes are no one's. A release Folio says why and offers no Try Again.
+            return Vetted(asFile, trusted = false, unapproved = developers != null)
         }
-        // A backup carries no signature, so a name an author's key owns here can't be shown to be theirs.
+        // A backup carries no signature, so a name an author's key owns here can't be shown to be theirs. For the same
+        // reason a release Folio can't show any of it came from an approved developer: it comes back off, to be got again.
+        if (developers != null) return Vetted(asFile, trusted = false, unapproved = true)
         return Vetted(asFile, trusted = authors.keyFor(record.id) == null)
     }
 

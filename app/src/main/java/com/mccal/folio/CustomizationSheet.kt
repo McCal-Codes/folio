@@ -188,10 +188,10 @@ internal enum class CustomizationPage { OVERVIEW, SETUP, WALLPAPER, HOME, STATUS
  * [columns] is 1 on the phone and while the list slides over the page.
  */
 @androidx.annotation.StringRes
-internal fun settingsBackLabel(page: CustomizationPage, columns: Int): Int? = when {
+internal fun settingsBackLabel(page: CustomizationPage, columns: Int, folds: Boolean = true): Int? = when {
     page == CustomizationPage.OVERVIEW -> null
     columns >= 3 || (columns == 2 && page.parent == CustomizationPage.OVERVIEW) -> null
-    else -> page.parent.title
+    else -> page.parent.titleOn(folds)
 }
 
 /**
@@ -232,13 +232,21 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
         tweakId = tweak.id
         onPage(if (tweak.id in state.installedTweaks) CustomizationPage.TWEAK else CustomizationPage.LIBRARY_TWEAK)
     }
+    // From Settings search: the row only exists on the page of a tweak that has been added.
+    val openTweakAt: (TweakFeature, String?) -> Unit = { tweak, row ->
+        SettingsFocus.label = row?.takeIf { tweak.id in state.installedTweaks }
+        openTweak(tweak)
+    }
+    // What needs a fold or an inner screen is left out on a phone without one (FoldOnly.kt).
+    val folds = rememberPhoneFolds()
+    val inner = rememberHasInnerScreen()
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     var namingBackup by remember { mutableStateOf(false) }
     val title = when (page) {
         CustomizationPage.FOCUS_MODE -> state.focusModes.firstOrNull { it.id == focusId }?.name
         CustomizationPage.TWEAK, CustomizationPage.LIBRARY_TWEAK, CustomizationPage.FOLD_TWEAK -> TweakFeatures.firstOrNull { it.id == tweakId }?.name
         else -> null
-    } ?: stringResource(page.title)
+    } ?: stringResource(page.titleOn(rememberPhoneFolds()))
     // Reopening Settings lands where it was, scrolled the same. Back lands where the page it returns to was left;
     // any other page opens at its top.
     val scroll = remember { SettingsScroll(page, SettingsMemory.bodyScroll) }
@@ -291,7 +299,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         TweakRow(Icons.Rounded.DarkMode, FolioColors.Value.Indigo, stringResource(R.string.focus), "customization-focus",
                             state.focusModes.firstOrNull { it.id == state.activeFocus }?.name, selected = pick(CustomizationPage.FOCUS), chevron = !sidebar) { onPage(CustomizationPage.FOCUS) }
                         MenuDivider()
-                        TweakRow(Icons.Rounded.Devices, FolioColors.Value.Pink, stringResource(R.string.fold_displays), "customization-fold", selected = pick(CustomizationPage.FOLD), chevron = !sidebar) { onPage(CustomizationPage.FOLD) }
+                        TweakRow(Icons.Rounded.Devices, FolioColors.Value.Pink, stringResource(CustomizationPage.FOLD.titleOn(rememberPhoneFolds())), "customization-fold", selected = pick(CustomizationPage.FOLD), chevron = !sidebar) { onPage(CustomizationPage.FOLD) }
                         MenuDivider()
                         TweakRow(Icons.Rounded.TouchApp, FolioColors.Value.Orange, stringResource(R.string.side_key), "customization-side-key", selected = pick(CustomizationPage.SIDE_KEY), chevron = !sidebar) { onPage(CustomizationPage.SIDE_KEY) }
                         MenuDivider()
@@ -347,7 +355,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     val short = shortWindow
                     if (settingsQuery.isBlank()) TweakBanner(compact = short)
                     SettingsSearchField(settingsQuery) { settingsQuery = it }
-                    if (settingsQuery.isNotBlank()) SettingsSearchResults(settingsQuery, onOpen = { page, row -> settingsQuery = ""; SettingsFocus.label = row; if (page == CustomizationPage.FOLD_TWEAK) tweakId = DUET_ID; onPage(page) }, onOpenTweak = { settingsQuery = ""; openTweak(it) })
+                    if (settingsQuery.isNotBlank()) SettingsSearchResults(settingsQuery, onOpen = { page, row -> settingsQuery = ""; SettingsFocus.label = row; if (page == CustomizationPage.FOLD_TWEAK) tweakId = DUET_ID; onPage(page) }, options = state.tweakOptions, onOpenTweak = { tweak, row -> settingsQuery = ""; openTweakAt(tweak, row) })
                     else {
                         overviewActions()
                         if (!short) MiniHomePreview(backgrounds.previewBitmap, state, 176.dp)
@@ -555,12 +563,19 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                                 modifier = Modifier.testTag("clear-suggestions-history-confirm")) { Text(stringResource(R.string.clear), color = androidx.compose.ui.graphics.Color(FolioColors.Value.Red)) } },
                             dismissButton = { TextButton(onClick = { askClearHistory = false }) { Text(stringResource(R.string.cancel)) } })
                     }
-                    if (page == CustomizationPage.GESTURES) SettingsCard(stringResource(R.string.actions)) {
-                        CardNote(stringResource(R.string.pick_what_gestures_and_events_do_activat))
-                        FolioTrigger.entries.forEach { trigger ->
+                    if (page == CustomizationPage.GESTURES) {
+                        val actionRow = @Composable { trigger: FolioTrigger ->
                             val current = FolioAction.entries.firstOrNull { it.name == state.triggerActions[trigger.name] } ?: FolioAction.NONE
-                            IosMenuRow(stringResource(trigger.label), FolioAction.entries.map { it to stringResource(it.label) }, current, { model.setTriggerAction(trigger, it) }, tag = "trigger-${trigger.name.lowercase()}")
+                            IosMenuRow(stringResource(trigger.label), FolioAction.entries.map { it to stringResource(it.label) }, current, { model.setTriggerAction(trigger, it) },
+                                tag = "trigger-${trigger.name.lowercase()}", leading = trigger.fold?.let { fold -> { PhoneRowPicture { phonePose(it, fold) } } })
                         }
+                        SettingsCard(stringResource(R.string.actions)) {
+                            CardNote(stringResource(R.string.pick_what_gestures_and_events_do_activat))
+                            FolioTrigger.entries.filter { it.fold == null }.forEach { actionRow(it) }
+                        }
+                        val hingeContext = androidx.compose.ui.platform.LocalContext.current
+                        val folds = remember { FoldEvents.available(hingeContext) }
+                        if (folds) SettingsCard(stringResource(R.string.folding)) { FolioTrigger.entries.filter { it.fold != null }.forEach { actionRow(it) } }
                     }
                     // Icon Actions, while its gate is open on this phone and Safe Mode is off (as on Home).
                     if (page == CustomizationPage.GESTURES && FeatureGate.ICON_ACTIONS.isOpen(androidx.compose.ui.platform.LocalContext.current) && !SafeMode.active) SettingsCard(null) {
@@ -583,9 +598,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             LaunchedEffect(Unit) { DiscoverAvailability.refresh(probeContext) }
                             if (discoverRefused) CardNote(stringResource(R.string.discover_refused_note), modifier = Modifier.testTag("discover-refused-note"))
                         }
-                            SettingsReveal(state.leftPage == "TODAY") { IosMenuRow(stringResource(R.string.when_unfolded), listOf("PAGE" to stringResource(R.string.swipe_to_it), "BESIDE" to stringResource(R.string.beside_home), "OFF" to stringResource(R.string.none)),
+                            SettingsReveal(state.leftPage == "TODAY" && inner) { IosMenuRow(stringResource(R.string.when_unfolded), listOf("PAGE" to stringResource(R.string.swipe_to_it), "BESIDE" to stringResource(R.string.beside_home), "OFF" to stringResource(R.string.none)),
                                 state.todayUnfolded, model::setTodayUnfolded, tag = "today-unfolded") }
-                            SettingsReveal(state.leftPage == "TODAY", note = true) { CardNote(when (state.todayUnfolded) {
+                            SettingsReveal(state.leftPage == "TODAY" && inner, note = true) { CardNote(when (state.todayUnfolded) {
                                 "BESIDE" -> stringResource(R.string.like_ipad_today_view_stays_on_the_left_o)
                                 "OFF" -> stringResource(R.string.no_today_view_while_unfolded_it_s_still)
                                 else -> stringResource(R.string.swipe_right_from_your_first_home_page_to)
@@ -755,8 +770,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             // A pill over a full-screen film or game is in the way, so it steps aside by default.
                             SettingsReveal(state.islandEverywhere) { SettingsSwitch(stringResource(R.string.hide_in_full_screen), state.islandHideFullScreen, model::setIslandHideFullScreen, "island-hide-full-screen-switch") }
                             SettingsReveal(state.islandEverywhere) { SettingsSwitch(stringResource(R.string.hide_in_landscape), state.islandHideLandscape, model::setIslandHideLandscape, "island-hide-landscape-switch") }
-                                SettingsReveal((state.islandEverywhere) && (state.islandHideLandscape)) { SettingsSwitch(stringResource(R.string.also_on_the_unfolded_screen), state.islandHideLandscapeInner, model::setIslandHideLandscapeInner, "island-hide-landscape-inner-switch") }
-                                SettingsReveal((state.islandEverywhere) && (state.islandHideLandscape), note = true) { CardNote(stringResource(R.string.the_unfolded_screen_is_always_wider_than_tall)) }
+                                SettingsReveal(state.islandEverywhere && state.islandHideLandscape && inner) { SettingsSwitch(stringResource(R.string.also_on_the_unfolded_screen), state.islandHideLandscapeInner, model::setIslandHideLandscapeInner, "island-hide-landscape-inner-switch") }
+                                SettingsReveal(state.islandEverywhere && state.islandHideLandscape && inner, note = true) { CardNote(stringResource(R.string.the_unfolded_screen_is_always_wider_than_tall)) }
                             SettingsReveal(state.islandEverywhere, note = true) { CardNote(stringResource(R.string.the_island_comes_back_as_soon_as_the_app)) }
                         SettingsSwitch(stringResource(R.string.dock_handle_on_the_rail_edge), state.dockEverywhere, { on ->
                             model.setDockEverywhere(on); if (on && !SystemShadeAccessibilityService.isConnected()) onShadeSetup()
@@ -768,7 +783,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     // What Folio has learned about how fast you fold (it adapts the animation to this).
                     val foldPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("folio", 0)
                     var learned by remember { mutableStateOf(foldPrefs.getFloat("fold_open_ms", 520f) to foldPrefs.getFloat("fold_close_ms", 650f)) }
-                    SettingsCard(stringResource(R.string.your_fold_timing)) {
+                    if (folds) SettingsCard(stringResource(R.string.your_fold_timing)) {
                         Text(stringResource(R.string.unfold_about_1_ms_fold_about_2_ms, learned.first.toInt(), learned.second.toInt()),
                             style = MaterialTheme.typography.bodyLarge)
                         CardAction(stringResource(R.string.reset_fold_timing), onClick = {
@@ -780,7 +795,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     // Duo Fold Live on: Folio's fold effect and stay-awake helper are paused (DuoFoldLiveLink); say so here.
                     val duoFoldLive = DuoFoldLiveLink.rememberActive().value
                     // The fold animation is Off, the Duet tweak (its styles and sliders live on its own page) or the separate Fold Live app.
-                    SettingsCard(stringResource(R.string.fold_animation)) {
+                    if (folds) SettingsCard(stringResource(R.string.fold_animation)) {
                         val duetOn = DUET_ID in state.installedTweaks && state.foldEffect
                         var liveChosen by remember { mutableStateOf(FoldEnginePrefs.liveChosen(sheetContext)) }
                         val engine = if (duetOn) FoldEngine.DUET else if (liveChosen) FoldEngine.FOLD_LIVE else FoldEngine.OFF
@@ -805,11 +820,14 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     val standByOffered = remember(standByMoreOpen) { standByWaysOffered(hasHinge(sheetContext), standByMoreOpen) }
                     if (standByOffered.isNotEmpty()) SettingsCard(stringResource(R.string.standby)) {
                         if (StandByWay.HALF_OPEN in standByOffered)
-                            SettingsSwitch(stringResource(R.string.standby_half_open_like_a_laptop), state.standBy, model::setStandBy, "standby-switch")
+                            SettingsSwitch(stringResource(R.string.standby_half_open_like_a_laptop), state.standBy, model::setStandBy, "standby-switch",
+                                leading = { PhoneRowPicture { phonePose(it, StandByPosture.TABLETOP) } })
                         if (StandByWay.CHARGING in standByOffered)
-                            SettingsSwitch(stringResource(R.string.standby_while_charging_on_its_side), state.standByCharging, model::setStandByCharging, "standby-charging-switch")
+                            SettingsSwitch(stringResource(R.string.standby_while_charging_on_its_side), state.standByCharging, model::setStandByCharging, "standby-charging-switch",
+                                leading = { PhoneRowPicture { phonePose(it, StandByPosture.LANDSCAPE) } })
                         if (StandByWay.TENT in standByOffered)
-                            SettingsSwitch(stringResource(R.string.standby_standing_as_a_tent), state.standByTent, model::setStandByTent, "standby-tent-switch")
+                            SettingsSwitch(stringResource(R.string.standby_standing_as_a_tent), state.standByTent, model::setStandByTent, "standby-tent-switch",
+                                leading = { PhoneRowPicture { phonePose(it, StandByPosture.TENT) } })
                         val standBy2Gate = rememberGateOpen(FeatureGate.STANDBY_2)
                         if (standBy2Gate) {
                             val standBy2On = STANDBY2_ID in state.installedTweaks && state.standBy2
@@ -822,15 +840,12 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     }
                     // What StandBy is waiting for, live, so a phone that never shows it can say why.
                     if (standByOffered.isNotEmpty()) {
-                        val standByConfig = resolveStandByConfig(state, rememberGateOpen(FeatureGate.STANDBY_2),
+                        val standByWays = standByWaysFrom(sheetContext, state, standByMoreOpen, rememberGateOpen(FeatureGate.STANDBY_2),
                             onCover = !androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout())
                         val checkActivity = sheetContext.asActivity()
-                        if (checkActivity != null) StandByReadinessCard(checkActivity, StandByWays(
-                            halfOpen = StandByWay.HALF_OPEN in standByOffered && state.standBy,
-                            charging = StandByWay.CHARGING in standByOffered && state.standByCharging,
-                            tent = StandByWay.TENT in standByOffered && state.standByTent,
-                            offCharger = standByConfig.activePackage && standByConfig.offCharger))
+                        if (checkActivity != null) StandByReadinessCard(checkActivity, standByWays, state.standByStands)
                     }
+                    if (StandByWay.CHARGING in standByOffered) StandByStandsCard(state.standByStands, model::setStandByStands)
                     // StandBy over the lock screen is Android's screen saver set to Folio StandBy: Folio can't choose
                     // it, so the row says whether it's chosen and the setup alert says where to choose it.
                     if (standByMoreOpen) {
@@ -845,7 +860,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         if (saverSetup) StandByScreenSaverAlert(onOpen = { saverSetup = false; openScreenSaverSettings(sheetContext) },
                             onCancel = { saverSetup = false })
                     }
-                    SettingsCard(stringResource(R.string.closing_from_home)) {
+                    if (folds) SettingsCard(stringResource(R.string.closing_from_home)) {
                         SettingsSwitch(stringResource(R.string.stay_awake_on_the_cover_screen), state.stayAwakeOnFold, model::setStayAwakeOnFold, "fold-awake-switch")
                         CardNote(stringResource(R.string.samsung_locks_the_phone_when_you_fold_on))
                         if (duoFoldLive) CardNote(stringResource(R.string.duo_fold_live_handles_folds))
@@ -1105,12 +1120,15 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         }
                     }
                     // A code is redeemed in one place, Settings > Supporter, and this points at it rather than
-                    // offering a second box that would take the same code for one feature only.
-                    SheetGroupLabel(stringResource(R.string.early_access))
-                    SheetGroup {
-                        IosActionRow(stringResource(R.string.supporter)) { onPage(CustomizationPage.SUPPORTER) }
+                    // offering a second box that would take the same code for one feature only. Once the Market is
+                    // released (0.7.0-beta.10) it is nobody's early access, so the pointer and its note go.
+                    if (!com.mccal.folio.market.MarketFeature.RELEASED) {
+                        SheetGroupLabel(stringResource(R.string.early_access))
+                        SheetGroup {
+                            IosActionRow(stringResource(R.string.supporter)) { onPage(CustomizationPage.SUPPORTER) }
+                        }
+                        CardNote(stringResource(R.string.the_market_is_here_early_for_supporters))
                     }
-                    CardNote(stringResource(R.string.the_market_is_here_early_for_supporters))
                     SheetGroupLabel(stringResource(R.string.installing_apps))
                     var installApps by remember { mutableStateOf(marketPrefs.installApps) }
                     SheetGroup {
@@ -1199,18 +1217,20 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 // The real apps for the same reason: in Screenshot Mode the editor should name the apps it changes.
                 CustomizationPage.LIBRARY_CATEGORIES -> LibraryCategoriesPage(state.libraryOrganization, model)
                 CustomizationPage.ICON_ACTIONS -> IconActionsSettingsPage(model.state.collectAsStateWithLifecycle().value.apps, state.iconActions, model::setIconActions, model::setAllIconActions)
-                CustomizationPage.DEVELOPER -> DeveloperPage(onShowBuild = { onClose(); DevBuild.reopen.intValue++ }, onClose = onClose)
+                CustomizationPage.DEVELOPER -> DeveloperPage(onShowBuild = { onClose(); DevBuild.reopen.intValue++ }, onClose = onClose,
+                    standBy = standByWaysFrom(sheetContext, state, rememberGateOpen(FeatureGate.STANDBY_CHARGING), rememberGateOpen(FeatureGate.STANDBY_2),
+                        onCover = !androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout()), stands = state.standByStands)
                 CustomizationPage.PERMISSIONS -> PermissionsPage(isDefaultHome, onMakeDefault, onShadeSetup)
                 CustomizationPage.THEMES -> ThemesPage(state, model, backgrounds.previewBitmap)
                 CustomizationPage.FOCUS -> FocusListPage(state, model) { focusId = it; onPage(CustomizationPage.FOCUS_MODE) }
                 CustomizationPage.FOCUS_MODE -> state.focusModes.firstOrNull { it.id == focusId }?.let { FocusModePage(it, state, model) }
                     ?: LaunchedEffect(Unit) { onPage(CustomizationPage.FOCUS) }
-                CustomizationPage.TWEAK, CustomizationPage.LIBRARY_TWEAK, CustomizationPage.FOLD_TWEAK -> TweakFeatures.firstOrNull { it.id == tweakId }?.let { tweak -> TweakPage(tweak, state, model, backgrounds.previewBitmap) }
+                CustomizationPage.TWEAK, CustomizationPage.LIBRARY_TWEAK, CustomizationPage.FOLD_TWEAK -> TweakFeatures.firstOrNull { it.id == tweakId }?.let { tweak -> TweakPage(tweak, state, model, scroll.stateFor(page), backgrounds.previewBitmap) }
                     ?: LaunchedEffect(Unit) { onPage(CustomizationPage.TWEAKS) }
             }
     }
     if (!split) Column(Modifier.fillMaxSize().padding(horizontal = FolioSpace.LARGE.dp)) {
-        SettingsNavBar(settingsBackLabel(page, columns = 1)?.let { stringResource(it) }, onBack, onClose)
+        SettingsNavBar(settingsBackLabel(page, columns = 1, rememberPhoneFolds())?.let { stringResource(it) }, onBack, onClose)
         if (page != CustomizationPage.OVERVIEW) SettingsLargeTitle(title)
         SettingsPageTransition(page, slide = true, scroll::stateFor, Modifier.weight(1f).fillMaxWidth()) { pageContent(it) }
     } else {
@@ -1246,7 +1266,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 .padding(horizontal = FolioSpace.LARGE.dp).padding(top = 44.dp, bottom = FolioSpace.XL.dp).testTag("settings-sidebar"), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
                 SettingsLargeTitle(stringResource(R.string.folio))
                 SettingsSearchField(settingsQuery) { settingsQuery = it }
-                if (settingsQuery.isNotBlank()) SettingsSearchResults(settingsQuery, onOpen = { page, row -> SettingsFocus.label = row; if (page == CustomizationPage.FOLD_TWEAK) tweakId = DUET_ID; onPage(page) }, onOpenTweak = { openTweak(it) })
+                if (settingsQuery.isNotBlank()) SettingsSearchResults(settingsQuery, onOpen = { page, row -> SettingsFocus.label = row; if (page == CustomizationPage.FOLD_TWEAK) tweakId = DUET_ID; onPage(page) }, options = state.tweakOptions, onOpenTweak = openTweakAt)
                 else {
                     // Like the account card at the top of iPad Settings: Folio's own page.
                     SheetGroup { SidebarAppRow(selected = page == CustomizationPage.OVERVIEW, setupLeft) { onPage(CustomizationPage.OVERVIEW) } }
@@ -1267,7 +1287,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
             if (threeColumns) {
                 Column(Modifier.width(middleWidth).fillMaxHeight().padding(horizontal = FolioSpace.XL.dp)) {
                     Spacer(Modifier.height(44.dp))
-                    SettingsLargeTitle(stringResource(page.parent.title))
+                    SettingsLargeTitle(stringResource(page.parent.titleOn(rememberPhoneFolds())))
                     Column(Modifier.weight(1f).edgeFade(middleScroll).verticalScroll(middleScroll).padding(bottom = FolioSpace.XL.dp),
                         verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) { pageContent(page.parent) }
                 }
@@ -1277,7 +1297,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 // With the list Back would return to still on screen there's nothing for Back to reveal, so the bar keeps
                 // only Done. Otherwise every page but the first gets a way back, named for where it goes, not only the
                 // sidebar button, which doesn't read as one.
-                SettingsNavBar(settingsBackLabel(page, columns)?.let { stringResource(it) }, onBack, onClose,
+                SettingsNavBar(settingsBackLabel(page, columns, rememberPhoneFolds())?.let { stringResource(it) }, onBack, onClose,
                     leading = if (tiled) null else ({ SidebarButton { sidebarOpen = !sidebarOpen } }))
                 if (page != CustomizationPage.OVERVIEW) SettingsLargeTitle(title)
                 SettingsPageTransition(page, slide = !threeColumns, scroll::stateFor, Modifier.weight(1f).fillMaxWidth(),
@@ -1398,8 +1418,8 @@ private fun LauncherHelp(
         HelpTip(Icons.Rounded.SwipeDown, FolioColors.Value.RedLight, stringResource(R.string.notifications_control_center), stringResource(R.string.pull_down_from_the_top_left_or_top_right))
         MenuDivider()
         HelpTip(Icons.Rounded.Circle, FolioColors.Value.SecondaryBackground, stringResource(R.string.dynamic_island), stringResource(R.string.tap_it_for_details_hold_and_drag_to_move))
-        MenuDivider()
-        HelpTip(Icons.Rounded.Devices, FolioColors.Value.Pink, stringResource(R.string.folding), stringResource(R.string.folio_fades_between_screens_and_keeps_th))
+        if (rememberPhoneFolds()) MenuDivider()
+        if (rememberPhoneFolds()) HelpTip(Icons.Rounded.Devices, FolioColors.Value.Pink, stringResource(R.string.folding), stringResource(R.string.folio_fades_between_screens_and_keeps_th))
     }
     SheetGroup {
         IosActionRow(stringResource(R.string.add_widget_to_this_page_2), "help-add-widget", onClick = onAddWidget)
@@ -1693,6 +1713,7 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.standby_standing_as_a_tent to CustomizationPage.FOLD,
     R.string.standby_while_charging_on_its_side to CustomizationPage.FOLD,
     R.string.standby2_customize to CustomizationPage.FOLD,
+    R.string.standby2_tent_light to CustomizationPage.FOLD,
     R.string.stay_awake_on_the_cover_screen to CustomizationPage.FOLD,
     R.string.text_color to CustomizationPage.WALLPAPER,
     R.string.wallpaper_moves_with_pages to CustomizationPage.WALLPAPER,
@@ -1863,6 +1884,9 @@ internal val SettingsEntries: List<Triple<Int, Int?, CustomizationPage>> = Setti
  * until it applies. Settings search and Spotlight both start from this, so neither offers a row that is not on the page.
  */
 internal fun availableSettingsEntries(context: android.content.Context): List<Triple<Int, Int?, CustomizationPage>> {
+    val folds = phoneFolds(context)
+    val hinge = hasHinge(context)
+    val inner = hasInnerScreen(context)
     // Widget Size is gone from Settings while widgets fill exactly two rows (WIDGETS_FILL_ROWS), so it isn't offered as a result.
     return SettingsEntries.filter { it.first != R.string.widget_size || !FeatureGate.WIDGETS_FILL_ROWS.isOpen(context) }
             // Storage is held back for supporters and Folio Dev (FeatureGate.STORAGE), so search doesn't offer it to anyone else.
@@ -1875,6 +1899,8 @@ internal fun availableSettingsEntries(context: android.content.Context): List<Tr
             .filter { it.first != R.string.island_advanced || FeatureGate.ISLAND_ADVANCED.isOpen(context) }
             // Hinge detents are on the Fold page only while their gate is open, so search only finds them then.
             .filter { it.first != R.string.hinge_detents || FeatureGate.HINGE_DETENTS.isOpen(context) }
+            // Nothing that needs a fold or an inner screen on a phone without one (FoldOnly.kt).
+            .filter { settingFits(it.first, it.third, folds, hinge, inner) }
             // The deeper Control Center rows are on the page only while their gate is open, so search only finds them then.
             .filter { it.first !in CC_SETTINGS_V2_ROWS || FeatureGate.CC_SETTINGS_V2.isOpen(context) }
             // The motion switch is only on the page while the pass is on trial, so search only finds it then.
@@ -1898,7 +1924,7 @@ internal fun folioSettingHits(context: android.content.Context, query: String): 
         val name = resources.getString(title)
         if (!settingsMatches(query, name, keywords?.let(resources::getString).orEmpty())) return@mapNotNull null
         // Whatever it is, it says which page it is on; only a page found by its own name has no "where". Settings scrolls to it only when it is a row.
-        val where = resources.getString(page.title).takeIf { it != name }
+        val where = resources.getString(page.titleOn(phoneFolds(context))).takeIf { it != name }
         FolioSettingHit(name, where, page, name.takeIf { isRowEntry(title, keywords) && where != null })
     }.sortedBy { it.where != null }
 }
@@ -1922,8 +1948,37 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
         tweak to listOfNotNull(tweak.inspiredBy, context.getString(tweak.description), tweak.keywords?.let(context::getString)).joinToString(" ")
     }
 
-/** [onOpen] gets the page and, for a setting found by its own name, that name, so the page can scroll to its row. */
-@Composable private fun SettingsSearchResults(query: String, onOpen: (CustomizationPage, String?) -> Unit, onOpenTweak: (TweakFeature) -> Unit) {
+/** A setting on a tweak's own page: its name there, and what else finds it. */
+internal class TweakSetting(val tweak: TweakFeature, val label: String, val keywords: String) {
+    /** Not for the tweak's name alone, which would list everything it has. */
+    fun matches(query: String) = settingsMatches(query, label, "$keywords ${tweak.name}") && !settingsMatches(query, tweak.name, "")
+}
+
+/** Rows on Duet's page that aren't [TweakOptions]. */
+private val DUET_ROWS = listOf(R.string.intensity, R.string.duet_shade)
+
+/**
+ * Every setting the tweaks have on their own pages, by its name, its card's title and its choices. Left out: what this phone can't do, and
+ * with [options] what has nothing to do right now, so that each one found is there when it opens.
+ */
+internal fun searchableTweakOptions(context: android.content.Context, options: Map<String, Map<String, String>>): List<TweakSetting> {
+    val hinge = hasHinge(context)
+    return visibleTweaks(context).flatMap { tweak ->
+        val own = TweakOptions.of(tweak.id).filter { it !is TweakOption.Order }
+            .filter { tweak.id != STANDBY2_ID || (standByOptionApplies(options, it.id) && standByOptionFits(context, it.id) && (hinge || StandByPart.of(it.id) != StandByPart.LIGHT)) }
+            .map { option ->
+                val choices = (option as? TweakOption.Choice)?.choices.orEmpty().map { it.second }.filter { it != R.string.off }
+                val part = StandByPart.of(option.id)?.label.takeIf { tweak.id == STANDBY2_ID }
+                TweakSetting(tweak, context.getString(option.label),
+                    (listOfNotNull(option.section, part) + choices).distinct().joinToString(" ") { context.getString(it) })
+            }
+        if (tweak.id == DUET_ID) own + DUET_ROWS.map { TweakSetting(tweak, context.getString(it), "") } else own
+    }
+}
+
+/** [onOpen] gets the page and, for a setting found by its own name, that name, so the page can scroll to its row. So does [onOpenTweak]. */
+@Composable private fun SettingsSearchResults(query: String, onOpen: (CustomizationPage, String?) -> Unit, options: Map<String, Map<String, String>>,
+    onOpenTweak: (TweakFeature, String?) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = context.resources
     val index = remember(androidx.compose.ui.platform.LocalConfiguration.current) {
@@ -1931,21 +1986,27 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
             .map { (title, keywords, page) -> Found(resources.getString(title), keywords?.let(resources::getString).orEmpty(), page, row = isRowEntry(title, keywords)) }
     }
     val tweaks = remember(androidx.compose.ui.platform.LocalConfiguration.current) { searchableTweaks(context) }
+    val tweakSettings = remember(androidx.compose.ui.platform.LocalConfiguration.current, options) { searchableTweakOptions(context, options) }
     val results = index.filter { settingsMatches(query, it.title, it.keywords) }
+    val settingResults = tweakSettings.filter { it.matches(query) }
     val tweakResults = tweaks.filter { (tweak, keywords) -> settingsMatches(query, tweak.name, keywords) }.map { it.first }
-    if (results.isEmpty() && tweakResults.isEmpty()) Text(stringResource(R.string.no_results_for_1, query.trim()), color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f),
+    if (results.isEmpty() && tweakResults.isEmpty() && settingResults.isEmpty()) Text(stringResource(R.string.no_results_for_1, query.trim()), color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f),
         modifier = Modifier.fillMaxWidth().padding(FolioSpace.XXL.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     else SheetGroup {
         results.forEachIndexed { index, found ->
             if (index > 0) MenuDivider()
             // A page found by its own name needs no "where": it is the page.
-            val where = if (found.row) stringResource(found.page.title).takeIf { it != found.title } else null
+            val where = if (found.row) stringResource(found.page.titleOn(rememberPhoneFolds())).takeIf { it != found.title } else null
             SettingsSearchRow(found.title, where) { onOpen(found.page, found.title.takeIf { found.row && where != null }) }
         }
         // A tweak says it's a tweak, since its name alone ("Cabinet", "Palette") doesn't say where it lives.
         tweakResults.forEachIndexed { index, tweak ->
             if (index > 0 || results.isNotEmpty()) MenuDivider()
-            SettingsSearchRow(tweak.name, stringResource(R.string.tweaks)) { onOpenTweak(tweak) }
+            SettingsSearchRow(tweak.name, stringResource(R.string.tweaks)) { onOpenTweak(tweak, null) }
+        }
+        settingResults.forEachIndexed { index, found ->
+            if (index > 0 || results.isNotEmpty() || tweakResults.isNotEmpty()) MenuDivider()
+            SettingsSearchRow(found.label, found.tweak.name) { onOpenTweak(found.tweak, found.label) }
         }
     }
 }
@@ -2042,36 +2103,57 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
  * effects, Duet's look, [TweakOptions]), where it runs, then About with Reset and Remove. Everything that depends on
  * the switch is dimmed while it is off ([tweakDependentAlpha]).
  */
-@Composable private fun TweakPage(tweak: TweakFeature, state: LauncherState, model: LauncherModel, previewBitmap: android.graphics.Bitmap? = null) {
+@Composable private fun TweakPage(tweak: TweakFeature, state: LauncherState, model: LauncherModel, scroll: androidx.compose.foundation.ScrollState,
+    previewBitmap: android.graphics.Bitmap? = null) {
     TweakPageHeader(tweak)
-    // Not installed yet: just what it does and Get, like a package page. Its settings appear once it's installed.
-    if (tweak.id !in state.installedTweaks) {
-        SettingsCard(stringResource(R.string.about)) {
-            CardNote(stringResource(tweak.description))
-            CardNote(tweakCredit(tweak))
+    // Not installed yet: just what it does and Get, like a package page. Its settings fade in once it's installed, and the page grows
+    // to hold them, instead of the page seeming to reload; Remove goes back the same way.
+    ContentSwap(tweak.id in state.installedTweaks, "tweak got", Modifier.fillMaxWidth()) { got -> // english-only
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
+            if (got) TweakSettings(tweak, state, model, scroll, previewBitmap)
+            else {
+                SettingsCard(stringResource(R.string.about)) {
+                    CardNote(stringResource(tweak.description))
+                    CardNote(tweakCredit(tweak))
+                }
+                SheetGroup { IosActionRow(stringResource(R.string.get_tweak, tweak.name), "tweak-get-${tweak.id}") { model.installTweak(tweak) } }
+                CardNote(stringResource(R.string.tweak_options_after_get), Modifier.padding(horizontal = FolioSpace.LARGE.dp))
+            }
         }
-        SheetGroup { IosActionRow(stringResource(R.string.get_tweak, tweak.name), "tweak-get-${tweak.id}") { model.installTweak(tweak) } }
-        CardNote(stringResource(R.string.tweak_options_after_get), Modifier.padding(horizontal = FolioSpace.LARGE.dp))
-        return
     }
+}
+
+/** A tweak's page once it is installed: the switch, its own settings, where it runs, then About with Reset and Remove. */
+@Composable private fun ColumnScope.TweakSettings(tweak: TweakFeature, state: LauncherState, model: LauncherModel, scroll: androidx.compose.foundation.ScrollState,
+    previewBitmap: android.graphics.Bitmap?) {
     val on = tweak.get(state)
+    val dim by rememberTweakDim(on)
     SettingsCard(tweak.name) {
         SettingsSwitch(stringResource(R.string.enabled), on, { tweak.set(model, it) }, "tweak-enabled-${tweak.id}")
         CardNote(stringResource(tweak.description))
     }
-    if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect)
+    if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect) { model.setTweakOption("pageEffects", "strength", it) }
     // Duet's look, only while it's on, like the fold settings always were.
     if (tweak.id == DUET_ID && on) DuetSettings(state, model, previewBitmap)
-    if (tweak.id == STANDBY2_ID && on) StandByVisualSettings(state, model)
-    TweakOptionsCard(tweak, state, model, on)
-    SettingsCard(stringResource(R.string.use_on)) {
-        Column(Modifier.alpha(tweakDependentAlpha(on))) {
+    if (tweak.id == STANDBY2_ID && on) StandBySettings(state, scroll) { option, value -> model.setTweakOption(STANDBY2_ID, option, value) }
+    if (tweak.id == "dockMagnify" && on) KeptInView(scroll) {
+        DockSwellPreview(dockApps(state), TweakOptions.magnifyAmount(state.tweakOptions), TweakOptions.magnifyReach(state.tweakOptions),
+            TweakOptions.on(state.tweakOptions, "dockMagnify", "name"), previewBitmap)
+    }
+    if (tweak.id == PALETTE_ID && on) KeptInView(scroll) { PalettePreview(state, previewBitmap) }
+    if (tweak.id == AFTERGLOW_ID && on) KeptInView(scroll) { AfterglowPreview(state, previewBitmap) }
+    if (tweak.id == CABINET_ID && on) CabinetSettings(state, scroll, previewBitmap) { option, value -> model.setTweakOption(CABINET_ID, option, value) }
+    // Flipbook's strength is above its effects (FlipbookEffects).
+    else if (tweak.id != CABINET_ID && tweak.id != "pageEffects") TweakOptionsCard(tweak, state, model, on)
+    // One screen has nothing to choose between, unless a backup from a phone with two brought a choice along.
+    if (rememberHasInnerScreen() || FolioScreen.entries.any { FeatureScopes.value(state.featureScopes, tweak.id, it) != ScopeValue.DEFAULT }) SettingsCard(stringResource(R.string.use_on)) {
+        Column(Modifier.graphicsLayer { alpha = dim }) {
             FolioScreen.entries.forEach { screen ->
-                val value = FeatureScopes.value(state.featureScopes, tweak.id, screen)
-                IosMenuRow(stringResource(screen.label), ScopeValue.entries.map { it to stringResource(it.label) }, value, { model.setFeatureScope(tweak.id, screen, it) }, enabled = on, tag = "scope-${tweak.id}-${screen.name.lowercase()}")
+                SettingsSwitch(stringResource(screen.label), FeatureScopes.value(state.featureScopes, tweak.id, screen) != ScopeValue.OFF,
+                    { model.setFeatureScope(tweak.id, screen, if (it) ScopeValue.DEFAULT else ScopeValue.OFF) }, "scope-${tweak.id}-${screen.name.lowercase()}", enabled = on)
             }
         }
-        CardNote(stringResource(R.string.default_follows_enabled_on_or_off_applie))
+        CardNote(stringResource(R.string.tweak_use_on_note))
     }
     SettingsCard(stringResource(R.string.about)) {
         IosActionRow(stringResource(R.string.reset_1, tweak.name), "tweak-reset-${tweak.id}") { model.resetTweak(tweak) }
@@ -2084,6 +2166,7 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
 @Composable private fun TweakOptionsCard(tweak: TweakFeature, state: LauncherState, model: LauncherModel, on: Boolean) {
     val options = TweakOptions.of(tweak.id)
     if (options.isEmpty()) return
+    val dim by rememberTweakDim(on)
     val groups = remember(options) {
         val list = mutableListOf<Pair<Int?, List<TweakOption>>>()
         var currentSection: Int? = null
@@ -2101,11 +2184,13 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
         }
         list
     }
-    for ((sectionRes, items) in groups) {
-        if (tweak.id == STANDBY2_ID && sectionRes == R.string.look) continue
+    for ((sectionRes, all) in groups) {
+        // What StandBy 2 looks like is under its preview (StandBySettings), and a setting with nothing to do now isn't shown.
+        val items = if (tweak.id == STANDBY2_ID) all.filter { StandByPart.of(it.id) == null && standByOptionApplies(state.tweakOptions, it.id) } else all
+        if (items.isEmpty()) continue
         val cardTitle = sectionRes?.let { stringResource(it) } ?: stringResource(R.string.options)
         SettingsCard(cardTitle) {
-            Column(Modifier.alpha(tweakDependentAlpha(on))) {
+            Column(Modifier.graphicsLayer { alpha = dim }) {
                 items.forEach { option ->
                     val label = stringResource(option.label)
                     val tag = "tweak-option-${tweak.id}-${option.id}"
@@ -2113,17 +2198,31 @@ internal fun searchableTweaks(context: android.content.Context): List<Pair<Tweak
                     when (option) {
                         is TweakOption.Toggle -> SettingsSwitch(label, value == TweakOptions.ON,
                             { model.setTweakOption(tweak.id, option.id, if (it) TweakOptions.ON else TweakOptions.OFF) }, tag, enabled = on)
-                        is TweakOption.Choice -> IosMenuRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value,
+                        // Only Cabinet has an order, on a page of its own (CabinetSettings).
+                        is TweakOption.Order -> Unit
+                        // StandBy 2's are under its preview (StandBySettings).
+                        is TweakOption.Own -> if (option.kind == OwnKind.APP_COLORS) {
+                            val plain = TweakOptions.apps(state.tweakOptions, tweak.id, "plain")
+                            AppColorsRow(label, pickerApps(state), TweakOptions.appColors(value), plain, paletteStrength(state.tweakOptions), tag, on) { app, color ->
+                                val colors = TweakOptions.appColors(value).let { if (color == null) it - app else it + (app to color) }
+                                // An app given a color is no longer one to leave plain.
+                                model.changeTweakOptions(tweak.id, mapOf(option.id to TweakOptions.appColorsValue(colors)) +
+                                    if (color != null && app in plain) mapOf("plain" to TweakOptions.appsValue(plain - app)) else emptyMap())
+                            }
+                        }
+                        is TweakOption.Apps -> TweakAppsRow(label, pickerApps(state), TweakOptions.apps(state.tweakOptions, tweak.id, option.id), tag, on)
+                            { model.setTweakOption(tweak.id, option.id, TweakOptions.appsValue(it)) }
+                        is TweakOption.Choice -> if (option.slider) TweakSliderRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value, tag, on)
+                            { model.setTweakOption(tweak.id, option.id, it) } else IosMenuRow(label, option.choices.map { (stored, text) -> stored to stringResource(text) }, value,
                             { model.setTweakOption(tweak.id, option.id, it) }, tag = tag, enabled = on)
                     }
                 }
             }
-            if (tweak.id == STANDBY2_ID && sectionRes == R.string.standby2_night_mode) {
-                CardNote(stringResource(R.string.standby2_night_brightness_note))
-            }
             if (tweak.id == STANDBY2_ID && sectionRes == R.string.battery) {
                 CardNote(stringResource(R.string.standby2_off_charger_note))
             }
+            if (tweak.id == STANDBY2_ID && sectionRes == R.string.standby2_idle) CardNote(stringResource(R.string.standby2_idle_note))
+            if (tweak.id == STANDBY2_ID && sectionRes == R.string.standby2_dots) CardNote(stringResource(R.string.standby2_dots_note))
         }
     }
 }
@@ -2232,13 +2331,11 @@ internal fun focusRowStatus(context: android.content.Context, mode: FocusMode, o
         if (schedule != null) {
             val is24 = android.text.format.DateFormat.is24HourFormat(context)
             fun label(minute: Int) = java.time.LocalTime.of(minute / 60, minute % 60).format(java.time.format.DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a"))
-            fun pick(minute: Int, onPicked: (Int) -> Unit) = android.app.TimePickerDialog(context, android.R.style.Theme_DeviceDefault_Dialog_Alert,
-                { _, h, m -> onPicked(h * 60 + m) }, minute / 60, minute % 60, is24).show()
             // The row knows which end it sets by its own key, not by its label, which changes with the language.
             listOf(Triple("from", stringResource(R.string.from), schedule.startMinute),
                 Triple("to", stringResource(R.string.to), schedule.endMinute)).forEach { (key, name, minute) ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable {
-                    pick(minute) { picked -> model.updateFocusMode(mode.copy(schedule = if (key == "from") schedule.copy(startMinute = picked) else schedule.copy(endMinute = picked))) }
+                    pickTime(context, minute) { picked -> model.updateFocusMode(mode.copy(schedule = if (key == "from") schedule.copy(startMinute = picked) else schedule.copy(endMinute = picked))) }
                 }.testTag("focus-schedule-$key"), verticalAlignment = Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f))
                     Text(label(minute), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp)
@@ -2266,7 +2363,7 @@ internal fun focusRowStatus(context: android.content.Context, mode: FocusMode, o
     val triggersOpen = rememberGateOpen(FeatureGate.FOCUS_TRIGGERS)
     if (triggersOpen) SettingsCard(stringResource(R.string.focus_also_turn_on_when)) {
         val triggers = mode.triggers
-        SettingsSwitch(stringResource(R.string.focus_trigger_folding), triggers.fold != null,
+        if (rememberPhoneFolds() || triggers.fold != null) SettingsSwitch(stringResource(R.string.focus_trigger_folding), triggers.fold != null,
             { on -> model.updateFocusMode(mode.copy(triggers = triggers.copy(fold = if (on) FoldState.UNFOLDED else null))) }, "focus-trigger-fold")
         triggers.fold?.let { chosen ->
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
@@ -2606,21 +2703,27 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
     val corner = 16.dp
     val bezel = 5.dp
     val (leftPage, rightPage) = previewHomePages(LocalPreviewPage.current, state.homePages, twoPanes = true)
-    Box(Modifier.fillMaxWidth().padding(top = FolioSpace.SMALL.dp), contentAlignment = Alignment.Center) {
+    val body = rememberPhoneBody()
+    // Two Home pages with one Side Bar, on the right (on the left in left-handed layouts), like the open Fold.
+    val pair = @Composable { shape: Modifier, height: androidx.compose.ui.unit.Dp ->
+        Row(shape.foldPreviewEffect(state.duet.resolved()) { fold * state.foldIntensity }
+            .then(if (record != null) Modifier.drawWithContent {
+                // Inside the effect's layer, so this is the Home before any frost.
+                record.layer.record { this@drawWithContent.drawContent() }
+                drawLayer(record.layer)
+                if (record.size != record.layer.size) record.size = record.layer.size
+            } else Modifier)) {
+            MiniHomePreview(bitmap, state, height, framed = false, sideBar = state.leftHanded, page = leftPage ?: LEADING_PAGE)
+            MiniHomePreview(bitmap, state, height, framed = false, sideBar = !state.leftHanded, page = rightPage)
+        }
+    }
+    // A phone that opens like a book folds with the slider. The others have no left and right half to put two pages on.
+    if (body.kind == PhoneKind.FOLD) FoldingPhone(body, { 180f - 90f * fold }, Modifier.fillMaxWidth().clearedDescription(R.string.fold_effect_preview)) { pair(Modifier, 220.dp) }
+    else Box(Modifier.fillMaxWidth().padding(top = FolioSpace.SMALL.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.clip(RoundedCornerShape(corner + bezel)).background(FolioColors.PreviewBezel)
             .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = .2f), RoundedCornerShape(corner + bezel)).padding(bezel)
             .clearedDescription(R.string.fold_effect_preview)) {
-            Row(Modifier.clip(RoundedCornerShape(corner)).foldPreviewEffect(state.duet.resolved()) { fold * state.foldIntensity }
-                .then(if (record != null) Modifier.drawWithContent {
-                    // Inside the effect's layer, so this is the Home before any frost.
-                    record.layer.record { this@drawWithContent.drawContent() }
-                    drawLayer(record.layer)
-                    if (record.size != record.layer.size) record.size = record.layer.size
-                } else Modifier)) {
-                // Two Home pages with one Side Bar, on the right (on the left in left-handed layouts), like the open Fold.
-                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = state.leftHanded, page = leftPage ?: LEADING_PAGE)
-                MiniHomePreview(bitmap, state, 150.dp, framed = false, sideBar = !state.leftHanded, page = rightPage)
-            }
+            pair(Modifier.clip(RoundedCornerShape(corner)), 150.dp)
         }
     }
     // Slider end to end is the hinge from open (180°) to half folded (90°), where the effect peaks.
@@ -2664,7 +2767,8 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
         val frostNote = stringResource(R.string.duet_minimal_no_frost)
         CardNote(listOfNotNull(note, tiltNote.takeIf { look.perspective == 0f }, frostNote.takeIf { look.frost == 0f }).joinToString(" "))
         IosActionRow(stringResource(R.string.duet_reset_style), "duet-reset-style",
-            enabled = duet.frost != 1f || duet.darkening != 1f || duet.perspective != 1f) {
+            enabled = state.foldIntensity != 1f || duet.frost != 1f || duet.darkening != 1f || duet.perspective != 1f) {
+            model.setFoldIntensity(1f)
             model.setDuet(duet.copy(frost = 1f, darkening = 1f, perspective = 1f)) }
     }
     // Android's wallpaper is the system's to draw: only with All files access can Duet blur it with the fold.
@@ -2690,411 +2794,6 @@ internal val LocalDeviceStatus = androidx.compose.runtime.compositionLocalOf { D
             state.foldSnapshot, model::setFoldSnapshot, Modifier.padding(vertical = FolioSpace.SNUG.dp), tag = "fold-style")
         if (state.foldSnapshot) CardNote(stringResource(R.string.takes_a_quick_in_memory_snapshot_of_foli))
         CardNote(stringResource(R.string.your_fold_reports_only_a_few_hinge_posit))
-    }
-}
-
-@Composable
-private fun StandByVisualSettings(state: LauncherState, model: LauncherModel) {
-    val haptic = LocalHapticFeedback.current
-    val currentLookStr = TweakOptions.value(state.tweakOptions, STANDBY2_ID, "clock").ifEmpty { "thin" }
-    val currentColorStr = TweakOptions.value(state.tweakOptions, STANDBY2_ID, "clockColor").ifEmpty { "white" }
-    val clockColor = standByClockColor(currentColorStr)
-
-    // 1. Live StandBy Preview Card
-    SettingsCard(stringResource(R.string.standby2_preview)) {
-        var previewWidget by remember { mutableIntStateOf(0) }
-        val previewOuterShape = RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)
-        val previewMiniShape = RoundedCornerShape(FolioRadius.ROW.dp)
-        val previewFlipShape = RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)
-        val previewNeonShape = RoundedCornerShape(FolioRadius.CONTROL.dp)
-        val previewNixieShape = RoundedCornerShape(FolioRadius.SEGMENT.dp)
-        val thumbCardShape = RoundedCornerShape(FolioRadius.CARD.dp)
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(previewOuterShape)
-                .background(FolioColors.StandByBg)
-                .border(
-                    androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))
-                        )
-                    ),
-                    previewOuterShape
-                )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            val scale = (maxWidth.value / 340f).coerceIn(0.72f, 1.15f)
-            val previewH = (124.dp * scale).coerceIn(105.dp, 140.dp)
-            val fs7 = (7 * scale).sp
-            val fs8 = (8 * scale).sp
-            val fs9 = (9 * scale).sp
-            val fs10 = (10 * scale).sp
-            val fs12 = (12 * scale).sp
-            val fs14 = (14 * scale).sp
-            val fs16 = (16 * scale).sp
-            val fs17 = (17 * scale).sp
-            val fs18 = (18 * scale).sp
-            val fs20 = (20 * scale).sp
-            val fs22 = (22 * scale).sp
-            val fs26 = (26 * scale).sp
-            val fs28 = (28 * scale).sp
-            val fs30 = (30 * scale).sp
-
-            Row(
-                modifier = Modifier.fillMaxWidth().height(previewH),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Left half: Clock Face
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when (currentLookStr) {
-                        "bold" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("10:09", color = clockColor, fontSize = fs28, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                            Text("Mon, Oct 24", color = Color.White.copy(alpha = 0.6f), fontSize = fs10, fontWeight = FontWeight.Medium, maxLines = 1) // english-only
-                        }
-                        "analog" -> Box(Modifier.size((58 * scale).dp), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val c = Offset(size.width / 2f, size.height / 2f)
-                                val r = size.minDimension / 2f - 2.dp.toPx()
-                                drawCircle(color = Color.White.copy(alpha = 0.2f), radius = r, center = c, style = Stroke(width = 2.dp.toPx()))
-                                for (i in 0 until 12) {
-                                    val rad = Math.toRadians((i * 30.0) - 90.0)
-                                    val len = if (i % 3 == 0) 5.dp.toPx() else 2.5.dp.toPx()
-                                    val startX = (c.x + (r - len) * Math.cos(rad)).toFloat()
-                                    val startY = (c.y + (r - len) * Math.sin(rad)).toFloat()
-                                    val endX = (c.x + (r - 1.dp.toPx()) * Math.cos(rad)).toFloat()
-                                    val endY = (c.y + (r - 1.dp.toPx()) * Math.sin(rad)).toFloat()
-                                    drawLine(color = clockColor, start = Offset(startX, startY), end = Offset(endX, endY), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                                }
-                                val hrRad = Math.toRadians((10 + 9 / 60.0) * 30.0 - 90.0)
-                                val minRad = Math.toRadians((9 + 0 / 60.0) * 6.0 - 90.0)
-                                drawLine(color = clockColor, start = c, end = c + Offset((r * 0.5f * Math.cos(hrRad)).toFloat(), (r * 0.5f * Math.sin(hrRad)).toFloat()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                                drawLine(color = clockColor, start = c, end = c + Offset((r * 0.75f * Math.cos(minRad)).toFloat(), (r * 0.75f * Math.sin(minRad)).toFloat()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                                drawCircle(color = clockColor, radius = 2.dp.toPx(), center = c)
-                            }
-                        }
-                        "numerals" -> Box(Modifier.size((58 * scale).dp), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val c = Offset(size.width / 2f, size.height / 2f)
-                                val r = size.minDimension / 2f - 2.dp.toPx()
-                                drawCircle(color = Color.White.copy(alpha = 0.2f), radius = r, center = c, style = Stroke(width = 2.dp.toPx()))
-                                val hrRad = Math.toRadians((10 + 9 / 60.0) * 30.0 - 90.0)
-                                val minRad = Math.toRadians((9 + 0 / 60.0) * 6.0 - 90.0)
-                                drawLine(color = clockColor, start = c, end = c + Offset((r * 0.5f * Math.cos(hrRad)).toFloat(), (r * 0.5f * Math.sin(hrRad)).toFloat()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                                drawLine(color = clockColor, start = c, end = c + Offset((r * 0.75f * Math.cos(minRad)).toFloat(), (r * 0.75f * Math.sin(minRad)).toFloat()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                                drawCircle(color = clockColor, radius = 2.dp.toPx(), center = c)
-                            }
-                            Text("12", color = clockColor, fontSize = fs7, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
-                            Text("6", color = clockColor, fontSize = fs7, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp))
-                        }
-                        "flip" -> Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size((30 * scale).dp, (36 * scale).dp).clip(previewFlipShape).background(FolioColors.StandByCardDark), contentAlignment = Alignment.Center) {
-                                Text("10", color = clockColor, fontSize = fs17, fontWeight = FontWeight.Bold)
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black.copy(alpha = 0.8f)))
-                            }
-                            Text(":", color = Color.White.copy(alpha = 0.6f), fontSize = fs14, fontWeight = FontWeight.Bold)
-                            Box(Modifier.size((30 * scale).dp, (36 * scale).dp).clip(previewFlipShape).background(FolioColors.StandByCardDark), contentAlignment = Alignment.Center) {
-                                Text("09", color = clockColor, fontSize = fs17, fontWeight = FontWeight.Bold)
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black.copy(alpha = 0.8f)))
-                            }
-                        }
-                        "world" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("10:09", color = clockColor, fontSize = fs22, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-                            Text(stringResource(R.string.standby2_utc), color = Color.White.copy(alpha = 0.5f), fontSize = fs8, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                        "stack" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("10", color = clockColor, fontSize = fs20, fontWeight = FontWeight.Black, lineHeight = fs20)
-                            Text("09", color = clockColor.copy(alpha = 0.8f), fontSize = fs20, fontWeight = FontWeight.Black, lineHeight = fs20)
-                        }
-                        "words" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("TEN", color = clockColor, fontSize = fs14, fontWeight = FontWeight.Bold)
-                            Text("PAST TEN", color = Color.White.copy(alpha = 0.6f), fontSize = fs10, fontWeight = FontWeight.Medium)
-                        }
-                        "neon" -> Box(
-                            Modifier.clip(previewNeonShape).background(FolioColors.StandByNeonBg)
-                                .border(1.dp, clockColor.copy(alpha = 0.6f), previewNeonShape)
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("10:09", color = clockColor, fontSize = fs20, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                        }
-                        "solar" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Canvas(Modifier.size((42 * scale).dp, (20 * scale).dp)) {
-                                drawArc(color = clockColor, startAngle = 180f, sweepAngle = 180f, useCenter = false, style = Stroke(width = 2.dp.toPx()))
-                                drawCircle(color = FolioColors.StandBySolarYellow, radius = 3.dp.toPx(), center = Offset(size.width * 0.65f, size.height * 0.4f))
-                            }
-                            Text("10:09", color = clockColor, fontSize = fs14, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                        }
-                        "nixie" -> Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size((22 * scale).dp, (38 * scale).dp).clip(previewNixieShape).background(FolioColors.StandByNixieGlass).border(0.5.dp, FolioColors.StandByNixieGlow.copy(alpha = 0.6f), previewNixieShape), contentAlignment = Alignment.Center) {
-                                Text("10", color = FolioColors.StandBySolarSun, fontSize = fs14, fontWeight = FontWeight.Bold)
-                            }
-                            Text(":", color = FolioColors.StandByNixieGlow, fontSize = fs12, fontWeight = FontWeight.Bold)
-                            Box(Modifier.size((22 * scale).dp, (38 * scale).dp).clip(previewNixieShape).background(FolioColors.StandByNixieGlass).border(0.5.dp, FolioColors.StandByNixieGlow.copy(alpha = 0.6f), previewNixieShape), contentAlignment = Alignment.Center) {
-                                Text("09", color = FolioColors.StandBySolarSun, fontSize = fs14, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        "minimal" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("10", color = clockColor, fontSize = fs26, fontWeight = FontWeight.ExtraLight)
-                            Box(Modifier.width(1.dp).height((20 * scale).dp).background(Color.White.copy(alpha = 0.35f)))
-                            Text("09", color = clockColor.copy(alpha = 0.75f), fontSize = fs26, fontWeight = FontWeight.ExtraLight)
-                        }
-                        else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("10:09", color = clockColor, fontSize = fs30, fontWeight = FontWeight.Thin, maxLines = 1, softWrap = false)
-                            Text("Mon, Oct 24", color = Color.White.copy(alpha = 0.6f), fontSize = fs10, fontWeight = FontWeight.Medium, maxLines = 1)
-                        }
-                    }
-                }
-
-                Box(Modifier.width(1.dp).height((65 * scale).dp).background(Color.White.copy(alpha = 0.12f)))
-
-                // Right half: Interactive Mini Widget Preview (tap to cycle)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            previewWidget = (previewWidget + 1) % 3
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth(0.94f)
-                            .clip(previewMiniShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .padding((7 * scale).dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        when (previewWidget) {
-                            1 -> {
-                                // Mini Month Grid
-                                Text("OCT 2026", color = clockColor, fontSize = fs9, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                                    listOf("S", "M", "T", "W", "T", "F", "S").forEach {
-                                        Text(it, color = Color.White.copy(alpha = 0.4f), fontSize = fs7)
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                                    listOf("21", "22", "23", "24", "25", "26", "27").forEach { d ->
-                                        val isToday = d == "24"
-                                        Box(Modifier.size((14 * scale).dp).then(if (isToday) Modifier.background(clockColor, CircleShape) else Modifier), contentAlignment = Alignment.Center) {
-                                            Text(d, color = if (isToday) Color.Black else Color.White, fontSize = fs7, fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal)
-                                        }
-                                    }
-                                }
-                            }
-                            2 -> {
-                                // Battery & Vitals
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.battery), color = clockColor, fontSize = fs9, fontWeight = FontWeight.Bold)
-                                    Text("⚡", fontSize = fs10)
-                                }
-                                Text("94%", color = FolioColors.GreenLight, fontSize = fs18, fontWeight = FontWeight.Bold)
-                                Text(stringResource(R.string.standby2_ram_avail, "4.2 GB"), color = Color.White.copy(alpha = 0.5f), fontSize = fs8)
-                            }
-                            else -> {
-                                // Up Next
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Box(Modifier.size((5 * scale).dp).background(FolioColors.RedLight, CircleShape))
-                                    Text("10:30 AM", color = FolioColors.RedLight, fontSize = fs8, fontWeight = FontWeight.Bold) // english-only
-                                }
-                                Text(stringResource(R.string.standby2_sample_event), color = Color.White, fontSize = fs10, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(stringResource(R.string.standby2_sample_location), color = Color.White.copy(alpha = 0.5f), fontSize = fs8)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 2. Visual Clock Styles Carousel
-    val styles = listOf(
-        "thin" to R.string.standby2_clock_thin,
-        "bold" to R.string.standby2_clock_bold,
-        "analog" to R.string.standby2_clock_analog,
-        "numerals" to R.string.standby2_clock_numerals,
-        "flip" to R.string.standby2_clock_flip,
-        "world" to R.string.standby2_clock_world,
-        "stack" to R.string.standby2_clock_stack,
-        "words" to R.string.standby2_clock_words,
-        "neon" to R.string.standby2_clock_neon,
-        "solar" to R.string.standby2_clock_solar,
-        "nixie" to R.string.standby2_clock_nixie,
-        "minimal" to R.string.standby2_clock_minimal,
-    )
-    val thumbBoxShape = RoundedCornerShape(FolioRadius.CARD.dp)
-    val thumbNixieShape = RoundedCornerShape(FolioRadius.CONTROL.dp)
-
-    val thumbFs8 = 8.sp
-    val thumbFs9 = 9.sp
-    val thumbFs10 = 10.sp
-    val thumbFs12 = 12.sp
-    val thumbFs13 = 13.sp
-    val thumbFs14 = 14.sp
-    val thumbFs16 = 16.sp
-
-    SettingsCard(stringResource(R.string.standby2_clock_style)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(vertical = FolioSpace.TINY.dp),
-            horizontalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp)
-        ) {
-            styles.forEach { (styleKey, nameRes) ->
-                val isSelected = styleKey.equals(currentLookStr, ignoreCase = true)
-                Box(
-                    modifier = Modifier
-                        .width(86.dp)
-                        .height(80.dp)
-                        .clip(thumbBoxShape)
-                        .background(if (isSelected) FolioColors.SecondaryBackground else Color.White.copy(alpha = 0.05f))
-                        .border(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.1f),
-                            shape = thumbBoxShape
-                        )
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            model.setTweakOption(STANDBY2_ID, "clock", styleKey)
-                        }
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            when (styleKey) {
-                                "bold" -> Text("10:09", color = if (isSelected) clockColor else Color.White, fontSize = thumbFs16, fontWeight = FontWeight.Bold)
-                                "analog" -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                    Canvas(Modifier.fillMaxSize()) {
-                                        val c = Offset(size.width / 2f, size.height / 2f)
-                                        drawCircle(color = if (isSelected) clockColor else Color.White, radius = size.minDimension / 2f - 1.dp.toPx(), center = c, style = Stroke(width = 1.5.dp.toPx()))
-                                        drawLine(color = if (isSelected) clockColor else Color.White, start = c, end = Offset(c.x, c.y - 6.dp.toPx()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                                        drawLine(color = if (isSelected) clockColor else Color.White, start = c, end = Offset(c.x + 5.dp.toPx(), c.y), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                                    }
-                                }
-                                "numerals" -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                    Text("12", color = if (isSelected) clockColor else Color.White, fontSize = thumbFs9, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopCenter))
-                                    Text("6", color = if (isSelected) clockColor else Color.White, fontSize = thumbFs9, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomCenter))
-                                }
-                                "flip" -> Text("10|09", color = if (isSelected) clockColor else Color.White, fontSize = thumbFs14, fontWeight = FontWeight.Bold)
-                                "world" -> Text(stringResource(R.string.standby2_utc), color = if (isSelected) clockColor else Color.White, fontSize = thumbFs13, fontWeight = FontWeight.Bold)
-                                "stack" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("10", color = if (isSelected) clockColor else Color.White, fontSize = thumbFs10, fontWeight = FontWeight.Black, lineHeight = thumbFs10)
-                                    Text("09", color = if (isSelected) clockColor else Color.White, fontSize = thumbFs10, fontWeight = FontWeight.Black, lineHeight = thumbFs10)
-                                }
-                                "words" -> Text("TEN", color = if (isSelected) clockColor else Color.White, fontSize = thumbFs12, fontWeight = FontWeight.Bold)
-                                "neon" -> Text(stringResource(R.string.standby2_clock_neon), color = if (isSelected) clockColor else FolioColors.StandByNeonBlue, fontSize = thumbFs12, fontWeight = FontWeight.Bold)
-                                "solar" -> Text("☀️", fontSize = thumbFs14)
-                                "nixie" -> Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(14.dp, 22.dp).clip(thumbNixieShape).background(FolioColors.StandByNixieGlass).border(0.5.dp, FolioColors.StandByNixieGlow.copy(alpha = 0.6f), thumbNixieShape), contentAlignment = Alignment.Center) {
-                                        Text("10", color = FolioColors.StandBySolarSun, fontSize = thumbFs8, fontWeight = FontWeight.Bold)
-                                    }
-                                    Text(":", color = FolioColors.StandByNixieGlow, fontSize = thumbFs8, fontWeight = FontWeight.Bold)
-                                    Box(Modifier.size(14.dp, 22.dp).clip(thumbNixieShape).background(FolioColors.StandByNixieGlass).border(0.5.dp, FolioColors.StandByNixieGlow.copy(alpha = 0.6f), thumbNixieShape), contentAlignment = Alignment.Center) {
-                                        Text("09", color = FolioColors.StandBySolarSun, fontSize = thumbFs8, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                "minimal" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("10", color = if (isSelected) clockColor else Color.White, fontSize = thumbFs14, fontWeight = FontWeight.ExtraLight)
-                                    Box(Modifier.width(1.dp).height(12.dp).background(Color.White.copy(alpha = 0.4f)))
-                                    Text("09", color = if (isSelected) clockColor.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.7f), fontSize = thumbFs14, fontWeight = FontWeight.ExtraLight)
-                                }
-                                else -> Text("10:09", color = if (isSelected) clockColor else Color.White, fontSize = thumbFs16, fontWeight = FontWeight.Thin)
-                            }
-                        }
-                        Text(
-                            stringResource(nameRes),
-                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f),
-                            fontSize = FolioType.CAPTION.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    // 3. Signature 6-Color Swatch Row
-    SettingsCard(stringResource(R.string.standby2_clock_color)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = FolioSpace.TINY.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            STANDBY_CLOCK_COLORS.forEach { swatch ->
-                val isSelected = swatch.id.equals(currentColorStr, ignoreCase = true)
-                val dotScale by animateFloatAsState(if (isSelected) 1.25f else 1.0f, if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Appear), label = "swatchScale")
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        model.setTweakOption(STANDBY2_ID, "clockColor", swatch.id)
-                    }
-                ) {
-                    Box(
-                        modifier = Modifier.size(36.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isSelected) {
-                            Box(
-                                Modifier
-                                    .size(34.dp)
-                                    .border(2.dp, Color.White, CircleShape)
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .size(24.dp)
-                                .graphicsLayer { scaleX = dotScale; scaleY = dotScale }
-                                .background(swatch.color, CircleShape)
-                        )
-                    }
-                    Text(
-                        stringResource(swatch.nameRes),
-                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.5f),
-                        fontSize = FolioType.CAPTION.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                    )
-                }
-            }
-        }
-        val playerValue = TweakOptions.value(state.tweakOptions, STANDBY2_ID, "player").ifEmpty { "card" }
-        IosMenuRow(
-            stringResource(R.string.standby2_now_playing),
-            listOf(
-                "card" to stringResource(R.string.standby2_card),
-                "compact" to stringResource(R.string.standby2_compact),
-                "off" to stringResource(R.string.off)
-            ),
-            playerValue,
-            { model.setTweakOption(STANDBY2_ID, "player", it) },
-            tag = "tweak-option-standby2-player",
-            enabled = true
-        )
-        SettingsSwitch(stringResource(R.string.standby2_ambient_lamp), TweakOptions.on(state.tweakOptions, STANDBY2_ID, "ambientLamp"),
-            { model.setTweakOption(STANDBY2_ID, "ambientLamp", if (it) TweakOptions.ON else TweakOptions.OFF) }, "tweak-option-standby2-ambientLamp")
-        SettingsSwitch(stringResource(R.string.standby2_steady), TweakOptions.on(state.tweakOptions, STANDBY2_ID, "steady"),
-            { model.setTweakOption(STANDBY2_ID, "steady", if (it) TweakOptions.ON else TweakOptions.OFF) }, "tweak-option-standby2-steady")
     }
 }
 
@@ -3219,7 +2918,7 @@ internal fun unlockHiddenApps(context: android.content.Context, onUnlocked: () -
     model: LauncherModel, homePage: Int, onEditPins: () -> Unit) {
     val screen = if (!wide) LayoutScreen.COVER else if (upright && state.portrait != null) LayoutScreen.INNER_UPRIGHT else LayoutScreen.INNER
     val p = state.presetFor(screen)
-    IosSegmented(listOf(false to stringResource(R.string.cover), true to stringResource(R.string.inner)), wide, onWide, Modifier.padding(vertical = FolioSpace.TINY.dp), tag = "layout-screen")
+    if (wide || rememberHasInnerScreen()) IosSegmented(listOf(false to stringResource(R.string.cover), true to stringResource(R.string.inner)), wide, onWide, Modifier.padding(vertical = FolioSpace.TINY.dp), tag = "layout-screen")
     if (wide) {
         // The upright inner screen can have a layout of its own; until it does, it shares the inner one.
         if (state.portrait != null) IosSegmented(listOf(false to stringResource(R.string.sideways), true to stringResource(R.string.upright)), upright, onUpright,
@@ -3392,9 +3091,11 @@ internal fun unlockHiddenApps(context: android.content.Context, onUnlocked: () -
     }
 }
 
-@Composable internal fun SettingsSwitch(label: String, checked: Boolean, onChecked: (Boolean) -> Unit, tag: String? = null, enabled: Boolean = true) {
+@Composable internal fun SettingsSwitch(label: String, checked: Boolean, onChecked: (Boolean) -> Unit, tag: String? = null, enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null) {
     // One accessible element for TalkBack ("label, switch, on"); the whole row toggles.
     Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).settingsFocus(label).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        leading?.invoke()
         Text(label, Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp, top = FolioSpace.SNUG.dp, bottom = FolioSpace.SNUG.dp), fontSize = FolioType.BODY.sp); IosSwitch(checked, onChecked, Modifier.then(if (tag != null) Modifier.testTag(tag) else Modifier), enabled)
     }
 }

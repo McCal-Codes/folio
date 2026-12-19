@@ -37,6 +37,10 @@ jobs:
       # document cannot go on promising a list the app no longer matches (docs/standards/site.md, WEB-3).
       - name: PERMISSIONS.md lists exactly the permissions the manifest declares
         run: python3 tools/check-permissions.py
+      # Every string must exist in each language Folio ships. Android lint only reports a gap after a full Gradle run;
+      # this reads the resource files, so a missing translation fails in a second (A11Y-16).
+      - name: Every string exists in each shipped language
+        run: python3 tools/check-translations.py --all
       # Folio's own packages are the SDK's worked examples, so they have to pass the validator authors are told to
       # run. The Kotlin parser and the published schemas are separate lists, and this is what keeps them agreeing.
       - name: Folio's own packages pass the SDK validator

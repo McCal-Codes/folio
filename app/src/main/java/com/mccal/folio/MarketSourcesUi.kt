@@ -103,7 +103,8 @@ internal fun MarketSourcesTab(
         }
         Text(
             stringResource(R.string.folio_shows_a_source_s_key_fingerprint),
-            color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.padding(bottom = FolioSpace.LARGE.dp),
+            color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+            modifier = Modifier.padding(horizontal = FolioSpace.LARGE.dp).padding(bottom = FolioSpace.LARGE.dp),
         )
     }
 }

@@ -169,13 +169,8 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
         // Where the backdrop is a picture (over an app that cannot blur its window, or Home behind a panel): the picture, blurred once, fades in
         // under a dim. Over an app with no picture yet or none possible, Folio's frosted glass stands in.
         val picture = LocalShadeBackdropImage.current
-        val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) SHADE_PICTURE_ALPHA else 0f, FolioMotion.fadeInSpec(LocalReduceMotion.current), label = "backdrop picture")
-        // The picture is taken after the panel has begun to open: until it exists the frosted glass holds the place, so the tiles never sit on sharp Home.
-        val standIn = shadeStandInAlpha(LocalShadeBackdropPending.current, picture != null, fadeIn)
-        if (standIn > 0f) FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = standIn })
+        ShadeBackdropPicture(picture, LocalShadeBackdropPending.current)
         if (picture != null) {
-            androidx.compose.foundation.Image(picture, null, Modifier.fillMaxSize().graphicsLayer { alpha = fadeIn },
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = tone.dim)))
         } else if (LocalShadeOverApps.current && !LocalShadeBackdropBlur.current) {
             FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = .86f })
@@ -297,12 +292,12 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
     val now = displayNow(tick)
     val clock = if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
     var expandedGroup by remember { mutableStateOf<String?>(null) }
-    // Axon-style: a row of app icons above the list; tap one to show just that app, tap again for all.
+    // A row of app icons above the list ([NotificationAppRow]): tap one to show just that app, then All or the same one for all.
     var filterApp by remember { mutableStateOf<String?>(null) }
-    val allGroups = remember(items) { items.groupBy { it.packageName }.values.sortedByDescending { g -> g.maxOf { it.postTime } } }
-    LaunchedEffect(allGroups) { if (filterApp != null && allGroups.none { it.first().packageName == filterApp }) filterApp = null }
+    val allGroups = remember(items) { items.groupBy { it.appKey }.values.sortedByDescending { g -> g.maxOf { it.postTime } } }
+    LaunchedEffect(allGroups) { if (filterApp != null && allGroups.none { it.first().appKey == filterApp }) filterApp = null }
     var quietOpen by remember { mutableStateOf(false) }
-    val sectioned = remember(items, filterApp, sections) { sectionNotifications(items.filter { filterApp == null || it.packageName == filterApp }, sections) }
+    val sectioned = remember(items, filterApp, sections) { sectionNotifications(items.filter { filterApp == null || it.appKey == filterApp }, sections) }
     // With the preview pane, a tap picks the notification the pane shows; the newest one shown is picked until then, and when the picked one
     // goes (cleared, or filtered out by the app row) the pane moves to the newest one left rather than going blank.
     var pickedKey by remember { mutableStateOf<String?>(null) }
@@ -335,15 +330,21 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
             GlassIconButton(Icons.Rounded.Settings, stringResource(R.string.phone_quick_settings)) { onClose(); onSystemQuickSettings() }
             Spacer(Modifier.width(FolioSpace.SMALL.dp))
             GlassIconButton(Icons.Rounded.PhoneAndroid, stringResource(R.string.android_notifications)) { onClose(); onSystem() }
-            if (items.any { it.clearable }) {
+            // With one app picked in the row above the list, only its notifications are shown, so only those are cleared, and the button says how many.
+            val clearable = clearableShown(items, filterApp)
+            if (clearable.isNotEmpty()) {
                 Spacer(Modifier.width(FolioSpace.SMALL.dp))
                 // Like iPhone: the × turns into "Clear" and a second tap clears everything.
-                var confirmClear by remember { mutableStateOf(false) }
+                var confirmClear by remember(filterApp) { mutableStateOf(false) }
+                val clearLabel = if (filterApp == null) stringResource(R.string.clear) else stringResource(R.string.clear_n_notifications, clearable.size)
                 LaunchedEffect(confirmClear) { if (confirmClear) { kotlinx.coroutines.delay(3_000); confirmClear = false } }
                 val reduceMotion = LocalReduceMotion.current
                 androidx.compose.animation.AnimatedContent(confirmClear, label = "clear-all", transitionSpec = { clearPillTransition(reduceMotion) }) { confirm ->
-                    if (confirm) PanelPill(stringResource(R.string.clear)) { confirmClear = false; IslandListenerService.dismissAll() }
-                    else GlassIconButton(Icons.Rounded.Close, stringResource(R.string.clear_all)) { confirmClear = true }
+                    if (confirm) PanelPill(clearLabel) {
+                        confirmClear = false
+                        if (filterApp == null) IslandListenerService.dismissAll() else clearable.forEach { IslandListenerService.dismiss(it.key) }
+                    }
+                    else GlassIconButton(Icons.Rounded.Close, if (filterApp == null) stringResource(R.string.clear_all) else clearLabel) { confirmClear = true }
                 }
             }
         }
@@ -355,24 +356,9 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                 modifier = Modifier.fillMaxWidth().padding(vertical = FolioSpace.XXL.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             else -> {
             val appRow: @Composable () -> Unit = {
-            if (allGroups.size > 1 && LocalTintOptions.current.notificationAppRow) androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp),
-                contentPadding = PaddingValues(horizontal = FolioSpace.TINY.dp)) {
-                items(allGroups, key = { it.first().packageName }) { group ->
-                    val first = group.first()
-                    val selected = filterApp == first.packageName
-                    Box(Modifier.size(FolioTouch.MIN.dp).clip(RoundedCornerShape(13.dp))
-                        .background(if (selected) Color.White.copy(alpha = .3f) else Color.Transparent)
-                        .clickable(onClickLabel = stringResource(R.string.show_notifications, first.appLabel)) { filterApp = if (selected) null else first.packageName }
-                        .padding(5.dp)) {
-                        first.icon?.let { Image(it.asImageBitmap(), first.appLabel, Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp))
-                            .graphicsLayer { alpha = if (filterApp == null || selected) 1f else .45f }) }
-                        if (group.size > 1) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).heightIn(min = 16.dp).widthIn(min = 16.dp)
-                            .background(FolioColors.RedLight, CircleShape).padding(horizontal = FolioSpace.TINY.dp), contentAlignment = Alignment.Center) {
-                            Text("${group.size}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, lineHeight = 12.sp)
-                        }
-                    }
-                }
-            }
+            if (allGroups.size > 1 && LocalTintOptions.current.notificationAppRow) NotificationAppRow(allGroups, filterApp,
+                // Over another app there is no window for a menu, as for a notification's own options.
+                menu = if (LocalShadeOverApps.current) null else { group, dismiss -> NotificationAppMenu(group, onClose, dismiss) }) { filterApp = it }
             }
             val list: @Composable ColumnScope.() -> Unit = {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -396,7 +382,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                     }), settle()) { if (bucket == NotificationBucket.QUIET) PanelPill(stringResource(R.string.show_less)) { quietOpen = false } }
                   }
                 bucketGroups.forEach { group ->
-                    val pkg = group.first().packageName
+                    val pkg = group.first().appKey
                     val expanded = !grouped || expandedGroup == pkg || group.size == 1
                     if (expanded) {
                         if (group.size > 1) item("$bucket-$pkg-header") {
@@ -431,6 +417,10 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
         }
     }
 }
+
+/** What Notification Center's Clear takes away: the clearable ones of [app], or of every app while none is picked. */
+internal fun clearableShown(items: List<NotificationItem>, app: String?): List<NotificationItem> =
+    items.filter { it.clearable && (app == null || it.appKey == app) }
 
 /**
  * The notification the preview pane shows, out of [shown] (in the order the list draws them): the one [pickedKey] names while it is still
@@ -488,7 +478,7 @@ private fun NotificationPreviewPane(item: NotificationItem?, modifier: Modifier,
  * With Reduce Motion it only fades: it takes its new place at once (DYN-11).
  */
 @Composable
-private fun androidx.compose.foundation.lazy.LazyItemScope.settle(): Modifier {
+internal fun androidx.compose.foundation.lazy.LazyItemScope.settle(): Modifier {
     val reduce = LocalReduceMotion.current
     return Modifier.animateItem(fadeInSpec = FolioMotion.spring(FolioMotion.Settle),
         placementSpec = if (reduce) androidx.compose.animation.core.snap<androidx.compose.ui.unit.IntOffset>() else FolioMotion.spring<androidx.compose.ui.unit.IntOffset>(FolioMotion.Settle))
@@ -600,13 +590,13 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
         var cardBounds by remember { mutableStateOf(android.graphics.Rect()) }
         Box(Modifier.onGloballyPositioned { cardBounds = it.boundsInWindow().let { b -> android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()) } }) {
         if (options) NotificationOptions(item, cardBounds) { options = false }
-        val cardAccent = if (LocalTintOptions.current.notifications) rememberAccent(item.icon) else null
+        val cardAccent = if (LocalTintOptions.current.notifications) rememberAppTint(item.icon, item.packageName) else null
         val press = remember { MutableInteractionSource() }
         val pressed by press.collectIsPressedAsState()
         val pressScale by androidx.compose.animation.core.animateFloatAsState(if (pressed) .97f else 1f,
             FolioMotion.spring(FolioMotion.Control), label = "notification press")
         Row(Modifier.fillMaxWidth().graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-            .clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(mixColor(NotifGlass, cardAccent, .32f))
+            .clip(RoundedCornerShape(FolioRadius.NOTIFICATION.dp)).background(paletteTint(NotifGlass, cardAccent, PALETTE_CARD * LocalTintOptions.current.palette))
             // The one the preview pane shows is lifted a step, as a selected row in iPad Mail is; TalkBack hears it as selected.
             .then(if (picked) Modifier.background(Color.White.copy(alpha = .12f)) else Modifier)
             .border(if (picked) androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = .45f)) else FolioGlass.edge, RoundedCornerShape(FolioRadius.NOTIFICATION.dp))
@@ -715,6 +705,19 @@ internal fun shadeStandInAlpha(pending: Boolean, hasPicture: Boolean, fade: Floa
     pending -> SHADE_STAND_IN_ALPHA
     hasPicture -> SHADE_STAND_IN_ALPHA * (1f - (fade / fadeEnd).coerceIn(0f, 1f))
     else -> 0f
+}
+
+/**
+ * Home's blurred [picture] fading in over the frosted stand-in that holds its place while it is [pending] (the picture is taken after the panel
+ * or Spotlight has begun to open, so the content never sits on sharp Home). Draws nothing when there is neither. Shared by the panels and Spotlight.
+ */
+@Composable
+internal fun ShadeBackdropPicture(picture: androidx.compose.ui.graphics.ImageBitmap?, pending: Boolean) {
+    val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) SHADE_PICTURE_ALPHA else 0f, FolioMotion.fadeInSpec(LocalReduceMotion.current), label = "backdrop picture")
+    val standIn = shadeStandInAlpha(pending, picture != null, fadeIn)
+    if (standIn > 0f) FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = standIn })
+    if (picture != null) androidx.compose.foundation.Image(picture, null, Modifier.fillMaxSize().graphicsLayer { alpha = fadeIn },
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
 }
 
 /** Over another app, what Reply does: starts a box to type in (the overlay cannot take the keyboard). Null on Home, where the card has its own field. */
@@ -887,8 +890,7 @@ internal fun NotificationOptions(item: NotificationItem, bounds: android.graphic
                         MenuDivider()
                         MenuRow(stringResource(R.string.notification_settings), Icons.Rounded.Tune) { act {
                             val intent = item.channelId?.let { MessageChannel(item.packageName, item.appLabel, it, null, 0).settingsIntent() }
-                                ?: Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, item.packageName)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                ?: appNotificationSettings(item.packageName)
                             runCatching { context.startActivity(intent) }
                         } }
                         if (item.clearable) { MenuDivider(); MenuRow(stringResource(R.string.clear), Icons.Rounded.Close, destructive = true) { act { IslandListenerService.dismiss(item.key) } } }
@@ -1741,7 +1743,7 @@ internal fun RailReadouts(status: DeviceStatus) {
     val noService = !status.airplane && status.cellularLevel == 0
     // A name too long for the rail slides sideways to show all of it (still ellipsized when the person asked for less motion).
     val reduceMotion = LocalReduceMotion.current
-    val slide = if (reduceMotion) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 600, velocity = 24.dp)
+    val slide = if (reduceMotion) Modifier else Modifier.basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 600, velocity = 24.dp)
     val slideEnd = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip
     val wordSize = FolioType.GROUP_LABEL.sp
     // A set line height, so ccRailReadoutsHeight knows how tall the marks are before the rail places its page buttons.
@@ -1791,7 +1793,7 @@ private fun ConnectivityState(item: ConnectivityItem) {
     val name = item.detail?.takeIf { item.on }
     Text(name ?: stringResource(if (item.on) R.string.state_on else R.string.state_off), color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp,
         maxLines = 1, overflow = if (reduce) TextOverflow.Ellipsis else TextOverflow.Clip,
-        modifier = if (name == null || reduce) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 600, velocity = 24.dp))
+        modifier = if (name == null || reduce) Modifier else Modifier.basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 600, velocity = 24.dp))
 }
 
 /** A big glass tile: the round toggle at the top left, the name and state at the bottom left. */
@@ -1936,12 +1938,35 @@ private const val MEDIA_TINT_CONTRAST = 4.5f
  * toward black, a tenth at a time, until white words on it reach 4.5:1, so light artwork (yellow, pastel) keeps the
  * title readable, and laid at [MEDIA_TINT_ALPHA] or the tile's own alpha if that is higher. The card is see-through, so
  * the contrast is measured as drawn over plain white, the brightest a wallpaper gets. No artwork color: the tile.
+ * At less than full strength the rest is a dark gray rather than the tile, whose see-through glass can't carry the words over a bright wallpaper.
  */
-internal fun mediaCardColor(tile: Color, accent: Color?): Color {
+internal fun mediaCardColor(tile: Color, accent: Color?, look: AlbumTint = AlbumTint()): Color {
     if (accent == null) return tile
-    var card = accent.copy(alpha = maxOf(tile.alpha, MEDIA_TINT_ALPHA))
+    var card = mixColor(FolioColors.SurfaceCard, look.of(accent), look.strength).copy(alpha = maxOf(tile.alpha, MEDIA_TINT_ALPHA))
     repeat(20) { if (whiteContrast(card.compositeOver(Color.White)) < MEDIA_TINT_CONTRAST) card = mixColor(card, Color.Black, .1f) }
     return card
+}
+
+/** How bright the quieter words on a Palette surface are: the faintest white its panels, menus and cards write with. */
+private const val PALETTE_QUIET_INK = .6f
+
+/**
+ * Palette's color for a surface: [base] mixed toward an app's [accent] by [amount], then deepened toward black, a tenth at a time, until
+ * the quieter words on it ([PALETTE_QUIET_INK] white) reach 4.5:1, so a bright yellow icon keeps its names and times readable. Measured over
+ * a dimmed white wallpaper, the brightest these surfaces ever sit on. A color that is dark enough already, or none, is left as it is.
+ */
+internal fun paletteTint(base: Color, accent: Color?, amount: Float): Color {
+    if (accent == null) return base
+    var tint = mixColor(base, accent, amount.coerceIn(0f, 1f))
+    repeat(20) { if (quietContrast(tint) < MEDIA_TINT_CONTRAST) tint = mixColor(tint, Color.Black, .1f) }
+    return tint
+}
+
+/** The contrast of [PALETTE_QUIET_INK] white words on [surface], over a white wallpaper under [FolioGlass.scrim]. */
+internal fun quietContrast(surface: Color): Float {
+    val shown = surface.compositeOver(FolioGlass.scrim.compositeOver(Color.White))
+    val words = Color.White.copy(alpha = PALETTE_QUIET_INK).compositeOver(shown)
+    return (words.luminance() + .05f) / (shown.luminance() + .05f)
 }
 
 /** White's contrast ratio with an opaque [color]. */
@@ -1951,7 +1976,7 @@ internal fun whiteContrast(color: Color): Float = 1.05f / (color.luminance() + .
 @Composable
 internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: Dp, onOpen: () -> Unit, slim: Boolean) {
     val artAccent = if (LocalTintOptions.current.media) rememberAccent(media?.art) else null
-    val tint by androidx.compose.animation.animateColorAsState(mediaCardColor(LocalCcLook.current.tile, artAccent), label = "music tint")
+    val tint by androidx.compose.animation.animateColorAsState(mediaCardColor(LocalCcLook.current.tile, artAccent, LocalTintOptions.current.album), label = "music tint")
     val context = LocalContext.current
     val appLabel = media?.packageName?.let { pkg ->
         remember(pkg) { runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull() }
@@ -2538,7 +2563,7 @@ internal fun MusicWidgetCard(onEdit: () -> Unit) {
     val artAccent = if (LocalTintOptions.current.media) rememberAccent(media?.art) else null
     // Lifted the same way MediaModule's scrubber is: raw album-art colors are often too dark to read as a thin
     // line or a bar of wave bars against the Poster's blurred backdrop.
-    val accent = artAccent?.let { Color(vividTint(it.toArgb())) } ?: Color.White
+    val accent = artAccent?.let { LocalTintOptions.current.album.of(Color(vividTint(it.toArgb()))) } ?: Color.White
     val notPlayingLabel = stringResource(R.string.not_playing)
     val playingLabel = stringResource(R.string.playing)
     val pausedLabel = stringResource(R.string.paused)

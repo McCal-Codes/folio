@@ -195,7 +195,7 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
         val ringing = (live as? IslandActivity.Call)?.takeIf { it.incoming && it.key != ringPutAway }
         val isRollingMessage = message != null && style.notificationRolling
         val open = (expanded && live != null) || (message != null && !style.notificationRolling) || notice != null || ringing != null
-        val eventAccent = rememberAccent(message?.appIcon ?: notice?.appIcon)
+        val eventAccent = rememberAppTint(message?.appIcon ?: notice?.appIcon, message?.packageName)
         val tintIsland = LocalTintOptions.current.islandNotifications && eventAccent != null && (message != null || notice != null)
         // A notice fits its text and keeps clear of the screen edges and a bent hinge; other cards keep their width.
         val hinge = LocalHinge.current?.takeIf { it.active }
@@ -217,7 +217,7 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
         // The color follows the same spring as the card's width, so it grows in with the card instead of snapping on while it is still a pill.
         val colorMorph = if (reduceMotion) snap() else FolioMotion.spring<Color>(FolioMotion.scaled(.74f to Spring.StiffnessMediumLow, speed))
         val targetSurface = when {
-            tintIsland -> mixColor(FolioColors.SurfaceLowest, eventAccent, 0.45f)
+            tintIsland -> paletteTint(FolioColors.SurfaceLowest, eventAccent, PALETTE_PANEL * LocalTintOptions.current.palette)
             colored -> Color(style.background)
             else -> Color.Black
         }
@@ -769,6 +769,11 @@ internal fun LeadingGlyph(content: IslandContent, size: Dp) {
     }
 }
 
+/** The color of the sound bars and controls of what is playing: the album's while Afterglow colors the island, else green. One rule for every shape of the island. */
+@Composable
+internal fun musicAccent(art: android.graphics.Bitmap?): Color =
+    (if (LocalTintOptions.current.mediaIsland) rememberAccent(art)?.let { mixColor(LocalTintOptions.current.album.of(it), Color.White, .25f) } else null) ?: IslandGreen
+
 @Composable
 internal fun TrailingGlyph(content: IslandContent, size: Dp) {
     when (content) {
@@ -783,7 +788,7 @@ internal fun TrailingGlyph(content: IslandContent, size: Dp) {
             is IslandEvent.Notice -> Unit
         }
         is IslandContent.Live -> when (val a = content.activity) {
-            is IslandActivity.Media -> Bars(a.playing, if (LocalTintOptions.current.mediaIsland) rememberAccent(a.art)?.let { mixColor(it, Color.White, .25f) } ?: IslandGreen else IslandGreen)
+            is IslandActivity.Media -> Bars(a.playing, musicAccent(a.art))
             is IslandActivity.Progress -> Ring(a.fraction, size)
             is IslandActivity.Call -> Bars(playing = !a.incoming)
             is IslandActivity.Timer -> Chronometer(a.base, a.countDown, IslandOrange)
@@ -829,7 +834,7 @@ private fun IslandRollingTicker(
                 maxLines = 1,
                 overflow = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
                 modifier = if (reduceMotion) Modifier else Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
+                    iterations = FolioMotion.MARQUEE_PASSES,
                     initialDelayMillis = 600,
                     velocity = 45.dp,
                 ),
@@ -993,39 +998,42 @@ internal fun ExpandedCardContent(activity: IslandActivity, onOpen: () -> Unit) {
 
 /** Caller photo, or the calling app's icon in a circle. */
 @Composable
-private fun CallAvatar(call: IslandActivity.Call, size: Dp) {
+internal fun CallAvatar(call: IslandActivity.Call, size: Dp) {
     val bitmap = call.avatar ?: call.icon
     if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.size(size).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     else CircleGlyph(Icons.Rounded.Call, IslandGreen, size)
 }
 
-/** iPhone call controls: Decline/Accept while ringing; Mute, End and Speaker during the call. */
+/**
+ * iPhone call controls: Decline/Accept while ringing; Mute, End and Speaker during the call. With [nightInk] they are all in that
+ * one color, for StandBy in a dark room.
+ */
 @Composable
-private fun CallButtons(call: IslandActivity.Call) {
+internal fun CallButtons(call: IslandActivity.Call, size: Dp = 52.dp, nightInk: Color? = null, onPress: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val level = LocalIslandStyle.current.haptics
-    fun act(kind: CallControls.Kind) { haptic.island(level, IslandStyle.systemTouchFeedbackOn(context), androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm); IslandListenerService.callAction(context, call.key, kind) }
+    fun act(kind: CallControls.Kind) { haptic.island(level, IslandStyle.systemTouchFeedbackOn(context), androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm); onPress(); IslandListenerService.callAction(context, call.key, kind) }
     Row(Modifier.fillMaxWidth().padding(top = FolioSpace.TINY.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         if (call.incoming) {
-            if (call.canDecline) CallButton(Icons.Rounded.CallEnd, stringResource(R.string.decline), Red) { act(CallControls.Kind.DECLINE) }
-            if (call.canAnswer) CallButton(Icons.Rounded.Call, stringResource(R.string.accept), IslandGreen) { act(CallControls.Kind.ANSWER) }
+            if (call.canDecline) CallButton(Icons.Rounded.CallEnd, stringResource(R.string.decline), Red, size, nightInk) { act(CallControls.Kind.DECLINE) }
+            if (call.canAnswer) CallButton(Icons.Rounded.Call, stringResource(R.string.accept), IslandGreen, size, nightInk) { act(CallControls.Kind.ANSWER) }
         } else {
-            if (call.canMute) CallButton(Icons.Rounded.MicOff, stringResource(R.string.mute), IslandInk.copy(alpha = .22f)) { act(CallControls.Kind.MUTE) }
-            if (call.canHangUp) CallButton(Icons.Rounded.CallEnd, "End", Red) { act(CallControls.Kind.HANG_UP) }
-            if (call.canSpeaker) CallButton(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.speaker), IslandInk.copy(alpha = .22f)) { act(CallControls.Kind.SPEAKER) }
-            if (!call.canHangUp && !call.canMute && !call.canSpeaker) Text(stringResource(R.string.tap_to_return_to_the_call), color = IslandInk.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp)
+            if (call.canMute) CallButton(Icons.Rounded.MicOff, stringResource(R.string.mute), IslandInk.copy(alpha = .22f), size, nightInk) { act(CallControls.Kind.MUTE) }
+            if (call.canHangUp) CallButton(Icons.Rounded.CallEnd, stringResource(R.string.end_call), Red, size, nightInk) { act(CallControls.Kind.HANG_UP) }
+            if (call.canSpeaker) CallButton(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.speaker), IslandInk.copy(alpha = .22f), size, nightInk) { act(CallControls.Kind.SPEAKER) }
+            if (!call.canHangUp && !call.canMute && !call.canSpeaker) Text(stringResource(R.string.tap_to_return_to_the_call), color = nightInk ?: IslandInk.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp)
         }
     }
 }
 
 @Composable
-private fun CallButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+private fun CallButton(icon: ImageVector, label: String, color: Color, size: Dp, nightInk: Color?, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(52.dp).clip(CircleShape).background(color).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = if (color.alpha < 1f) IslandInk else Color.White, modifier = Modifier.size(26.dp))
+        Box(Modifier.size(size).clip(CircleShape).background(nightInk?.copy(alpha = .18f) ?: color).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = nightInk ?: if (color.alpha < 1f) IslandInk else Color.White, modifier = Modifier.size(size / 2))
         }
-        Text(label, color = IslandInk.copy(alpha = .7f), fontSize = FolioType.CAPTION.sp, modifier = Modifier.padding(top = FolioSpace.TINY.dp))
+        Text(label, color = nightInk ?: IslandInk.copy(alpha = .7f), fontSize = (if (size > 52.dp) FolioType.COMPACT else FolioType.CAPTION).sp, modifier = Modifier.padding(top = FolioSpace.TINY.dp))
     }
 }
 

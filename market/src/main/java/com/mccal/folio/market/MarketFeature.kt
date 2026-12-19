@@ -11,11 +11,12 @@ package com.mccal.folio.market
  * supporting, and a switch anyone can flick is not that. It goes the other way round now — redeeming a code turns
  * the beta channel on, so a supporter gets the builds as well as the store.
  *
- * When 0.7.0 ships properly, [RELEASED] becomes true and the gate stops mattering.
+ * [RELEASED] became true in 0.7.0-beta.10, the release candidate (McCal, 14 Dec 2026), so the gate stops mattering:
+ * the candidate has to be the stable in everything but its version number.
  */
 object MarketFeature {
     /** True once the Market ships to everyone. */
-    const val RELEASED = false
+    const val RELEASED = true
 
     /** Folio Dev (debug and fast builds) always has it, so it can be tested beside the signed release. */
     fun isDevBuild(packageName: String) = packageName.endsWith(".dev")

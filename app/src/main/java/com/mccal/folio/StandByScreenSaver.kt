@@ -65,6 +65,9 @@ class StandByScreenSaver : DreamService() {
     private val pickUp = PickUpDetector()
     private val hingeHalfway = androidx.compose.runtime.mutableStateOf(false)
     private val sidewaysGravity = androidx.compose.runtime.mutableStateOf(false)
+    /** Android's own word for a tent, or null where it doesn't say ([DeviceStateWatcher]). The hinge reads a narrow tent as closed. */
+    private val tentState = androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+    private val tentWatcher by lazy { DeviceStateWatcher(this) { tentState.value = it } }
     private val motion = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             when (event.sensor.type) {
@@ -94,7 +97,12 @@ class StandByScreenSaver : DreamService() {
         super.onAttachedToWindow()
         isInteractive = true
         isFullscreen = true
-        isScreenBright = !isStandByNight(LocalDateTime.now())
+        // Bright or dim from the first frame by the night's own hours, so a night set to start early doesn't open at full brightness and
+        // then dim a moment later. The face corrects it as soon as it knows more (an alarm, the room's light).
+        val saved = FolioSettingsBridge.liveModel?.get()?.state?.value ?: runCatching {
+            decodeLauncherState(getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}", null)
+        }.getOrNull()
+        isScreenBright = !(saved?.let { standByNightHoursOf(it.tweakOptions) } ?: StandByNightHours()).isNight(LocalDateTime.now())
         // A window after the first went: Android rebuilt the dream's activity (the screen turned, the phone folded),
         // and a lifecycle that has ended can't run again.
         if (owners.ended) owners = newOwners()
@@ -116,6 +124,7 @@ class StandByScreenSaver : DreamService() {
                         monitor = status,
                         hingeHalfway = hingeHalfway.value,
                         sidewaysGravity = sidewaysGravity.value,
+                        tentState = tentState.value,
                         onNight = { isScreenBright = !it },
                         onLeave = ::leave,
                     )
@@ -135,6 +144,7 @@ class StandByScreenSaver : DreamService() {
         sensors = getSystemService(SensorManager::class.java)
         sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors?.registerListener(motion, it, SensorManager.SENSOR_DELAY_NORMAL) }
         if (hasHinge(this)) {
+            tentWatcher.start()
             sensors?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let { sensors?.registerListener(motion, it, SensorManager.SENSOR_DELAY_NORMAL) }
         }
     }
@@ -163,6 +173,7 @@ class StandByScreenSaver : DreamService() {
 
     private fun stopSensors() {
         sensors?.unregisterListener(motion)
+        tentWatcher.stop()
         hingeHalfway.value = false
         sidewaysGravity.value = false
     }
@@ -217,6 +228,7 @@ private fun ScreenSaverFace(
     monitor: DeviceStatusMonitor,
     hingeHalfway: Boolean = false,
     sidewaysGravity: Boolean = false,
+    tentState: Boolean? = null,
     onNight: (Boolean) -> Unit,
     onLeave: () -> Unit,
 ) {
@@ -241,7 +253,7 @@ private fun ScreenSaverFace(
     } else {
         StandByEffectiveConfig.LEGACY_0_6_9
     }
-    val scheduleNight = isStandByNight(displayNow(tick))
+    val scheduleNight = rememberNightByHours(config, tick)
     val roomDark = rememberRoomLightNight(
         enabled = config.activePackage && config.nightMode == StandByNightMode.ROOM_LIGHT,
         initialNight = scheduleNight,
@@ -249,6 +261,7 @@ private fun ScreenSaverFace(
     val night = resolveStandByNight(config.nightMode, scheduleNight = scheduleNight, roomDark = roomDark)
     LaunchedEffect(night) { onNight(night) }
     val (dx, dy) = rememberBurnInOffset(tick)
+    val flip = remember { FlipPhone.known(context) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).swipeUpToLeave(onLeave)) {
         val posture = resolveStandByPosture(
             StandByPostureSignals(
@@ -257,6 +270,8 @@ private fun ScreenSaverFace(
                 classScale = cfg.classScale,
                 hingeHalfway = hingeHalfway,
                 sidewaysGravity = sidewaysGravity,
+                tentState = tentState,
+                flip = flip,
             )
         )
         StandByFace(

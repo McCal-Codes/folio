@@ -443,8 +443,9 @@ fun LauncherScreen(
     // (DYN-11, A11Y-14), and off while an icon or widget is being moved, because a drop lands by coordinates and a
     // layer transform would move the coordinates under the finger.
     val pageEffectsOpen = rememberGateOpen(FeatureGate.PAGE_EFFECTS)
+    val chosenEffect = remember(state) { state.pageEffectSpec() }
     val pageEffect = if (pageEffectsOpen && !LocalReduceMotion.current && !drag.active && !resize.active && widgetSession == null)
-        state.pageEffectSpec() else PageEffect.NONE.spec
+        chosenEffect else PageEffect.NONE.spec
     var nativeMotion by remember { mutableStateOf(false) }
     DisposableEffect(nativePager) {
         val callback: (Float) -> Unit = { progress ->
@@ -1031,6 +1032,7 @@ fun LauncherScreen(
                 else -> 0.dp
             }
             val windowHeightDp = maxHeight.value
+            val railControlsShown = (if (pager.currentPage == -1) 1 else 0) + (if (!state.searchPill || pager.currentPage !in 0 until homePages) 1 else 0)
             val geometry = homeGeometry(maxWidth.value, maxHeight.value, preset, state.labels, dockSlots = shownDock.size, statusRail = state.verticalStatus,
                 statusHeight = if (state.verticalStatus) statusHeight + 22f else 0f,
                 labelHeight = with(density) { (LocalLabelSize.current.lineSp * glanceFontFactor(fontScale)).sp.toDp().value } + 6f, inLibrary = inLibrary,
@@ -1039,7 +1041,7 @@ fun LauncherScreen(
                 controlsSpace = homeControlsSpace(isDefaultHome, bottomControlsHeight.value),
                 // The rail's round controls, counted as the column at its bottom draws them: Search without the search
                 // pill or off the Home pages, and Back to Home on Discover. Home's own count anchors the dock.
-                railControls = (if (pager.currentPage == -1) 1 else 0) + (if (!state.searchPill || pager.currentPage !in 0 until homePages) 1 else 0),
+                railControls = railControlsShown,
                 homeRailControls = if (state.searchPill) 0 else 1, classScale = classScale, appRows = homeAppRows,
                 widgetsFillRows = fillRows,
                 foldAtCenter = hinge?.vertical == true, fillSpace = state.homeRows == 0, shrinkIconsForRows = state.homeRows > BASE_APP_ROWS,
@@ -1177,6 +1179,7 @@ fun LauncherScreen(
                 !launcherActivity.backgrounds.pickerPending && widgets.setupStatus == null &&
                 widgets.reconfigureWidgetId == null
             val libraryPullZone = with(density) { 40.dp.toPx() }
+            val dockSwells = FeatureScopes.on(state.featureScopes, "dockMagnify", state.dockMagnify, screenFor(wide))
             Box(Modifier.fillMaxSize().onGloballyPositioned {
                 gestureOriginInRoot = it.boundsInRoot().topLeft
                 gestureOriginInWindow = it.boundsInWindow().topLeft
@@ -1202,15 +1205,16 @@ fun LauncherScreen(
                         val screenPoint = point + gestureOriginInWindow +
                             Offset(rootOnScreen[0].toFloat(), rootOnScreen[1].toFloat())
                         // Sliding along the dock magnifies it (Harbor), so it never opens Spotlight.
-                        !(region?.target is DropTarget.Dock && (dockScroll.value > 0 ||
-                            FeatureScopes.on(state.featureScopes, "dockMagnify", state.dockMagnify, screenFor(wide)))) &&
+                        !(region?.target is DropTarget.Dock && (dockScroll.value > 0 || dockSwells)) &&
                             !((region?.target as? DropTarget.Widget)?.index?.let { state.widgetStacks[it]?.isNotEmpty() } == true) &&
                             // A swipe down on a stacked icon opens its stack, not Spotlight.
                             region?.appId?.let { it in state.iconStacks } != true &&
                             !nativeWidgetConsumesVerticalGesture(launcherRootView, screenPoint)
                     }
                 },
-                canStartGesture = { point -> geometry.expanded || homePages < 2 || !state.pageScrub || !scrubberBounds.contains(point + gestureOriginInRoot) },
+                // Along a bar at the bottom, a slide is sideways too: it swells the dock and leaves the page where it is.
+                canStartGesture = { point -> (geometry.expanded || homePages < 2 || !state.pageScrub || !scrubberBounds.contains(point + gestureOriginInRoot)) &&
+                    !(dockSwells && geometry.horizontalDock && drag.hit(point + gestureOriginInRoot, eligibleDragPages)?.target is DropTarget.Dock) },
                 onDownwardSwipe = { panel ->
                     // The App Library has its own search field, so a pull from its top middle does nothing.
                     if (panel == ShadePanel.SEARCH) {
@@ -1378,6 +1382,25 @@ fun LauncherScreen(
             val dockAwayForToday by remember(dockStepsAsideForToday, nativePager) {
                 derivedStateOf { dockStepsAsideForToday && nativePager.currentPage + nativePager.currentPageOffsetFraction <= .02f }
             }
+            // Harborline: the dock gets longer as its icons swell, into the free space on either side of it and no further: the status above
+            // the Side Bar dock (or the hinge) and the page's controls below it, or the edges of the window beside the bar. A dock that
+            // scrolls has none, so its icons only close up.
+            val dockSlideGrows = if (geometry.horizontalDock) !dockBarScrolls else dockHeightShown + 1f >= minOf(shownDock.size, geometry.dockShownSlots) * geometry.dockRowHeight + 16f
+            val dockSlide = if (!dockSwells || dockReduceMotion) null else {
+                val count = if (geometry.horizontalDock) shownDock.size else minOf(shownDock.size, geometry.dockShownSlots)
+                val (before, after) = if (geometry.horizontalDock) {
+                    val free = if (hinge?.active == true && hinge.vertical) contentWidth.value / 2 else geometry.dockBarRoom.takeIf { it > 0f } ?: contentWidth.value
+                    (if (!dockSlideGrows) 0f else (free - dockBarWidth.value) / 2 - FolioSpace.SMALL).let { it to it }
+                } else if (!dockSlideGrows) 0f to 0f
+                else {
+                    val top = maxOf(if (state.verticalStatus) statusTopShown + statusHeight else 0f, if (dockTopShown != geometry.dockTop) hingeBottom ?: 0f else 0f)
+                    // Without round controls below it, the dock can use the space kept for them.
+                    val foot = boxHeightDp - if (railControlsShown > 0) railControlsReserve(railControlsShown, geometry.iconSize) else FolioSpace.SMALL.toFloat()
+                    dockTopShown - top - FolioSpace.SMALL to foot - dockTopShown - dockHeightShown
+                }
+                rememberDockSlide(count, dockPitchShown, geometry.dockIcon, TweakOptions.magnifyAmount(state.tweakOptions), TweakOptions.magnifyReach(state.tweakOptions),
+                    before.coerceAtLeast(0f), after.coerceAtLeast(0f), busy = drag.active || homeEdit.active)
+            }
             // Edit mode: a grabber under the Side Bar dock to drag it up or down (#21). Only where the dock follows a saved
             // position rather than the grid, and below the dock so it never takes a drag meant for a dock app.
             if (homeEdit.active && sheet.isEmpty() && !geometry.horizontalDock && !geometry.dockBesideRail && !geometry.splitColumns &&
@@ -1442,19 +1465,27 @@ fun LauncherScreen(
                         translationY = towardToday * size.height * .6f
                     }
                     // Composite the stationary dock independently of the shared pager layer (not while magnifying: it would clip).
-                    compositingStrategy = if (state.dockMagnify) androidx.compose.ui.graphics.CompositingStrategy.Auto
+                    compositingStrategy = if (dockSlide != null) androidx.compose.ui.graphics.CompositingStrategy.Auto
                         else androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                }.background(liquidGlassFill(LiquidSurface.DOCK) ?: Glass.copy(alpha = state.statusStyle.railGlass), RoundedCornerShape(FolioRadius.RAIL.dp))
-                .liquidGlassRim(LiquidSurface.DOCK, FolioRadius.RAIL * androidx.compose.ui.platform.LocalDensity.current.density)
-                .border(1.dp, LocalGlassLook.current.outlineColor, RoundedCornerShape(FolioRadius.RAIL.dp)).testTag("dock")) {
-                Column(if (geometry.horizontalDock) (if (dockBarScrolls) Modifier.fillMaxHeight().horizontalEdgeFade(dockBarScroll).horizontalScroll(dockBarScroll) else Modifier.fillMaxSize()).padding(horizontal = FolioSpace.SMALL.dp) else Modifier.padding(vertical = FolioSpace.SMALL.dp).edgeFade(dockScroll).verticalScroll(dockScroll)) {
+                }.testTag("dock")) {
+                // The glass is a layer of its own, so it can grow with Harborline's swell while the icons keep their places.
+                Box(Modifier.matchParentSize().dockGrown(geometry.horizontalDock) { dockSlide?.swollen }
+                    .background(liquidGlassFill(LiquidSurface.DOCK) ?: Glass.copy(alpha = state.statusStyle.railGlass), RoundedCornerShape(FolioRadius.RAIL.dp))
+                    .liquidGlassRim(LiquidSurface.DOCK, FolioRadius.RAIL * androidx.compose.ui.platform.LocalDensity.current.density)
+                    .border(1.dp, LocalGlassLook.current.outlineColor, RoundedCornerShape(FolioRadius.RAIL.dp)))
+                Column(if (geometry.horizontalDock) (if (dockBarScrolls) Modifier.fillMaxHeight().horizontalEdgeFade(dockBarScroll).horizontalScroll(dockBarScroll) else Modifier.fillMaxSize()).padding(horizontal = FolioSpace.SMALL.dp) else Modifier.padding(vertical = FolioSpace.SMALL.dp)
+                    // Scrolling cuts off what is outside its box, so a dock with all its apps in view does without while its icons can swell.
+                    .then(if (dockSlide != null && dockSlideGrows) Modifier else Modifier.edgeFade(dockScroll).verticalScroll(dockScroll))) {
                     HapticSurfaceHost(HapticSurface.DOCK, state.hapticOff) { DockRefuseTick(blockedDock); DockAppColumn(if (geometry.horizontalDock) shownDock else shownDock.take(geometry.dockShownSlots), if (geometry.horizontalDock) previewLayout.dock else previewLayout.dock.take(geometry.dockShownSlots), appsById, dockPitchShown,
                         geometry.dockIcon, drag, insertionTarget,
                         onLaunch = onLaunchFrom, onChoose = { dockSlot = it; sheet = "dock" },
-                        magnify = FeatureScopes.on(state.featureScopes, "dockMagnify", state.dockMagnify, screenFor(wide)) &&
-                            !LocalReduceMotion.current, leftHanded = state.leftHanded, horizontal = geometry.horizontalDock,
-                        magnifyAmount = TweakOptions.magnifyAmount(state.tweakOptions), magnifyTick = TweakOptions.on(state.tweakOptions, "dockMagnify", "tick")) }
+                        slide = dockSlide, slideTakesTouch = dockSlideGrows, magnifyTick = TweakOptions.on(state.tweakOptions, "dockMagnify", "tick"),
+                        letGoOpens = TweakOptions.on(state.tweakOptions, "dockMagnify", "letGo"),
+                        leftHanded = state.leftHanded, horizontal = geometry.horizontalDock) }
                 }
+                if (dockSlide != null && dockSlideGrows && TweakOptions.on(state.tweakOptions, "dockMagnify", "name")) DockNameBubble(dockSlide,
+                    previewLayout.dock.map { id -> id?.let(appsById::get)?.label }, geometry.dockIcon, if (geometry.horizontalDock) geometry.dockBarHeight else preset.dockWidth,
+                    geometry.horizontalDock, state.leftHanded)
             } }
             // Unfolded, the pager carries the extra left page beside Home, so a row centred on the whole pager lands
             // over that page's widgets rather than under the Home it belongs to (reported 20 Sep 2026). The extra
@@ -2498,7 +2529,7 @@ fun LauncherScreen(
         }
         appsById[overlays.panel]?.let { app ->
             // Keyed by app, so another app's panel opens fresh rather than moving this one; the panel clears itself once it has closed.
-            key(app.id) { AppPanel(app, onDismiss = { overlays.panel = null }, onOpen = { onLaunchFrom(app, IconBounds.of(app.id)) }, openRequests = panelOpens) }
+            key(app.id) { AppPanel(app, onDismiss = { overlays.panel = null }, onOpen = { onLaunchFrom(app, IconBounds.of(app.id)) }, openRequests = panelOpens, options = state.tweakOptions) }
         }
         LaunchedEffect(overlays.menu) { if (overlays.menu == null) overlays.libraryMenu = null }
         appsById[overlays.menu]?.let { app ->

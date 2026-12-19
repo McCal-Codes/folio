@@ -18,6 +18,11 @@
       "package": "com.bunsoootchi.performatively",
       "label": "From a friend of Folio",
       "image": "assets/performatively-banner.webp"
+    },
+    {
+      "package": "dev.farrigo.dotto",
+      "label": "A pet for your Home Screen",
+      "image": "assets/dotto-banner.webp"
     }
   ],
   "banners": {
@@ -30,6 +35,11 @@
         "image": "assets/heroes/cabinet.webp",
         "title": "Cabinet",
         "package": "com.mccal.folio.cabinet"
+      },
+      {
+        "image": "assets/heroes/dotto.webp",
+        "title": "Dotto",
+        "package": "dev.farrigo.dotto"
       },
       {
         "image": "assets/heroes/standby-2.webp",
@@ -377,6 +387,38 @@
           {
             "store": "playStore",
             "id": "com.bunsoootchi.performatively"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dev.farrigo.dotto",
+      "version": "1.1.7",
+      "manifest": {
+        "format": 1,
+        "id": "dev.farrigo.dotto",
+        "name": "Dotto",
+        "version": "1.1.7",
+        "author": {
+          "name": "Farrigo Di Maggio"
+        },
+        "minFolio": "0.7.0",
+        "section": "apps",
+        "icon": "assets/icons/dotto.png",
+        "kind": [
+          "externalApp"
+        ],
+        "permissions": [],
+        "screens": [
+          "cover",
+          "inner"
+        ],
+        "depiction": "depiction.json",
+        "description": "A tiny virtual pet made of dots that lives in a widget on your Home Screen.",
+        "via": [
+          {
+            "store": "playStore",
+            "id": "dev.farrigo.dotto"
           }
         ]
       }
