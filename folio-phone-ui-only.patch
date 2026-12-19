@@ -1,0 +1,210 @@
+diff --git a/app/src/main/java/com/mccal/folio/ChargingSound.kt b/app/src/main/java/com/mccal/folio/ChargingSound.kt
+new file mode 100644
+index 0000000..39d3b11
+--- /dev/null
++++ b/app/src/main/java/com/mccal/folio/ChargingSound.kt
+@@ -0,0 +1,53 @@
++package com.mccal.folio
++
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.media.AudioManager
++import android.media.ToneGenerator
++import android.os.Handler
++import android.os.Looper
++import androidx.core.content.ContextCompat
++
++/**
++ * A short chime when a charger is plugged in, like iPhone. Quiet on silent and vibrate. On by default; the switch is
++ * the "enabled" key in the "folio_charging_sound" preferences ([setEnabled]).
++ */
++object ChargingSound {
++    private const val PREFS = "folio_charging_sound"
++    private const val KEY = "enabled"
++    private var started = false
++
++    fun enabled(context: Context): Boolean =
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, true)
++
++    fun setEnabled(context: Context, on: Boolean) {
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
++    }
++
++    /** Listens for the charger for as long as Folio's process lives. Safe to call more than once. */
++    fun start(app: Context) {
++        if (started) return
++        started = true
++        val ctx = app.applicationContext
++        val receiver = object : BroadcastReceiver() {
++            override fun onReceive(context: Context, intent: Intent) {
++                if (intent.action == Intent.ACTION_POWER_CONNECTED && enabled(context)) play(context)
++            }
++        }
++        ContextCompat.registerReceiver(ctx, receiver, IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_EXPORTED)
++    }
++
++    private fun play(context: Context) {
++        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
++        if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
++        try {
++            val tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 60)
++            tone.startTone(ToneGenerator.TONE_PROP_ACK, 250)
++            Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 700)
++        } catch (_: RuntimeException) {
++            // No tone generator free right now: the chime is a nicety, never worth a crash.
++        }
++    }
++}
+diff --git a/app/src/main/java/com/mccal/folio/CustomizationSheet.kt b/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
+index 971414c..d76242c 100644
+--- a/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
++++ b/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
+@@ -501,6 +501,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
+                     val ccV2 = FeatureGate.CC_SETTINGS_V2.isOpen(androidx.compose.ui.platform.LocalContext.current)
+                     SettingsCard(stringResource(R.string.panels)) {
+                         SettingsSwitch(stringResource(R.string.iphone_style_control_center_and_notifica), state.folioPanels, model::setFolioPanels, "folio-panels-switch")
++                        val chargeCtx = androidx.compose.ui.platform.LocalContext.current
++                        var chargeSound by remember { mutableStateOf(ChargingSound.enabled(chargeCtx)) }
++                        SettingsSwitch("Charging sound", chargeSound, { chargeSound = it; ChargingSound.setEnabled(chargeCtx, it) }, "charging-sound-switch")
+                         if (state.folioPanels) {
+                         CustomizationSlider(stringResource(R.string.background_blur), "${(state.panelBlur * 100).toInt()}%", state.panelBlur, 0f..1f) { model.setPanelBlur(it) }
+                         SettingsSwitch(stringResource(R.string.shade_over_apps), state.shadeOverApps, model::setShadeOverApps, "shade-over-apps-switch")
+diff --git a/app/src/main/java/com/mccal/folio/DiscoverActivity.kt b/app/src/main/java/com/mccal/folio/DiscoverActivity.kt
+index 21100d5..ad42286 100644
+--- a/app/src/main/java/com/mccal/folio/DiscoverActivity.kt
++++ b/app/src/main/java/com/mccal/folio/DiscoverActivity.kt
+@@ -83,6 +83,7 @@ class DuoApplication : Application() {
+         FolioMotion.initialize(this)
+         // Matches the Market's background-refresh setting to reality, so turning it off really stops it.
+         MarketRefreshJob.schedule(this)
++        ChargingSound.start(this)
+     }
+ 
+     /**
+diff --git a/app/src/main/java/com/mccal/folio/EverywhereOverlay.kt b/app/src/main/java/com/mccal/folio/EverywhereOverlay.kt
+index e313a30..32837b8 100644
+--- a/app/src/main/java/com/mccal/folio/EverywhereOverlay.kt
++++ b/app/src/main/java/com/mccal/folio/EverywhereOverlay.kt
+@@ -265,7 +265,7 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
+         val sizeCompact = j.optJSONObject("compact")?.optDouble("dockSize", 1.0)?.toFloat() ?: 1f
+         val sizeExpanded = j.optJSONObject("expanded")?.optDouble("dockSize", 1.0)?.toFloat() ?: 1f
+         val off = j.optJSONArray(SettingKeys.ISLAND_EVENTS_OFF)?.let { a -> (0 until a.length()).map(a::getString).toSet() }.orEmpty()
+-        Settings(j.optBoolean(SettingKeys.DOCK_EVERYWHERE, false), j.optBoolean(SettingKeys.ISLAND_EVERYWHERE, false), j.optBoolean(SettingKeys.LEFT_HANDED, false), dockIds, off,
++        Settings(j.optBoolean(SettingKeys.DOCK_EVERYWHERE, false), j.optBoolean(SettingKeys.ISLAND_EVERYWHERE, true), j.optBoolean(SettingKeys.LEFT_HANDED, false), dockIds, off,
+             ButtonBarSettings(j.optBoolean(SettingKeys.BUTTON_BAR, false),
+                 j.optDouble(SettingKeys.BUTTON_BAR_HEIGHT, 52.0).toFloat().coerceIn(44f, 60f),
+                 j.optDouble(SettingKeys.BUTTON_BAR_WIDTH, .5).toFloat().coerceIn(.3f, .8f),
+@@ -273,7 +273,7 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
+                 j.optBoolean(SettingKeys.BUTTON_BAR_FADE, true)),
+             j.optBoolean(SettingKeys.ISLAND_HIDE_FULL_SCREEN, true), j.optBoolean(SettingKeys.ISLAND_HIDE_LANDSCAPE, false),
+             j.optBoolean(SettingKeys.ISLAND_HIDE_LANDSCAPE_INNER, false), j.optBoolean("reduceMotion", false),
+-            j.optBoolean("shadePull", false), j.optBoolean("shadeOverApps", false), j.optBoolean("folioPanels", true),
++            j.optBoolean("shadePull", true), j.optBoolean("shadeOverApps", true), j.optBoolean("folioPanels", true),
+             pullTargetFrom(j.optString("pullTarget").ifEmpty { null }),
+             crackgate = j.optJSONObject("duet")?.optBoolean("crackgate", false) == true, shadePullTab = j.optBoolean("shadePullTab", true),
+             dockSizeCompact = sizeCompact, dockSizeExpanded = sizeExpanded)
+@@ -313,7 +313,7 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
+ 
+     private fun readShadeConfig(): ShadeConfig = runCatching {
+         val j = JSONObject(prefs.getString(SettingKeys.STATE, "{}") ?: "{}")
+-        ShadeConfig(j.optBoolean("shadeOverApps", false), j.optBoolean("folioPanels", true),
++        ShadeConfig(j.optBoolean("shadeOverApps", true), j.optBoolean("folioPanels", true),
+             j.optBoolean("notificationClock", true), j.optBoolean("groupNotifications", true),
+             j.optJSONArray("ccControls")?.let { a -> (0 until a.length()).map(a::getString).filter { name -> CcControl.entries.any { it.name == name } } }
+                 ?: CcControl.DEFAULTS,
+diff --git a/app/src/main/java/com/mccal/folio/LauncherModel.kt b/app/src/main/java/com/mccal/folio/LauncherModel.kt
+index c484f28..4ba6f44 100644
+--- a/app/src/main/java/com/mccal/folio/LauncherModel.kt
++++ b/app/src/main/java/com/mccal/folio/LauncherModel.kt
+@@ -118,7 +118,7 @@ data class LauncherState(
+     val portrait: LayoutPreset? = null,
+     val expanded: LayoutPreset = LayoutPreset(),
+     val labels: Boolean = true,
+-    val verticalStatus: Boolean = true,
++    val verticalStatus: Boolean = false,
+     /**
+      * What Full-Width Home replaced, so turning it off puts it back: the dock placement of each screen it was turned on
+      * for (by [LayoutScreen] name) and whether the status Side Bar was showing ("status"). Empty when it is off.
+@@ -219,9 +219,9 @@ data class LauncherState(
+     /** Unfolded: iPad-style Notification Center (clock left, notifications right). */
+     val ncLayout: NcLayout = NcLayout.FULL_SCREEN,
+     /** Shortcuts that open the shade (a phone's one-hand operation, a Routine) draw Folio's panels over the open app instead of the phone's. */
+-    val shadeOverApps: Boolean = false,
++    val shadeOverApps: Boolean = true,
+     /** A pull down on the top edge of any app opens Folio's panels (needs [shadeOverApps]). */
+-    val shadePull: Boolean = false,
++    val shadePull: Boolean = true,
+     /** In an app that hides the status bar, two small tabs at the top edge take over from the pull (needs [shadePull]). */
+     val shadePullTab: Boolean = true,
+     /** What that pull opens: both panels by half (the start), or only Notification Center or only Control Center. */
+@@ -347,7 +347,7 @@ data class LauncherState(
+     val libraryOrganization: LibraryOrganization = LibraryOrganization(),
+     /** Per-page looks by real Home page number (pages without an entry use Home's settings). */
+     val pageStyles: Map<Int, PageStyle> = emptyMap(),
+-    val islandEverywhere: Boolean = false,
++    val islandEverywhere: Boolean = true,
+     /** The island steps aside for full-screen video and games (on), and for landscape apps (off). */
+     val islandHideFullScreen: Boolean = true,
+     val islandHideLandscape: Boolean = false,
+@@ -2266,7 +2266,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
+         googleSearch = j.optBoolean("googleSearch", true),
+         labels = j.optBoolean("labels", true), compact = preset("compact", defaultPreset(LayoutScreen.COVER)),
+         expanded = preset("expanded", LayoutPreset()), fullWidthRestore = j.optJSONObject("fullWidthRestore")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) }.filterValues(String::isNotBlank) }.orEmpty(),
+-        portrait = j.optJSONObject("portrait")?.let { preset("portrait", LayoutPreset()) }, verticalStatus = j.optBoolean("verticalStatus", true),
++        portrait = j.optJSONObject("portrait")?.let { preset("portrait", LayoutPreset()) }, verticalStatus = j.optBoolean("verticalStatus", false),
+         leftHanded = j.optBoolean("leftHanded", false),
+         hiddenApps = j.optJSONArray("hiddenApps")?.let { a -> (0 until a.length()).map(a::getString).toSet() } ?: emptySet(),
+         island = j.optBoolean("island", true),
+@@ -2317,8 +2317,8 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
+         ccLook = runCatching { CcLook.valueOf(j.optString("ccLook")) }.getOrDefault(CcLook.CLEAR),
+         ccOptions = CcOptions.read(j),
+         ncLayout = ncLayoutFrom(j.optString("ncLayout").ifEmpty { null }, if (j.has("ncSplit")) j.optBoolean("ncSplit") else null),
+-        shadeOverApps = j.optBoolean("shadeOverApps", false),
+-        shadePull = j.optBoolean("shadePull", false),
++        shadeOverApps = j.optBoolean("shadeOverApps", true),
++        shadePull = j.optBoolean("shadePull", true),
+         shadePullTab = j.optBoolean("shadePullTab", true),
+         pullTarget = pullTargetFrom(j.optString("pullTarget").ifEmpty { null }),
+         widgetStacks = j.optJSONObject("widgetStacks")?.let { o -> o.keys().asSequence().mapNotNull { key ->
+@@ -2326,7 +2326,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
+             key.toIntOrNull()?.let { slot -> slot to (0 until ids.length()).map(ids::getInt) }
+         }.toMap() } ?: emptyMap(),
+         stackRotate = j.optBoolean("stackRotate", true),
+-        railActivities = j.optBoolean("railActivitiesUnderStatus", false),
++        railActivities = false, // music and other live activities stay on the camera island, never in a side rail
+         addNewAppsToHome = j.optBoolean("addNewAppsToHome", false),
+         layoutHistory = j.optBoolean("layoutHistory", false), dockRecentDots = j.optBoolean("dockRecentDots", false),
+         folderColumns = j.optInt("folderColumns", 0).takeIf { it in setOf(0, 3, 4) } ?: 0,
+@@ -2407,7 +2407,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
+         iconStacks = j.optJSONObject("iconStacks")?.let { o -> o.keys().asSequence().associateWith { key ->
+             o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }.orEmpty()
+         }.filterValues { it.isNotEmpty() } } ?: emptyMap(),
+-        dockEverywhere = j.optBoolean("dockEverywhere", false), islandEverywhere = j.optBoolean("islandEverywhere", false),
++        dockEverywhere = j.optBoolean("dockEverywhere", false), islandEverywhere = j.optBoolean("islandEverywhere", true),
+         islandHideFullScreen = j.optBoolean(SettingKeys.ISLAND_HIDE_FULL_SCREEN, true),
+         islandHideLandscape = j.optBoolean(SettingKeys.ISLAND_HIDE_LANDSCAPE, false),
+         islandHideLandscapeInner = j.optBoolean(SettingKeys.ISLAND_HIDE_LANDSCAPE_INNER, false),
+diff --git a/app/src/main/java/com/mccal/folio/LayoutModel.kt b/app/src/main/java/com/mccal/folio/LayoutModel.kt
+index 552fcbf..d153fa8 100644
+--- a/app/src/main/java/com/mccal/folio/LayoutModel.kt
++++ b/app/src/main/java/com/mccal/folio/LayoutModel.kt
+@@ -55,7 +55,7 @@ data class LayoutPreset(
+     val dockPosition: Float = 0.56f,
+     val dockAlignToGrid: Boolean = true,
+     /** Home Screen & Dock › Dock: per screen, like the other values here. */
+-    val dockPlacement: DockPlacement = DockPlacement.AUTOMATIC,
++    val dockPlacement: DockPlacement = DockPlacement.BOTTOM,
+     /** Home Screen & Dock › Status: level with the first row of apps, or at [statusPosition]. */
+     val statusAlignToGrid: Boolean = true,
+     /** 0 = the top of the screen, 1 = as low as it goes while the dock still fits under it. */
+@@ -226,7 +226,7 @@ enum class DockPlacement {
+     SIDE,
+     /** Along the bottom wherever it fits: short landscape phone screens keep the Side Bar so every row stays full size. */
+     BOTTOM;
+-    companion object { fun parse(name: String?) = entries.firstOrNull { it.name == name } ?: AUTOMATIC }
++    companion object { fun parse(name: String?) = entries.firstOrNull { it.name == name } ?: BOTTOM }
+ }
+ 
+ data class HomeGeometry(

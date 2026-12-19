@@ -1,0 +1,661 @@
+diff --git a/PERMISSIONS.md b/PERMISSIONS.md
+index 716c6a6..511f339 100644
+--- a/PERMISSIONS.md
++++ b/PERMISSIONS.md
+@@ -25,6 +25,7 @@ say no. You can check this list against `app/src/main/AndroidManifest.xml`; noth
+ | `REQUEST_DELETE_PACKAGES` | Delete App (an app's menu › Remove App, or Delete App in the App Library) asks Android to uninstall that app (`AppRemoval.kt`). Android shows its own "uninstall?" confirmation every time, and nothing is deleted without it. Granted with the app, no prompt | Nothing to grant: without it, delete apps from Android's Settings |
+ | `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` | Installing a Folio update you asked for (`SoftwareUpdate.kt`), and an app from a Market source if you turn that on (`MarketApkInstall.kt`) | Update the APK yourself, and Market apps can't be installed |
+ | `BLUETOOTH_SCAN` | AirPods battery without root, only if you turn on "AirPods battery (uses Bluetooth scan)" in Settings › Dynamic Island (for supporters and Folio Dev first). Android calls it Nearby devices and asks you when you turn the switch on. While AirPods are your connected headphones and the headphones card, that Settings card or the System Bridge AirPods card is on screen, Folio scans for at most 5 seconds, at most once every 30 seconds, filtered to the battery message AirPods broadcast, and stops at once when the card goes away, the screen turns off, Bluetooth turns off or the permission is taken back. It is declared `neverForLocation`, so Folio gets no location from it and asks for no location permission. Other people's AirPods are dropped as they arrive; nothing is stored, logged or sent (`AirPodsBle.kt`) | No AirPods battery from the broadcast; the headphones card shows what it showed before |
++| `RECORD_AUDIO` (and `MODIFY_AUDIO_SETTINGS`) | Only if you turn on Settings › Dynamic Island › Beat-reactive bars (off until you do). Android requires the Microphone permission before an app may read the phone's audio output through its Visualizer API, and Folio uses that to make the island's sound bars follow the beat of the music playing, from any app. While music plays and the island or rail shows the bars, Folio reads four loudness levels (bass, low mids, mids, highs) from the audio output. It never opens the microphone, and no audio is recorded, stored, logged or sent (`BeatBars.kt`). `MODIFY_AUDIO_SETTINGS` is a normal permission: Android gives it with the app, no prompt | The bars keep their gentle animation. The same happens if the phone or the playing app won't share its audio |
+ | `BIND_APPWIDGET` | Declared the way launchers do. Android never grants it to an app like Folio: adding a widget still asks you each time (`WidgetController.kt`) | No difference |
+ 
+ **Notification access** (the separate "Notification access" screen, not a manifest permission) is what lets the Dynamic
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 406d5ca..1556752 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -32,6 +32,11 @@
+          never used for location, so no location permission (minSdk 31). See PERMISSIONS.md and docs/airpods-ble.md. -->
+     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
++    <!-- Optional: beat-reactive island bars (asked for only when Settings > Dynamic Island > Beat-reactive bars is turned on). Android requires the
++         microphone permission for its audio-output Visualizer API; only four loudness numbers are read from it, never recorded or sent.
++         MODIFY_AUDIO_SETTINGS is a normal permission: no prompt. See PERMISSIONS.md. -->
++    <uses-permission android:name="android.permission.RECORD_AUDIO" />
++    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+     <!-- Spotlight timers and alarms: hands a timer or alarm to the clock app, which shows it for you to confirm. A normal permission: no prompt. See PERMISSIONS.md. -->
+     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+     <queries>
+diff --git a/app/src/main/java/com/mccal/folio/BeatBars.kt b/app/src/main/java/com/mccal/folio/BeatBars.kt
+new file mode 100644
+index 0000000..e6a3722
+--- /dev/null
++++ b/app/src/main/java/com/mccal/folio/BeatBars.kt
+@@ -0,0 +1,228 @@
++package com.mccal.folio
++
++import android.Manifest
++import android.content.Context
++import android.content.pm.PackageManager
++import android.media.audiofx.Visualizer
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.collectAsState
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlin.math.hypot
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.pow
++
++/**
++ * Beat-following sound bars for the island (Settings › Dynamic Island › Beat-reactive bars, off until turned on).
++ *
++ * While music is playing and the switch is on, this reads the phone's own audio output through Android's [Visualizer]
++ * on the output mix (session 0) and turns its spectrum into four levels: bass, low mids, mids and highs. [Bars] draws
++ * them. Only loudness numbers per band leave this file: no audio is recorded, stored or sent. Android asks for the
++ * microphone permission for this API, which is why the switch asks for it in context.
++ *
++ * When the phone or the playing app will not give out its audio (some do not), [levels] is null and the bars keep
++ * their old gentle animation, so nothing is ever left standing still while music plays.
++ */
++internal object BeatAnalyzer {
++    private const val PREFS = "beat_bars"
++    private const val FRAMES_BEFORE_GIVING_UP = 90
++
++    fun switchOn(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on", false)
++    fun setSwitchOn(context: Context, on: Boolean) {
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply()
++    }
++    /** Keep bars showing: the island stays up and the bars keep a slow idle animation after the music pauses or stops. Off until turned on. */
++    fun keepShowing(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("keep", false)
++    fun setKeepShowing(context: Context, on: Boolean) {
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("keep", on).apply()
++    }
++    fun hasPermission(context: Context) = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
++    fun usable(context: Context) = switchOn(context) && hasPermission(context)
++
++    /** What the analyzer is doing, for the settings card: the way to tell "the phone won't share its audio" from "nothing is playing". */
++    enum class State { OFF, NO_PERMISSION, STARTING, LIVE, SILENT, FAILED }
++    data class Status(val state: State, val detail: String? = null)
++    private val mutableStatus = MutableStateFlow(Status(State.OFF))
++    val status: StateFlow<Status> = mutableStatus.asStateFlow()
++
++    private val mutableLevels = MutableStateFlow<FloatArray?>(null)
++    /** Four levels from 0 to 1, bass first, while the analyzer is running and hearing something. Null otherwise. */
++    val levels: StateFlow<FloatArray?> = mutableLevels.asStateFlow()
++
++    private val lock = Any()
++    private var users = 0
++    private var visualizer: Visualizer? = null
++    // Read once, right after it is set. Asking a Visualizer for its size from inside its callback crashes once it has been released
++    // ("getCaptureSize() called in wrong state: 0"), and a callback can still arrive after release.
++    @Volatile private var bins = 1024
++
++    // Per-band smoothing and a slowly falling peak, so a quiet track still moves and a loud one does not pin the bars at the top.
++    private val smooth = FloatArray(BANDS)
++    private val peak = FloatArray(BANDS) { .02f }
++    private var silentFrames = 0
++
++    /** Called by each [Bars] that wants the beat. The analyzer runs while at least one does. */
++    fun acquire(context: Context) {
++        synchronized(lock) {
++            users++
++            if (users == 1) startLocked(context.applicationContext)
++        }
++    }
++
++    fun release() {
++        synchronized(lock) {
++            users = max(0, users - 1)
++            if (users == 0) stopLocked()
++        }
++    }
++
++    private fun startLocked(context: Context) {
++        if (visualizer != null) return
++        if (!switchOn(context)) { mutableStatus.value = Status(State.OFF); return }
++        if (!hasPermission(context)) { mutableStatus.value = Status(State.NO_PERMISSION); return }
++        silentFrames = 0
++        smooth.fill(0f); peak.fill(.02f)
++        mutableStatus.value = Status(State.STARTING)
++        var created: Visualizer? = null
++        try {
++            val v = Visualizer(0)
++            created = v
++            v.enabled = false
++            v.captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
++            bins = v.captureSize
++            v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
++                override fun onWaveFormDataCapture(src: Visualizer?, waveform: ByteArray?, samplingRate: Int) = Unit
++                override fun onFftDataCapture(src: Visualizer?, fft: ByteArray?, samplingRate: Int) {
++                    // Nothing here may throw: this runs on the main thread, and a late callback after release must be ignored.
++                    if (fft != null && visualizer != null) runCatching { onFft(fft, samplingRate, bins) }
++                }
++            }, Visualizer.getMaxCaptureRate(), false, true)
++            v.enabled = true
++            visualizer = v
++        } catch (t: Throwable) {
++            created?.let { c -> runCatching { c.release() } }
++            visualizer = null
++            mutableLevels.value = null
++            mutableStatus.value = Status(State.FAILED, "${t.javaClass.simpleName}: ${t.message}")
++        }
++    }
++
++    private fun stopLocked() {
++        visualizer?.let { v -> runCatching { v.enabled = false; v.release() } }
++        visualizer = null
++        mutableLevels.value = null
++        mutableStatus.value = Status(State.OFF)
++    }
++
++    private fun onFft(fft: ByteArray, samplingRateMilliHz: Int, captureSize: Int) {
++        // Layout of Android's FFT bytes: [0] is the DC real part, [1] the Nyquist real part, then a (real, imaginary)
++        // pair for every bin k = 1 until captureSize / 2.
++        val hzPerBin = samplingRateMilliHz / 1000f / captureSize
++        if (hzPerBin <= 0f) return
++        val raw = FloatArray(BANDS)
++        val count = IntArray(BANDS)
++        for (k in 1 until captureSize / 2) {
++            val i = k * 2
++            if (i + 1 >= fft.size) break
++            val hz = k * hzPerBin
++            val band = bandOf(hz)
++            if (band < 0) continue
++            raw[band] += hypot(fft[i].toFloat(), fft[i + 1].toFloat()) / 128f
++            count[band]++
++        }
++        var total = 0f
++        val out = FloatArray(BANDS)
++        for (b in 0 until BANDS) {
++            // Mean magnitude of the band, so a wide band (highs) is not louder than a narrow one (bass) just for having more bins.
++            val level = if (count[b] > 0) raw[b] / count[b] else 0f
++            total += level
++            peak[b] = max(level, peak[b] * .992f).coerceAtLeast(.02f)
++            val norm = (level / peak[b]).coerceIn(0f, 1f).pow(1.6f) // the power keeps beats sharp and the gaps between them low
++            // Quick to rise on a hit, slower to fall away.
++            smooth[b] = if (norm > smooth[b]) smooth[b] + (norm - smooth[b]) * .75f else smooth[b] + (norm - smooth[b]) * .22f
++            out[b] = min(1f, smooth[b])
++        }
++        if (total < .0005f) {
++            // All zeros: the phone or the playing app is not giving out its audio. After a moment, hand back to the old animation.
++            if (++silentFrames >= FRAMES_BEFORE_GIVING_UP) { mutableLevels.value = null; mutableStatus.value = Status(State.SILENT) }
++        } else {
++            silentFrames = 0
++            mutableLevels.value = out
++            if (mutableStatus.value.state != State.LIVE) mutableStatus.value = Status(State.LIVE)
++        }
++    }
++
++    private const val BANDS = 4
++    /** Bass, low mids, mids, highs. */
++    private fun bandOf(hz: Float): Int = when {
++        hz < 40f -> -1
++        hz < 200f -> 0
++        hz < 800f -> 1
++        hz < 3000f -> 2
++        hz < 10000f -> 3
++        else -> -1
++    }
++}
++
++/** Settings › Dynamic Island › Beat-reactive bars: the switch, and the microphone request in context. */
++@Composable
++internal fun BeatBarsSettingsCard() {
++    val context = LocalContext.current
++    var on by remember { mutableStateOf(BeatAnalyzer.switchOn(context)) }
++    var keep by remember { mutableStateOf(BeatAnalyzer.keepShowing(context)) }
++    var permitted by remember { mutableStateOf(BeatAnalyzer.hasPermission(context)) }
++    var asked by remember { mutableStateOf(false) }
++    // Runs the analyzer while this card is open, so playing music from another app shows right here whether the phone shares its audio.
++    DisposableEffect(on, permitted) {
++        val run = on && permitted
++        if (run) BeatAnalyzer.acquire(context)
++        onDispose { if (run) BeatAnalyzer.release() }
++    }
++    val status = BeatAnalyzer.status.collectAsState().value
++    val activity = androidx.activity.compose.LocalActivity.current
++    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
++        permitted = granted; asked = true
++    }
++    // After "Don't allow" twice Android stops asking, so the button opens Folio's page in Android Settings instead.
++    val viaSettings = asked && !permitted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false
++    fun request() {
++        if (viaSettings)
++            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))) }
++        else ask.launch(Manifest.permission.RECORD_AUDIO)
++    }
++    SettingsCard(stringResource(R.string.beat_bars_title)) {
++        CardNote(stringResource(R.string.beat_bars_note))
++        SettingsSwitch(stringResource(R.string.beat_bars_switch), on, { v ->
++            on = v
++            BeatAnalyzer.setSwitchOn(context, v)
++            if (v && !BeatAnalyzer.hasPermission(context)) request()
++        }, "island-beat-bars")
++        SettingsSwitch(stringResource(R.string.beat_bars_keep_switch), keep, { v -> keep = v; BeatAnalyzer.setKeepShowing(context, v) }, "island-beat-bars-keep")
++        CardNote(stringResource(R.string.beat_bars_keep_note))
++        if (on && permitted) CardNote(when (status.state) {
++            BeatAnalyzer.State.LIVE -> stringResource(R.string.beat_bars_status_live)
++            BeatAnalyzer.State.SILENT -> stringResource(R.string.beat_bars_status_silent)
++            BeatAnalyzer.State.FAILED -> stringResource(R.string.beat_bars_status_failed, status.detail ?: "")
++            else -> stringResource(R.string.beat_bars_status_waiting)
++        }, Modifier.testTag("island-beat-bars-status"))
++        if (on && !permitted) {
++            CardNote(stringResource(R.string.beat_bars_permission_note), Modifier.testTag("island-beat-bars-permission"))
++            CardAction(stringResource(if (viaSettings) R.string.beat_bars_open_settings else R.string.beat_bars_allow),
++                Modifier.fillMaxWidth().testTag("island-beat-bars-allow"), onClick = ::request)
++        }
++    }
++}
+diff --git a/app/src/main/java/com/mccal/folio/CustomizationSheet.kt b/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
+index 971414c..98cb0c0 100644
+--- a/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
++++ b/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
+@@ -763,6 +763,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
+                     }
+                     // AirPods battery from the AirPods' own broadcast, no root: beside the Headphones & speakers switch it adds to (AirPodsBleCard.kt).
+                     if (page == CustomizationPage.ISLAND && rememberGateOpen(FeatureGate.AIRPODS_BLE)) AirPodsBleSettingsCard()
++                    // Sound bars that follow the real beat of what is playing (BeatBars.kt): off until turned on, asks for the microphone permission in context.
++                    if (page == CustomizationPage.ISLAND) BeatBarsSettingsCard()
+                     if (page == CustomizationPage.ISLAND) SettingsCard(stringResource(R.string.in_every_app)) {
+                         SettingsSwitch(stringResource(R.string.dynamic_island), state.islandEverywhere, { on ->
+                             model.setIslandEverywhere(on); if (on && !SystemShadeAccessibilityService.isConnected()) onShadeSetup()
+diff --git a/app/src/main/java/com/mccal/folio/CutoutIsland.kt b/app/src/main/java/com/mccal/folio/CutoutIsland.kt
+index 692c9db..868f799 100644
+--- a/app/src/main/java/com/mccal/folio/CutoutIsland.kt
++++ b/app/src/main/java/com/mccal/folio/CutoutIsland.kt
+@@ -788,7 +788,7 @@ internal fun TrailingGlyph(content: IslandContent, size: Dp) {
+             is IslandEvent.Notice -> Unit
+         }
+         is IslandContent.Live -> when (val a = content.activity) {
+-            is IslandActivity.Media -> Bars(a.playing, musicAccent(a.art))
++            is IslandActivity.Media -> Bars(a.playing, musicAccent(a.art), followBeat = true)
+             is IslandActivity.Progress -> Ring(a.fraction, size)
+             is IslandActivity.Call -> Bars(playing = !a.incoming)
+             is IslandActivity.Timer -> Chronometer(a.base, a.countDown, IslandOrange)
+@@ -1055,20 +1055,39 @@ internal fun Chronometer(base: Long, countDown: Boolean, color: Color, fontSize:
+ }
+ 
+ @Composable
+-internal fun Bars(playing: Boolean, color: Color = IslandGreen) {
++internal fun Bars(playing: Boolean, color: Color = IslandGreen, followBeat: Boolean = false) {
+     // No infinite animation while paused, or with Reduce Motion on: then the bars stand still (I-9).
+     val still = LocalReduceMotion.current
++    // Music only: with Settings › Dynamic Island › Beat-reactive bars on, the bars follow the real sound (BeatBars.kt). Without it,
++    // or when the phone gives out no audio, they keep the gentle animation below.
++    val context = androidx.compose.ui.platform.LocalContext.current
++    // The beat is drawn straight from the audio levels, with no animation running, so Android's Remove animations or Reduce Motion does not
++    // freeze it. Only the user's own switch for Beat-reactive bars turns it on (the analyzer does not start without it).
++    val beat = followBeat && playing
++    androidx.compose.runtime.DisposableEffect(beat) {
++        if (beat) BeatAnalyzer.acquire(context)
++        onDispose { if (beat) BeatAnalyzer.release() }
++    }
++    val beatLevels = BeatAnalyzer.levels.collectAsState()
+     // Kept as State and read only inside the Canvas draw block: reading .value here would recompose Bars every frame
+     // while music plays, when only the drawing needs to change.
+-    val phaseState = if (playing && !still) {
++    // With Keep bars showing on, the bars keep a slow breathing animation while nothing plays, instead of standing still.
++    val idleBreath = remember { BeatAnalyzer.keepShowing(context) }
++    val phaseState = if ((playing || idleBreath) && !still) {
+         val transition = rememberInfiniteTransition(label = "island-bars")
+-        transition.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "phase")
++        transition.animateFloat(0f, 1f, infiniteRepeatable(tween(if (playing) 900 else 2600, easing = LinearEasing)), label = "phase")
+     } else null
+     Canvas(Modifier.size(width = 20.dp, height = 14.dp)) {
+         val phase = phaseState?.value ?: 0f
++        val live = if (beat) beatLevels.value else null
+         val w = size.width / 7
+         for (i in 0 until 4) {
+-            val wave = if (playing) (kotlin.math.sin(phase * 2 * Math.PI + i * 1.3).toFloat() + 1f) / 2f else .15f
++            val wave = when {
++                live != null -> live[i].coerceIn(0f, 1f)
++                playing -> (kotlin.math.sin(phase * 2 * Math.PI + i * 1.3).toFloat() + 1f) / 2f
++                idleBreath && phaseState != null -> .12f + .2f * (kotlin.math.sin(phase * 2 * Math.PI + i * 1.3).toFloat() + 1f) / 2f
++                else -> .15f
++            }
+             val h = size.height * (.3f + .7f * wave)
+             drawLine(color, Offset(w * (1 + i * 1.7f), size.height / 2 + h / 2), Offset(w * (1 + i * 1.7f), size.height / 2 - h / 2),
+                 strokeWidth = w, cap = StrokeCap.Round)
+diff --git a/app/src/main/java/com/mccal/folio/Island.kt b/app/src/main/java/com/mccal/folio/Island.kt
+index 32f0ebe..6926907 100644
+--- a/app/src/main/java/com/mccal/folio/Island.kt
++++ b/app/src/main/java/com/mccal/folio/Island.kt
+@@ -466,7 +466,8 @@ class IslandListenerService : NotificationListenerService() {
+     private fun stillWorthShowing(controller: MediaController): Boolean {
+         val now = android.os.SystemClock.elapsedRealtime()
+         val since = pausedSince.getOrPut(controller.packageName) { now }
+-        return now - since < PAUSED_KEEP_MS
++        // Settings > Dynamic Island > Beat-reactive bars > Keep bars showing: a pause is never let go (BeatBars.kt).
++        return BeatAnalyzer.keepShowing(this) || now - since < PAUSED_KEEP_MS
+     }
+ 
+     private fun currentMedia(controllers: List<MediaController>): IslandActivity.Media? {
+@@ -477,7 +478,12 @@ class IslandListenerService : NotificationListenerService() {
+         controllers.filter { playbackIsLive(it.playbackState?.state) }
+             .forEach { pausedSince.remove(it.packageName) }
+         val order = controllers.filter { playbackIsLive(it.playbackState?.state) } +
+-            controllers.filter { it.playbackState?.state == PlaybackState.STATE_PAUSED && stillWorthShowing(it) }
++            controllers.filter { c ->
++                val st = c.playbackState?.state
++                // With Keep bars showing on, a player that has stopped (not only paused) keeps its place until its session is gone.
++                val resting = st == PlaybackState.STATE_PAUSED || (st == PlaybackState.STATE_STOPPED && BeatAnalyzer.keepShowing(this))
++                resting && stillWorthShowing(c)
++            }
+         // One session without a title used to hide a perfectly good one behind it, so each is tried in turn.
+         for (active in order) {
+             val meta = active.metadata ?: continue
+diff --git a/app/src/main/java/com/mccal/folio/RailActivity.kt b/app/src/main/java/com/mccal/folio/RailActivity.kt
+index 055b2a4..104e0e0 100644
+--- a/app/src/main/java/com/mccal/folio/RailActivity.kt
++++ b/app/src/main/java/com/mccal/folio/RailActivity.kt
+@@ -101,7 +101,7 @@ internal fun RailLiveActivity(activity: IslandActivity?, width: androidx.compose
+                                 .then(if (expanded) Modifier.clickable(onClickLabel = stringResource(R.string.open_named, current.title), onClick = open) else Modifier),
+                             contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                     }
+-                    if (!expanded) Box(Modifier.padding(bottom = FolioSpace.HAIR.dp).graphicsLayer { scaleX = 1.25f; scaleY = 1.25f }) { Bars(current.playing, accent) }
++                    if (!expanded) Box(Modifier.padding(bottom = FolioSpace.HAIR.dp).graphicsLayer { scaleX = 1.25f; scaleY = 1.25f }) { Bars(current.playing, accent, followBeat = true) }
+                     else RailNowPlaying(current, accent, glyph)
+                 }
+                 // The island's row layout (icon + timer) is too wide for the rail: stack it.
+@@ -271,7 +271,7 @@ internal fun VerticalIsland(content: IslandContent, camera: android.graphics.Rec
+             Column(Modifier.animateContentSize(if (reduceMotion) androidx.compose.animation.core.snap() else bouncy),
+                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+                 when (live) {
+-                    is IslandActivity.Media -> Bars(live.playing, accent)
++                    is IslandActivity.Media -> Bars(live.playing, accent, followBeat = true)
+                     is IslandActivity.Call -> if (!live.incoming) Chronometer(remember(live.key) { live.since ?: System.currentTimeMillis() }, false, IslandGreen, 10.sp)
+                     is IslandActivity.Timer -> Chronometer(live.base, live.countDown, IslandOrange, 10.sp)
+                     is IslandActivity.Progress -> Ring(live.fraction, 18.dp)
+diff --git a/app/src/main/res/values-b+ko/strings.xml b/app/src/main/res/values-b+ko/strings.xml
+index 0bd6c10..529ed4b 100644
+--- a/app/src/main/res/values-b+ko/strings.xml
++++ b/app/src/main/res/values-b+ko/strings.xml
+@@ -2512,6 +2512,18 @@
+     <string name="airpods_ble_permission_note">AirPods의 신호를 받으려면 근처 기기 권한이 필요합니다. 위치에는 절대 사용하지 않습니다.</string>
+     <string name="airpods_ble_allow">근처 기기 허용</string>
+     <string name="airpods_ble_open_settings">Android 설정에서 허용</string>
++    <string name="beat_bars_title">비트 반응 막대</string>
++    <string name="beat_bars_note">Dynamic Island의 사운드 막대가 어떤 앱에서든 휴대전화에서 재생 중인 음악의 비트를 따라 움직입니다. Folio는 휴대전화 오디오 출력에서 네 가지 음량 수준만 읽으며, 아무것도 녹음하거나 저장하거나 전송하지 않습니다. 휴대전화나 앱이 오디오를 공유하지 않으면 막대는 기본 애니메이션을 유지합니다.</string>
++    <string name="beat_bars_switch">비트 따라가기</string>
++    <string name="beat_bars_permission_note">Android는 앱이 휴대전화의 오디오 출력을 읽기 전에 마이크 권한을 요구합니다. Folio는 마이크로 소리를 듣지 않습니다.</string>
++    <string name="beat_bars_allow">마이크 허용</string>
++    <string name="beat_bars_open_settings">Android 설정에서 허용</string>
++    <string name="beat_bars_keep_switch">막대 계속 표시</string>
++    <string name="beat_bars_keep_note">음악이 일시정지되거나 멈춰도 음악 앱이 열려 있는 동안 아일랜드가 계속 표시되고, 막대는 천천히 움직이는 대기 애니메이션을 유지합니다. 앱이 플레이어를 닫으면 사라집니다.</string>
++    <string name="beat_bars_status_live">휴대전화의 오디오를 듣고 있습니다. 막대가 이를 따라갑니다.</string>
++    <string name="beat_bars_status_silent">들리는 소리가 없습니다. 다른 앱에서 음악을 재생하세요. 음악이 재생 중이라면 휴대전화나 그 앱이 오디오를 공유하지 않는 것입니다.</string>
++    <string name="beat_bars_status_failed">Android가 오디오 공유를 거부했습니다: %1$s</string>
++    <string name="beat_bars_status_waiting">음악을 기다리는 중입니다. 다른 앱에서 재생해 보세요.</string>
+     <string name="airpods_ble_scanning">AirPods를 찾는 중…</string>
+     <string name="airpods_ble_off">꺼짐</string>
+     <string name="airpods_ble_needs_permission">근처 기기 권한이 필요합니다.</string>
+diff --git a/app/src/main/res/values-b+zh+Hans/strings.xml b/app/src/main/res/values-b+zh+Hans/strings.xml
+index 8652e85..ded601b 100644
+--- a/app/src/main/res/values-b+zh+Hans/strings.xml
++++ b/app/src/main/res/values-b+zh+Hans/strings.xml
+@@ -2491,6 +2491,18 @@
+     <string name="airpods_ble_permission_note">Folio 需要“附近的设备”权限才能接收你的 AirPods 广播。此权限绝不用于定位。</string>
+     <string name="airpods_ble_allow">允许“附近的设备”</string>
+     <string name="airpods_ble_open_settings">在 Android 设置中允许</string>
++    <string name="beat_bars_title">节拍律动条</string>
++    <string name="beat_bars_note">灵动岛中的声音条会跟随手机上任意应用正在播放的音乐节拍而跳动。Folio 只会从手机的音频输出中读取四个音量等级，不会录制、保存或发送任何内容。如果手机或应用不共享音频，声音条会保持原来的动画。</string>
++    <string name="beat_bars_switch">跟随节拍</string>
++    <string name="beat_bars_permission_note">Android 要求应用先获得麦克风权限，才能读取手机的音频输出。Folio 不会通过麦克风收音。</string>
++    <string name="beat_bars_allow">允许麦克风</string>
++    <string name="beat_bars_open_settings">在 Android 设置中允许</string>
++    <string name="beat_bars_keep_switch">持续显示声音条</string>
++    <string name="beat_bars_keep_note">音乐暂停或停止后，只要音乐应用还开着，灵动岛就会一直显示，声音条会保持缓慢的待机动画。应用关闭播放器后才会消失。</string>
++    <string name="beat_bars_status_live">正在接收手机的音频，声音条会跟随它。</string>
++    <string name="beat_bars_status_silent">没有听到声音。请在其他应用中播放音乐。如果正在播放，说明手机或该应用不共享音频。</string>
++    <string name="beat_bars_status_failed">Android 拒绝共享音频：%1$s</string>
++    <string name="beat_bars_status_waiting">正在等待音乐。请在其他应用中播放。</string>
+     <string name="airpods_ble_scanning">正在寻找你的 AirPods…</string>
+     <string name="airpods_ble_off">关闭</string>
+     <string name="airpods_ble_needs_permission">需要“附近的设备”权限。</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 80b3e9b..f745887 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -2553,6 +2553,18 @@
+     <string name="airpods_ble_permission_note">Folio needs the Nearby devices permission to hear your AirPods’ broadcast. It is never used for location.</string>
+     <string name="airpods_ble_allow">Allow Nearby devices</string>
+     <string name="airpods_ble_open_settings">Allow in Android Settings</string>
++    <string name="beat_bars_title">Beat-reactive bars</string>
++    <string name="beat_bars_note">The sound bars in the island follow the beat of the music playing on your phone, from any app. Folio reads only four loudness levels from the phone’s audio output, and records, keeps and sends nothing. If your phone or the app won’t share its audio, the bars keep their normal animation.</string>
++    <string name="beat_bars_switch">Follow the beat</string>
++    <string name="beat_bars_permission_note">Android asks for the Microphone permission before an app may read the phone’s audio output. Folio never listens through the microphone.</string>
++    <string name="beat_bars_allow">Allow Microphone</string>
++    <string name="beat_bars_open_settings">Allow in Android Settings</string>
++    <string name="beat_bars_keep_switch">Keep bars showing</string>
++    <string name="beat_bars_keep_note">The island stays up after the music pauses or stops, for as long as the music app is still open, and its bars keep a slow idle animation. It goes once the app closes its player.</string>
++    <string name="beat_bars_status_live">Hearing the phone’s audio. The bars follow it.</string>
++    <string name="beat_bars_status_silent">Nothing heard. Play music in another app. If music is playing, your phone or that app is not sharing its audio.</string>
++    <string name="beat_bars_status_failed">Android refused to share the audio: %1$s</string>
++    <string name="beat_bars_status_waiting">Waiting for music. Play something in another app.</string>
+     <string name="airpods_ble_scanning">Looking for your AirPods…</string>
+     <string name="airpods_ble_off">Off</string>
+     <string name="airpods_ble_needs_permission">Needs the Nearby devices permission.</string>
+diff --git a/app/src/main/java/com/mccal/folio/ChargingSound.kt b/app/src/main/java/com/mccal/folio/ChargingSound.kt
+new file mode 100644
+index 0000000..39d3b11
+--- /dev/null
++++ b/app/src/main/java/com/mccal/folio/ChargingSound.kt
+@@ -0,0 +1,53 @@
++package com.mccal.folio
++
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.media.AudioManager
++import android.media.ToneGenerator
++import android.os.Handler
++import android.os.Looper
++import androidx.core.content.ContextCompat
++
++/**
++ * A short chime when a charger is plugged in, like iPhone. Quiet on silent and vibrate. On by default; the switch is
++ * the "enabled" key in the "folio_charging_sound" preferences ([setEnabled]).
++ */
++object ChargingSound {
++    private const val PREFS = "folio_charging_sound"
++    private const val KEY = "enabled"
++    private var started = false
++
++    fun enabled(context: Context): Boolean =
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, true)
++
++    fun setEnabled(context: Context, on: Boolean) {
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
++    }
++
++    /** Listens for the charger for as long as Folio's process lives. Safe to call more than once. */
++    fun start(app: Context) {
++        if (started) return
++        started = true
++        val ctx = app.applicationContext
++        val receiver = object : BroadcastReceiver() {
++            override fun onReceive(context: Context, intent: Intent) {
++                if (intent.action == Intent.ACTION_POWER_CONNECTED && enabled(context)) play(context)
++            }
++        }
++        ContextCompat.registerReceiver(ctx, receiver, IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_EXPORTED)
++    }
++
++    private fun play(context: Context) {
++        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
++        if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
++        try {
++            val tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 60)
++            tone.startTone(ToneGenerator.TONE_PROP_ACK, 250)
++            Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 700)
++        } catch (_: RuntimeException) {
++            // No tone generator free right now: the chime is a nicety, never worth a crash.
++        }
++    }
++}
+diff --git a/app/src/main/java/com/mccal/folio/CustomizationSheet.kt b/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
+index 971414c..d76242c 100644
+--- a/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
++++ b/app/src/main/java/com/mccal/folio/CustomizationSheet.kt
+@@ -501,6 +501,9 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
+                     val ccV2 = FeatureGate.CC_SETTINGS_V2.isOpen(androidx.compose.ui.platform.LocalContext.current)
+                     SettingsCard(stringResource(R.string.panels)) {
+                         SettingsSwitch(stringResource(R.string.iphone_style_control_center_and_notifica), state.folioPanels, model::setFolioPanels, "folio-panels-switch")
++                        val chargeCtx = androidx.compose.ui.platform.LocalContext.current
++                        var chargeSound by remember { mutableStateOf(ChargingSound.enabled(chargeCtx)) }
++                        SettingsSwitch("Charging sound", chargeSound, { chargeSound = it; ChargingSound.setEnabled(chargeCtx, it) }, "charging-sound-switch")
+                         if (state.folioPanels) {
+                         CustomizationSlider(stringResource(R.string.background_blur), "${(state.panelBlur * 100).toInt()}%", state.panelBlur, 0f..1f) { model.setPanelBlur(it) }
+                         SettingsSwitch(stringResource(R.string.shade_over_apps), state.shadeOverApps, model::setShadeOverApps, "shade-over-apps-switch")
+diff --git a/app/src/main/java/com/mccal/folio/DiscoverActivity.kt b/app/src/main/java/com/mccal/folio/DiscoverActivity.kt
+index 21100d5..ad42286 100644
+--- a/app/src/main/java/com/mccal/folio/DiscoverActivity.kt
++++ b/app/src/main/java/com/mccal/folio/DiscoverActivity.kt
+@@ -83,6 +83,7 @@ class DuoApplication : Application() {
+         FolioMotion.initialize(this)
+         // Matches the Market's background-refresh setting to reality, so turning it off really stops it.
+         MarketRefreshJob.schedule(this)
++        ChargingSound.start(this)
+     }
+ 
+     /**
+diff --git a/app/src/main/java/com/mccal/folio/EverywhereOverlay.kt b/app/src/main/java/com/mccal/folio/EverywhereOverlay.kt
+index e313a30..32837b8 100644
+--- a/app/src/main/java/com/mccal/folio/EverywhereOverlay.kt
++++ b/app/src/main/java/com/mccal/folio/EverywhereOverlay.kt
+@@ -265,7 +265,7 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
+         val sizeCompact = j.optJSONObject("compact")?.optDouble("dockSize", 1.0)?.toFloat() ?: 1f
+         val sizeExpanded = j.optJSONObject("expanded")?.optDouble("dockSize", 1.0)?.toFloat() ?: 1f
+         val off = j.optJSONArray(SettingKeys.ISLAND_EVENTS_OFF)?.let { a -> (0 until a.length()).map(a::getString).toSet() }.orEmpty()
+-        Settings(j.optBoolean(SettingKeys.DOCK_EVERYWHERE, false), j.optBoolean(SettingKeys.ISLAND_EVERYWHERE, false), j.optBoolean(SettingKeys.LEFT_HANDED, false), dockIds, off,
++        Settings(j.optBoolean(SettingKeys.DOCK_EVERYWHERE, false), j.optBoolean(SettingKeys.ISLAND_EVERYWHERE, true), j.optBoolean(SettingKeys.LEFT_HANDED, false), dockIds, off,
+             ButtonBarSettings(j.optBoolean(SettingKeys.BUTTON_BAR, false),
+                 j.optDouble(SettingKeys.BUTTON_BAR_HEIGHT, 52.0).toFloat().coerceIn(44f, 60f),
+                 j.optDouble(SettingKeys.BUTTON_BAR_WIDTH, .5).toFloat().coerceIn(.3f, .8f),
+@@ -273,7 +273,7 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
+                 j.optBoolean(SettingKeys.BUTTON_BAR_FADE, true)),
+             j.optBoolean(SettingKeys.ISLAND_HIDE_FULL_SCREEN, true), j.optBoolean(SettingKeys.ISLAND_HIDE_LANDSCAPE, false),
+             j.optBoolean(SettingKeys.ISLAND_HIDE_LANDSCAPE_INNER, false), j.optBoolean("reduceMotion", false),
+-            j.optBoolean("shadePull", false), j.optBoolean("shadeOverApps", false), j.optBoolean("folioPanels", true),
++            j.optBoolean("shadePull", true), j.optBoolean("shadeOverApps", true), j.optBoolean("folioPanels", true),
+             pullTargetFrom(j.optString("pullTarget").ifEmpty { null }),
+             crackgate = j.optJSONObject("duet")?.optBoolean("crackgate", false) == true, shadePullTab = j.optBoolean("shadePullTab", true),
+             dockSizeCompact = sizeCompact, dockSizeExpanded = sizeExpanded)
+@@ -313,7 +313,7 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
+ 
+     private fun readShadeConfig(): ShadeConfig = runCatching {
+         val j = JSONObject(prefs.getString(SettingKeys.STATE, "{}") ?: "{}")
+-        ShadeConfig(j.optBoolean("shadeOverApps", false), j.optBoolean("folioPanels", true),
++        ShadeConfig(j.optBoolean("shadeOverApps", true), j.optBoolean("folioPanels", true),
+             j.optBoolean("notificationClock", true), j.optBoolean("groupNotifications", true),
+             j.optJSONArray("ccControls")?.let { a -> (0 until a.length()).map(a::getString).filter { name -> CcControl.entries.any { it.name == name } } }
+                 ?: CcControl.DEFAULTS,
+diff --git a/app/src/main/java/com/mccal/folio/LauncherModel.kt b/app/src/main/java/com/mccal/folio/LauncherModel.kt
+index c484f28..4ba6f44 100644
+--- a/app/src/main/java/com/mccal/folio/LauncherModel.kt
++++ b/app/src/main/java/com/mccal/folio/LauncherModel.kt
+@@ -118,7 +118,7 @@ data class LauncherState(
+     val portrait: LayoutPreset? = null,
+     val expanded: LayoutPreset = LayoutPreset(),
+     val labels: Boolean = true,
+-    val verticalStatus: Boolean = true,
++    val verticalStatus: Boolean = false,
+     /**
+      * What Full-Width Home replaced, so turning it off puts it back: the dock placement of each screen it was turned on
+      * for (by [LayoutScreen] name) and whether the status Side Bar was showing ("status"). Empty when it is off.
+@@ -219,9 +219,9 @@ data class LauncherState(
+     /** Unfolded: iPad-style Notification Center (clock left, notifications right). */
+     val ncLayout: NcLayout = NcLayout.FULL_SCREEN,
+     /** Shortcuts that open the shade (a phone's one-hand operation, a Routine) draw Folio's panels over the open app instead of the phone's. */
+-    val shadeOverApps: Boolean = false,
++    val shadeOverApps: Boolean = true,
+     /** A pull down on the top edge of any app opens Folio's panels (needs [shadeOverApps]). */
+-    val shadePull: Boolean = false,
++    val shadePull: Boolean = true,
+     /** In an app that hides the status bar, two small tabs at the top edge take over from the pull (needs [shadePull]). */
+     val shadePullTab: Boolean = true,
+     /** What that pull opens: both panels by half (the start), or only Notification Center or only Control Center. */
+@@ -347,7 +347,7 @@ data class LauncherState(
+     val libraryOrganization: LibraryOrganization = LibraryOrganization(),
+     /** Per-page looks by real Home page number (pages without an entry use Home's settings). */
+     val pageStyles: Map<Int, PageStyle> = emptyMap(),
+-    val islandEverywhere: Boolean = false,
++    val islandEverywhere: Boolean = true,
+     /** The island steps aside for full-screen video and games (on), and for landscape apps (off). */
+     val islandHideFullScreen: Boolean = true,
+     val islandHideLandscape: Boolean = false,
+@@ -2266,7 +2266,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
+         googleSearch = j.optBoolean("googleSearch", true),
+         labels = j.optBoolean("labels", true), compact = preset("compact", defaultPreset(LayoutScreen.COVER)),
+         expanded = preset("expanded", LayoutPreset()), fullWidthRestore = j.optJSONObject("fullWidthRestore")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) }.filterValues(String::isNotBlank) }.orEmpty(),
+-        portrait = j.optJSONObject("portrait")?.let { preset("portrait", LayoutPreset()) }, verticalStatus = j.optBoolean("verticalStatus", true),
++        portrait = j.optJSONObject("portrait")?.let { preset("portrait", LayoutPreset()) }, verticalStatus = j.optBoolean("verticalStatus", false),
+         leftHanded = j.optBoolean("leftHanded", false),
+         hiddenApps = j.optJSONArray("hiddenApps")?.let { a -> (0 until a.length()).map(a::getString).toSet() } ?: emptySet(),
+         island = j.optBoolean("island", true),
+@@ -2317,8 +2317,8 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
+         ccLook = runCatching { CcLook.valueOf(j.optString("ccLook")) }.getOrDefault(CcLook.CLEAR),
+         ccOptions = CcOptions.read(j),
+         ncLayout = ncLayoutFrom(j.optString("ncLayout").ifEmpty { null }, if (j.has("ncSplit")) j.optBoolean("ncSplit") else null),
+-        shadeOverApps = j.optBoolean("shadeOverApps", false),
+-        shadePull = j.optBoolean("shadePull", false),
++        shadeOverApps = j.optBoolean("shadeOverApps", true),
++        shadePull = j.optBoolean("shadePull", true),
+         shadePullTab = j.optBoolean("shadePullTab", true),
+         pullTarget = pullTargetFrom(j.optString("pullTarget").ifEmpty { null }),
+         widgetStacks = j.optJSONObject("widgetStacks")?.let { o -> o.keys().asSequence().mapNotNull { key ->
+@@ -2326,7 +2326,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
+             key.toIntOrNull()?.let { slot -> slot to (0 until ids.length()).map(ids::getInt) }
+         }.toMap() } ?: emptyMap(),
+         stackRotate = j.optBoolean("stackRotate", true),
+-        railActivities = j.optBoolean("railActivitiesUnderStatus", false),
++        railActivities = false, // music and other live activities stay on the camera island, never in a side rail
+         addNewAppsToHome = j.optBoolean("addNewAppsToHome", false),
+         layoutHistory = j.optBoolean("layoutHistory", false), dockRecentDots = j.optBoolean("dockRecentDots", false),
+         folderColumns = j.optInt("folderColumns", 0).takeIf { it in setOf(0, 3, 4) } ?: 0,
+@@ -2407,7 +2407,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
+         iconStacks = j.optJSONObject("iconStacks")?.let { o -> o.keys().asSequence().associateWith { key ->
+             o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }.orEmpty()
+         }.filterValues { it.isNotEmpty() } } ?: emptyMap(),
+-        dockEverywhere = j.optBoolean("dockEverywhere", false), islandEverywhere = j.optBoolean("islandEverywhere", false),
++        dockEverywhere = j.optBoolean("dockEverywhere", false), islandEverywhere = j.optBoolean("islandEverywhere", true),
+         islandHideFullScreen = j.optBoolean(SettingKeys.ISLAND_HIDE_FULL_SCREEN, true),
+         islandHideLandscape = j.optBoolean(SettingKeys.ISLAND_HIDE_LANDSCAPE, false),
+         islandHideLandscapeInner = j.optBoolean(SettingKeys.ISLAND_HIDE_LANDSCAPE_INNER, false),
+diff --git a/app/src/main/java/com/mccal/folio/LayoutModel.kt b/app/src/main/java/com/mccal/folio/LayoutModel.kt
+index 552fcbf..d153fa8 100644
+--- a/app/src/main/java/com/mccal/folio/LayoutModel.kt
++++ b/app/src/main/java/com/mccal/folio/LayoutModel.kt
+@@ -55,7 +55,7 @@ data class LayoutPreset(
+     val dockPosition: Float = 0.56f,
+     val dockAlignToGrid: Boolean = true,
+     /** Home Screen & Dock › Dock: per screen, like the other values here. */
+-    val dockPlacement: DockPlacement = DockPlacement.AUTOMATIC,
++    val dockPlacement: DockPlacement = DockPlacement.BOTTOM,
+     /** Home Screen & Dock › Status: level with the first row of apps, or at [statusPosition]. */
+     val statusAlignToGrid: Boolean = true,
+     /** 0 = the top of the screen, 1 = as low as it goes while the dock still fits under it. */
+@@ -226,7 +226,7 @@ enum class DockPlacement {
+     SIDE,
+     /** Along the bottom wherever it fits: short landscape phone screens keep the Side Bar so every row stays full size. */
+     BOTTOM;
+-    companion object { fun parse(name: String?) = entries.firstOrNull { it.name == name } ?: AUTOMATIC }
++    companion object { fun parse(name: String?) = entries.firstOrNull { it.name == name } ?: BOTTOM }
+ }
+ 
+ data class HomeGeometry(
