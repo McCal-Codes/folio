@@ -148,6 +148,8 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
 
     /** The island over an app is opened into its card (media controls, call buttons): a tap opens it, a swipe up or the time closes it (#395). */
     private val islandExpanded = MutableStateFlow(false)
+    /** True while the pill shrinks back into the camera after its last content has gone. */
+    private val islandExiting = MutableStateFlow(false)
 
     private val recordingWatch = RecordingWatch(PrivateViewState.OVERLAY)
 
@@ -171,13 +173,20 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
                     // Folio's own notices belong to Home; they don't follow you into other apps.
                     val remaining = eventPair?.takeIf { it.first.kind !in settings.value.eventsOff && it.first !is IslandEvent.Notice }
                         ?.let { IslandEvents.showMs(service, it.first) - (System.currentTimeMillis() - it.second) } ?: 0L
-                    islandContent.value = if (remaining > 0) IslandContent.Event(eventPair!!.first) else activity?.let { IslandContent.Live(it) }
-                    if (islandContent.value !is IslandContent.Live) islandExpanded.value = false
-                    sync()
+                    // When the last thing goes away the pill is kept for a moment so it can shrink back into the camera, then the window goes.
+                    suspend fun show(next: IslandContent?) {
+                        if (next == null && islandContent.value != null) {
+                            islandExiting.value = true
+                            kotlinx.coroutines.delay(ISLAND_EXIT_MS)
+                            islandContent.value = null; islandExiting.value = false
+                        } else { islandExiting.value = false; islandContent.value = next }
+                        if (islandContent.value !is IslandContent.Live) islandExpanded.value = false
+                        sync()
+                    }
+                    show(if (remaining > 0) IslandContent.Event(eventPair!!.first) else activity?.let { IslandContent.Live(it) })
                     if (remaining > 0) {
                         kotlinx.coroutines.delay(remaining)
-                        islandContent.value = activity?.let { IslandContent.Live(it) }
-                        sync()
+                        show(activity?.let { IslandContent.Live(it) })
                     }
                 }
         }
@@ -716,8 +725,15 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
                 val radius = IslandStyle.pillRadius(style.corners, g.pillH, if (wraps) minOf(g.camW, g.camH) / 2f else 0f).dp
                 val gestures = style.gestures
                 val customGestures = !IslandStyle.gesturesAreDefault(gestures)
-                val w by animateDpAsState(content?.let { g.widthFor(it).dp } ?: 0.dp,
-                    if (reduceMotion) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.scaled(FolioMotion.Appear, speed)), label = "overlay-island")
+                val exiting = islandExiting.collectAsStateWithLifecycle().value
+                // The pill starts as wide as the camera and grows out of it, and goes back into it on the way out, like on Home.
+                var grewOut by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { grewOut = true }
+                val bornW = g.camW.dp.coerceAtLeast(20.dp)
+                val w by animateDpAsState(if (!grewOut || exiting) bornW else content?.let { g.widthFor(it).dp } ?: bornW,
+                    if (reduceMotion) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.scaled(ISLAND_SOFT, speed)), label = "overlay-island")
+                val exitAlpha by androidx.compose.animation.core.animateFloatAsState(if (exiting) 0f else 1f,
+                    if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(IslandStyle.scaledMs(380, speed), delayMillis = IslandStyle.scaledMs(220, speed, 0)), label = "overlay-exit-alpha")
                 androidx.compose.runtime.CompositionLocalProvider(LocalReduceMotion provides reduceMotion, LocalIslandStyle provides style, LocalIslandInk provides ink) {
                 // Top, not center: with the card open the window wraps its content and can be taller than the pill.
                 Box(if (cardOpen) Modifier else Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -741,7 +757,7 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
                         val openLabel = stringResource(R.string.open)
                         if (cardOpen) OverlayExpandedCard((content as IslandContent.Live).activity, g.pillH.dp, surface,
                             onOpen = { islandExpanded.value = false; open() }, onClose = { islandExpanded.value = false })
-                        else Box(Modifier.size(w, g.pillH.dp).graphicsLayer { alpha = fade }.clip(RoundedCornerShape(radius)).background(surface)
+                        else Box(Modifier.size(w, g.pillH.dp).graphicsLayer { alpha = fade * exitAlpha }.clip(RoundedCornerShape(radius)).background(surface)
                         // Swipe a message or notification up to put it away early, like an iPhone banner.
                         .pointerInput(popUp, gestures.getValue(IslandGesture.SWIPE_UP)) {
                             if (!popUp || gestures.getValue(IslandGesture.SWIPE_UP) != IslandAction.DISMISS) return@pointerInput

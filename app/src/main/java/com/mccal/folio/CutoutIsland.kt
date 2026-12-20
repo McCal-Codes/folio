@@ -135,7 +135,14 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
     // Only a reply in progress owns Back; a passing message card must not swallow Back for the rest of Home.
     androidx.activity.compose.BackHandler(message != null && replying) { replying = false; eventVisible = null }
     val notice = eventVisible as? IslandEvent.Notice
-    val content: IslandContent? = eventVisible?.let { IslandContent.Event(it) } ?: activity?.let { IslandContent.Live(it) }
+    val liveContent: IslandContent? = eventVisible?.let { IslandContent.Event(it) } ?: activity?.let { IslandContent.Live(it) }
+    // When the last thing goes away the island is kept for a moment, so the pill can shrink back into the camera instead of vanishing.
+    var lastContent by remember { mutableStateOf<IslandContent?>(null) }
+    SideEffect { if (liveContent != null) lastContent = liveContent }
+    val exiting = liveContent == null && lastContent != null
+    val content: IslandContent? = liveContent ?: lastContent
+    val motionOff = LocalReduceMotion.current
+    LaunchedEffect(exiting) { if (exiting) { if (!motionOff) delay(ISLAND_EXIT_MS); lastContent = null } }
     var expanded by remember(activity?.packageName) { mutableStateOf(false) }
     // A ringing call card swiped away shrinks to the pill; the call keeps ringing and a tap opens the card again.
     var ringPutAway by remember { mutableStateOf<String?>(null) }
@@ -162,7 +169,8 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
     }
     if (content == null || windowWidth <= 0) return
     if (upright) {
-        VerticalIsland(content, cutout!!, side!!, windowWidth, windowHeight, onOpen = onOpen,
+        if (liveContent == null) return
+        VerticalIsland(liveContent, cutout!!, side!!, windowWidth, windowHeight, onOpen = onOpen,
             onMessage = { m -> eventVisible = null; IslandListenerService.openKey(context, m.key, m.packageName) })
         return
     }
@@ -194,7 +202,11 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
         // or rolls inside the pill if rolling notification ticker is enabled.
         val ringing = (live as? IslandActivity.Call)?.takeIf { it.incoming && it.key != ringPutAway }
         val isRollingMessage = message != null && style.notificationRolling
-        val open = (expanded && live != null) || (message != null && !style.notificationRolling) || notice != null || ringing != null
+        // A card that has the island to itself starts as the pill around the camera for one frame and then grows out of it. Without this the
+        // first frame already had the card's width, so there was nothing to animate. The state is dropped when the island is empty (early return above).
+        var grewOut by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { grewOut = true }
+        val open = !exiting && (grewOut || reduceMotion) && ((expanded && live != null) || (message != null && !style.notificationRolling) || notice != null || ringing != null)
         val eventAccent = rememberAppTint(message?.appIcon ?: notice?.appIcon, message?.packageName)
         val tintIsland = LocalTintOptions.current.islandNotifications && eventAccent != null && (message != null || notice != null)
         // A notice fits its text and keeps clear of the screen edges and a bent hinge; other cards keep their width.
@@ -207,15 +219,21 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
         val cardW = placement?.width?.dp ?: 340.dp.coerceAtMost(windowWidth.toDp() - 16.dp)
         // One shape morphs between pill and card: width, corner radius and height all spring together,
         // anchored to the camera like the real Dynamic Island.
-        val morph = if (reduceMotion) snap() else FolioMotion.spring<Dp>(FolioMotion.scaled(.74f to Spring.StiffnessMediumLow, speed))
+        val morph = if (reduceMotion) snap() else FolioMotion.spring<Dp>(FolioMotion.scaled(ISLAND_SOFT, speed))
         val rollingWidth = (geometry.camW + 240f).coerceAtMost(windowWidth.toDp().value - 24f).dp
         val pillWidth = if (isRollingMessage) rollingWidth else geometry.widthFor(content).dp
-        val width by animateDpAsState(if (open) cardW else pillWidth, morph, label = "island-width")
+        // The very first frame is only as wide as the camera itself (black on black, so it cannot be seen), and the pill or card grows out of that.
+        // The camera's own width, not the pill's: it has to fit exactly over the hole, wider it showed as a small pill that then vanished at once.
+        val bornWidth = geometry.camW.dp.coerceAtLeast(20.dp)
+        // On the way out the shrinking pill also fades, so it melts into the camera instead of being cut off at the end.
+        val exitAlpha by androidx.compose.animation.core.animateFloatAsState(if (exiting) 0f else 1f,
+            if (reduceMotion) snap() else tween(IslandStyle.scaledMs(380, speed), delayMillis = IslandStyle.scaledMs(220, speed, 0)), label = "island-exit-alpha")
+        val width by animateDpAsState(if ((!grewOut && !reduceMotion) || exiting) bornWidth else if (open) cardW else pillWidth, morph, label = "island-width")
         // Advanced island: the color applies only off a real camera hole, and a squarer corner never goes under the hole's own curve.
         val wraps = IslandStyle.wrapsRealCamera(custom, camera, reportedCutout, windowWidth, windowHeight)
         val colored = IslandStyle.colorApplies(wraps, open)
         // The color follows the same spring as the card's width, so it grows in with the card instead of snapping on while it is still a pill.
-        val colorMorph = if (reduceMotion) snap() else FolioMotion.spring<Color>(FolioMotion.scaled(.74f to Spring.StiffnessMediumLow, speed))
+        val colorMorph = if (reduceMotion) snap() else FolioMotion.spring<Color>(FolioMotion.scaled(ISLAND_SOFT, speed))
         val targetSurface = when {
             tintIsland -> paletteTint(FolioColors.SurfaceLowest, eventAccent, PALETTE_PANEL * LocalTintOptions.current.palette)
             colored -> Color(style.background)
@@ -285,7 +303,7 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { expanded = false } }.clearAndSetSemantics { }.testTag("island-scrim"))
         Box(Modifier.offset { IntOffset((left + dragOffset.x).roundToInt(), (top.toPx() + dragOffset.y).roundToInt()) }.width(width)
             .then(if (placement != null && open) Modifier.heightIn(max = placement.maxHeight.dp) else Modifier)
-            .graphicsLayer { val s = if (dragging) 1.06f else 1f; scaleX = s; scaleY = s }
+            .graphicsLayer { val s = if (dragging) 1.06f else 1f; scaleX = s; scaleY = s; alpha = exitAlpha }
             // Long-press and drag to move it; dropping near the camera snaps back to the camera. (Hold set to something else in Advanced island leaves moving to Adjust island.)
             .then(if (gestures.getValue(IslandGesture.HOLD) != IslandAction.MOVE) Modifier else Modifier.pointerInput(wide, landscape, windowWidth) {
                 detectDragGesturesAfterLongPress(
@@ -304,7 +322,7 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
                     },
                 ) { change, amount -> change.consume(); dragOffset += amount }
             })
-            .then(if (reduceMotion) Modifier else Modifier.animateContentSize(FolioMotion.spring(FolioMotion.scaled(FolioMotion.Appear, speed))))
+            .then(if (reduceMotion) Modifier else Modifier.animateContentSize(FolioMotion.spring(FolioMotion.scaled(ISLAND_SOFT, speed))))
             .clip(RoundedCornerShape(corner)).background(surface)
             .then(if (!customGestures) Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = toggleLabel) { toggle() }
                 else Modifier.islandGestureInput(gestures) { gesture, action ->
@@ -325,7 +343,7 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
             androidx.compose.animation.AnimatedContent(open, label = "island-content",
                 transitionSpec = {
                     if (reduceMotion) fadeIn(tween(FolioMotion.FADE_MS)) togetherWith fadeOut(tween(FolioMotion.FADE_MS))
-                    else fadeIn(tween(IslandStyle.scaledMs(220, speed), delayMillis = IslandStyle.scaledMs(60, speed, 0))) togetherWith fadeOut(tween(IslandStyle.scaledMs(90, speed)))
+                    else fadeIn(tween(IslandStyle.scaledMs(320, speed), delayMillis = IslandStyle.scaledMs(120, speed, 0))) togetherWith fadeOut(tween(IslandStyle.scaledMs(160, speed)))
                 }) { showCard ->
                 if (showCard && notice != null) NoticeCardContent(notice, topInset = pillH) { eventVisible = null; IslandEvents.dismiss() }
                 else if (showCard && message != null) MessageCardContent(message, replying, onReply = { replying = true },
@@ -353,6 +371,12 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
         }
     }
 }
+
+/** The island's own spring: softer and slower than the app's usual one, so the pill swells out of the camera and settles back like a drop. */
+internal val ISLAND_SOFT = .86f to 130f
+
+/** How long the island stays up after its last content has gone, to shrink back into the camera. */
+internal const val ISLAND_EXIT_MS = 650L
 
 /**
  * Whether a card opened with a tap stays open when something takes the island over. A brief event or a ringing call
@@ -811,8 +835,10 @@ private fun IslandRollingTicker(
     }
 
     Row(
+        // Exactly the pill's height: with fillMaxSize the island's box has no height bound and grew to the whole screen.
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .height(pillH)
             .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
             .padding(horizontal = inset + 2.dp),
         verticalAlignment = Alignment.CenterVertically,
