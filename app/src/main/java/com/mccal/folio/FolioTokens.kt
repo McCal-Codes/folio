@@ -321,6 +321,8 @@ internal object FolioMotion {
     val Firm = 1f to 700f
     /** A panel, island or overlay appearing or resizing: a little overshoot, unhurried. */
     val Appear = .78f to 400f
+    /** The Dynamic Island swelling out of the camera and shrinking back into it, like a drop: soft and slow. Changes in between use [Appear]. */
+    val Emerge = .86f to 130f
     /** Small controls answering a finger (switch thumbs, segments, a pressed card, a released pull): quick and a touch bouncy. */
     val Control = .75f to 1500f
     /** A value following another with no overshoot (gauges, progress). */
@@ -413,6 +415,10 @@ internal object FolioMotion {
     const val ISLAND_FASTER = 1.5f
     /** The most the island's step times Animation Speed may reach, so a change is never so quick it reads as a flicker (WCAG 2.3.1). */
     const val ISLAND_FASTEST = 2.2f
+    /** When the island goes away it shrinks for this long, in ms, before it starts to fade. */
+    const val ISLAND_EXIT_HOLD_MS = 220
+    /** How long the shrinking island then takes to fade into the camera, in ms. */
+    const val ISLAND_EXIT_FADE_MS = 380
     /** The shortest an island fade may be made, in ms. */
     const val ISLAND_MIN_FADE_MS = 60
 
