@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -167,7 +168,15 @@ internal fun MarketReviewSheet(
 ) {
     val ready = plan as? DependencyPlan.Ready
     val total = (ready?.steps?.size ?: 0) + (ready?.removing?.size ?: 0)
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = FolioSpace.XL.dp).testTag("market-review-sheet")) {
+    // Taking something out shrinks the sheet instead of jumping it, and Confirm turns on as the plan becomes ready, not in one frame.
+    val reduce = LocalReduceMotion.current
+    val confirmOn = ready != null
+    val confirmFill by androidx.compose.animation.animateColorAsState(if (confirmOn) LocalAccent.current.fill else Color.White.copy(alpha = .12f),
+        if (reduce) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Firm), label = "review-confirm")
+    val confirmInk by androidx.compose.animation.core.animateFloatAsState(if (confirmOn) 1f else .4f,
+        if (reduce) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Firm), label = "review-confirm-ink")
+    Column(Modifier.fillMaxWidth().then(if (reduce) Modifier else Modifier.animateContentSize(FolioMotion.spring(FolioMotion.Settle)))
+        .verticalScroll(rememberScrollState()).padding(horizontal = FolioSpace.XL.dp).testTag("market-review-sheet")) {
         Text(
             pluralStringResource(R.plurals.market_review_n_changes, if (ready != null) total else queue.size, if (ready != null) total else queue.size),
             color = Color.White, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.SemiBold,
@@ -240,9 +249,9 @@ internal fun MarketReviewSheet(
             val confirmLabel = pluralStringResource(R.plurals.market_confirm_n_changes, total, total)
             Text(
                 if (ready != null) stringResource(R.string.market_confirm_n, total) else stringResource(R.string.confirm),
-                color = Color.White.copy(alpha = if (ready == null) .4f else 1f), fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = confirmInk), fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
-                    .background(if (ready == null) Color.White.copy(alpha = .12f) else LocalAccent.current.fill)
+                    .background(confirmFill)
                     .clickable(enabled = ready != null, role = Role.Button, onClickLabel = confirmLabel) { ready?.let(onConfirm) }
                     .heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(horizontal = 22.dp, vertical = FolioSpace.MEDIUM.dp)
                     .testTag("market-review-confirm"),

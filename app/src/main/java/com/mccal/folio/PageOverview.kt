@@ -280,6 +280,9 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                         val later = stringResource(R.string.move_page_later)
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             val isDragging = dragging == page
+                            // Hiding or showing a page dims or brightens its tile over a moment, so the change reads as the tap's answer.
+                            val tileAlpha by androidx.compose.animation.core.animateFloatAsState(if (sketch.hidden && !isDragging) .5f else 1f,
+                                FolioMotion.fade(LocalReduceMotion.current), label = "page-overview-hidden")
                             val aspect = GRID_COLUMNS / (rows * 1.15f)
                             Box(Modifier.fillMaxWidth().aspectRatio(aspect)
                                 // Not boundsInRoot(): that is cut off by the scrolling area, so a page partly or wholly scrolled out of sight would
@@ -296,7 +299,7 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                                         page == currentPage -> BorderStroke(1.5.dp, Color.White.copy(alpha = .55f))
                                         else -> FolioGlass.edge
                                     }, RoundedCornerShape(FolioRadius.CARD.dp))
-                                .graphicsLayer { alpha = if (sketch.hidden && !isDragging) .5f else 1f }
+                                .graphicsLayer { alpha = tileAlpha }
                                 .pointerInput(page) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = { dragging = page; dragOffset = Offset.Zero; target = page; haptic.perform(FolioHaptic.PickedUp) },

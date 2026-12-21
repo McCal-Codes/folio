@@ -164,7 +164,7 @@ internal fun BoxScope.JiggleRemoveButton(label: String, room: androidx.compose.u
         Box(Modifier.clickable(role = Role.Button, onClickLabel = label, interactionSource = null, indication = null) {
             haptic.perform(FolioHaptic.Refuse); onRemove()
         }.semantics { contentDescription = label })
-        Box(Modifier.testTag(REMOVE_BADGE_TAG).shadow(2.dp, CircleShape).background(Color(0xFFD1D1D6), CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.testTag(REMOVE_BADGE_TAG).editMarkIn().shadow(2.dp, CircleShape).background(Color(0xFFD1D1D6), CircleShape), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Remove, null, tint = FolioColors.SecondaryBackground, modifier = Modifier.size(15.dp))
         }
     }, modifier = Modifier.matchParentSize()) { measurables, constraints ->
@@ -179,6 +179,18 @@ internal fun BoxScope.JiggleRemoveButton(label: String, room: androidx.compose.u
             badge.placeRelative((insetX - REMOVE_BADGE_DP.dp / 2).roundToPx(), (inset - REMOVE_BADGE_DP.dp / 2).roundToPx())
         }
     }
+}
+
+/**
+ * An edit-mode mark (a remove badge, a free place, a resize handle) fading in as editing starts, instead of being drawn in full in
+ * one frame. Only a fade: the jiggle is the one thing that moves then. With Reduce Motion it is there at once.
+ */
+@Composable
+internal fun Modifier.editMarkIn(): Modifier {
+    val reduce = LocalReduceMotion.current
+    val shown = remember { androidx.compose.animation.core.Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, FolioMotion.fade(reduce)) }
+    return graphicsLayer { alpha = shown.value }
 }
 
 /** The remove badge's size in dp; it is centered on the item's top-left corner (or its inset), [JiggleRemoveButton]'s target reaching out from there. */
