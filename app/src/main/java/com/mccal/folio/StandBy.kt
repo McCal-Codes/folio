@@ -451,7 +451,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     val currentDisplayId = activity?.display?.displayId ?: Display.DEFAULT_DISPLAY
     val otherDisplay = remember(displayManager, currentDisplayId, active) {
         if (active) {
-            displayManager?.displays?.firstOrNull { it.displayId != currentDisplayId && it.isValid }
+            glowDisplay(displayManager, currentDisplayId)
         } else null
     }
 
@@ -463,7 +463,9 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     )
     val ambientNight = resolveStandByNight(config.nightMode, scheduleNight = scheduleNight, roomDark = roomDark)
     val ambientClockInk = if (ambientNight) standByNightPalette(config.nightColor).clock else standByClockColor(config.clockColor)
-    val wantAmbient = config.activePackage && config.ambientLamp
+    // The glow rests while Battery Saver is on, the phone is hot or a camera is open (CoverGlowRest.kt).
+    val glowRests = rememberCoverGlowRests(listening = active && config.activePackage && config.ambientLamp)
+    val wantAmbient = config.activePackage && config.ambientLamp && !glowRests
 
     val reduceMotion = LocalReduceMotion.current
     DisposableEffect(otherDisplay, active, ambientClockInk, ambientNight, wantAmbient, config.steadyClock, reduceMotion) {

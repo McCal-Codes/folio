@@ -131,7 +131,8 @@ internal fun IosSearchField(query: String, onQuery: (String) -> Unit, placeholde
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
                 decorationBox = { field ->
                     Box {
-                        if (query.isEmpty()) androidx.compose.material3.Text(placeholder, color = ink.copy(alpha = SEARCH_HINT_ALPHA), fontSize = FolioType.BODY.sp, maxLines = 1)
+                        // At large text sizes a long hint ends in "…" instead of stopping mid-word.
+                        if (query.isEmpty()) androidx.compose.material3.Text(placeholder, color = ink.copy(alpha = SEARCH_HINT_ALPHA), fontSize = FolioType.BODY.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         field()
                     }
                 })
