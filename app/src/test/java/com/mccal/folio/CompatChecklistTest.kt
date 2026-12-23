@@ -28,15 +28,15 @@ class CompatChecklistTest {
 
     @Test fun `the card says not met in words and shows the fix`() {
         compose.setContent { CompatibilityCard(compatLines(listOf(CompatCheck.Android(33, 36, 37)))) }
-        compose.onNodeWithContentDescription("Not met").assertIsDisplayed()
-        compose.onNodeWithTag("compat-fix").assertIsDisplayed()
-        compose.onNodeWithText("To fix it, look for a version of this package made for your Android.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Not met", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("compat-fix", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("To fix it, look for a version of this package made for your Android.", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun `a line that passes says met`() {
         val line = compatLines(listOf(CompatCheck.Android(33, null, 37))).single()
         assertEquals(CompatState.OK, line.state)
         compose.setContent { CompatibilityCard(listOf(line)) }
-        compose.onNodeWithContentDescription("Met").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Met", useUnmergedTree = true).assertIsDisplayed()
     }
 }

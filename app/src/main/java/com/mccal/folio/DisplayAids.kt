@@ -79,6 +79,7 @@ internal fun DisplayAidsCard() {
         onDispose { lifecycle.removeObserver(observer) }
     }
     SettingsCard(DisplayAidsText.GROUP) {
+        val firstGrant = remember(tick) { DisplayAid.entries.first { DisplayAids.access(context, it) == AidAccess.NEEDS_SECURE_GRANT } }
         DisplayAid.entries.forEach { aid ->
             val access = remember(tick) { DisplayAids.access(context, aid) }
             val on = remember(tick) { DisplayAids.isOn(context, aid) }
@@ -90,7 +91,7 @@ internal fun DisplayAidsCard() {
                     val command = secureGrantCommand(context.packageName)
                     CardNote(DisplayAidsText.grant(command))
                     // The same one command unlocks every protected switch, so its Copy button and maker note sit under the first of them only.
-                    if (aid == DisplayAid.entries.first { DisplayAids.access(context, it) == AidAccess.NEEDS_SECURE_GRANT }) AdbCommandExtras(command, stringResource(R.string.bridge_grant_copy), "display-aid-copy")
+                    if (aid == firstGrant) AdbCommandExtras(command, stringResource(R.string.bridge_grant_copy), "display-aid-copy")
                 }
             }
         }

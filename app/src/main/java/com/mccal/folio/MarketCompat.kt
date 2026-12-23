@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -171,7 +172,8 @@ internal fun CompatibilityCard(lines: List<CompatLine>, modifier: Modifier = Mod
         verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp),
     ) {
         lines.forEach { line ->
-            Row(verticalAlignment = Alignment.Top) {
+            // One item for a screen reader: the state, the title, the reason and the fix are read together.
+            Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
                 val (icon, tint) = when (line.state) {
                     CompatState.OK -> Icons.Rounded.CheckCircle to FolioColors.Green
                     CompatState.NOTE -> Icons.Rounded.Info to Color.White.copy(alpha = .55f)
