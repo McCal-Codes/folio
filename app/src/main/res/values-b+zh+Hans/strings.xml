@@ -3462,4 +3462,9 @@
     <plurals name="failure_ran">
         <item quantity="other">已运行 %1$d 秒</item>
     </plurals>
+    <string name="compat_state_ok">已满足</string>
+    <string name="compat_state_note">说明</string>
+    <string name="compat_state_blocked">未满足</string>
+    <string name="compat_fix_update_folio">解决办法：更新 Folio，然后重试。</string>
+    <string name="compat_fix_other_version">解决办法：寻找适用于你的 Android 版本的该软件包版本。</string>
 </resources>

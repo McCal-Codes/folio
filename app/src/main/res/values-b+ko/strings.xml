@@ -3484,4 +3484,9 @@
     <plurals name="failure_ran">
         <item quantity="other">%1$d초 동안 실행됨</item>
     </plurals>
+    <string name="compat_state_ok">충족</string>
+    <string name="compat_state_note">참고</string>
+    <string name="compat_state_blocked">충족하지 않음</string>
+    <string name="compat_fix_update_folio">해결하려면 Folio를 업데이트한 다음 다시 시도하세요.</string>
+    <string name="compat_fix_other_version">해결하려면 사용 중인 Android용으로 만든 다른 버전의 패키지를 찾아보세요.</string>
 </resources>

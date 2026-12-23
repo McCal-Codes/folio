@@ -3564,4 +3564,9 @@
         <item quantity="one">Had run for %1$d second</item>
         <item quantity="other">Had run for %1$d seconds</item>
     </plurals>
+    <string name="compat_state_ok">Met</string>
+    <string name="compat_state_note">Note</string>
+    <string name="compat_state_blocked">Not met</string>
+    <string name="compat_fix_update_folio">To fix it, update Folio, then try again.</string>
+    <string name="compat_fix_other_version">To fix it, look for a version of this package made for your Android.</string>
 </resources>
