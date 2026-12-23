@@ -1456,7 +1456,6 @@
     <string name="move_to_page">移到页面</string>
     <string name="edit_stack">编辑叠放</string>
     <string name="widget_page_full">该页面没有放置此小组件的空间</string>
-    <string name="wallpaper_appearance_2">墙纸与外观</string>
     <string name="add_page">添加页面</string>
     <string name="remove_this_empty_page">移除此空白页面</string>
     <string name="folio_settings">Folio 设置</string>
@@ -1775,9 +1774,7 @@
     <plurals name="days_ago">
         <item quantity="other">%1$d 天前</item>
     </plurals>
-    <plurals name="setup_steps_left_full">
-        <item quantity="other">还差 %1$d 步即可获得完整体验</item>
-    </plurals>
+    <string name="setup_next_step">下一步：%1$s</string>
     <plurals name="setup_steps_left">
         <item quantity="other">还剩 %1$d 个设置步骤</item>
     </plurals>
@@ -2350,7 +2347,6 @@
     <string name="fine_tune_look_note">外观会同时设定粗细、字体和阴影，改动其中一项就成了你自己的样式。</string>
     <string name="fine_tune_hours_note">“系统”会跟随手机的 12 小时或 24 小时设置。</string>
     <string name="fine_tune_next_note">在时间下方显示下一个日程或闹钟。</string>
-    <string name="capability_risk_line">用途：%1$s</string>
     <string name="risk_observe">只读</string>
     <string name="risk_reversible">易于撤销</string>
     <string name="risk_stateful">更改会保留直到撤销</string>
@@ -2363,14 +2359,14 @@
     <string name="system_bridge_intro">仅在你自行设置后，Folio 才能更深入地访问系统。没有这些，Folio 也能完整运行。</string>
     <string name="system_bridge_safe_mode">安全模式已关闭系统桥接。你的设置会保留。</string>
     <string name="allow_system_access">允许系统访问</string>
-    <string name="allow_system_access_note">一键控制 Shizuku、root 和系统集成。标准 Folio 不受影响。</string>
+    <string name="allow_system_access_note">一键控制 Shizuku、root 和系统集成。</string>
     <string name="bridge_ways">连接方式</string>
     <string name="bridge_way_standard">标准 Folio</string>
     <string name="bridge_way_standard_uses">无需额外权限，Folio 的所有功能都可使用。</string>
     <string name="bridge_way_shizuku">Shizuku</string>
     <string name="bridge_way_shizuku_uses">如果你运行 Shizuku，可使用可选的系统操作。</string>
     <string name="bridge_way_root">Root</string>
-    <string name="bridge_way_root_uses">可选。Folio 不会对你的手机进行 root。</string>
+    <string name="bridge_way_root_uses">如果你的手机已经 root，可使用可选的系统操作。</string>
     <string name="bridge_way_system">系统集成</string>
     <string name="bridge_way_system_uses">真正的状态栏和快速设置。仍在研究，不作承诺。</string>
     <string name="bridge_way_device">设备扩展</string>
@@ -2703,7 +2699,6 @@
     <string name="icon_actions_access_title">开启无障碍</string>
     <string name="icon_actions_access_lead">Android 只允许无障碍服务替你按下返回、主屏幕和最近使用的 App。Folio 已经用这项服务来锁定屏幕和打开面板。</string>
     <string name="icon_actions_access_off_note">你可以随时在 Android 设置中关闭它，这些操作随之停止。</string>
-    <string name="icon_actions_access_open">打开无障碍设置</string>
     <string name="icon_actions_access_restricted">如果 Android 提示该设置受限，请打开“设置 › 应用 › Folio”，点按右上角的菜单，选择“允许受限制的设置”，然后开启服务。</string>
     <string name="icon_actions_choose_app">选择 App</string>
     <string name="icon_actions_choose_shortcut">选择快捷方式</string>

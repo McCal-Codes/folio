@@ -321,7 +321,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     if (setupLeft > 0) {
                         val required = setupSteps.count { it.required }
                         CustomizationDestination(Icons.Rounded.Checklist, stringResource(R.string.finish_setting_up_folio),
-                            pluralStringResource(R.plurals.setup_steps_left_full, setupLeft, setupLeft), "customization-setup",
+                            // The sidebar beside it already says how many are left, so this names the next one instead.
+                            stringResource(R.string.setup_next_step, setupSteps.first { it.required && !it.done }.title), "customization-setup",
                             leading = { SetupRing(required - setupLeft, required, 40.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .15f)) }) {
                             onPage(CustomizationPage.PERMISSIONS)
                         }
@@ -2414,6 +2415,16 @@ internal fun focusRowStatus(context: android.content.Context, mode: FocusMode, o
     }
 }
 
+/** A tier as people read it, with the same names the Capabilities and System Bridge rows use (the A0 to A5 codes stay in the docs). */
+private fun tierName(tier: PrivilegeTier) = when (tier) {
+    PrivilegeTier.STANDARD -> R.string.bridge_way_standard
+    PrivilegeTier.NOTIFICATIONS -> R.string.capability_notifications
+    PrivilegeTier.ACCESSIBILITY -> R.string.capability_accessibility
+    PrivilegeTier.SHIZUKU -> R.string.bridge_way_shizuku
+    PrivilegeTier.ROOT -> R.string.bridge_way_root
+    PrivilegeTier.HOOKS -> R.string.bridge_way_system
+}
+
 private fun riskLabel(risk: OperationRisk) = when (risk) {
     OperationRisk.OBSERVE -> R.string.risk_observe
     OperationRisk.REVERSIBLE -> R.string.risk_reversible
@@ -2439,9 +2450,9 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
             }
             Row(Modifier.fillMaxWidth().padding(vertical = FolioSpace.SMALL.dp).testTag("capability-${row.tier.code}"), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${row.tier.code} · ${stringResource(name)}", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(name), style = MaterialTheme.typography.bodyLarge)
                     Text(stringResource(uses), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.capability_risk_line, stringResource(riskLabel(row.risk))), style = MaterialTheme.typography.bodySmall,
+                    Text(stringResource(riskLabel(row.risk)), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("capability-risk-${row.tier.code}"))
                 }
                 Text(stringResource(if (row.on) R.string.on else R.string.capability_off), style = MaterialTheme.typography.bodyMedium)
@@ -3750,16 +3761,16 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
     SettingsCard(stringResource(R.string.bridge_ways)) {
         val gated = SystemBridge.wayLabel(off, safe)
         val ways = listOf(
-            BridgeWayRow(PrivilegeTier.STANDARD, R.string.bridge_way_standard, R.string.bridge_way_standard_uses, R.string.bridge_state_always, "A0 to A2", "bridge-way-standard"),
-            BridgeWayRow(PrivilegeTier.SHIZUKU, R.string.bridge_way_shizuku, R.string.bridge_way_shizuku_uses, gated, "A3", "bridge-way-shizuku"),
-            BridgeWayRow(PrivilegeTier.ROOT, R.string.bridge_way_root, R.string.bridge_way_root_uses, SystemBridge.rootWayLabel(rootState, off, safe), "A4", "bridge-way-root"),
-            BridgeWayRow(PrivilegeTier.HOOKS, R.string.bridge_way_system, R.string.bridge_way_system_uses, gated, "A5", "bridge-way-system"),
-            BridgeWayRow(null, R.string.bridge_way_device, R.string.bridge_way_device_uses, gated, "", "bridge-way-device"),
+            BridgeWayRow(PrivilegeTier.STANDARD, R.string.bridge_way_standard, R.string.bridge_way_standard_uses, R.string.bridge_state_always, "bridge-way-standard"),
+            BridgeWayRow(PrivilegeTier.SHIZUKU, R.string.bridge_way_shizuku, R.string.bridge_way_shizuku_uses, gated, "bridge-way-shizuku"),
+            BridgeWayRow(PrivilegeTier.ROOT, R.string.bridge_way_root, R.string.bridge_way_root_uses, SystemBridge.rootWayLabel(rootState, off, safe), "bridge-way-root"),
+            BridgeWayRow(PrivilegeTier.HOOKS, R.string.bridge_way_system, R.string.bridge_way_system_uses, gated, "bridge-way-system"),
+            BridgeWayRow(null, R.string.bridge_way_device, R.string.bridge_way_device_uses, gated, "bridge-way-device"),
         )
         val (now, later) = SystemBridge.splitNotYet(ways) { it.state }
-        now.forEach { BridgeWay(it.tier, it.name, it.uses, it.state, it.code, it.tag) }
+        now.forEach { BridgeWay(it.tier, it.name, it.uses, it.state, it.tag) }
         if (later.isNotEmpty()) BridgeNotYet(later.size, R.string.bridge_not_yet_ways_cd, "bridge-ways-later") {
-            later.forEach { BridgeWay(it.tier, it.name, it.uses, it.state, it.code, it.tag) }
+            later.forEach { BridgeWay(it.tier, it.name, it.uses, it.state, it.tag) }
         }
     }
     BridgeWarning(stringResource(R.string.bridge_knox))
@@ -3916,7 +3927,7 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
         calls.forEach { e ->
             Column(Modifier.fillMaxWidth().padding(vertical = FolioSpace.TINY.dp)) {
                 Text(stringResource(SystemBridge.capabilityName(e.capability)), style = MaterialTheme.typography.bodyMedium)
-                Text("${e.via?.code ?: "-"} · ${stringResource(SystemBridge.outcomeLabel(e.outcome))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(listOfNotNull(e.via?.let { stringResource(tierName(it)) }, stringResource(SystemBridge.outcomeLabel(e.outcome))).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         CardNote(stringResource(R.string.bridge_recent_note))
@@ -3982,9 +3993,9 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
     }
 }
 
-/** One way of getting access: its tier code, what it is for and the state in words (never color alone). */
+/** One way of getting access: its name, what it is for and the state in words (never color alone). */
 private data class BridgeWayRow(val tier: PrivilegeTier?, @androidx.annotation.StringRes val name: Int, @androidx.annotation.StringRes val uses: Int,
-    @androidx.annotation.StringRes val state: Int, val code: String, val tag: String)
+    @androidx.annotation.StringRes val state: Int, val tag: String)
 
 /** One row that stands for the things that are not available yet; it opens to list them. */
 @Composable private fun BridgeNotYet(count: Int, @androidx.annotation.StringRes description: Int, tag: String, content: @Composable () -> Unit) {
@@ -4007,10 +4018,10 @@ private data class BridgeWayRow(val tier: PrivilegeTier?, @androidx.annotation.S
 }
 
 @Composable private fun BridgeWay(tier: PrivilegeTier?, @androidx.annotation.StringRes name: Int, @androidx.annotation.StringRes uses: Int,
-    @androidx.annotation.StringRes state: Int, code: String, tag: String) {
+    @androidx.annotation.StringRes state: Int, tag: String) {
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = FolioSpace.SMALL.dp).semantics(mergeDescendants = true) {}.testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(if (code.isEmpty()) stringResource(name) else "$code · ${stringResource(name)}", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(name), style = MaterialTheme.typography.bodyLarge)
             Text(stringResource(uses), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(stringResource(state), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = FolioSpace.SMALL.dp),

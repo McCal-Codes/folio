@@ -916,14 +916,14 @@
     <string name="paused">일시 정지됨</string>
     <string name="smart_clock_ink">스마트 시계 글자색</string>
     <string name="smart_clock_ink_off_note">꺼짐. 시계와 홈 화면의 글자색은 Android 배경화면 색상으로 정해집니다.</string>
-    <string name="smart_clock_ink_on_note">켜짐. Folio가 홈 화면 사진을 보고 시계의 글자, 그리고 텍스트 색상이 자동일 때 홈 화면의 글자를 밝게 또는 어둡게 고릅니다. 손쉬운 사용 설정에서 끌 수 있습니다.</string>
+    <string name="smart_clock_ink_on_note">켜짐. Folio가 홈 화면 사진을 보고 시계의 글자, 그리고 텍스트 색상이 자동일 때 홈 화면의 글자를 밝게 또는 어둡게 고릅니다. 접근성 설정에서 끌 수 있습니다.</string>
     <string name="home_ink_smart_hint">Android가 이 배경화면의 색상을 알려주지 않아 자동은 흰 글자를 유지합니다. 아래의 스마트 시계 글자색을 켜면 자동이 배경화면을 따라갑니다.</string>
     <string name="smart_ink_lead">Folio가 Android 자체 배경화면 위에서도 실제로 뒤에 있는 것을 보고 큰 시계의 글자색과, 텍스트 색상이 자동일 때 홈 화면의 글자색을 밝게 또는 어둡게 정할 수 있습니다.</string>
     <string name="smart_ink_fact_looks">Folio는 시계와 홈 화면 글자의 밝은 색과 어두운 색을 고르기 위해서만 홈 화면의 사진을 찍습니다.</string>
     <string name="smart_ink_fact_kept">시계 뒤와 홈 화면 글자 뒤 부분만 측정하고 사진은 바로 버립니다. 밝기 수치 몇 개만 남으며 저장하거나 전송하지 않습니다.</string>
     <string name="smart_ink_fact_home">Folio 홈이 앞에 있을 때만 작동합니다. 그 순간 홈 위에 그려진 것(예: 플로팅 창)은 사진에 담길 수 있습니다.</string>
-    <string name="smart_ink_fact_separate">별도의 손쉬운 사용 서비스이며 Folio 제스처 서비스와는 따로 켜고 끕니다. 손쉬운 사용 설정에서 언제든 끌 수 있습니다.</string>
-    <string name="open_accessibility_settings">손쉬운 사용 설정 열기</string>
+    <string name="smart_ink_fact_separate">별도의 접근성 서비스이며 Folio 제스처 서비스와는 따로 켜고 끕니다. 접근성 설정에서 언제든 끌 수 있습니다.</string>
+    <string name="open_accessibility_settings">접근성 설정 열기</string>
     <string name="smart_ink_service_label">Folio 스마트 시계 글자색</string>
     <string name="smart_ink_service_description">Folio가 큰 시계, 그리고 텍스트 색상이 자동일 때 홈 화면 글자의 밝은 색과 어두운 색을 고르기 위해 홈 화면 사진을 찍을 수 있게 합니다. 그 부분만 측정하고 사진은 바로 버립니다. 그 외에는 아무것도 하지 않습니다.</string>
     <string name="contacts">연락처</string>
@@ -1502,7 +1502,6 @@
     <string name="move_to_page">페이지로 이동</string>
     <string name="edit_stack">스택 편집</string>
     <string name="widget_page_full">그 페이지에는 이 위젯을 놓을 공간이 없습니다</string>
-    <string name="wallpaper_appearance_2">배경화면 및 외관</string>
     <string name="add_page">페이지 추가</string>
     <string name="remove_this_empty_page">이 빈 페이지 제거</string>
     <string name="folio_settings">Folio 설정</string>
@@ -1737,9 +1736,7 @@
     </plurals>
     <string name="count_of_total">%2$d개 중 %1$d개</string>
     <string name="dp_value">%1$d dp</string>
-    <plurals name="setup_steps_left_full">
-        <item quantity="other">모든 기능을 사용하기까지 %1$d단계 남음</item>
-    </plurals>
+    <string name="setup_next_step">다음: %1$s</string>
     <plurals name="setup_steps_left">
         <item quantity="other">설정 %1$d단계 남음</item>
     </plurals>
@@ -2371,7 +2368,6 @@
     <string name="fine_tune_look_note">룩은 굵기, 서체, 그림자를 한 번에 정해요. 하나만 바꾸면 나만의 스타일이 돼요.</string>
     <string name="fine_tune_hours_note">시스템은 휴대전화의 12시간 또는 24시간 설정을 따라요.</string>
     <string name="fine_tune_next_note">시간 아래에 다음 일정이나 알람을 보여줘요.</string>
-    <string name="capability_risk_line">하는 일: %1$s</string>
     <string name="risk_observe">읽기 전용</string>
     <string name="risk_reversible">쉽게 되돌릴 수 있음</string>
     <string name="risk_stateful">되돌리기 전까지 유지됨</string>
@@ -2384,14 +2380,14 @@
     <string name="system_bridge_intro">직접 설정한 경우에만 Folio가 시스템에 더 접근할 수 있는 방법입니다. Folio는 이 중 어느 것도 없이 완전히 작동합니다.</string>
     <string name="system_bridge_safe_mode">안전 모드가 시스템 브리지를 껐습니다. 설정은 그대로 유지됩니다.</string>
     <string name="allow_system_access">시스템 접근 허용</string>
-    <string name="allow_system_access_note">Shizuku, 루트, 시스템 통합을 한 번에 켜고 끕니다. 기본 Folio에는 영향이 없습니다.</string>
+    <string name="allow_system_access_note">Shizuku, 루트, 시스템 통합을 한 번에 켜고 끕니다.</string>
     <string name="bridge_ways">연결 방법</string>
     <string name="bridge_way_standard">기본 Folio</string>
     <string name="bridge_way_standard_uses">추가 접근 없이 Folio의 모든 기능이 작동합니다.</string>
     <string name="bridge_way_shizuku">Shizuku</string>
     <string name="bridge_way_shizuku_uses">Shizuku를 실행하는 경우 선택적 시스템 동작.</string>
     <string name="bridge_way_root">루트</string>
-    <string name="bridge_way_root_uses">선택 사항입니다. Folio는 휴대폰을 루팅하지 않습니다.</string>
+    <string name="bridge_way_root_uses">휴대폰이 이미 루팅된 경우 선택적 시스템 동작.</string>
     <string name="bridge_way_system">시스템 통합</string>
     <string name="bridge_way_system_uses">실제 상태 표시줄과 빠른 설정. 연구 단계이며 보장되지 않습니다.</string>
     <string name="bridge_way_device">기기 확장</string>
@@ -2725,7 +2721,6 @@
     <string name="icon_actions_access_title">접근성 켜기</string>
     <string name="icon_actions_access_lead">Android는 접근성 서비스만 뒤로 가기, 홈, 최근 앱을 대신 누를 수 있게 합니다. Folio는 이미 이 서비스로 화면을 잠그고 패널을 엽니다.</string>
     <string name="icon_actions_access_off_note">Android 설정에서 언제든지 끌 수 있으며, 끄면 이 동작들도 멈춥니다.</string>
-    <string name="icon_actions_access_open">접근성 설정 열기</string>
     <string name="icon_actions_access_restricted">Android에서 제한된 설정이라고 표시되면 설정 › 애플리케이션 › Folio를 열고 오른쪽 위 메뉴에서 제한된 설정 허용을 선택한 다음 서비스를 켜세요.</string>
     <string name="icon_actions_choose_app">앱 선택</string>
     <string name="icon_actions_choose_shortcut">바로가기 선택</string>
