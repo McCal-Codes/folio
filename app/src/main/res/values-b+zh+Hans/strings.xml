@@ -1396,6 +1396,9 @@
     <string name="folio_couldn_t_hand_that_app_to_android">Folio 无法把那个 App 交给 Android。</string>
     <string name="android_didn_t_install_it_1_s">Android 没有安装它：%1$s</string>
     <string name="android_didn_t_install_that_app">Android 没有安装那个 App。</string>
+    <string name="android_blocked_it_developer_not_verified">Android 已阻止安装：Google 无法验证这个 App 的开发者。</string>
+    <string name="android_couldn_t_check_who_made_it_offline">没有网络连接，Android 无法验证这个 App 的开发者。请在联网后重试。</string>
+    <string name="android_couldn_t_check_who_made_it">Android 无法验证这个 App 的开发者。请稍后再试。</string>
     <string name="folio_can_t_check_this_app_s_developer">Folio 无法核实此 App 的开发者，因为其源没有列出开发者，所以无法替你安装。</string>
     <string name="install_with_folio">用 Folio 安装</string>
     <string name="an_app_of_its_own">独立的 App</string>

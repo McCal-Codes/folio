@@ -1408,6 +1408,9 @@
     <string name="folio_couldn_t_hand_that_app_to_android">앱을 Android에 전달하지 못했습니다.</string>
     <string name="android_didn_t_install_it_1_s">Android에서 설치하지 못했습니다: %1$s</string>
     <string name="android_didn_t_install_that_app">Android에서 앱을 설치하지 못했습니다.</string>
+    <string name="android_blocked_it_developer_not_verified">Android에서 차단했습니다: Google에서 이 앱의 개발자를 확인하지 못했습니다.</string>
+    <string name="android_couldn_t_check_who_made_it_offline">인터넷에 연결되어 있지 않아 Android에서 이 앱의 개발자를 확인하지 못했습니다. 온라인 상태에서 다시 시도하세요.</string>
+    <string name="android_couldn_t_check_who_made_it">Android에서 이 앱의 개발자를 확인하지 못했습니다. 나중에 다시 시도하세요.</string>
     <string name="folio_can_t_check_this_app_s_developer">소스가 이 앱의 개발자 정보를 나열하지 않아 Folio가 개발자를 확인할 수 없으므로 대신 설치할 수 없습니다.</string>
     <string name="install_with_folio">Folio로 설치</string>
     <string name="an_app_of_its_own">독립적인 앱</string>
