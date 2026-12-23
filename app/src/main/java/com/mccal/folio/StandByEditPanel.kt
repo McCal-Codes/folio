@@ -100,7 +100,8 @@ internal fun StandByEditPanel(
         ) {
             // A short window (a flip's cover screen) gets shorter samples rather than ones cut off at the bottom.
             val tileHeight = (maxHeight - label).coerceIn(MIN_TILE_HEIGHT.dp, TILE_HEIGHT.dp)
-            when (tab) {
+            // A new tab crossfades in place (the row keeps its height), instead of swapping in one frame.
+            ContentSwap(tab, "standby-edit-tab") { shownTab -> when (shownTab) {
                 EditTab.STYLE -> StandBySamples(STANDBY_CLOCK_STYLES, style.clock, tileHeight, { onPick(StandByProfiles.pickClock(posture, it)) }) {
                     sample(styleOf(it))
                 }
@@ -114,7 +115,7 @@ internal fun StandByEditPanel(
                     }
                 EditTab.COLOR -> Colors(style.color) { onPick(StandByProfiles.pickColor(posture, style.clock, it)) }
                 EditTab.SIZE -> Size(style.sizePercent) { onPick(StandByProfiles.pickSize(posture, style.clock, it)) }
-            }
+            } }
         }
         IosSegmented(EditTab.entries.map { it to stringResource(it.label) }, tab, { tab = it }, tag = "standby-edit-tabs")
     }

@@ -1,5 +1,7 @@
 package com.mccal.folio
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.remember
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -127,6 +129,22 @@ internal fun SheetHeading(text: String) {
 }
 
 /** One package in a group: its name, a line under it, and optionally ✕ to take it out of the queue. */
+/**
+ * A queued change's row that shrinks and fades out when taken out, and only then leaves the queue, so the sheet closes up around it
+ * instead of the rows below jumping. With Reduce Motion it goes at once.
+ */
+@Composable
+private fun LeavingRow(id: String, onGone: () -> Unit, row: @Composable (leave: () -> Unit) -> Unit) = androidx.compose.runtime.key(id) {
+    val reduce = LocalReduceMotion.current
+    val state = remember { androidx.compose.animation.core.MutableTransitionState(true) }
+    val gone by androidx.compose.runtime.rememberUpdatedState(onGone)
+    LaunchedEffect(state.isIdle, state.currentState) { if (state.isIdle && !state.currentState) gone() }
+    AnimatedVisibility(state, enter = EnterTransition.None,
+        exit = if (reduce) ExitTransition.None
+            else androidx.compose.animation.shrinkVertically(FolioMotion.spring(FolioMotion.Appear)) + androidx.compose.animation.fadeOut(FolioMotion.spring(FolioMotion.Appear)),
+        label = "review-row") { row { state.targetState = false } }
+}
+
 @Composable
 private fun QueueRow(title: String, detail: String?, onTakeOut: (() -> Unit)?, takeOutLabel: String?) {
     Row(
@@ -167,7 +185,15 @@ internal fun MarketReviewSheet(
 ) {
     val ready = plan as? DependencyPlan.Ready
     val total = (ready?.steps?.size ?: 0) + (ready?.removing?.size ?: 0)
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = FolioSpace.XL.dp).testTag("market-review-sheet")) {
+    // Taking something out shrinks the sheet instead of jumping it, and Confirm turns on as the plan becomes ready, not in one frame.
+    val reduce = LocalReduceMotion.current
+    val confirmOn = ready != null
+    val confirmFill by androidx.compose.animation.animateColorAsState(if (confirmOn) LocalAccent.current.fill else Color.White.copy(alpha = .12f),
+        if (reduce) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Firm), label = "review-confirm")
+    val confirmInk by androidx.compose.animation.core.animateFloatAsState(if (confirmOn) 1f else .4f,
+        if (reduce) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Firm), label = "review-confirm-ink")
+    Column(Modifier.fillMaxWidth().then(if (reduce) Modifier else Modifier.animateContentSize(FolioMotion.spring(FolioMotion.Settle)))
+        .verticalScroll(rememberScrollState()).padding(horizontal = FolioSpace.XL.dp).testTag("market-review-sheet")) {
         Text(
             pluralStringResource(R.plurals.market_review_n_changes, if (ready != null) total else queue.size, if (ready != null) total else queue.size),
             color = Color.White, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.SemiBold,
@@ -197,7 +223,7 @@ internal fun MarketReviewSheet(
             SheetHeading(stringResource(R.string.market_installs))
             SheetGroup {
                 queue.installs.forEach { change ->
-                    QueueRow(change.name, versionOf(change.listingKey), { onTakeOut(change.id) }, takeOut(change.name))
+                    LeavingRow(change.id, { onTakeOut(change.id) }) { leave -> QueueRow(change.name, versionOf(change.listingKey), leave, takeOut(change.name)) }
                 }
             }
         }
@@ -217,14 +243,14 @@ internal fun MarketReviewSheet(
                 queue.updates.forEach { change ->
                     val from = installed[change.id]?.version?.toString()
                     val to = versionOf(change.listingKey)
-                    QueueRow(change.name, if (from != null && to != null) stringResource(R.string.market_1_s_to_2_s, from, to) else to, { onTakeOut(change.id) }, takeOut(change.name))
+                    LeavingRow(change.id, { onTakeOut(change.id) }) { leave -> QueueRow(change.name, if (from != null && to != null) stringResource(R.string.market_1_s_to_2_s, from, to) else to, leave, takeOut(change.name)) }
                 }
             }
         }
         if (queue.removals.isNotEmpty()) {
             SheetHeading(stringResource(R.string.market_removals))
             SheetGroup {
-                queue.removals.forEach { change -> QueueRow(change.name, null, { onTakeOut(change.id) }, takeOut(change.name)) }
+                queue.removals.forEach { change -> LeavingRow(change.id, { onTakeOut(change.id) }) { leave -> QueueRow(change.name, null, leave, takeOut(change.name)) } }
             }
         }
 
@@ -240,9 +266,9 @@ internal fun MarketReviewSheet(
             val confirmLabel = pluralStringResource(R.plurals.market_confirm_n_changes, total, total)
             Text(
                 if (ready != null) stringResource(R.string.market_confirm_n, total) else stringResource(R.string.confirm),
-                color = Color.White.copy(alpha = if (ready == null) .4f else 1f), fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = confirmInk), fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
-                    .background(if (ready == null) Color.White.copy(alpha = .12f) else LocalAccent.current.fill)
+                    .background(confirmFill)
                     .clickable(enabled = ready != null, role = Role.Button, onClickLabel = confirmLabel) { ready?.let(onConfirm) }
                     .heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(horizontal = 22.dp, vertical = FolioSpace.MEDIUM.dp)
                     .testTag("market-review-confirm"),

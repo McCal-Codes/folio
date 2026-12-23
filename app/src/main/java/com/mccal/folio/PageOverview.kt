@@ -54,6 +54,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -199,6 +200,35 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
     var target by remember { mutableStateOf<Int?>(null) }
     val keepOne = stringResource(R.string.page_overview_keep_one)
     val currentOnMove by rememberUpdatedState(onMove)
+    // After a move, each tile that changed place glides from where it was to its new place (the carried one from under the finger),
+    // instead of the grid redrawing in its new order in one frame. Only the drawing moves; taps and bounds use the new places at once.
+    val reduceMotion = LocalReduceMotion.current
+    val glideScope = androidx.compose.runtime.rememberCoroutineScope()
+    var glideFrom by remember { mutableStateOf<Map<Int, Offset>>(emptyMap()) }
+    var glide by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var glideCarried by remember { mutableStateOf<Int?>(null) }
+    var glideJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun moveGliding(from: Int, to: Int, carried: Offset = Offset.Zero) {
+        glideJob?.cancel()
+        if (!reduceMotion) {
+            // Each tile starts from where it is drawn now: its old place, plus what is left of a glide still running, plus the finger's
+            // offset for the carried one. Let go where it started (to == from), it glides back home from under the finger and nothing moves.
+            val order = if (to == from) (0 until count).toList() else HomePages.moveOrder(count, from, to)
+            glideFrom = order.withIndex().mapNotNull { (new, old) ->
+                val was = bounds[old]; val now = bounds[new]
+                val place = if (new == old || was == null || now == null) Offset.Zero else was.topLeft - now.topLeft
+                val start = place + (if (old == from) carried else Offset.Zero) + glideFrom.getOrDefault(old, Offset.Zero) * glide
+                if (start == Offset.Zero) null else new to start
+            }.toMap()
+            glideCarried = if (carried != Offset.Zero) to else null
+            glide = 1f
+            glideJob = glideScope.launch {
+                androidx.compose.animation.core.animate(1f, 0f, animationSpec = FolioMotion.spring(FolioMotion.Quick)) { value, _ -> glide = value }
+                glideFrom = emptyMap(); glideCarried = null
+            }
+        }
+        if (to != from) currentOnMove(from, to)
+    }
 
     fun targetAt(point: Offset): Int? = bounds.entries.firstOrNull { it.value.contains(point) }?.key
         ?: bounds.entries.minByOrNull { (it.value.center - point).getDistanceSquared() }?.key
@@ -280,13 +310,23 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                         val later = stringResource(R.string.move_page_later)
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             val isDragging = dragging == page
+                            // Picked up, the page grows a little and casts a shadow; let go, it settles back as it glides into place.
+                            val lift by androidx.compose.animation.core.animateFloatAsState(if (isDragging) 1f else 0f,
+                                // Rises on a spring; let go, this slot drops it at once, since the carried page now sits in another slot ([glideCarried]).
+                                if (isDragging && !reduceMotion) FolioMotion.spring(FolioMotion.Quick) else androidx.compose.animation.core.snap(), label = "page-overview-lift")
+                            // Hiding or showing a page dims or brightens its tile over a moment, so the change reads as the tap's answer.
+                            val tileAlpha by androidx.compose.animation.core.animateFloatAsState(if (sketch.hidden && !isDragging) .5f else 1f,
+                                FolioMotion.fade(LocalReduceMotion.current), label = "page-overview-hidden")
                             val aspect = GRID_COLUMNS / (rows * 1.15f)
                             Box(Modifier.fillMaxWidth().aspectRatio(aspect)
                                 // Not boundsInRoot(): that is cut off by the scrolling area, so a page partly or wholly scrolled out of sight would
                                 // report a smaller (or empty) box and the drag would aim at the wrong page.
                                 .onGloballyPositioned { bounds[page] = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())) }
                                 .graphicsLayer {
-                                    if (isDragging) { translationX = dragOffset.x; translationY = dragOffset.y; scaleX = 1.06f; scaleY = 1.06f; shadowElevation = 12.dp.toPx() }
+                                    if (isDragging) { translationX = dragOffset.x; translationY = dragOffset.y }
+                                    else glideFrom[page]?.let { translationX = it.x * glide; translationY = it.y * glide }
+                                    val raised = if (glideCarried == page && !isDragging) glide else lift
+                                    scaleX = 1f + .06f * raised; scaleY = scaleX; shadowElevation = 12.dp.toPx() * raised
                                 }
                                 .clip(RoundedCornerShape(FolioRadius.CARD.dp))
                                 .background(FolioGlass.card.copy(alpha = if (solid) 1f else FolioGlass.card.alpha))
@@ -296,10 +336,11 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                                         page == currentPage -> BorderStroke(1.5.dp, Color.White.copy(alpha = .55f))
                                         else -> FolioGlass.edge
                                     }, RoundedCornerShape(FolioRadius.CARD.dp))
-                                .graphicsLayer { alpha = if (sketch.hidden && !isDragging) .5f else 1f }
+                                .graphicsLayer { alpha = tileAlpha }
                                 .pointerInput(page) {
                                     detectDragGesturesAfterLongPress(
-                                        onDragStart = { dragging = page; dragOffset = Offset.Zero; target = page; haptic.perform(FolioHaptic.PickedUp) },
+                                        // Picked up mid-glide, it starts from where it is drawn, not from its new place, and leaves the glide (the finger has it now).
+                                        onDragStart = { dragging = page; dragOffset = (glideFrom[page] ?: Offset.Zero) * glide; glideFrom = glideFrom - page; target = page; haptic.perform(FolioHaptic.PickedUp) },
                                         onDrag = { change, amount ->
                                             change.consume()
                                             dragOffset += amount
@@ -308,11 +349,12 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                                             if (next != target) { target = next; haptic.perform(FolioHaptic.Step) }
                                         },
                                         onDragEnd = {
-                                            val from = page; val to = target
+                                            val from = page; val to = target; val carried = dragOffset
                                             dragging = null; target = null; dragOffset = Offset.Zero
-                                            if (to != null && to != from) { currentOnMove(from, to); haptic.perform(FolioHaptic.Commit); setStatus("") }
+                                            if (to != null && to != from) { moveGliding(from, to, carried); haptic.perform(FolioHaptic.Commit); setStatus("") }
+                                            else if (carried != Offset.Zero) moveGliding(from, from, carried)
                                         },
-                                        onDragCancel = { dragging = null; target = null; dragOffset = Offset.Zero },
+                                        onDragCancel = { val carried = dragOffset; dragging = null; target = null; dragOffset = Offset.Zero; if (carried != Offset.Zero) moveGliding(page, page, carried) },
                                     )
                                 }
                                 // Alt with an arrow key moves the focused page one place (the same keys as moving an icon on Home).
@@ -324,7 +366,7 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                                         else -> return@onPreviewKeyEvent false
                                     }
                                     if (to != null) {
-                                        currentOnMove(page, to); refocus = to; haptic.perform(FolioHaptic.Commit)
+                                        moveGliding(page, to); refocus = to; haptic.perform(FolioHaptic.Commit)
                                         setStatus(context.getString(R.string.page_moved_to_position, to + 1, count))
                                     }
                                     true
@@ -336,10 +378,10 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                                     stateDescription = shownText
                                     customActions = buildList {
                                         HomePages.stepTarget(page, count, toEnd = false)?.let { to ->
-                                            add(CustomAccessibilityAction(earlier) { currentOnMove(page, to); setStatus(context.getString(R.string.page_moved_to_position, to + 1, count)); true })
+                                            add(CustomAccessibilityAction(earlier) { moveGliding(page, to); setStatus(context.getString(R.string.page_moved_to_position, to + 1, count)); true })
                                         }
                                         HomePages.stepTarget(page, count, toEnd = true)?.let { to ->
-                                            add(CustomAccessibilityAction(later) { currentOnMove(page, to); setStatus(context.getString(R.string.page_moved_to_position, to + 1, count)); true })
+                                            add(CustomAccessibilityAction(later) { moveGliding(page, to); setStatus(context.getString(R.string.page_moved_to_position, to + 1, count)); true })
                                         }
                                     }
                                 }.testTag("page-thumb-$page")) {

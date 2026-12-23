@@ -33,6 +33,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -224,6 +225,23 @@ class StandByLockedEditTest {
         compose.onNodeWithText("Done").performClick()
         compose.waitForIdle()
         assertEquals("coral" to "120", savedOptions().let { it["landscape.thin.color"] to it["landscape.thin.size"] })
+    }
+
+    @Test fun `a new tab crossfades in, the old one is gone once it settles`() {
+        lockPhone(false)
+        show()
+        hold()
+        compose.onNodeWithText("Color").performClick()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Size").performClick()
+        compose.passUntil(400) { compose.onAllNodesWithTag("standby-edit-size").fetchSemanticsNodes().isNotEmpty() }
+        // Mid-crossfade both tabs are drawn: the new one fading in over the old one fading out.
+        compose.onNodeWithContentDescription("Coral", useUnmergedTree = true).assertExists()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Coral", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("standby-edit-size").assertExists()
     }
 
     @Test fun `a phone that locks while the clock is being edited keeps its clock`() {
