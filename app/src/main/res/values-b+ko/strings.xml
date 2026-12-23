@@ -3499,7 +3499,5 @@
     <plurals name="failure_group_count">
         <item quantity="other">%1$d회</item>
     </plurals>
-    <plurals name="failure_group_scope">
-        <item quantity="other">이 휴대폰에 저장된 보고서 %1$d개를 최신순으로 집계했습니다.</item>
-    </plurals>
+    <string name="failure_group_order">최신 항목이 먼저 표시됩니다.</string>
 </resources>

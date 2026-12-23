@@ -31,7 +31,7 @@ class FailureSummaryTest {
         val text = FailureSummary.parse(crash).text(context)
         val local = java.time.LocalDateTime.of(2026, 12, 20, 8, 15).format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
             .withLocale(context.resources.configuration.locales[0]))
-        assertEquals("Folio crashed\nWhen: $local\nReason: java.lang.IllegalStateException\nHad run for 12 seconds", text)
+        assertEquals("Folio crashed\nWhen: $local\nReason: IllegalStateException\nHad run for 12 seconds", text)
         assertFalse(text.contains("secret") || text.contains("opened Home") || text.contains("C.kt"))
     }
 
@@ -93,5 +93,12 @@ class FailureGroupsTest {
 
     @Test fun `different errors in the same kind stay apart`() {
         assertEquals(2, failureGroups(listOf(crash("A", "x"), crash("B", "y"))).size)
+    }
+
+    @Test fun `an error shows by its short name, the full class staying in the report`() {
+        assertEquals("CrashedByAdbException", shortErrorName("android.app.RemoteServiceException\$CrashedByAdbException"))
+        assertEquals("IllegalStateException", shortErrorName("java.lang.IllegalStateException"))
+        assertEquals("Worker", shortErrorName("com.mccal.folio.Worker\$1"))
+        assertEquals("Plain", shortErrorName("Plain"))
     }
 }

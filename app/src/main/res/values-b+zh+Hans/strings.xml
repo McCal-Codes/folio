@@ -3477,7 +3477,5 @@
     <plurals name="failure_group_count">
         <item quantity="other">%1$d 次</item>
     </plurals>
-    <plurals name="failure_group_scope">
-        <item quantity="other">根据此手机上保存的 %1$d 份报告统计，最新的在前。</item>
-    </plurals>
+    <string name="failure_group_order">最新的在前。</string>
 </resources>

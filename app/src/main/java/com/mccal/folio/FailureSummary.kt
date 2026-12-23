@@ -30,7 +30,7 @@ internal data class FailureSummary(val kind: Kind, val whenText: String?, val re
     fun lines(context: Context): List<String> = listOfNotNull(
         what(context),
         whenText?.let { context.getString(R.string.failure_when, localTime(context, it)) },
-        reason?.let { context.getString(R.string.failure_reason, it) },
+        reason?.let { context.getString(R.string.failure_reason, if (kind == Kind.CRASH) shortErrorName(it) else it) },
         ranSeconds?.let { context.resources.getQuantityString(R.plurals.failure_ran, it, it) },
     )
 
@@ -86,3 +86,13 @@ internal data class FailureGroup(val kind: FailureSummary.Kind, val reason: Stri
 /** [summaries] (newest first) grouped by kind and reason, counted; the group of the newest failure comes first. */
 internal fun failureGroups(summaries: List<FailureSummary>): List<FailureGroup> =
     summaries.groupBy { it.kind to it.reason }.map { (key, same) -> FailureGroup(key.first, key.second, same.size, same.first().whenText) }
+
+/**
+ * An error class as people read it: `android.app.RemoteServiceException$CrashedByAdbException` shows as `CrashedByAdbException`.
+ * The package and any outer class go; a numbered inner class (`Foo$1`) keeps its outer name. The full name stays in the report.
+ */
+internal fun shortErrorName(name: String): String {
+    val simple = name.substringAfterLast('.')
+    val inner = simple.substringAfterLast('$')
+    return if (inner.isEmpty() || inner.all { it.isDigit() }) simple.substringBefore('$') else inner
+}

@@ -20,6 +20,8 @@ class DisplayAidsCardTest {
     @Test fun `without the grant the first protected switch carries the Copy button`() {
         compose.setContent { DisplayAidsCard() }
         compose.onNodeWithTag("display-aid-copy").assertExists()
+        // The command is written out once; the next protected switch points back to it.
+        compose.onNodeWithTag("display-aid-same-grant").assertExists()
     }
 
     @Test fun `once the grant is given the card still opens, with no Copy button`() {
@@ -27,5 +29,6 @@ class DisplayAidsCardTest {
         compose.setContent { DisplayAidsCard() }
         compose.onNodeWithTag("display-aids-android").assertExists()
         compose.onNodeWithTag("display-aid-copy").assertDoesNotExist()
+        compose.onNodeWithTag("display-aid-same-grant").assertDoesNotExist()
     }
 }

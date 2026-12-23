@@ -2489,10 +2489,10 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
             groups.forEach { g ->
                 val what = FailureSummary(g.kind, null, null, null).what(context)
                 val times = pluralStringResource(R.plurals.failure_group_count, g.count, g.count)
-                Text(if (g.reason != null) stringResource(R.string.failure_group_line, what, g.reason, times) else stringResource(R.string.failure_group_line_plain, what, times),
+                Text(if (g.reason != null) stringResource(R.string.failure_group_line, what, if (g.kind == FailureSummary.Kind.CRASH) shortErrorName(g.reason) else g.reason, times) else stringResource(R.string.failure_group_line_plain, what, times),
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("failure-group"))
             }
-            CardNote(pluralStringResource(R.plurals.failure_group_scope, reports.size, reports.size))
+            CardNote(stringResource(R.string.failure_group_order))
         }
         reports.firstOrNull()?.let { latest ->
             // The summary is the whole of what Share Summary sends, so it is read in full before anything leaves the phone.

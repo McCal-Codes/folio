@@ -3580,8 +3580,5 @@
         <item quantity="one">%1$d time</item>
         <item quantity="other">%1$d times</item>
     </plurals>
-    <plurals name="failure_group_scope">
-        <item quantity="one">Counted from the %1$d report saved on this phone, newest first.</item>
-        <item quantity="other">Counted from the %1$d reports saved on this phone, newest first.</item>
-    </plurals>
+    <string name="failure_group_order">Newest first.</string>
 </resources>
