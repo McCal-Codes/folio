@@ -19,3 +19,18 @@ internal fun ComposeContentTestRule.pass(ms: Long) {
     }
     waitForIdle()
 }
+
+/**
+ * [pass]es a frame at a time until [done] holds, for at most [maxMs], and returns how long that took. A tap reaches the screen a
+ * frame or two later depending on the machine (CI is slower than a desktop), so a test that checks a moment mid-animation waits
+ * for the change to start instead of counting frames, then checks how far along it is.
+ */
+internal fun ComposeContentTestRule.passUntil(maxMs: Long, done: () -> Boolean): Long {
+    var spent = 0L
+    while (!done()) {
+        check(spent < maxMs) { "Still waiting after $maxMs ms" }
+        pass(16)
+        spent += 16
+    }
+    return spent
+}

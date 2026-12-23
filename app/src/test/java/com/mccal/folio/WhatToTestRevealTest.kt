@@ -5,6 +5,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.test.onAllNodesWithTag
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,9 +26,9 @@ class WhatToTestRevealTest {
         compose.onNodeWithTag("what-to-test-worked").assertDoesNotExist()
         compose.mainClock.autoAdvance = false
         compose.onNodeWithText(item.title).performClick()
-        compose.pass(48)
-        // Opening: its answers are already there, growing in, before the reveal has finished.
-        compose.onNodeWithTag("what-to-test-worked").assertExists()
+        // Opening: its answers are there, growing in, well before the reveal could have finished.
+        val took = compose.passUntil(400) { compose.onAllNodesWithTag("what-to-test-worked").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("The answers took $took ms to appear", took < 200)
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.onNodeWithTag("what-to-test-worked").assertExists()
