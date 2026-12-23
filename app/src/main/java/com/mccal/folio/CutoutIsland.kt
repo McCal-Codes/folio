@@ -231,9 +231,10 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
         val pillWidth = if (isRollingMessage) rollingWidth else geometry.widthFor(content).dp
         // The very first frame is only as wide as the camera itself (black on black, so it cannot be seen), and the pill or card grows out of that.
         // The camera's own width, not the pill's: it has to fit exactly over the hole, wider it showed as a small pill that then vanished at once.
-        val bornWidth = geometry.camW.dp.coerceAtLeast(20.dp)
-        // On the way out the shrinking pill also fades, so it melts into the camera instead of being cut off at the end.
-        val exitAlpha by androidx.compose.animation.core.animateFloatAsState(if (exiting) 0f else 1f, IslandStyle.exitFade(exiting, reduceMotion, speed), label = "island-exit-alpha")
+        val bornWidth = (geometry.camW * .78f).dp.coerceAtLeast(16.dp)
+        // The pill is born, and goes away, as tall as the camera as well as as wide: it shrinks into the hole instead of fading out.
+        val camRatio = (geometry.camH / geometry.pillH * .78f).coerceIn(.2f, 1f)
+        val heightFactor by androidx.compose.animation.core.animateFloatAsState(if ((!grewOut && !reduceMotion) || exiting) camRatio else 1f, IslandStyle.exitFade(exiting, reduceMotion, speed), label = "island-height")
         val width by animateDpAsState(if ((!grewOut && !reduceMotion) || exiting) bornWidth else if (open) cardW else pillWidth, morph, label = "island-width")
         // Advanced island: the color applies only off a real camera hole, and a squarer corner never goes under the hole's own curve.
         val wraps = IslandStyle.wrapsRealCamera(custom, camera, reportedCutout, windowWidth, windowHeight)
@@ -309,7 +310,7 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { expanded = false } }.clearAndSetSemantics { }.testTag("island-scrim"))
         Box(Modifier.offset { IntOffset((left + dragOffset.x).roundToInt(), (top.toPx() + dragOffset.y).roundToInt()) }.width(width)
             .then(if (placement != null && open) Modifier.heightIn(max = placement.maxHeight.dp) else Modifier)
-            .graphicsLayer { val s = if (dragging) 1.06f else 1f; scaleX = s; scaleY = s; alpha = exitAlpha }
+            .graphicsLayer { val s = if (dragging) 1.06f else 1f; scaleX = s; scaleY = s * heightFactor; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, (pillH.toPx() / 2f) / size.height.coerceAtLeast(1f)) }
             // Long-press and drag to move it; dropping near the camera snaps back to the camera. (Hold set to something else in Advanced island leaves moving to Adjust island.)
             .then(if (gestures.getValue(IslandGesture.HOLD) != IslandAction.MOVE) Modifier else Modifier.pointerInput(wide, landscape, windowWidth) {
                 detectDragGesturesAfterLongPress(
@@ -353,7 +354,10 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
                     else fadeIn(tween(IslandStyle.scaledMs(220, speed), delayMillis = IslandStyle.scaledMs(60, speed, 0))) togetherWith fadeOut(tween(IslandStyle.scaledMs(90, speed)))
                 }) { showCard ->
                 if (showCard && notice != null) NoticeCardContent(notice, topInset = pillH) { eventVisible = null; IslandEvents.dismiss() }
-                else if (showCard && message != null) MessageCardContent(message, replying, onReply = { replying = true },
+                else if (showCard && message != null) MessageCardContent(message, replying,
+                    // Over a camera the card starts below the lens, so a long sender or title never runs under it. That includes one
+                    // under the display (a Fold's inner screen), which Android does not report as a cutout but still blurs the text.
+                    topInset = if (IslandStyle.wrapsRealCamera(custom, camera, reportedCutout = true, windowWidth, windowHeight)) maxOf(pillH + 2.dp, FolioSpace.COMFY.dp) else FolioSpace.COMFY.dp, onReply = { replying = true },
                     onOpen = { replying = false; eventVisible = null; IslandListenerService.openKey(context, message.key, message.packageName) },
                     onDone = { replying = false; eventVisible = null },
                     onDismiss = { replying = false; eventVisible = null; IslandEvents.dismiss() })
@@ -685,8 +689,26 @@ internal fun islandLeftPx(centerXPx: Float, widthPx: Float, windowWidthPx: Int, 
     return (centerXPx - widthPx / 2f).coerceIn(edge, maxOf(edge, windowWidthPx - widthPx - edge))
 }
 
+/** True for the Galaxy Z Fold8 cover screen's camera strip (about 26.7 x 39.6 dp, touching the top edge) or its 24 dp band. */
+internal fun isFold8Cover(cutoutLtrb: IntArray?, density: Float, model: String?): Boolean {
+    // The shape alone is not enough: the band is 24 dp tall on every phone whose camera is reported as a strip.
+    if (cutoutLtrb == null || density <= 0f || model?.startsWith(FOLD8_MODEL) != true) return false
+    val w = (cutoutLtrb[2] - cutoutLtrb[0]) / density
+    val h = (cutoutLtrb[3] - cutoutLtrb[1]) / density
+    val strip = cutoutLtrb[1] <= OUTLINE_SLACK && h in 38.5f..40.8f
+    val band = h in 23f..25f
+    return w in 25.5f..28f && (strip || band)
+}
+
+/** Bottom of the Fold8 cover lens (the strip's bottom edge), in dp from the screen top. */
+private const val FOLD8_LENS_BOTTOM = 39.6f
+
+/** Galaxy Z Fold8, every region (SM-F971B, SM-F971U...). */
+private const val FOLD8_MODEL = "SM-F971"
+
 /** [cutoutLtrb] is left, top, right, bottom in px (or null when the display has no cutout). */
-internal fun islandGeometry(cutoutLtrb: IntArray?, windowWidthPx: Int, density: Float, scale: Float = 1f): IslandGeometry {
+internal fun islandGeometry(cutoutLtrb: IntArray?, windowWidthPx: Int, density: Float, scale: Float = 1f,
+    model: String? = android.os.Build.MODEL): IslandGeometry {
     val camW = (cutoutLtrb?.let { it[2] - it[0] } ?: 0) / density
     val camH = (cutoutLtrb?.let { it[3] - it[1] } ?: 0) / density
     val centerXPx = cutoutLtrb?.let { (it[0] + it[2]) / 2f } ?: (windowWidthPx / 2f)
@@ -706,6 +728,13 @@ internal fun islandGeometry(cutoutLtrb: IntArray?, windowWidthPx: Int, density: 
     val pillH = maxOf(camBottom + ISLAND_CAMERA_MARGIN - top, ISLAND_MIN_HEIGHT * scale)
     // Width stays symmetric around the camera, capped by the room on the narrower side.
     val room = minOf(centerXPx, windowWidthPx - centerXPx) / density - ISLAND_SIDE_MARGIN
+    // Galaxy Z Fold8 cover screen: the lens is the round hole at the bottom of a 26.7 x 39.6 dp strip. There the pill
+    // is exactly as tall as the lens, not the usual comfortable minimum.
+    if (isFold8Cover(cutoutLtrb, density, model)) {
+        // One pixel taller at the bottom, the top edge stays where it was.
+        val h = camW + 1f / density
+        return IslandGeometry(camW, h, centerXPx, FOLD8_LENS_BOTTOM - camW + h / 2, h, room * 2, FOLD8_LENS_BOTTOM - camW)
+    }
     return IslandGeometry(camW, camH, centerXPx, top + pillH / 2, pillH, room * 2, top)
 }
 
@@ -947,11 +976,11 @@ private fun MessageAvatar(message: IslandEvent.Message, size: Dp) {
 }
 
 @Composable
-private fun MessageCardContent(message: IslandEvent.Message, replying: Boolean, onReply: () -> Unit, onOpen: () -> Unit, onDone: () -> Unit,
+private fun MessageCardContent(message: IslandEvent.Message, replying: Boolean, topInset: Dp, onReply: () -> Unit, onOpen: () -> Unit, onDone: () -> Unit,
     onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(Modifier.fillMaxWidth().swipeUpToHide(!replying, onDismiss)
-        .padding(start = FolioSpace.LARGE.dp, end = FolioSpace.LARGE.dp, top = FolioSpace.COMFY.dp, bottom = FolioSpace.COMFY.dp),
+        .padding(start = FolioSpace.LARGE.dp, end = FolioSpace.LARGE.dp, top = topInset, bottom = FolioSpace.COMFY.dp),
         verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
         Row(verticalAlignment = Alignment.Top, modifier = Modifier.clip(RoundedCornerShape(FolioRadius.ROW.dp)).clickable(onClick = onOpen)) {
             Box {

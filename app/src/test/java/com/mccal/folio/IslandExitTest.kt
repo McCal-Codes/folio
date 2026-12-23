@@ -34,10 +34,13 @@ class IslandExitTest {
         pass(2_000)
         count(1)
     }
-    /** Compose's clock and Android's main looper together: the island's effects are posted to the looper. */
+    /**
+     * Compose's clock and Android's main looper together: the island's effects are posted to the looper. State they write is announced by
+     * hand, because after many other tests in the same process Compose's own announcer can be left on a looper that no longer runs.
+     */
     private fun pass(ms: Long) {
         var left = ms
-        while (left > 0) { val step = minOf(16L, left); rule.mainClock.advanceTimeBy(step); org.robolectric.shadows.ShadowLooper.idleMainLooper(step, java.util.concurrent.TimeUnit.MILLISECONDS); left -= step }
+        while (left > 0) { val step = minOf(16L, left); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(step); org.robolectric.shadows.ShadowLooper.idleMainLooper(step, java.util.concurrent.TimeUnit.MILLISECONDS); left -= step }
         rule.mainClock.advanceTimeByFrame(); org.robolectric.shadows.ShadowLooper.idleMainLooper()
     }
     private fun count(n: Int) { rule.onAllNodesWithTag("cutout-island").assertCountEquals(n) }

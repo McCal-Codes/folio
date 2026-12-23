@@ -148,6 +148,10 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
 
     /** The island over an app is opened into its card (media controls, call buttons): a tap opens it, a swipe up or the time closes it (#395). */
     private val islandExpanded = MutableStateFlow(false)
+    /** The ringing call whose card was put away: it stays a pill until that call stops ringing, as on Home. */
+    private var ringPutAway: String? = null
+    /** True while the open card was opened by a ringing call, not by a tap. */
+    private var ringOpened = false
     /** True while the pill shrinks back into the camera after its last content has gone. */
     private val islandExiting = MutableStateFlow(false)
     /** When that shrinking ends (elapsed realtime): more "nothing to show" in the meantime must not start it again. */
@@ -174,8 +178,9 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
             kotlinx.coroutines.flow.combine(IslandListenerService.activity, IslandEvents.latest) { a, e ->
                 a?.takeUnless { it is IslandActivity.Call && "CALL" in settings.value.eventsOff } to e }
                 .collectLatest { (activity, eventPair) ->
-                    // Folio's own notices belong to Home; they don't follow you into other apps.
-                    val remaining = eventPair?.takeIf { it.first.kind !in settings.value.eventsOff && it.first !is IslandEvent.Notice }
+                    // Folio's own notices belong to Home; they don't follow you into other apps. A ringing call is never covered by a brief event.
+                    val ringing = (activity as? IslandActivity.Call)?.incoming == true
+                    val remaining = eventPair?.takeIf { !ringing && it.first.kind !in settings.value.eventsOff && it.first !is IslandEvent.Notice }
                         ?.let { IslandEvents.showMs(service, it.first) - (System.currentTimeMillis() - it.second) } ?: 0L
                     // When the last thing goes away the pill is kept for a moment so it can shrink back into the camera, then the window goes.
                     suspend fun show(next: IslandContent?) {
@@ -322,7 +327,29 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
         val stepAside = overlayStepsAside(s.islandHideFullScreen, s.islandHideLandscape, fullScreen, landscapeNow(), onUnfoldedScreen(), s.islandHideLandscapeInner)
         // The newest window is on top: a strip added over a standing island would take its taps, so the island goes back above it.
         if (stripJoins) removeIsland()
-        if (islandWanted && !stepAside) { addIsland(); resizeIsland(content!!) } else removeIsland()
+        if (islandWanted && !stepAside) { addIsland(); followRinging(content); resizeIsland(content!!) } else { removeIsland(); followRinging(content) }
+    }
+
+    /** A ringing call opens its card by itself, as on Home, so Decline and Accept are one tap away; once it stops ringing the card closes. */
+    private fun followRinging(content: IslandContent?) {
+        if (content is IslandContent.Event) return
+        val call = (content as? IslandContent.Live)?.activity as? IslandActivity.Call
+        if (call?.incoming != true) {
+            ringPutAway = null
+            if (ringOpened) { ringOpened = false; islandExpanded.value = false }
+            return
+        }
+        // On the lock screen the phone app shows its own full-screen call.
+        val locked = service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: false
+        if (island == null || locked || call.key == ringPutAway) return
+        ringOpened = true
+        islandExpanded.value = true
+    }
+
+    private fun closeIslandCard() {
+        ((islandContent.value as? IslandContent.Live)?.activity as? IslandActivity.Call)?.takeIf { it.incoming }?.let { ringPutAway = it.key }
+        ringOpened = false
+        islandExpanded.value = false
     }
 
     // ---- Folio's panels over other apps ------------------------------------------------------
@@ -741,10 +768,12 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
                 var grewOut by remember { mutableStateOf(false) }
                 var settled by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { grewOut = true; kotlinx.coroutines.delay(IslandStyle.exitMs(speed)); settled = true }
-                val bornW = g.camW.dp.coerceAtLeast(20.dp)
+                // Smaller than the lens, so the last bit of the pill vanishes inside the hole instead of leaving a rim around it.
+                val bornW = (g.camW * .78f).dp.coerceAtLeast(16.dp)
                 val w by animateDpAsState(if ((!grewOut && !reduceMotion) || exiting) bornW else content?.let { g.widthFor(it).dp } ?: bornW,
                     if (reduceMotion) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.scaled(if (exiting || !settled) FolioMotion.Emerge else FolioMotion.Appear, speed)), label = "overlay-island")
-                val exitAlpha by androidx.compose.animation.core.animateFloatAsState(if (exiting) 0f else 1f, IslandStyle.exitFade(exiting, reduceMotion, speed), label = "overlay-exit-alpha")
+                // As tall as the camera when born and when leaving: it shrinks into the hole instead of fading out.
+                val heightFactor by androidx.compose.animation.core.animateFloatAsState(if ((!grewOut && !reduceMotion) || exiting) (g.camH / g.pillH * .78f).coerceIn(.2f, 1f) else 1f, IslandStyle.exitFade(exiting, reduceMotion, speed), label = "overlay-height")
                 androidx.compose.runtime.CompositionLocalProvider(LocalReduceMotion provides reduceMotion, LocalIslandStyle provides style, LocalIslandInk provides ink) {
                 // Top, not center: with the card open the window wraps its content and can be taller than the pill.
                 Box(if (cardOpen) Modifier else Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -767,8 +796,8 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
                         val dismissLabel = stringResource(R.string.island_action_dismiss)
                         val openLabel = stringResource(R.string.open)
                         if (cardOpen) OverlayExpandedCard((content as IslandContent.Live).activity, g.pillH.dp, surface,
-                            onOpen = { islandExpanded.value = false; open() }, onClose = { islandExpanded.value = false })
-                        else Box(Modifier.size(w, g.pillH.dp).graphicsLayer { alpha = fade * exitAlpha }.clip(RoundedCornerShape(radius)).background(surface)
+                            onOpen = { closeIslandCard(); open() }, onClose = { closeIslandCard() })
+                        else Box(Modifier.size(w, g.pillH.dp).graphicsLayer { alpha = fade; scaleY = heightFactor }.clip(RoundedCornerShape(radius)).background(surface)
                         // Swipe a message or notification up to put it away early, like an iPhone banner.
                         .pointerInput(popUp, gestures.getValue(IslandGesture.SWIPE_UP)) {
                             if (!popUp || gestures.getValue(IslandGesture.SWIPE_UP) != IslandAction.DISMISS) return@pointerInput
@@ -927,7 +956,9 @@ private const val OVERLAY_CARD_MS = 12_000L
 private fun OverlayExpandedCard(live: IslandActivity, stripH: androidx.compose.ui.unit.Dp, surface: Color, onOpen: () -> Unit, onClose: () -> Unit) {
     // Any touch on the card starts the countdown again, so it never closes while it is being used.
     var touches by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(live::class, touches) { kotlinx.coroutines.delay(OVERLAY_CARD_MS); onClose() }
+    // A ringing call keeps its buttons up for as long as it rings.
+    val ringing = (live as? IslandActivity.Call)?.incoming == true
+    LaunchedEffect(live::class, touches, ringing) { if (!ringing) { kotlinx.coroutines.delay(OVERLAY_CARD_MS); onClose() } }
     val closeLabel = stringResource(R.string.close)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(surface)
         .pointerInput(Unit) {
