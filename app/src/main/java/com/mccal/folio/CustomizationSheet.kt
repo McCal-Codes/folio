@@ -2481,6 +2481,15 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
     SettingsCard(stringResource(R.string.crash_reports)) {
         Text(if (reports.isEmpty()) stringResource(R.string.no_problems_recorded) else pluralStringResource(R.plurals.reports_saved, reports.size, reports.size),
             style = MaterialTheme.typography.bodyMedium)
+        // Several saved reports are counted by kind and reason, newest first, so a failure that keeps coming back shows as one line.
+        if (reports.size >= 2) {
+            val groups = remember(reports) { failureGroups(reports.map { FailureSummary.of(it) }) }
+            groups.forEach { g ->
+                Text(stringResource(R.string.failure_group_line, FailureSummary(g.kind, null, null, null).what(context), g.reason ?: "", pluralStringResource(R.plurals.failure_group_count, g.count, g.count)),
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("failure-group"))
+            }
+            CardNote(pluralStringResource(R.plurals.failure_group_scope, reports.size, reports.size))
+        }
         reports.firstOrNull()?.let { latest ->
             // The summary is the whole of what Share Summary sends, so it is read in full before anything leaves the phone.
             val summary = remember(latest) { FailureSummary.of(latest).text(context) }

@@ -3472,4 +3472,11 @@
     <string name="progress_waiting_source">正在等待来源响应，%1$d 秒</string>
     <string name="progress_downloading_seconds">正在下载，%1$d 秒</string>
     <string name="market_mobile_data_warning">你正在使用移动数据，这将下载约 %1$s。点“获取”继续；点“取消”则等连上 Wi-Fi 后再下载。</string>
+    <string name="failure_group_line">%1$s · %2$s · %3$s</string>
+    <plurals name="failure_group_count">
+        <item quantity="other">%1$d 次</item>
+    </plurals>
+    <plurals name="failure_group_scope">
+        <item quantity="other">根据此手机上保存的 %1$d 份报告统计，最新的在前。</item>
+    </plurals>
 </resources>

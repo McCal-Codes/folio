@@ -13,9 +13,8 @@ import java.io.File
 internal data class FailureSummary(val kind: Kind, val whenText: String?, val reason: String?, val ranSeconds: Int?) {
     enum class Kind { CRASH, RESTART, FREEZE, NATIVE, MEMORY, RESOURCES, START, SYSTEM, OTHER }
 
-    /** The summary as lines, in the phone's language. */
-    fun lines(context: Context): List<String> = listOfNotNull(
-        context.getString(when (kind) {
+    /** What stopped, as one sentence in the phone's language. */
+    fun what(context: Context): String = context.getString(when (kind) {
             Kind.CRASH -> R.string.failure_what_crash
             Kind.RESTART -> R.string.failure_what_restart
             Kind.FREEZE -> R.string.failure_what_freeze
@@ -25,7 +24,11 @@ internal data class FailureSummary(val kind: Kind, val whenText: String?, val re
             Kind.START -> R.string.failure_what_start
             Kind.SYSTEM -> R.string.failure_what_system
             Kind.OTHER -> R.string.failure_what_other
-        }),
+        })
+
+    /** The summary as lines, in the phone's language. */
+    fun lines(context: Context): List<String> = listOfNotNull(
+        what(context),
         whenText?.let { context.getString(R.string.failure_when, it) },
         reason?.let { context.getString(R.string.failure_reason, it) },
         ranSeconds?.let { context.resources.getQuantityString(R.plurals.failure_ran, it, it) },
@@ -67,3 +70,10 @@ internal data class FailureSummary(val kind: Kind, val whenText: String?, val re
 /** Share sheet with only the summary text, so what the user read is all that leaves. */
 internal fun failureSummaryShareIntent(text: String): Intent = Intent.createChooser(
     Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Folio failure summary").putExtra(Intent.EXTRA_TEXT, text), "Share failure summary") // english-only
+
+/** Failures of one kind and reason, counted. [latest] is the newest of them. */
+internal data class FailureGroup(val kind: FailureSummary.Kind, val reason: String?, val count: Int, val latest: String?)
+
+/** [summaries] (newest first) grouped by kind and reason, counted; the group of the newest failure comes first. */
+internal fun failureGroups(summaries: List<FailureSummary>): List<FailureGroup> =
+    summaries.groupBy { it.kind to it.reason }.map { (key, same) -> FailureGroup(key.first, key.second, same.size, same.first().whenText) }

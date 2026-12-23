@@ -62,3 +62,22 @@ class FailureSummaryTest {
         assertTrue(CrashLog.reports(context).isEmpty())
     }
 }
+
+class FailureGroupsTest {
+    private fun crash(reason: String, at: String) = FailureSummary(FailureSummary.Kind.CRASH, at, reason, null)
+
+    @Test fun `groups count by kind and reason, and the newest failure's group is first`() {
+        val groups = failureGroups(listOf(
+            crash("java.lang.IllegalStateException", "2026-12-21 09:00"),
+            FailureSummary(FailureSummary.Kind.FREEZE, "2026-12-20 10:00", "user request", null),
+            crash("java.lang.IllegalStateException", "2026-12-19 08:00"),
+        ))
+        assertEquals(listOf(2, 1), groups.map { it.count })
+        assertEquals(FailureSummary.Kind.CRASH, groups.first().kind)
+        assertEquals("2026-12-21 09:00", groups.first().latest)
+    }
+
+    @Test fun `different errors in the same kind stay apart`() {
+        assertEquals(2, failureGroups(listOf(crash("A", "x"), crash("B", "y"))).size)
+    }
+}
