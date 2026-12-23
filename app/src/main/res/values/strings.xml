@@ -3546,4 +3546,22 @@
     <string name="flipbook_preview_pause">Pause preview</string>
     <string name="alarm_snooze">Snooze</string>
     <string name="alarm_stop">Stop</string>
+    <string name="share_summary">Share Summary</string>
+    <string name="delete_report">Delete This Report</string>
+    <string name="failure_summary_note">Share Summary sends only the lines above. Share Latest sends the whole report, with its technical details.</string>
+    <string name="failure_what_crash">Folio crashed</string>
+    <string name="failure_what_restart">The phone restarted while Folio was on screen</string>
+    <string name="failure_what_freeze">Folio stopped responding</string>
+    <string name="failure_what_native">Folio had a native crash</string>
+    <string name="failure_what_memory">Android closed Folio to free memory</string>
+    <string name="failure_what_resources">Android closed Folio for using too many resources</string>
+    <string name="failure_what_start">Folio failed to start</string>
+    <string name="failure_what_system">The system stopped Folio</string>
+    <string name="failure_what_other">Folio stopped</string>
+    <string name="failure_when">When: %1$s</string>
+    <string name="failure_reason">Reason: %1$s</string>
+    <plurals name="failure_ran">
+        <item quantity="one">Had run for %1$d second</item>
+        <item quantity="other">Had run for %1$d seconds</item>
+    </plurals>
 </resources>

@@ -3445,4 +3445,21 @@
     <string name="flipbook_preview_pause">暂停预览</string>
     <string name="alarm_snooze">稍后提醒</string>
     <string name="alarm_stop">停止</string>
+    <string name="share_summary">分享摘要</string>
+    <string name="delete_report">删除此报告</string>
+    <string name="failure_summary_note">“分享摘要”只发送上面的几行。“分享最新一份”会发送整份报告，包括技术细节。</string>
+    <string name="failure_what_crash">Folio 崩溃了</string>
+    <string name="failure_what_restart">Folio 在屏幕上时，手机重新启动了</string>
+    <string name="failure_what_freeze">Folio 停止响应</string>
+    <string name="failure_what_native">Folio 发生原生崩溃</string>
+    <string name="failure_what_memory">Android 为释放内存关闭了 Folio</string>
+    <string name="failure_what_resources">Android 因 Folio 占用资源过多而将其关闭</string>
+    <string name="failure_what_start">Folio 启动失败</string>
+    <string name="failure_what_system">系统停止了 Folio</string>
+    <string name="failure_what_other">Folio 已停止</string>
+    <string name="failure_when">时间：%1$s</string>
+    <string name="failure_reason">原因：%1$s</string>
+    <plurals name="failure_ran">
+        <item quantity="other">已运行 %1$d 秒</item>
+    </plurals>
 </resources>

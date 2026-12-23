@@ -2482,7 +2482,15 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
         Text(if (reports.isEmpty()) stringResource(R.string.no_problems_recorded) else pluralStringResource(R.plurals.reports_saved, reports.size, reports.size),
             style = MaterialTheme.typography.bodyMedium)
         reports.firstOrNull()?.let { latest ->
-            CardNote(latest.readLines().take(5).joinToString("\n"))
+            // The summary is the whole of what Share Summary sends, so it is read in full before anything leaves the phone.
+            val summary = remember(latest) { FailureSummary.of(latest).text(context) }
+            Text(summary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().testTag("failure-summary")
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+            CardAction(stringResource(R.string.share_summary), Modifier.fillMaxWidth().testTag("share-summary"),
+                onClick = { runCatching { context.startActivity(failureSummaryShareIntent(summary).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } })
+            CardAction(stringResource(R.string.delete_report), Modifier.fillMaxWidth().testTag("delete-report"), destructive = true,
+                onClick = { CrashLog.delete(latest); reports = CrashLog.reports(context) })
+            CardNote(stringResource(R.string.failure_summary_note))
             CardAction(stringResource(R.string.share_latest), Modifier.fillMaxWidth(), onClick = { runCatching { context.startActivity(CrashLog.shareIntent(latest).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } })
             CardAction(stringResource(R.string.clear), Modifier.fillMaxWidth(), destructive = true, onClick = { CrashLog.clear(context); reports = emptyList() })
         }

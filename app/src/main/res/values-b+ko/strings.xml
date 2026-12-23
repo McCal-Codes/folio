@@ -3467,4 +3467,21 @@
     <string name="flipbook_preview_pause">미리보기 일시정지</string>
     <string name="alarm_snooze">다시 울림</string>
     <string name="alarm_stop">중지</string>
+    <string name="share_summary">요약 공유</string>
+    <string name="delete_report">이 보고서 삭제</string>
+    <string name="failure_summary_note">요약 공유는 위의 줄만 보냅니다. 최신 보고서 공유는 기술 정보를 포함한 전체 보고서를 보냅니다.</string>
+    <string name="failure_what_crash">Folio가 중단되었습니다</string>
+    <string name="failure_what_restart">Folio가 화면에 있는 동안 휴대폰이 다시 시작되었습니다</string>
+    <string name="failure_what_freeze">Folio가 응답하지 않았습니다</string>
+    <string name="failure_what_native">Folio에서 네이티브 충돌이 발생했습니다</string>
+    <string name="failure_what_memory">Android가 메모리 확보를 위해 Folio를 종료했습니다</string>
+    <string name="failure_what_resources">Android가 자원을 너무 많이 사용해 Folio를 종료했습니다</string>
+    <string name="failure_what_start">Folio를 시작하지 못했습니다</string>
+    <string name="failure_what_system">시스템이 Folio를 중지했습니다</string>
+    <string name="failure_what_other">Folio가 중지되었습니다</string>
+    <string name="failure_when">시각: %1$s</string>
+    <string name="failure_reason">원인: %1$s</string>
+    <plurals name="failure_ran">
+        <item quantity="other">%1$d초 동안 실행됨</item>
+    </plurals>
 </resources>

@@ -57,6 +57,7 @@ internal object CrashLog {
             appendLine("Time: ${now.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)}")
             appendLine(environment(context))
             appendLine("Thread: $threadName")
+            appendLine("Ran: ${SafeMode.ranSeconds()} s")
             runCatching { Diagnostics.processReport() }.getOrNull()?.let { appendLine(it) }
             runCatching { Diagnostics.widgetReport() }.getOrNull()?.let { appendLine(it) }
             appendLine()
@@ -72,6 +73,8 @@ internal object CrashLog {
         ?.sortedByDescending { it.name.substringAfter('-') }.orEmpty()
 
     private val KINDS = setOf("crash", "exit", "restart")
+
+    fun delete(file: File) { runCatching { file.delete() } }
 
     fun clear(context: Context) { reports(context).forEach { it.delete() } }
 
@@ -94,6 +97,9 @@ internal object SafeMode {
     private var startedAt = 0L
     @Volatile var active = false
         private set
+
+    /** Whole seconds since this process started Folio, for a crash report. */
+    fun ranSeconds(): Int = ((android.os.SystemClock.elapsedRealtime() - startedAt) / 1000L).toInt().coerceAtLeast(0)
 
     private const val CRASHED_LAST_RUN = "crashedLastRun"
     @Volatile private var crashedLastRun = false
