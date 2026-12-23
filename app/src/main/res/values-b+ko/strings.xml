@@ -2381,14 +2381,14 @@
     <string name="system_bridge_intro">직접 설정한 경우에만 Folio가 시스템에 더 접근할 수 있는 방법입니다. Folio는 이 중 어느 것도 없이 완전히 작동합니다.</string>
     <string name="system_bridge_safe_mode">안전 모드가 시스템 브리지를 껐습니다. 설정은 그대로 유지됩니다.</string>
     <string name="allow_system_access">시스템 접근 허용</string>
-    <string name="allow_system_access_note">Shizuku, 루트, 시스템 통합을 한 번에 켜고 끕니다. 기본 Folio에는 영향이 없습니다.</string>
+    <string name="allow_system_access_note">Shizuku, 루트, 시스템 통합을 한 번에 켜고 끕니다.</string>
     <string name="bridge_ways">연결 방법</string>
     <string name="bridge_way_standard">기본 Folio</string>
     <string name="bridge_way_standard_uses">추가 접근 없이 Folio의 모든 기능이 작동합니다.</string>
     <string name="bridge_way_shizuku">Shizuku</string>
     <string name="bridge_way_shizuku_uses">Shizuku를 실행하는 경우 선택적 시스템 동작.</string>
     <string name="bridge_way_root">루트</string>
-    <string name="bridge_way_root_uses">선택 사항입니다. Folio는 휴대폰을 루팅하지 않습니다.</string>
+    <string name="bridge_way_root_uses">휴대폰이 이미 루팅된 경우 선택적 시스템 동작.</string>
     <string name="bridge_way_system">시스템 통합</string>
     <string name="bridge_way_system_uses">실제 상태 표시줄과 빠른 설정. 연구 단계이며 보장되지 않습니다.</string>
     <string name="bridge_way_device">기기 확장</string>
