@@ -42,6 +42,7 @@ import com.mccal.folio.market.stopsGet
 import com.mccal.folio.market.PackageSafety
 import com.mccal.folio.market.PlanStep
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 
 /**
@@ -59,6 +60,9 @@ internal fun MarketInstallSheet(
     updatingFrom: String? = null,
 ) {
     val manifest = entry.manifest ?: return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Built-in packages are inside Folio already: nothing is downloaded, so there is no data to warn about.
+    val metered = remember { !builtIn && entry.size != null && onMeteredNetwork(context) }
     MarketInstallSheet(
         manifest = manifest,
         origin = InstallOrigin(
@@ -75,6 +79,8 @@ internal fun MarketInstallSheet(
         blocked = blocked,
         onQueue = onQueue,
         updatingFrom = updatingFrom,
+        downloadBytes = if (builtIn) null else entry.size?.toLong(),
+        onMobileData = metered,
     )
 }
 
@@ -145,6 +151,9 @@ internal fun MarketInstallSheet(
     onQueue: (() -> Unit)? = null,
     /** The version on the phone when this is an update to it: the sheet says Update, and "1.0.0 → 1.0.1". */
     updatingFrom: String? = null,
+    /** What Get downloads, when that is known; with [onMobileData] the sheet says so before anything is fetched. */
+    downloadBytes: Long? = null,
+    onMobileData: Boolean = false,
 ) {
     val safety = PackageSafety.of(manifest)
     val name = manifest.name.english
@@ -245,6 +254,11 @@ internal fun MarketInstallSheet(
             }
         }
 
+        // The sheet is the one step before the download starts, so the warning sits here: Get goes ahead, Cancel waits for Wi-Fi.
+        meteredSizeText(androidx.compose.ui.platform.LocalContext.current, downloadBytes)?.takeIf { onMobileData }?.let {
+            Text(stringResource(R.string.market_mobile_data_warning, it), color = FolioColors.Warning, fontSize = FolioType.COMPACT.sp,
+                modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("market-metered"))
+        }
         Spacer(Modifier.height(16.dp))
         val extras = alsoInstalls.size.takeIf { blocked.isEmpty() } ?: 0
         val getName = when {

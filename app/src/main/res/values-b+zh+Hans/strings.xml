@@ -3471,4 +3471,5 @@
     <string name="adb_note_xiaomi">在小米、红米和 POCO 手机上，还需要在开发者选项中打开“USB 调试（安全设置）”，否则命令会被拒绝。</string>
     <string name="progress_waiting_source">正在等待来源响应，%1$d 秒</string>
     <string name="progress_downloading_seconds">正在下载，%1$d 秒</string>
+    <string name="market_mobile_data_warning">你正在使用移动数据，这将下载约 %1$s。点“获取”继续；点“取消”则等连上 Wi-Fi 后再下载。</string>
 </resources>
