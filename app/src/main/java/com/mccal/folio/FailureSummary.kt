@@ -29,14 +29,23 @@ internal data class FailureSummary(val kind: Kind, val whenText: String?, val re
     /** The summary as lines, in the phone's language. */
     fun lines(context: Context): List<String> = listOfNotNull(
         what(context),
-        whenText?.let { context.getString(R.string.failure_when, it) },
+        whenText?.let { context.getString(R.string.failure_when, localTime(context, it)) },
         reason?.let { context.getString(R.string.failure_reason, it) },
         ranSeconds?.let { context.resources.getQuantityString(R.plurals.failure_ran, it, it) },
     )
 
+    /** [iso] (`2026-12-20T08:15`) in the phone's own date and time style; as written when it cannot be read. */
+    private fun localTime(context: Context, iso: String): String = runCatching {
+        java.time.LocalDateTime.parse(iso).format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
+            .withLocale(context.resources.configuration.locales[0]))
+    }.getOrDefault(iso)
+
     fun text(context: Context): String = lines(context).joinToString("\n")
 
     companion object {
+        /** An older report has no Error line: its stack starts with the error's class, which ends in Exception or Error. */
+        private val OLD_ERROR = Regex("^[\\w.$]+(Exception|Error)\\b")
+
         private val EXITS = mapOf(
             ApplicationExitInfo.REASON_ANR to Kind.FREEZE, ApplicationExitInfo.REASON_CRASH_NATIVE to Kind.NATIVE,
             ApplicationExitInfo.REASON_LOW_MEMORY to Kind.MEMORY, ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE to Kind.RESOURCES,
@@ -52,10 +61,10 @@ internal data class FailureSummary(val kind: Kind, val whenText: String?, val re
                 first.startsWith("Phone restarted") -> Kind.RESTART
                 else -> EXITS.entries.firstOrNull { first == "Folio ${Diagnostics.label(it.key)}" }?.value ?: Kind.OTHER
             }
-            val whenText = value("Time:", "When:", "Folio last seen:")?.substringBefore(';')?.take(16)?.replace('T', ' ')
+            val whenText = value("Time:", "When:", "Folio last seen:")?.substringBefore(';')?.take(16)
             val reason = when (kind) {
                 // The error's class only: its message can hold anything, and the full report is the place for that.
-                Kind.CRASH -> lines.dropWhile { it.isNotBlank() }.firstOrNull { it.isNotBlank() }?.substringBefore(':')?.trim()?.take(120)
+                Kind.CRASH -> (value("Error:") ?: lines.firstOrNull { OLD_ERROR.containsMatchIn(it) }?.substringBefore(':'))?.trim()?.take(120)
                 Kind.RESTART -> null
                 else -> value("Reason:")?.substringBefore(" (status")?.take(120)
             }?.takeIf { it.isNotEmpty() }

@@ -22,15 +22,29 @@ class FailureSummaryTest {
     @Test fun `a crash names what stopped, when, the error and how long it ran`() {
         val s = FailureSummary.parse(crash)
         assertEquals(FailureSummary.Kind.CRASH, s.kind)
-        assertEquals("2026-12-20 08:15", s.whenText)
+        assertEquals("2026-12-20T08:15", s.whenText)
         assertEquals("java.lang.IllegalStateException", s.reason)
         assertEquals(12, s.ranSeconds)
     }
 
     @Test fun `the text holds no message, stack or trail`() {
         val text = FailureSummary.parse(crash).text(context)
-        assertEquals("Folio crashed\nWhen: 2026-12-20 08:15\nReason: java.lang.IllegalStateException\nHad run for 12 seconds", text)
+        val local = java.time.LocalDateTime.of(2026, 12, 20, 8, 15).format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
+            .withLocale(context.resources.configuration.locales[0]))
+        assertEquals("Folio crashed\nWhen: $local\nReason: java.lang.IllegalStateException\nHad run for 12 seconds", text)
         assertFalse(text.contains("secret") || text.contains("opened Home") || text.contains("C.kt"))
+    }
+
+    @Test fun `blank lines in the process or widget part do not become the reason, and an old report without an Error line still reads`() {
+        val blanky = "Folio crash report\nTime: 2026-12-20T08:15:42\nThread: main\nError: java.lang.IllegalStateException\nProcess: secret.process\n\nWidgets: secret widget\n\njava.lang.IllegalStateException: m\n\tat a.b(C.kt:1)"
+        assertEquals("java.lang.IllegalStateException", FailureSummary.parse(blanky).reason)
+        val old = blanky.replace("Error: java.lang.IllegalStateException\n", "")
+        assertEquals("java.lang.IllegalStateException", FailureSummary.parse(old).reason)
+    }
+
+    @Test fun `no run time is reported before Folio has started`() {
+        assertNull(SafeMode.ranSeconds(since = 0L, now = 5_000_000L))
+        assertEquals(12, SafeMode.ranSeconds(since = 1_000L, now = 13_500L))
     }
 
     @Test fun `a freeze reads its reason line, and a report without a run time leaves that line out`() {
@@ -44,7 +58,7 @@ class FailureSummaryTest {
     @Test fun `a restart has no reason line`() {
         val s = FailureSummary.parse("Phone restarted while Folio was on screen\nFolio last seen: 2026-11-23T08:00:00; phone started again: 2026-11-23T08:02:00\n")
         assertEquals(FailureSummary.Kind.RESTART, s.kind)
-        assertEquals("2026-11-23 08:00", s.whenText)
+        assertEquals("2026-11-23T08:00", s.whenText)
         assertNull(s.reason)
     }
 

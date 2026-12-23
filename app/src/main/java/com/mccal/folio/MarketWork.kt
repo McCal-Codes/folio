@@ -69,12 +69,13 @@ internal object MarketWork {
      * runs to the end whether or not anyone is still looking. [failed] is what to say if it throws; it comes from the
      * caller because this object has no context to read a string with, and it has to be in the phone's language.
      */
-    fun install(id: String, name: String, failed: String, work: suspend () -> InstallResult): Boolean {
+    fun install(id: String, name: String, failed: String, connects: Boolean = false, work: suspend () -> InstallResult): Boolean {
         if (busy) return false
         closeConsole() // A new job: the last batch's log is no longer what the banner is about.
         busyId = id
+        // Only an install that goes to a source waits on one; a built-in package or a file already here starts as it always did.
         val begun = System.currentTimeMillis()
-        progress = MarketProgress(MarketProgress.Phase.CONNECTING, startedAt = begun, now = begun)
+        progress = if (connects) MarketProgress(MarketProgress.Phase.CONNECTING, startedAt = begun, now = begun) else MarketProgress(MarketProgress.Phase.APPLYING)
         scope.launch {
             // Nothing cancels this scope, so any failure, cancellation included, is an install that failed.
             val result = caught("Market: installing a package", rethrowCancellation = false) { work() }.getOrElse {

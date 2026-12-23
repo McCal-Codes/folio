@@ -57,7 +57,9 @@ internal object CrashLog {
             appendLine("Time: ${now.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)}")
             appendLine(environment(context))
             appendLine("Thread: $threadName")
-            appendLine("Ran: ${SafeMode.ranSeconds()} s")
+            SafeMode.ranSeconds()?.let { appendLine("Ran: $it s") }
+            // A fixed line the summary reads, so it never has to guess which line of the report below is the error.
+            appendLine("Error: ${error.javaClass.name}")
             runCatching { Diagnostics.processReport() }.getOrNull()?.let { appendLine(it) }
             runCatching { Diagnostics.widgetReport() }.getOrNull()?.let { appendLine(it) }
             appendLine()
@@ -98,8 +100,9 @@ internal object SafeMode {
     @Volatile var active = false
         private set
 
-    /** Whole seconds since this process started Folio, for a crash report. */
-    fun ranSeconds(): Int = ((android.os.SystemClock.elapsedRealtime() - startedAt) / 1000L).toInt().coerceAtLeast(0)
+    /** Whole seconds since this process started Folio, for a crash report; null before [onStart] has run, when there is nothing to measure from. */
+    fun ranSeconds(since: Long = startedAt, now: Long = android.os.SystemClock.elapsedRealtime()): Int? =
+        if (since <= 0L) null else ((now - since) / 1000L).toInt().coerceAtLeast(0)
 
     private const val CRASHED_LAST_RUN = "crashedLastRun"
     @Volatile private var crashedLastRun = false

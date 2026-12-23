@@ -3,6 +3,12 @@ package com.mccal.folio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import kotlinx.coroutines.CompletableDeferred
+import com.mccal.folio.market.InstallResult
 
 /** A step that waits says what it waits for and, past a few seconds, for how long: never a bare spinner, never a guess. */
 class MarketNamedWaitTest {
@@ -30,5 +36,30 @@ class MarketNamedWaitTest {
 
     @Test fun `applying keeps its own words`() {
         assertEquals(MarketProgress.Wording.Applying, MarketProgress(MarketProgress.Phase.APPLYING, startedAt = 1, now = 90_000).wording)
+    }
+}
+
+/** Only an install that goes to a source waits on one: a built-in package or a file starts as Applying and never says it waits for a source. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MarketInstallStartTest {
+    private fun startAndFinish(connects: Boolean): MarketProgress.Phase? {
+        val hold = CompletableDeferred<Unit>()
+        try {
+            assertEquals(true, MarketWork.install("dev.test.start", "Start", "failed", connects = connects) { hold.await(); InstallResult.Failed(InstallResult.Reason.APPLY, "x") })
+            return MarketWork.progress?.phase
+        } finally {
+            hold.complete(Unit)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            MarketWork.taken()
+        }
+    }
+
+    @Test fun `an install that is not a download starts as applying and never waits for a source`() {
+        assertEquals(MarketProgress.Phase.APPLYING, startAndFinish(connects = false))
+    }
+
+    @Test fun `an install from a source starts by waiting for it`() {
+        assertEquals(MarketProgress.Phase.CONNECTING, startAndFinish(connects = true))
     }
 }
