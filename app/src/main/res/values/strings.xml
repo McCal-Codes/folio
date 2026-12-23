@@ -746,7 +746,7 @@
     <string name="folio_gestures_are_starting_swipe_down_a">Folio gestures are starting. Swipe down again.</string>
     <string name="android_couldn_t_open_the_system_panel">Android couldn’t open the system panel.</string>
     <string name="turn_on_folio_gestures">Turn On Folio Gestures</string>
-    <string name="shade_setup_steps">Android asks you to turn this on yourself:\n\n1. Tap Open Settings, find “%1$s” (often under Installed apps) and turn it on.\n2. If it\'s greyed out, or you see “App was denied access” or “Restricted setting”, tap App Info below, open the ⋮ menu (top right), choose “Allow restricted settings” and confirm, then come back and turn it on. Android does this for apps installed from a browser or file; it\'s a one-time step.\n\n</string>
+    <string name="shade_setup_steps">Android asks you to turn this on yourself:\n\n1. Tap Open Settings, find “%1$s” (often under Installed apps) and turn it on.\n2. If it\'s grayed out, or you see “App was denied access” or “Restricted setting”, tap App Info below, open the ⋮ menu (top right), choose “Allow restricted settings” and confirm, then come back and turn it on. Android does this for apps installed from a browser or file; it\'s a one-time step.\n\n</string>
     <string name="folio_uses_it_to_open_notification_cente">Folio uses it to open Notification Center and Control Center, and for the dock and island over other apps.\u0020</string>
     <string name="it_can_t_read_what_s_on_your_screen">It can\'t read what\'s on your screen.</string>
     <string name="app_info">App Info</string>
@@ -884,7 +884,7 @@
     <string name="widget_map_state">Column %1$d, row %2$d, %3$d wide, %4$d tall</string>
     <string name="widget_map_taken">That spot is taken, so the widget went back. Move it somewhere free or pick a smaller size.</string>
     <string name="widget_map_no_room">There isn\'t room for this size on any page. Choose a smaller size.</string>
-    <string name="widget_map_description">%1$s with the widget in blue and what is already there in grey. Drag the widget to move it; use the size buttons to resize it.</string>
+    <string name="widget_map_description">%1$s with the widget in blue and what is already there in gray. Drag the widget to move it; use the size buttons to resize it.</string>
     <string name="widget_map_move_left">Move left</string>
     <string name="widget_map_move_right">Move right</string>
     <string name="widget_map_move_up">Move up</string>
@@ -1763,10 +1763,7 @@
     <string name="count_of_total">%1$d of %2$d</string>
     <string name="home_page_1_d_of_2_d">Home page %1$d of %2$d</string>
     <string name="dp_value">%1$d dp</string>
-    <plurals name="setup_steps_left_full">
-        <item quantity="one">%1$d step left for the full experience</item>
-        <item quantity="other">%1$d steps left for the full experience</item>
-    </plurals>
+    <string name="setup_next_step">Next: %1$s</string>
     <plurals name="setup_steps_left">
         <item quantity="one">%1$d setup step left</item>
         <item quantity="other">%1$d setup steps left</item>
@@ -2412,7 +2409,6 @@
     <string name="fine_tune_look_note">Looks set weight, font and shadow together. Change one and it becomes your own.</string>
     <string name="fine_tune_hours_note">System follows your phone\'s 12 or 24-hour setting.</string>
     <string name="fine_tune_next_note">Your next calendar event or alarm, under the time.</string>
-    <string name="capability_risk_line">What it does: %1$s</string>
     <string name="risk_observe">Read only</string>
     <string name="risk_reversible">Easy to undo</string>
     <string name="risk_stateful">Changes stay until undone</string>
@@ -2838,7 +2834,7 @@
     <string name="discover_choose_dock_app">Choose dock app on home</string>
     <string name="profile_app">%1$s app</string>
     <string name="home_apps_title">Your Home apps</string>
-    <string name="home_apps_detail">Tick what you want on Home. Folio ticked up to eight everyday apps, one for each job it found on this phone. You can change this any time.</string>
+    <string name="home_apps_detail">Check what you want on Home. Folio checked up to eight everyday apps, one for each job it found on this phone. You can change this any time.</string>
     <string name="home_apps_none">Nothing on Home yet</string>
     <string name="home_apps_show_all">Show all apps</string>
     <string name="use_folio_now">Use Folio now</string>
@@ -3258,7 +3254,7 @@
     <string name="onboarding_tip_market">Find tweaks in Settings › Market</string>
     <string name="market_stat_get_on">Get it on</string>
     <string name="page_overview">Page overview</string>
-    <string name="page_overview_hint">Tick a page to show it on Home. Hold and drag a page to move it.</string>
+    <string name="page_overview_hint">Check a page to show it on Home. Hold and drag a page to move it.</string>
     <string name="page_overview_shown">Shown</string>
     <string name="page_overview_hidden">Hidden</string>
     <string name="page_overview_keep_one">Keep at least one page showing.</string>

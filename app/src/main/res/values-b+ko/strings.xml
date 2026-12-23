@@ -1737,9 +1737,7 @@
     </plurals>
     <string name="count_of_total">%2$d개 중 %1$d개</string>
     <string name="dp_value">%1$d dp</string>
-    <plurals name="setup_steps_left_full">
-        <item quantity="other">모든 기능을 사용하기까지 %1$d단계 남음</item>
-    </plurals>
+    <string name="setup_next_step">다음: %1$s</string>
     <plurals name="setup_steps_left">
         <item quantity="other">설정 %1$d단계 남음</item>
     </plurals>
@@ -2371,7 +2369,6 @@
     <string name="fine_tune_look_note">룩은 굵기, 서체, 그림자를 한 번에 정해요. 하나만 바꾸면 나만의 스타일이 돼요.</string>
     <string name="fine_tune_hours_note">시스템은 휴대전화의 12시간 또는 24시간 설정을 따라요.</string>
     <string name="fine_tune_next_note">시간 아래에 다음 일정이나 알람을 보여줘요.</string>
-    <string name="capability_risk_line">하는 일: %1$s</string>
     <string name="risk_observe">읽기 전용</string>
     <string name="risk_reversible">쉽게 되돌릴 수 있음</string>
     <string name="risk_stateful">되돌리기 전까지 유지됨</string>

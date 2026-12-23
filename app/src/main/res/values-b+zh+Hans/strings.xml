@@ -1775,9 +1775,7 @@
     <plurals name="days_ago">
         <item quantity="other">%1$d 天前</item>
     </plurals>
-    <plurals name="setup_steps_left_full">
-        <item quantity="other">还差 %1$d 步即可获得完整体验</item>
-    </plurals>
+    <string name="setup_next_step">下一步：%1$s</string>
     <plurals name="setup_steps_left">
         <item quantity="other">还剩 %1$d 个设置步骤</item>
     </plurals>
@@ -2350,7 +2348,6 @@
     <string name="fine_tune_look_note">外观会同时设定粗细、字体和阴影，改动其中一项就成了你自己的样式。</string>
     <string name="fine_tune_hours_note">“系统”会跟随手机的 12 小时或 24 小时设置。</string>
     <string name="fine_tune_next_note">在时间下方显示下一个日程或闹钟。</string>
-    <string name="capability_risk_line">用途：%1$s</string>
     <string name="risk_observe">只读</string>
     <string name="risk_reversible">易于撤销</string>
     <string name="risk_stateful">更改会保留直到撤销</string>

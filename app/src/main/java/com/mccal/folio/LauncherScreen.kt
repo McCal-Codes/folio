@@ -1067,7 +1067,8 @@ fun LauncherScreen(
             // 8 dp higher than the left one on a Fold with no known cause; this says which input moved the next time it happens.
             if (DevBuild.isDevApp(launcherActivity)) {
                 val layoutLine = "Home layout ${maxWidth.value.roundToInt()}x${maxHeight.value.roundToInt()} top ${geometry.contentTop.roundToInt()} rows $homeAppRows fit ${geometry.fitAppRows} controls ${bottomControlsHeight.value.roundToInt()} status ${statusHeight.roundToInt()} $layoutScreen $currentScreen page ${pager.currentPage}" // english-only
-                LaunchedEffect(layoutLine) { Diagnostics.event(layoutLine) }
+                // Only once it settles: a resize or fold moves the size a dp a frame, and a line per frame filled the 15-line trail.
+                LaunchedEffect(layoutLine) { kotlinx.coroutines.delay(LAYOUT_LINE_SETTLE_MS); Diagnostics.event(layoutLine) }
             }
             SideEffect {
                 resize.pitchX = with(density) { geometry.cellWidth.dp.toPx() }
@@ -2860,3 +2861,6 @@ internal fun DamagedLayoutDialog(newerFolio: Boolean, onRestore: () -> Unit, onN
  */
 internal val DOCK_SHAKE_STEPS = listOf(-6f, 6f, 0f)
 internal const val DOCK_SHAKE_STEP_MS = 120
+
+/** How long Home's placement must hold still before the dev trail records it. */
+internal const val LAYOUT_LINE_SETTLE_MS = 300L
