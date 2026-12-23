@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /**
@@ -2483,19 +2484,22 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
             style = MaterialTheme.typography.bodyMedium)
         // Several saved reports are counted by kind and reason, newest first, so a failure that keeps coming back shows as one line.
         if (reports.size >= 2) {
-            val groups = remember(reports) { failureGroups(reports.map { FailureSummary.of(it) }) }
+            // Each saved report is read from storage, so off the main thread.
+            val groups by produceState(emptyList<FailureGroup>(), reports) { value = withContext(kotlinx.coroutines.Dispatchers.IO) { failureGroups(reports.map { FailureSummary.of(it) }) } }
             groups.forEach { g ->
-                Text(stringResource(R.string.failure_group_line, FailureSummary(g.kind, null, null, null).what(context), g.reason ?: "", pluralStringResource(R.plurals.failure_group_count, g.count, g.count)),
+                val what = FailureSummary(g.kind, null, null, null).what(context)
+                val times = pluralStringResource(R.plurals.failure_group_count, g.count, g.count)
+                Text(if (g.reason != null) stringResource(R.string.failure_group_line, what, g.reason, times) else stringResource(R.string.failure_group_line_plain, what, times),
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("failure-group"))
             }
             CardNote(pluralStringResource(R.plurals.failure_group_scope, reports.size, reports.size))
         }
         reports.firstOrNull()?.let { latest ->
             // The summary is the whole of what Share Summary sends, so it is read in full before anything leaves the phone.
-            val summary = remember(latest) { FailureSummary.of(latest).text(context) }
+            val summary by produceState("", latest) { value = withContext(kotlinx.coroutines.Dispatchers.IO) { FailureSummary.of(latest).text(context) } }
             Text(summary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().testTag("failure-summary")
                 .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
-            CardAction(stringResource(R.string.share_summary), Modifier.fillMaxWidth().testTag("share-summary"),
+            CardAction(stringResource(R.string.share_summary), Modifier.fillMaxWidth().testTag("share-summary"), enabled = summary.isNotEmpty(),
                 onClick = { runCatching { context.startActivity(failureSummaryShareIntent(summary).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } })
             CardAction(stringResource(R.string.delete_report), Modifier.fillMaxWidth().testTag("delete-report"), destructive = true,
                 onClick = { CrashLog.delete(latest); reports = CrashLog.reports(context) })

@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.alpha
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,12 +38,24 @@ private val XIAOMI_MAKERS = setOf("xiaomi", "redmi", "poco")
 internal fun AdbCommandExtras(command: String, copyLabel: String, tag: String) {
     val context = LocalContext.current
     var copied by remember(command) { mutableStateOf(false) }
+    var copies by remember(command) { mutableIntStateOf(0) }
     CardAction(copyLabel, Modifier.fillMaxWidth().testTag(tag), onClick = {
         context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Folio command", command))
-        copied = true
+        copies++
     })
-    // Always composed, so the live region exists before its text arrives and the change is announced.
+    // Cleared after a moment, and cleared first on a second tap, so each copy changes the text and is announced again.
+    LaunchedEffect(copies) {
+        if (copies == 0) return@LaunchedEffect
+        copied = false
+        delay(60)
+        copied = true
+        delay(2_000)
+        copied = false
+    }
+    // Always composed, so the live region exists before its text arrives and the change is announced. From Android 13 the system
+    // shows its own "copied" confirmation, so the words are only spoken there, not drawn a second time.
     Text(if (copied) stringResource(R.string.adb_copied) else "", style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("$tag-copied"))
+        modifier = Modifier.then(if (android.os.Build.VERSION.SDK_INT >= 33) Modifier.alpha(0f) else Modifier)
+            .semantics { liveRegion = LiveRegionMode.Polite }.testTag("$tag-copied"))
     adbMakerNote(android.os.Build.MANUFACTURER, android.os.Build.BRAND)?.let { CardNote(stringResource(it), Modifier.testTag("$tag-maker")) }
 }

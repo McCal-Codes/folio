@@ -3548,7 +3548,7 @@
     <string name="alarm_stop">Stop</string>
     <string name="share_summary">Share Summary</string>
     <string name="delete_report">Delete This Report</string>
-    <string name="failure_summary_note">Share Summary sends only the lines above. Share Latest sends the whole report, with its technical details.</string>
+    <string name="failure_summary_note">Share Summary sends only the lines above. Share Latest sends the full report: the error\'s stack, recent steps, your phone model and widget details. Delete This Report removes only the one shown.</string>
     <string name="failure_what_crash">Folio crashed</string>
     <string name="failure_what_restart">The phone restarted while Folio was on screen</string>
     <string name="failure_what_freeze">Folio stopped responding</string>
@@ -3575,6 +3575,7 @@
     <string name="progress_downloading_seconds">Downloading, %1$d s</string>
     <string name="market_mobile_data_warning">You are on mobile data, and this downloads about %1$s. Get goes ahead; Cancel waits until you are on Wi-Fi.</string>
     <string name="failure_group_line">%1$s · %2$s · %3$s</string>
+    <string name="failure_group_line_plain">%1$s · %2$s</string>
     <plurals name="failure_group_count">
         <item quantity="one">%1$d time</item>
         <item quantity="other">%1$d times</item>

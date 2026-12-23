@@ -3469,7 +3469,7 @@
     <string name="alarm_stop">중지</string>
     <string name="share_summary">요약 공유</string>
     <string name="delete_report">이 보고서 삭제</string>
-    <string name="failure_summary_note">요약 공유는 위의 줄만 보냅니다. 최신 보고서 공유는 기술 정보를 포함한 전체 보고서를 보냅니다.</string>
+    <string name="failure_summary_note">요약 공유는 위의 줄만 보냅니다. 최신 보고서 공유는 전체 보고서를 보냅니다: 오류의 스택, 최근 단계, 휴대폰 모델, 위젯 정보가 포함됩니다. 이 보고서 삭제는 표시된 보고서 하나만 삭제합니다.</string>
     <string name="failure_what_crash">Folio가 중단되었습니다</string>
     <string name="failure_what_restart">Folio가 화면에 있는 동안 휴대폰이 다시 시작되었습니다</string>
     <string name="failure_what_freeze">Folio가 응답하지 않았습니다</string>
@@ -3495,6 +3495,7 @@
     <string name="progress_downloading_seconds">다운로드 중, %1$d초</string>
     <string name="market_mobile_data_warning">모바일 데이터를 사용 중이며 약 %1$s를 다운로드합니다. 받기를 누르면 진행하고, 취소를 누르면 Wi-Fi에 연결될 때까지 기다립니다.</string>
     <string name="failure_group_line">%1$s · %2$s · %3$s</string>
+    <string name="failure_group_line_plain">%1$s · %2$s</string>
     <plurals name="failure_group_count">
         <item quantity="other">%1$d회</item>
     </plurals>

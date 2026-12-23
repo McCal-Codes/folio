@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +63,8 @@ internal fun MarketInstallSheet(
     val manifest = entry.manifest ?: return
     val context = androidx.compose.ui.platform.LocalContext.current
     // Built-in packages are inside Folio already: nothing is downloaded, so there is no data to warn about.
-    val metered = remember { !builtIn && entry.size != null && onMeteredNetwork(context) }
+    val onMobile by rememberMeteredNetwork()
+    val metered = !builtIn && entry.size != null && onMobile
     MarketInstallSheet(
         manifest = manifest,
         origin = InstallOrigin(
