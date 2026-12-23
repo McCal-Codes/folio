@@ -43,4 +43,32 @@ class MeteredDownloadTest {
         compose.setContent { MarketInstallSheet(manifest(), InstallOrigin("From a source"), onGet = {}, onCancel = {}, downloadBytes = 5_000_000, onMobileData = false) }
         compose.onAllNodesWithTag("market-metered").assertCountEquals(0)
     }
+
+    private fun step(id: String, size: Int?, kind: com.mccal.folio.market.Source.Kind = com.mccal.folio.market.Source.Kind.ADDED) =
+        com.mccal.folio.market.PlanStep(
+            com.mccal.folio.market.PlanListing(
+                com.mccal.folio.market.IndexPackage(id, com.mccal.folio.market.DebVersion.parse("1.0")!!, "p/$id.foliopkg", null, size, null, null),
+                "https://s.example/", "A source", kind,
+            ),
+            neededBy = "main", replaces = null,
+        )
+
+    @Test fun `what it also installs counts, and what is built in does not`() {
+        assertEquals(PlanDownload(3_000_000, complete = true), planDownload(1_000_000, builtIn = false, listOf(step("dep", 2_000_000))))
+        assertEquals(PlanDownload(1_000_000, complete = true),
+            planDownload(1_000_000, builtIn = false, listOf(step("inside", 9_000_000, com.mccal.folio.market.Source.Kind.BUILT_IN))))
+        // A built-in package needing one from a source still downloads that one.
+        assertEquals(PlanDownload(2_000_000, complete = true), planDownload(null, builtIn = true, listOf(step("dep", 2_000_000))))
+        assertNull(planDownload(null, builtIn = true, emptyList()))
+    }
+
+    @Test fun `a package with no listed size makes the total the least it downloads`() {
+        assertEquals(PlanDownload(1_000_000, complete = false), planDownload(1_000_000, builtIn = false, listOf(step("dep", null))))
+        assertEquals(PlanDownload(0, complete = false), planDownload(null, builtIn = false, emptyList()))
+    }
+
+    @Test fun `an unknown size is still warned about`() {
+        compose.setContent { MarketInstallSheet(manifest(), InstallOrigin("From a source"), onGet = {}, onCancel = {}, downloadBytes = 0, downloadSizeComplete = false, onMobileData = true) }
+        compose.onNodeWithTag("market-metered").performScrollTo().assertIsDisplayed()
+    }
 }

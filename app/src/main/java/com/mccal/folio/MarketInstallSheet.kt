@@ -62,9 +62,9 @@ internal fun MarketInstallSheet(
 ) {
     val manifest = entry.manifest ?: return
     val context = androidx.compose.ui.platform.LocalContext.current
-    // Built-in packages are inside Folio already: nothing is downloaded, so there is no data to warn about.
+    // Everything Get fetches counts, the packages it also installs included; what is built in downloads nothing.
     val onMobile by rememberMeteredNetwork()
-    val metered = !builtIn && entry.size != null && onMobile
+    val download = planDownload(entry.size, builtIn, alsoInstalls)
     MarketInstallSheet(
         manifest = manifest,
         origin = InstallOrigin(
@@ -81,8 +81,9 @@ internal fun MarketInstallSheet(
         blocked = blocked,
         onQueue = onQueue,
         updatingFrom = updatingFrom,
-        downloadBytes = if (builtIn) null else entry.size?.toLong(),
-        onMobileData = metered,
+        downloadBytes = download?.bytes,
+        downloadSizeComplete = download?.complete ?: true,
+        onMobileData = download != null && onMobile,
     )
 }
 
@@ -155,6 +156,8 @@ internal fun MarketInstallSheet(
     updatingFrom: String? = null,
     /** What Get downloads, when that is known; with [onMobileData] the sheet says so before anything is fetched. */
     downloadBytes: Long? = null,
+    /** False when something in the plan lists no size: [downloadBytes] is then the least it downloads. */
+    downloadSizeComplete: Boolean = true,
     onMobileData: Boolean = false,
 ) {
     val safety = PackageSafety.of(manifest)
@@ -257,8 +260,14 @@ internal fun MarketInstallSheet(
         }
 
         // The sheet is the one step before the download starts, so the warning sits here: Get goes ahead, Cancel waits for Wi-Fi.
-        meteredSizeText(androidx.compose.ui.platform.LocalContext.current, downloadBytes)?.takeIf { onMobileData }?.let {
-            Text(stringResource(R.string.market_mobile_data_warning, it), color = FolioColors.Warning, fontSize = FolioType.COMPACT.sp,
+        val size = meteredSizeText(androidx.compose.ui.platform.LocalContext.current, downloadBytes)
+        when {
+            !onMobileData -> null
+            downloadSizeComplete -> size?.let { stringResource(R.string.market_mobile_data_warning, it) }
+            size != null -> stringResource(R.string.market_mobile_data_warning_at_least, size)
+            else -> stringResource(R.string.market_mobile_data_warning_unsized)
+        }?.let {
+            Text(it, color = FolioColors.Warning, fontSize = FolioType.COMPACT.sp,
                 modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("market-metered"))
         }
         Spacer(Modifier.height(16.dp))

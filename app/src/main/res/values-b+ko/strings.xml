@@ -3494,6 +3494,8 @@
     <string name="progress_waiting_source">소스를 기다리는 중, %1$d초</string>
     <string name="progress_downloading_seconds">다운로드 중, %1$d초</string>
     <string name="market_mobile_data_warning">모바일 데이터를 사용 중이며 약 %1$s를 다운로드합니다. 받기를 누르면 진행하고, 취소를 누르면 Wi-Fi에 연결될 때까지 기다립니다.</string>
+    <string name="market_mobile_data_warning_at_least">모바일 데이터를 사용 중이며 최소 %1$s를 다운로드합니다. 받기를 누르면 진행하고, 취소를 누르면 Wi-Fi에 연결될 때까지 기다립니다.</string>
+    <string name="market_mobile_data_warning_unsized">모바일 데이터를 사용 중이며, 소스에 다운로드 크기가 나와 있지 않습니다. 받기를 누르면 진행하고, 취소를 누르면 Wi-Fi에 연결될 때까지 기다립니다.</string>
     <string name="failure_group_line">%1$s · %2$s · %3$s</string>
     <string name="failure_group_line_plain">%1$s · %2$s</string>
     <plurals name="failure_group_count">

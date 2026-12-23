@@ -1850,6 +1850,8 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.airpods_report to CustomizationPage.SYSTEM_BRIDGE,
     R.string.copy_diagnostics to CustomizationPage.ADVANCED,
     R.string.share_latest to CustomizationPage.ADVANCED,
+    R.string.share_summary to CustomizationPage.ADVANCED,
+    R.string.delete_report to CustomizationPage.ADVANCED,
     R.string.storage_free_up_space to CustomizationPage.STORAGE,
     R.string.storage_settings to CustomizationPage.STORAGE,
     R.string.storage_files to CustomizationPage.STORAGE,

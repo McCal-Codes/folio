@@ -29,3 +29,19 @@ internal fun rememberMeteredNetwork(): androidx.compose.runtime.State<Boolean> {
 
 /** The size a metered-data warning names, in the phone's own units; null when there is nothing worth warning about. */
 internal fun meteredSizeText(context: Context, bytes: Long?): String? = bytes?.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) }
+
+/** What Get downloads in all: [bytes] over every package fetched from a source, and whether each of them listed a size. */
+internal data class PlanDownload(val bytes: Long, val complete: Boolean)
+
+/**
+ * The package and every package it also installs, less what is inside Folio already (nothing to fetch). Null when nothing
+ * is fetched at all. One that lists no size leaves [PlanDownload.complete] false, so the warning says "at least".
+ */
+internal fun planDownload(size: Int?, builtIn: Boolean, alsoInstalls: List<com.mccal.folio.market.PlanStep>): PlanDownload? {
+    val sizes = buildList {
+        if (!builtIn) add(size)
+        alsoInstalls.filter { it.listing.sourceKind != com.mccal.folio.market.Source.Kind.BUILT_IN }.forEach { add(it.listing.listing.size) }
+    }
+    if (sizes.isEmpty()) return null
+    return PlanDownload(sizes.sumOf { it?.toLong() ?: 0L }, sizes.all { it != null })
+}

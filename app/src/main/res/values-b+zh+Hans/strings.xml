@@ -3472,6 +3472,8 @@
     <string name="progress_waiting_source">正在等待来源响应，%1$d 秒</string>
     <string name="progress_downloading_seconds">正在下载，%1$d 秒</string>
     <string name="market_mobile_data_warning">你正在使用移动数据，这将下载约 %1$s。点“获取”继续；点“取消”则等连上 Wi-Fi 后再下载。</string>
+    <string name="market_mobile_data_warning_at_least">你正在使用移动数据，这将至少下载 %1$s。点“获取”继续；点“取消”则等连上 Wi-Fi 后再下载。</string>
+    <string name="market_mobile_data_warning_unsized">你正在使用移动数据，来源未列出下载大小。点“获取”继续；点“取消”则等连上 Wi-Fi 后再下载。</string>
     <string name="failure_group_line">%1$s · %2$s · %3$s</string>
     <string name="failure_group_line_plain">%1$s · %2$s</string>
     <plurals name="failure_group_count">
