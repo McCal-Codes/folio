@@ -13,6 +13,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.After
 import org.junit.Before
 import org.junit.Ignore
 import org.junit.Test
@@ -97,6 +98,9 @@ class BackupResumeUndoTest {
         // Static between tests in one sandbox: start each with no snapshots.
         LayoutHistory.clear(app)
     }
+
+    /** And leave none behind: the next class in this sandbox (DamagedLayoutTest) counts the snapshots it sees. */
+    @After fun leaveNoSnapshots() = LayoutHistory.clear(app)
 
     /** What a restore does to the phone before its last step, then Folio is killed: the journal stays behind. */
     private fun interruptedRestore(home: Start): LauncherState {
