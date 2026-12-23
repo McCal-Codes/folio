@@ -3819,9 +3819,7 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
                 }
                 CardNote(stringResource(if (granted) R.string.bridge_grant_revoke_note else R.string.bridge_grant_step_3))
-                CardAction(stringResource(if (granted) R.string.bridge_grant_copy_revoke else R.string.bridge_grant_copy), Modifier.fillMaxWidth().testTag("bridge-grant-copy"), onClick = {
-                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Folio command", command))
-                })
+                AdbCommandExtras(command, stringResource(if (granted) R.string.bridge_grant_copy_revoke else R.string.bridge_grant_copy), "bridge-grant-copy")
             }
             // With root working, the owner may let Folio do the same command itself. Off until they turn it on, and only a button press runs it.
             if (rootState == RootState.READY) {

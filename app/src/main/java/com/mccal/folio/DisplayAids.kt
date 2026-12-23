@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
@@ -85,7 +86,12 @@ internal fun DisplayAidsCard() {
             when (access) {
                 AidAccess.WRITABLE -> CardNote(aid.note)
                 AidAccess.ANDROID_ONLY -> CardNote("${aid.note} ${DisplayAidsText.IN_ANDROID}")
-                AidAccess.NEEDS_SECURE_GRANT -> CardNote(DisplayAidsText.grant(secureGrantCommand(context.packageName)))
+                AidAccess.NEEDS_SECURE_GRANT -> {
+                    val command = secureGrantCommand(context.packageName)
+                    CardNote(DisplayAidsText.grant(command))
+                    // The same one command unlocks every protected switch, so its Copy button and maker note sit under the first of them only.
+                    if (aid == DisplayAid.entries.first { DisplayAids.access(context, it) == AidAccess.NEEDS_SECURE_GRANT }) AdbCommandExtras(command, stringResource(R.string.bridge_grant_copy), "display-aid-copy")
+                }
             }
         }
         IosActionRow(DisplayAidsText.OPEN_ANDROID, "display-aids-android") {

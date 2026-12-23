@@ -3569,4 +3569,6 @@
     <string name="compat_state_blocked">Not met</string>
     <string name="compat_fix_update_folio">To fix it, update Folio, then try again.</string>
     <string name="compat_fix_other_version">To fix it, look for a version of this package made for your Android.</string>
+    <string name="adb_copied">Copied</string>
+    <string name="adb_note_xiaomi">On Xiaomi, Redmi and POCO phones, also turn on "USB debugging (Security settings)" in Developer options, or the command is refused.</string>
 </resources>
