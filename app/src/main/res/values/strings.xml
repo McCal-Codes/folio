@@ -1518,7 +1518,6 @@
     <string name="move_to_page">Move to Page</string>
     <string name="edit_stack">Edit Stack</string>
     <string name="widget_page_full">No room for this widget on that page</string>
-    <string name="wallpaper_appearance_2">Wallpaper &amp; Appearance</string>
     <string name="add_page">Add Page</string>
     <string name="remove_this_empty_page">Remove This Empty Page</string>
     <string name="folio_settings">Folio Settings</string>
@@ -2771,7 +2770,6 @@
     <string name="icon_actions_access_title">Turn On Accessibility</string>
     <string name="icon_actions_access_lead">Android only lets an accessibility service press Back, Home and Recents for you. Folio already uses its service to lock the screen and open panels.</string>
     <string name="icon_actions_access_off_note">You can turn it off in Android’s settings any time, and these actions stop.</string>
-    <string name="icon_actions_access_open">Open Accessibility Settings</string>
     <string name="icon_actions_access_restricted">If Android says the setting is restricted, open Settings › Apps › Folio, tap the menu at the top right, choose Allow restricted settings, then turn the service on.</string>
     <string name="icon_actions_choose_app">Choose an App</string>
     <string name="icon_actions_choose_shortcut">Choose a Shortcut</string>
