@@ -79,7 +79,8 @@ internal fun DisplayAidsCard() {
         onDispose { lifecycle.removeObserver(observer) }
     }
     SettingsCard(DisplayAidsText.GROUP) {
-        val firstGrant = remember(tick) { DisplayAid.entries.first { DisplayAids.access(context, it) == AidAccess.NEEDS_SECURE_GRANT } }
+        // Null once the grant is given (or every switch is Android's own): then no switch needs it, and first {} would throw.
+        val firstGrant = remember(tick) { DisplayAid.entries.firstOrNull { DisplayAids.access(context, it) == AidAccess.NEEDS_SECURE_GRANT } }
         DisplayAid.entries.forEach { aid ->
             val access = remember(tick) { DisplayAids.access(context, aid) }
             val on = remember(tick) { DisplayAids.isOn(context, aid) }
