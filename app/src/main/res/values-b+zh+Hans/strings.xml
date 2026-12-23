@@ -3445,4 +3445,39 @@
     <string name="flipbook_preview_pause">暂停预览</string>
     <string name="alarm_snooze">稍后提醒</string>
     <string name="alarm_stop">停止</string>
+    <string name="share_summary">分享摘要</string>
+    <string name="delete_report">删除此报告</string>
+    <string name="failure_summary_note">“分享摘要”只发送上面的几行。“分享最新一份”会发送整份报告：错误的堆栈、最近的步骤、手机型号和小组件信息。“删除此报告”只删除当前显示的这一份。</string>
+    <string name="failure_what_crash">Folio 崩溃了</string>
+    <string name="failure_what_restart">Folio 在屏幕上时，手机重新启动了</string>
+    <string name="failure_what_freeze">Folio 停止响应</string>
+    <string name="failure_what_native">Folio 发生原生崩溃</string>
+    <string name="failure_what_memory">Android 为释放内存关闭了 Folio</string>
+    <string name="failure_what_resources">Android 因 Folio 占用资源过多而将其关闭</string>
+    <string name="failure_what_start">Folio 启动失败</string>
+    <string name="failure_what_system">系统停止了 Folio</string>
+    <string name="failure_what_other">Folio 已停止</string>
+    <string name="failure_when">时间：%1$s</string>
+    <string name="failure_reason">原因：%1$s</string>
+    <plurals name="failure_ran">
+        <item quantity="other">已运行 %1$d 秒</item>
+    </plurals>
+    <string name="compat_state_ok">已满足</string>
+    <string name="compat_state_note">说明</string>
+    <string name="compat_state_blocked">未满足</string>
+    <string name="compat_fix_update_folio">解决办法：更新 Folio，然后重试。</string>
+    <string name="compat_fix_other_version">解决办法：寻找适用于你的 Android 版本的该软件包版本。</string>
+    <string name="adb_copied">已复制</string>
+    <string name="adb_note_xiaomi">在小米、红米和 POCO 手机上，还需要在开发者选项中打开“USB 调试（安全设置）”，否则命令会被拒绝。</string>
+    <string name="progress_waiting_source">正在等待来源响应，%1$d 秒</string>
+    <string name="progress_downloading_seconds">正在下载，%1$d 秒</string>
+    <string name="market_mobile_data_warning">你正在使用移动数据，这将下载约 %1$s。点“获取”继续；点“取消”则等连上 Wi-Fi 后再下载。</string>
+    <string name="market_mobile_data_warning_at_least">你正在使用移动数据，这将至少下载 %1$s。点“获取”继续；点“取消”则等连上 Wi-Fi 后再下载。</string>
+    <string name="market_mobile_data_warning_unsized">你正在使用移动数据，来源未列出下载大小。点“获取”继续；点“取消”则等连上 Wi-Fi 后再下载。</string>
+    <string name="failure_group_line">%1$s · %2$s · %3$s</string>
+    <string name="failure_group_line_plain">%1$s · %2$s</string>
+    <plurals name="failure_group_count">
+        <item quantity="other">%1$d 次</item>
+    </plurals>
+    <string name="failure_group_order">最新的在前。</string>
 </resources>

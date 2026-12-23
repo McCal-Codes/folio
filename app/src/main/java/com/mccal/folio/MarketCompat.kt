@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +44,8 @@ internal data class CompatLine(
     @StringRes val detail: Int?,
     val args: List<String> = emptyList(),
     val detailArgs: List<String> = args,
+    /** How to put a blocked line right when its [detail] doesn't already say; null otherwise. Only words: Folio has no action to run for these. */
+    @StringRes val fix: Int? = null,
 )
 
 /**
@@ -61,10 +65,10 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
         is CompatCheck.Kinds -> when {
             check.state != CompatState.BLOCKED -> null
             com.mccal.folio.market.PackageKind.SCRIPT in check.unsupported -> CompatLine(CompatState.BLOCKED, R.string.compat_no_scripts, R.string.compat_no_scripts_detail)
-            else -> CompatLine(CompatState.BLOCKED, R.string.needs_a_newer_folio, R.string.compat_kind_detail)
+            else -> CompatLine(CompatState.BLOCKED, R.string.needs_a_newer_folio, R.string.compat_kind_detail, fix = R.string.compat_fix_update_folio)
         }
         is CompatCheck.Features ->
-            if (check.state == CompatState.BLOCKED) CompatLine(CompatState.BLOCKED, R.string.needs_a_newer_folio, R.string.compat_features_detail) else null
+            if (check.state == CompatState.BLOCKED) CompatLine(CompatState.BLOCKED, R.string.needs_a_newer_folio, R.string.compat_features_detail, fix = R.string.compat_fix_update_folio) else null
         is CompatCheck.Hosts -> null
         is CompatCheck.Replaces -> check.installed?.let {
             CompatLine(CompatState.BLOCKED, R.string.compat_replaces, R.string.compat_replaces_detail, listOf(it.name))
@@ -99,7 +103,7 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
             }
             val blocked = check.state == CompatState.BLOCKED
             CompatLine(check.state, title, if (blocked) R.string.compat_android_blocked_detail else R.string.compat_android_ok_detail,
-                args, listOf(AndroidRelease.name(have)))
+                args, listOf(AndroidRelease.name(have)), fix = if (blocked) R.string.compat_fix_other_version else null)
         }
         // Only past the range: inside it, "Works with your Folio" already says enough.
         is CompatCheck.FolioRange -> check.have?.takeIf { check.state == CompatState.NOTE }?.let { have ->
@@ -110,7 +114,7 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
             CompatLine(CompatState.BLOCKED, R.string.compat_breaks, R.string.compat_breaks_detail, listOf(it.name, it.version.toString()), listOf(it.name))
         }
         // The same words on a listing, an install sheet and a package already on the phone: the title is the whole answer.
-        is CompatCheck.Slot -> CompatLine(CompatState.BLOCKED, R.string.compat_exclusive_slot, null)
+        is CompatCheck.Slot -> CompatLine(CompatState.BLOCKED, R.string.compat_exclusive_slot, null, fix = R.string.compat_fix_update_folio)
     }
 }
 
@@ -168,16 +172,23 @@ internal fun CompatibilityCard(lines: List<CompatLine>, modifier: Modifier = Mod
         verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp),
     ) {
         lines.forEach { line ->
-            Row(verticalAlignment = Alignment.Top) {
+            // One item for a screen reader: the state, the title, the reason and the fix are read together.
+            Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
                 val (icon, tint) = when (line.state) {
                     CompatState.OK -> Icons.Rounded.CheckCircle to FolioColors.Green
                     CompatState.NOTE -> Icons.Rounded.Info to Color.White.copy(alpha = .55f)
                     CompatState.BLOCKED -> Icons.Rounded.WarningAmber to FolioColors.Warning
                 }
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                // The icon is the pass or fail answer, so it is also said: colour and shape alone don't reach a screen reader.
+                Icon(icon, contentDescription = stringResource(when (line.state) {
+                    CompatState.OK -> R.string.compat_state_ok
+                    CompatState.NOTE -> R.string.compat_state_note
+                    CompatState.BLOCKED -> R.string.compat_state_blocked
+                }), tint = tint, modifier = Modifier.size(20.dp))
                 Column(Modifier.padding(start = FolioSpace.COMPACT.dp)) {
                     Text(line.titleText(), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
                     line.detailText()?.let { Text(it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp) }
+                    line.fix?.let { Text(stringResource(it), color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.testTag("compat-fix")) }
                 }
             }
         }

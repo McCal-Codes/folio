@@ -3467,4 +3467,39 @@
     <string name="flipbook_preview_pause">미리보기 일시정지</string>
     <string name="alarm_snooze">다시 울림</string>
     <string name="alarm_stop">중지</string>
+    <string name="share_summary">요약 공유</string>
+    <string name="delete_report">이 보고서 삭제</string>
+    <string name="failure_summary_note">요약 공유는 위의 줄만 보냅니다. 최신 보고서 공유는 전체 보고서를 보냅니다: 오류의 스택, 최근 단계, 휴대폰 모델, 위젯 정보가 포함됩니다. 이 보고서 삭제는 표시된 보고서 하나만 삭제합니다.</string>
+    <string name="failure_what_crash">Folio가 중단되었습니다</string>
+    <string name="failure_what_restart">Folio가 화면에 있는 동안 휴대폰이 다시 시작되었습니다</string>
+    <string name="failure_what_freeze">Folio가 응답하지 않았습니다</string>
+    <string name="failure_what_native">Folio에서 네이티브 충돌이 발생했습니다</string>
+    <string name="failure_what_memory">Android가 메모리 확보를 위해 Folio를 종료했습니다</string>
+    <string name="failure_what_resources">Android가 자원을 너무 많이 사용해 Folio를 종료했습니다</string>
+    <string name="failure_what_start">Folio를 시작하지 못했습니다</string>
+    <string name="failure_what_system">시스템이 Folio를 중지했습니다</string>
+    <string name="failure_what_other">Folio가 중지되었습니다</string>
+    <string name="failure_when">시각: %1$s</string>
+    <string name="failure_reason">원인: %1$s</string>
+    <plurals name="failure_ran">
+        <item quantity="other">%1$d초 동안 실행됨</item>
+    </plurals>
+    <string name="compat_state_ok">충족</string>
+    <string name="compat_state_note">참고</string>
+    <string name="compat_state_blocked">충족하지 않음</string>
+    <string name="compat_fix_update_folio">해결하려면 Folio를 업데이트한 다음 다시 시도하세요.</string>
+    <string name="compat_fix_other_version">해결하려면 사용 중인 Android용으로 만든 다른 버전의 패키지를 찾아보세요.</string>
+    <string name="adb_copied">복사했습니다</string>
+    <string name="adb_note_xiaomi">샤오미, 레드미, 포코 휴대폰에서는 개발자 옵션의 "USB 디버깅(보안 설정)"도 켜야 합니다. 그렇지 않으면 명령이 거부됩니다.</string>
+    <string name="progress_waiting_source">소스를 기다리는 중, %1$d초</string>
+    <string name="progress_downloading_seconds">다운로드 중, %1$d초</string>
+    <string name="market_mobile_data_warning">모바일 데이터를 사용 중이며 약 %1$s를 다운로드합니다. 받기를 누르면 진행하고, 취소를 누르면 Wi-Fi에 연결될 때까지 기다립니다.</string>
+    <string name="market_mobile_data_warning_at_least">모바일 데이터를 사용 중이며 최소 %1$s를 다운로드합니다. 받기를 누르면 진행하고, 취소를 누르면 Wi-Fi에 연결될 때까지 기다립니다.</string>
+    <string name="market_mobile_data_warning_unsized">모바일 데이터를 사용 중이며, 소스에 다운로드 크기가 나와 있지 않습니다. 받기를 누르면 진행하고, 취소를 누르면 Wi-Fi에 연결될 때까지 기다립니다.</string>
+    <string name="failure_group_line">%1$s · %2$s · %3$s</string>
+    <string name="failure_group_line_plain">%1$s · %2$s</string>
+    <plurals name="failure_group_count">
+        <item quantity="other">%1$d회</item>
+    </plurals>
+    <string name="failure_group_order">최신 항목이 먼저 표시됩니다.</string>
 </resources>

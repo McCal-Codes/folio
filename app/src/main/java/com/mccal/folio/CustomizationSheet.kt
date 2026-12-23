@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /**
@@ -1849,6 +1850,8 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.airpods_report to CustomizationPage.SYSTEM_BRIDGE,
     R.string.copy_diagnostics to CustomizationPage.ADVANCED,
     R.string.share_latest to CustomizationPage.ADVANCED,
+    R.string.share_summary to CustomizationPage.ADVANCED,
+    R.string.delete_report to CustomizationPage.ADVANCED,
     R.string.storage_free_up_space to CustomizationPage.STORAGE,
     R.string.storage_settings to CustomizationPage.STORAGE,
     R.string.storage_files to CustomizationPage.STORAGE,
@@ -2481,8 +2484,28 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
     SettingsCard(stringResource(R.string.crash_reports)) {
         Text(if (reports.isEmpty()) stringResource(R.string.no_problems_recorded) else pluralStringResource(R.plurals.reports_saved, reports.size, reports.size),
             style = MaterialTheme.typography.bodyMedium)
+        // Several saved reports are counted by kind and reason, newest first, so a failure that keeps coming back shows as one line.
+        if (reports.size >= 2) {
+            // Each saved report is read from storage, so off the main thread.
+            val groups by produceState(emptyList<FailureGroup>(), reports) { value = withContext(kotlinx.coroutines.Dispatchers.IO) { failureGroups(reports.map { FailureSummary.of(it) }) } }
+            groups.forEach { g ->
+                val what = FailureSummary(g.kind, null, null, null).what(context)
+                val times = pluralStringResource(R.plurals.failure_group_count, g.count, g.count)
+                Text(if (g.reason != null) stringResource(R.string.failure_group_line, what, if (g.kind == FailureSummary.Kind.CRASH) shortErrorName(g.reason) else g.reason, times) else stringResource(R.string.failure_group_line_plain, what, times),
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("failure-group"))
+            }
+            CardNote(stringResource(R.string.failure_group_order))
+        }
         reports.firstOrNull()?.let { latest ->
-            CardNote(latest.readLines().take(5).joinToString("\n"))
+            // The summary is the whole of what Share Summary sends, so it is read in full before anything leaves the phone.
+            val summary by produceState("", latest) { value = withContext(kotlinx.coroutines.Dispatchers.IO) { FailureSummary.of(latest).text(context) } }
+            Text(summary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().testTag("failure-summary")
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+            CardAction(stringResource(R.string.share_summary), Modifier.fillMaxWidth().testTag("share-summary"), enabled = summary.isNotEmpty(),
+                onClick = { runCatching { context.startActivity(failureSummaryShareIntent(summary).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } })
+            CardAction(stringResource(R.string.delete_report), Modifier.fillMaxWidth().testTag("delete-report"), destructive = true,
+                onClick = { CrashLog.delete(latest); reports = CrashLog.reports(context) })
+            CardNote(stringResource(R.string.failure_summary_note))
             CardAction(stringResource(R.string.share_latest), Modifier.fillMaxWidth(), onClick = { runCatching { context.startActivity(CrashLog.shareIntent(latest).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } })
             CardAction(stringResource(R.string.clear), Modifier.fillMaxWidth(), destructive = true, onClick = { CrashLog.clear(context); reports = emptyList() })
         }
@@ -3811,9 +3834,7 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
                 }
                 CardNote(stringResource(if (granted) R.string.bridge_grant_revoke_note else R.string.bridge_grant_step_3))
-                CardAction(stringResource(if (granted) R.string.bridge_grant_copy_revoke else R.string.bridge_grant_copy), Modifier.fillMaxWidth().testTag("bridge-grant-copy"), onClick = {
-                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Folio command", command))
-                })
+                AdbCommandExtras(command, stringResource(if (granted) R.string.bridge_grant_copy_revoke else R.string.bridge_grant_copy), "bridge-grant-copy")
             }
             // With root working, the owner may let Folio do the same command itself. Off until they turn it on, and only a button press runs it.
             if (rootState == RootState.READY) {
