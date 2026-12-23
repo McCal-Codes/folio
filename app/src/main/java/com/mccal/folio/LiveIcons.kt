@@ -280,12 +280,14 @@ internal fun AppIcon(app: AppEntry, contentDescription: String?, modifier: Modif
     val badgeStyle = badgeShape(look.badges, badgeIsDot(badgeKey))
     Box(modifier.semantics { contentDescription?.let { this.contentDescription = it } }) {
         val fill = Modifier.fillMaxSize().then(if (clipShape != null) Modifier.clip(clipShape) else Modifier)
-        // App icon bitmaps carry a small transparent margin; inset the drawn live icons to the same visual size.
+        // The live icon takes the place of the app's own, so it is drawn as big as that icon looks: a Samsung icon comes with a
+        // small transparent margin, an adaptive one Folio draws edge to edge (Pixel, #811: a fixed 3.5% made them look smaller).
+        val liveInset = remember(src.icon) { visibleInset(src.icon) }
         when {
             // Real icons come masked; a picture is a plain square, so with no shape to clip to it gets the usual rounded corners.
             picture != null -> { val shown = remember(picture) { picture!!.asImageBitmap() }; Image(shown, null, if (clipShape != null) fill else Modifier.fillMaxSize().clip(RoundedCornerShape(22))) }
-            liveKind == LiveIcons.Kind.CALENDAR -> BoxWithConstraints(Modifier.fillMaxSize()) { CalendarIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier), palette) }
-            liveKind == LiveIcons.Kind.CLOCK -> BoxWithConstraints(Modifier.fillMaxSize()) { ClockIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier), palette) }
+            liveKind == LiveIcons.Kind.CALENDAR -> BoxWithConstraints(Modifier.fillMaxSize()) { CalendarIcon(Modifier.fillMaxSize().padding(maxWidth * liveInset).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier), palette) }
+            liveKind == LiveIcons.Kind.CLOCK -> BoxWithConstraints(Modifier.fillMaxSize()) { ClockIcon(Modifier.fillMaxSize().padding(maxWidth * liveInset).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier), palette) }
             look.style == IconStyle.CLEAR -> ClearIcon(src, packIcon, fill)
             else -> {
                 val source = packIcon ?: src.icon
@@ -447,6 +449,35 @@ private fun ClockIcon(modifier: Modifier, palette: LivePalette) {
 }
 
 private class PackLookup(val icon: android.graphics.Bitmap?)
+
+/** The live icons' inset before the app's own icon is read, and when it can't be: what Samsung's icons measured (2026). */
+internal const val LIVE_ICON_INSET = .035f
+
+/** The most a live icon is inset, so a small or oddly shaped icon can't shrink it to nothing. */
+internal const val LIVE_ICON_MAX_INSET = .12f
+
+/**
+ * How far in from its edges an icon's visible part starts, as a share of its width: 0 for an icon drawn edge to edge, about
+ * 0.035 for one with Samsung's margin. Measured on the side with the least margin, so a round or tall icon counts by its
+ * widest part, and capped at [LIVE_ICON_MAX_INSET].
+ */
+internal fun visibleInset(bitmap: android.graphics.Bitmap): Float = runCatching {
+    val w = bitmap.width; val h = bitmap.height
+    val pixels = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+    visibleInsetOf(pixels, w, h)
+}.getOrDefault(LIVE_ICON_INSET)
+
+/** [visibleInset] on raw ARGB pixels, row by row. Pure, for tests. */
+internal fun visibleInsetOf(pixels: IntArray, width: Int, height: Int): Float {
+    if (width <= 0 || height <= 0 || pixels.size < width * height) return LIVE_ICON_INSET
+    fun seen(x: Int, y: Int) = (pixels[y * width + x] ushr 24) > 40
+    val left = (0 until width).firstOrNull { x -> (0 until height).any { y -> seen(x, y) } } ?: return LIVE_ICON_INSET
+    val right = width - 1 - (width - 1 downTo 0).first { x -> (0 until height).any { y -> seen(x, y) } }
+    val top = (0 until height).first { y -> (0 until width).any { x -> seen(x, y) } }
+    val bottom = height - 1 - (height - 1 downTo 0).first { y -> (0 until width).any { x -> seen(x, y) } }
+    val margin = minOf(left.toFloat() / width, right.toFloat() / width, top.toFloat() / height, bottom.toFloat() / height)
+    return margin.coerceIn(0f, LIVE_ICON_MAX_INSET)
+}
 
 /** Whether an icon is mostly dark: average luminance of its visible pixels, sampled on a coarse grid. */
 internal fun isDarkIcon(bitmap: android.graphics.Bitmap): Boolean = runCatching {

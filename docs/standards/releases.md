@@ -202,7 +202,8 @@ tag edits a file in the repository:
    `dist/Folio-<version>-mapping/Folio-<version>-mapping.txt`, beside the release folder so it is never uploaded; keep it for as long
    as testers have that build, since it is the only way to read their stack traces.
 6. **Publish with `./scripts/publish-beta.ps1`, dry run first.** It checks the APK against `SHA256SUMS.txt`, the
-   certificate and the `versionCode` it reads out of the APK, refuses notes that still say DRAFT, and writes
+   certificate and the `versionCode` it reads out of the APK, refuses a debuggable APK or one whose native libraries
+   are not aligned for 16 KB memory pages (`zipalign -c -P 16`), refuses notes that still say DRAFT, and writes
    `dist/Folio-<version>/release-body.md`. Read that page, then run it again with `-Publish` and type `publish`: it
    creates the pre-release on `McCal-Codes/folio-beta`, downloads the APK back and compares the hash, and prints the
    catalog row. The date in the notes and the catalog was planned in step 2; if the release slips a day, fix the date

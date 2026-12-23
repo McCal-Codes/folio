@@ -2018,12 +2018,14 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
 @Composable private fun SettingsSearchRow(title: String, where: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        // Both share the row: a long section name in a narrow pane (the unfolded list) used to take all of it and leave the title one letter wide.
-        // The title gets the larger share so a long word in it ("background") is never broken; the section name wraps between its own words.
-        Text(title, color = androidx.compose.ui.graphics.Color.White, fontSize = FolioType.BODY.sp, modifier = Modifier.weight(1.8f))
-        where?.let { Text(it, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            modifier = Modifier.weight(1f, fill = false).padding(start = FolioSpace.SMALL.dp)) }
-        Icon(Icons.Rounded.ChevronRight, null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = .3f), modifier = Modifier.mirroredForRtl())
+        // The section name goes under the title, as iOS shows where a result lives. Side by side, a narrow pane (the unfolded
+        // list) left one of them too little room and broke a long word in it ("Notificatio-ns", Fold8, 23 Dec 2026).
+        Column(Modifier.weight(1f)) {
+            Text(title, color = androidx.compose.ui.graphics.Color.White, fontSize = FolioType.BODY.sp)
+            where?.let { Text(it, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp) }
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = .3f),
+            modifier = Modifier.padding(start = FolioSpace.SMALL.dp).mirroredForRtl())
     }
 }
 

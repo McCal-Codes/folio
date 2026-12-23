@@ -24,7 +24,10 @@ Put the answers in the PR and in PERMISSIONS.md before it ships:
   saying why (the Spotlight contacts row and the calendar card are the model). **MUST NOT** ask at first launch for
   things the user hasn't touched.
 - **PRV-3 MUST** handle a refusal and a later revocation gracefully: the feature explains itself and offers the way
-  back, it doesn't crash or nag.
+  back, it doesn't crash or nag. Once Android stops showing its dialog, the next tap opens Folio's page in Settings,
+  also after Folio restarts: ask through `rememberPermissionAsker` (`FolioEmptyState.kt`), which remembers a lasting
+  refusal in `PermissionAsks`. A bare `RequestPermission` launcher does nothing after two refusals (the Wi-Fi name
+  row did, until beta 10).
 - **PRV-4 MUST** list every permission and special access in PERMISSIONS.md with the file that uses it and what
   happens without it, in the same PR that adds it.
 - **PRV-5 MUST** use the narrowest API: coarse location over fine, a system picker over storage access, a query over
@@ -65,7 +68,8 @@ Put the answers in the PR and in PERMISSIONS.md before it ships:
 Good:
 
 - 19 manifest permissions, each in PERMISSIONS.md with its file and fallback (`tools/check-permissions.py` checks the list in CI).
-- Runtime requests use `ActivityResultContracts.RequestPermission` from the screen that needs them; special access
+- Runtime requests come from the screen that needs them, mostly through `rememberPermissionAsker` (five, such as
+  the AirPods card, Weather and the notification switches, still use launchers of their own); special access
   opens the matching Settings page; Settings lists each permission's purpose (`CustomizationSheet.kt:1136`).
 - No analytics or crash SDKs; `CrashLog` is local (last 5 reports) and shared by hand.
 - Network only for updates (checked daily by default, with the supporter worker for supporters' betas, and for a new code when the supporter has turned on Renew automatically), the roadmap, the Supporters list and added Market sources; cleartext blocked; `allowBackup="false"`.
