@@ -211,10 +211,14 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
     fun moveGliding(from: Int, to: Int, carried: Offset = Offset.Zero) {
         glideJob?.cancel()
         if (!reduceMotion) {
-            glideFrom = HomePages.moveOrder(count, from, to).withIndex().mapNotNull { (new, old) ->
+            // Each tile starts from where it is drawn now: its old place, plus what is left of a glide still running, plus the finger's
+            // offset for the carried one. Let go where it started (to == from), it glides back home from under the finger and nothing moves.
+            val order = if (to == from) (0 until count).toList() else HomePages.moveOrder(count, from, to)
+            glideFrom = order.withIndex().mapNotNull { (new, old) ->
                 val was = bounds[old]; val now = bounds[new]
-                if (new == old || was == null || now == null) null
-                else new to (was.topLeft - now.topLeft + (if (old == from) carried else Offset.Zero) + glideFrom.getOrDefault(old, Offset.Zero) * glide)
+                val place = if (new == old || was == null || now == null) Offset.Zero else was.topLeft - now.topLeft
+                val start = place + (if (old == from) carried else Offset.Zero) + glideFrom.getOrDefault(old, Offset.Zero) * glide
+                if (start == Offset.Zero) null else new to start
             }.toMap()
             glideCarried = if (carried != Offset.Zero) to else null
             glide = 1f
@@ -223,7 +227,7 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                 glideFrom = emptyMap(); glideCarried = null
             }
         }
-        currentOnMove(from, to)
+        if (to != from) currentOnMove(from, to)
     }
 
     fun targetAt(point: Offset): Int? = bounds.entries.firstOrNull { it.value.contains(point) }?.key
@@ -335,7 +339,8 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                                 .graphicsLayer { alpha = tileAlpha }
                                 .pointerInput(page) {
                                     detectDragGesturesAfterLongPress(
-                                        onDragStart = { dragging = page; dragOffset = Offset.Zero; target = page; haptic.perform(FolioHaptic.PickedUp) },
+                                        // Picked up mid-glide, it starts from where it is drawn, not from its new place, and leaves the glide (the finger has it now).
+                                        onDragStart = { dragging = page; dragOffset = (glideFrom[page] ?: Offset.Zero) * glide; glideFrom = glideFrom - page; target = page; haptic.perform(FolioHaptic.PickedUp) },
                                         onDrag = { change, amount ->
                                             change.consume()
                                             dragOffset += amount
@@ -347,8 +352,9 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
                                             val from = page; val to = target; val carried = dragOffset
                                             dragging = null; target = null; dragOffset = Offset.Zero
                                             if (to != null && to != from) { moveGliding(from, to, carried); haptic.perform(FolioHaptic.Commit); setStatus("") }
+                                            else if (carried != Offset.Zero) moveGliding(from, from, carried)
                                         },
-                                        onDragCancel = { dragging = null; target = null; dragOffset = Offset.Zero },
+                                        onDragCancel = { val carried = dragOffset; dragging = null; target = null; dragOffset = Offset.Zero; if (carried != Offset.Zero) moveGliding(page, page, carried) },
                                     )
                                 }
                                 // Alt with an arrow key moves the focused page one place (the same keys as moving an icon on Home).

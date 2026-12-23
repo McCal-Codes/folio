@@ -141,7 +141,7 @@ private fun LeavingRow(id: String, onGone: () -> Unit, row: @Composable (leave: 
     LaunchedEffect(state.isIdle, state.currentState) { if (state.isIdle && !state.currentState) gone() }
     AnimatedVisibility(state, enter = EnterTransition.None,
         exit = if (reduce) ExitTransition.None
-            else androidx.compose.animation.shrinkVertically(FolioMotion.spring(FolioMotion.Appear)) + androidx.compose.animation.fadeOut(FolioMotion.spring(FolioMotion.Firm)),
+            else androidx.compose.animation.shrinkVertically(FolioMotion.spring(FolioMotion.Appear)) + androidx.compose.animation.fadeOut(FolioMotion.spring(FolioMotion.Appear)),
         label = "review-row") { row { state.targetState = false } }
 }
 
