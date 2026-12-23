@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
@@ -2834,10 +2835,17 @@ private fun marketProgressWords(wording: MarketProgress.Wording): String = when 
     is MarketProgress.Wording.Minutes ->
         pluralStringResource(R.plurals.progress_about_minutes_left, wording.minutes, wording.minutes)
     is MarketProgress.Wording.Megabytes -> stringResource(R.string.progress_megabytes, wording.soFar, wording.total)
+    is MarketProgress.Wording.WaitingForSource -> stringResource(R.string.progress_waiting_source, wording.seconds)
+    is MarketProgress.Wording.Downloading -> stringResource(R.string.progress_downloading_seconds, wording.seconds)
 }
 
 @Composable
 private fun InstallProgress(progress: MarketProgress?, words: Boolean, name: String) {
+    // The seconds in a waiting line tick once a second, only on the page that shows words, and only while a wait is on.
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    if (words) androidx.compose.runtime.LaunchedEffect(progress?.phase) {
+        while (true) { clock = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000L) }
+    }
     val fraction = progress?.fraction
     val doing = stringResource(
         if (progress?.phase == MarketProgress.Phase.APPLYING) R.string.applying_1_s else R.string.installing_1_s, name,
@@ -2852,11 +2860,12 @@ private fun InstallProgress(progress: MarketProgress?, words: Boolean, name: Str
         // Only on the page. In a row the line squeezes the package's name, which the lab's checks caught on a
         // small phone; the App Store shows a bare ring in a list for the same reason.
         if (words) {
-            progress?.wording?.let { marketProgressWords(it) }?.let {
+            progress?.at(maxOf(clock, progress.now))?.wording?.let { marketProgressWords(it) }?.let {
                 // It wraps rather than being cut short: at 200% text "About 20 seconds left" is wider than the
                 // column, and half a sentence about how long is left is worse than two lines of it.
                 Text(
                     it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.width(8.dp))

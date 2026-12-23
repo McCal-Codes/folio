@@ -3469,4 +3469,6 @@
     <string name="compat_fix_other_version">解决办法：寻找适用于你的 Android 版本的该软件包版本。</string>
     <string name="adb_copied">已复制</string>
     <string name="adb_note_xiaomi">在小米、红米和 POCO 手机上，还需要在开发者选项中打开“USB 调试（安全设置）”，否则命令会被拒绝。</string>
+    <string name="progress_waiting_source">正在等待来源响应，%1$d 秒</string>
+    <string name="progress_downloading_seconds">正在下载，%1$d 秒</string>
 </resources>

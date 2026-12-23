@@ -3571,4 +3571,6 @@
     <string name="compat_fix_other_version">To fix it, look for a version of this package made for your Android.</string>
     <string name="adb_copied">Copied</string>
     <string name="adb_note_xiaomi">On Xiaomi, Redmi and POCO phones, also turn on "USB debugging (Security settings)" in Developer options, or the command is refused.</string>
+    <string name="progress_waiting_source">Waiting for the source, %1$d s</string>
+    <string name="progress_downloading_seconds">Downloading, %1$d s</string>
 </resources>

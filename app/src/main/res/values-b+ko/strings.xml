@@ -3491,4 +3491,6 @@
     <string name="compat_fix_other_version">해결하려면 사용 중인 Android용으로 만든 다른 버전의 패키지를 찾아보세요.</string>
     <string name="adb_copied">복사했습니다</string>
     <string name="adb_note_xiaomi">샤오미, 레드미, 포코 휴대폰에서는 개발자 옵션의 "USB 디버깅(보안 설정)"도 켜야 합니다. 그렇지 않으면 명령이 거부됩니다.</string>
+    <string name="progress_waiting_source">소스를 기다리는 중, %1$d초</string>
+    <string name="progress_downloading_seconds">다운로드 중, %1$d초</string>
 </resources>

@@ -73,7 +73,8 @@ internal object MarketWork {
         if (busy) return false
         closeConsole() // A new job: the last batch's log is no longer what the banner is about.
         busyId = id
-        progress = MarketProgress(MarketProgress.Phase.APPLYING)
+        val begun = System.currentTimeMillis()
+        progress = MarketProgress(MarketProgress.Phase.CONNECTING, startedAt = begun, now = begun)
         scope.launch {
             // Nothing cancels this scope, so any failure, cancellation included, is an install that failed.
             val result = caught("Market: installing a package", rethrowCancellation = false) { work() }.getOrElse {
