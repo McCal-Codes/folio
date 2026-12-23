@@ -1,2 +1,2 @@
 ### Changed
-- **Fewer jumps around Folio:** The Market's Installed list and review sheet glide when something changes. What to Test opens smoothly and its bar moves up. StandBy's edit tabs crossfade, edit-mode badges fade in, and a page you hide dims gently. With Reduce Motion they change at once, as before. <!-- beta 10 -->
+- **Fewer jumps around Folio:** Lists, sheets and edit mode now glide or fade where they used to jump. The Market's Installed list and review sheet move smoothly, and a change you take out shrinks away. What to Test opens smoothly and its bar moves up. StandBy's edit tabs crossfade, edit-mode badges fade in, a page you hide dims gently, and moved pages glide to their new places. With Reduce Motion they change at once, as before. <!-- beta 10 -->

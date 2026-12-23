@@ -1,6 +1,7 @@
 package com.mccal.folio
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.remember
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -128,6 +129,22 @@ internal fun SheetHeading(text: String) {
 }
 
 /** One package in a group: its name, a line under it, and optionally ✕ to take it out of the queue. */
+/**
+ * A queued change's row that shrinks and fades out when taken out, and only then leaves the queue, so the sheet closes up around it
+ * instead of the rows below jumping. With Reduce Motion it goes at once.
+ */
+@Composable
+private fun LeavingRow(id: String, onGone: () -> Unit, row: @Composable (leave: () -> Unit) -> Unit) = androidx.compose.runtime.key(id) {
+    val reduce = LocalReduceMotion.current
+    val state = remember { androidx.compose.animation.core.MutableTransitionState(true) }
+    val gone by androidx.compose.runtime.rememberUpdatedState(onGone)
+    LaunchedEffect(state.isIdle, state.currentState) { if (state.isIdle && !state.currentState) gone() }
+    AnimatedVisibility(state, enter = EnterTransition.None,
+        exit = if (reduce) ExitTransition.None
+            else androidx.compose.animation.shrinkVertically(FolioMotion.spring(FolioMotion.Appear)) + androidx.compose.animation.fadeOut(FolioMotion.spring(FolioMotion.Firm)),
+        label = "review-row") { row { state.targetState = false } }
+}
+
 @Composable
 private fun QueueRow(title: String, detail: String?, onTakeOut: (() -> Unit)?, takeOutLabel: String?) {
     Row(
@@ -206,7 +223,7 @@ internal fun MarketReviewSheet(
             SheetHeading(stringResource(R.string.market_installs))
             SheetGroup {
                 queue.installs.forEach { change ->
-                    QueueRow(change.name, versionOf(change.listingKey), { onTakeOut(change.id) }, takeOut(change.name))
+                    LeavingRow(change.id, { onTakeOut(change.id) }) { leave -> QueueRow(change.name, versionOf(change.listingKey), leave, takeOut(change.name)) }
                 }
             }
         }
@@ -226,14 +243,14 @@ internal fun MarketReviewSheet(
                 queue.updates.forEach { change ->
                     val from = installed[change.id]?.version?.toString()
                     val to = versionOf(change.listingKey)
-                    QueueRow(change.name, if (from != null && to != null) stringResource(R.string.market_1_s_to_2_s, from, to) else to, { onTakeOut(change.id) }, takeOut(change.name))
+                    LeavingRow(change.id, { onTakeOut(change.id) }) { leave -> QueueRow(change.name, if (from != null && to != null) stringResource(R.string.market_1_s_to_2_s, from, to) else to, leave, takeOut(change.name)) }
                 }
             }
         }
         if (queue.removals.isNotEmpty()) {
             SheetHeading(stringResource(R.string.market_removals))
             SheetGroup {
-                queue.removals.forEach { change -> QueueRow(change.name, null, { onTakeOut(change.id) }, takeOut(change.name)) }
+                queue.removals.forEach { change -> LeavingRow(change.id, { onTakeOut(change.id) }) { leave -> QueueRow(change.name, null, leave, takeOut(change.name)) } }
             }
         }
 

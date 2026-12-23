@@ -129,8 +129,13 @@ internal fun ProvideJiggle(edit: HomeEditMode, homeHidden: () -> Boolean = { fal
         }
     }
     val clock = if (edit.active && !reduceMotion) phase else null
-    CompositionLocalProvider(LocalHomeEdit provides edit, LocalJiggle provides clock, content = content)
+    // When this edit session began, so a page swiped to later shows its badges at once instead of fading them in again.
+    val since = remember(edit.active) { android.os.SystemClock.uptimeMillis() }
+    CompositionLocalProvider(LocalHomeEdit provides edit, LocalJiggle provides clock, LocalEditMarksSince provides since, content = content)
 }
+
+/** When Home's edit session began (uptime ms), for [editMarkIn]; null outside Home, where every mark fades in as it appears. */
+internal val LocalEditMarksSince = compositionLocalOf<Long?> { null }
 
 /** Wiggle this element while jiggling; [key] staggers the phase so neighbors don't move in sync. */
 @Composable
@@ -183,12 +188,16 @@ internal fun BoxScope.JiggleRemoveButton(label: String, room: androidx.compose.u
 
 /**
  * An edit-mode mark (a remove badge, a free place, a resize handle) fading in as editing starts, instead of being drawn in full in
- * one frame. Only a fade: the jiggle is the one thing that moves then. With Reduce Motion it is there at once.
+ * one frame. Only a fade: the jiggle is the one thing that moves then. With Reduce Motion it is there at once, and so is one that appears
+ * later in the same edit session.
  */
 @Composable
 internal fun Modifier.editMarkIn(): Modifier {
     val reduce = LocalReduceMotion.current
-    val shown = remember { androidx.compose.animation.core.Animatable(if (reduce) 1f else 0f) }
+    // Only as editing starts: a mark that appears later in the same session (another page, an app dropped in) is there at once.
+    val since = LocalEditMarksSince.current
+    val late = since != null && android.os.SystemClock.uptimeMillis() - since > FolioMotion.fadeMs(FolioMotion.FADE_IN_MS)
+    val shown = remember { androidx.compose.animation.core.Animatable(if (reduce || late) 1f else 0f) }
     LaunchedEffect(Unit) { shown.animateTo(1f, FolioMotion.fade(reduce)) }
     return graphicsLayer { alpha = shown.value }
 }
