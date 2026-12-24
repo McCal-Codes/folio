@@ -60,7 +60,7 @@ ALLOWED = {
 DEV_ONLY_HOSTS = {"localhost", "127.0.0.1"}
 
 # A file that opens connections. A host written in one is contacted; a host written anywhere else is only a link.
-CONTACTING = re.compile(r"openConnection\(|UrlHttpClient\(|HttpsURLConnection|okhttp3|\bSocket\(|DownloadManager|NewsHttp\.get\(|FolioConnections\.client\(")
+CONTACTING = re.compile(r"openConnection\(|UrlHttpClient\(|HttpsURLConnection|okhttp3|\bSocket\(|DownloadManager|NewsHttp\.get\(|FolioConnections\.client\(|FolioConnections\.open\(")
 # Code that can reach the network, or show a page, in a way the host list would not see.
 BROWSING = re.compile(r"\bWebView\b|CustomTabs|loadUrl\(")
 
@@ -72,8 +72,8 @@ KNOWN_CALL_SITES = {
     "app/src/main/java/com/mccal/folio/SoftwareUpdate.kt": "Software Update and the Beta Updates teaser: GitHub's API, "
         "the supporter worker, and the release download address the API (or the worker's redirect) returns",
     "app/src/main/java/com/mccal/folio/SupporterRenewal.kt": "Renew automatically: one request to the supporter worker",
-    "app/src/main/java/com/mccal/folio/FolioConnections.kt": "how the Market opens a connection (Android 14's network engine, "
-        "else HttpURLConnection); it names no host, the Market sources it serves do",
+    "app/src/main/java/com/mccal/folio/FolioConnections.kt": "how the Market, the Roadmap, the Supporters list and Software "
+        "Update open a connection (Android 14's network engine, else HttpURLConnection); it names no host, its callers do",
     "app/src/main/java/com/mccal/folio/MarketSession.kt": "hands the Market its HTTP client (FolioConnections.client) and "
         "names Folio's own two sources, the supporter source and Folio Community Tweaks",
     "app/src/main/java/com/mccal/folio/MarketImages.kt": "pictures a Market package names, through the same client and "
