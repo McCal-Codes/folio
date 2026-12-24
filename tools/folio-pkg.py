@@ -96,6 +96,9 @@ KNOWN_KEYWORDS = {
     "allOf", "anyOf", "oneOf", "not", "if", "then", "else",
 }
 
+# The language-tag pattern the schemas use for translations (LocalizedText.TAG on the phone).
+LANGUAGE_TAG = "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+
 TYPES = {
     "object": dict, "array": list, "string": str, "boolean": bool,
     "number": (int, float), "integer": int, "null": type(None),
@@ -219,6 +222,14 @@ class SchemaSet:
                     out += self.validate(value, schema["additionalProperties"], f"{where}.{key}", root)
                 if "propertyNames" in schema:
                     out += self.validate(key, schema["propertyNames"], f"{where}: the name {key!r}", root)
+            # Not a schema rule: the phone matches language tags without case (LocalizedText), so it refuses text with
+            # two keys like pt-BR and pt-br, which the schema alone lets through.
+            if schema.get("propertyNames", {}).get("pattern") == LANGUAGE_TAG:
+                seen: dict[str, str] = {}
+                for key in instance:
+                    if key.lower() in seen:
+                        out.append(f"{where}: {key!r} and {seen[key.lower()]!r} are the same language")
+                    seen.setdefault(key.lower(), key)
             if "maxProperties" in schema and len(instance) > schema["maxProperties"]:
                 out.append(f"{where}: more than {schema['maxProperties']} entries")
             if "minProperties" in schema and len(instance) < schema["minProperties"]:

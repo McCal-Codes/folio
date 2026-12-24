@@ -282,5 +282,26 @@ class VideosTest(unittest.TestCase):
             self.assertTrue(any("shows a moving picture still" in w for w in report.warnings))
 
 
+class MarkdownParityTest(unittest.TestCase):
+    """folio-pkg and the app answer the same about every markdown block in the shared list (0.7.0 checklist, line 9).
+
+    The Kotlin half is MarkdownParityTest in the market module; both read the same file."""
+
+    CASES = ROOT / "market/src/test/resources/conformance/markdown-cases.json"
+
+    def test_folio_pkg_gives_each_case_its_expected_answer(self):
+        schemas = pkg.SchemaSet(pkg.SCHEMA_DIR)
+        schema = schemas.get("depiction.schema.json")
+        cases = json.loads(self.CASES.read_text(encoding="utf-8"))["cases"]
+        self.assertGreater(len(cases), 10)
+        # The same-language check keys off this pattern; if the schema's changes, that check would stop running.
+        self.assertIn(json.dumps(pkg.LANGUAGE_TAG), (pkg.SCHEMA_DIR / "depiction.schema.json").read_text(encoding="utf-8"))
+        for case in cases:
+            with self.subTest(case["name"]):
+                page = {"format": 1, "blocks": [{"type": "markdown", "text": case["text"]}]}
+                problems = schemas.validate(page, schema, "depiction.json")
+                self.assertEqual(case["expect"], "reject" if problems else "accept", problems)
+
+
 if __name__ == "__main__":
     unittest.main()
