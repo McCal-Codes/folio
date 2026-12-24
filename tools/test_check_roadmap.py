@@ -60,5 +60,18 @@ class Gates(unittest.TestCase):
         self.assertEqual(self.check(("0.7.0", [row("Music", gates=["musicWidget"])]), ("0.7.1", [row("S", gates=["storage"])])), [])
 
 
+class Limits(unittest.TestCase):
+    def test_reads_the_cuts_from_the_parser(self):
+        kotlin = 'val itemTitle = item.optString("title").trim().takeIf { it.isNotEmpty() }?.take(60)\n' \
+                 '    item.optString("detail").trim().take(240), status)\n'
+        self.assertEqual(cr.read_limits(kotlin), {"title": 60, "detail": 240})
+
+    def test_a_detail_longer_than_the_page_shows_fails(self):
+        long = {"title": "Watch", "status": "exploring", "detail": "x" * 241}
+        out = cr.problems(roadmap(("Exploring", [long, row("Short")])), {}, set(), {"detail": 240})
+        self.assertEqual(len(out), 1)
+        self.assertIn("241 characters", out[0])
+
+
 if __name__ == "__main__":
     unittest.main()
