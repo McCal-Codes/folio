@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -58,5 +59,17 @@ class DevCommandsTest {
         val before = android.os.SystemClock.elapsedRealtime()
         send(DevCommands.STANDBY_PAUSE)
         assertTrue(StandByPause.until.longValue >= before + 10 * 60_000L)
+    }
+
+    @Test fun `the export command copies every saved report where adb can pull it, replacing an older copy`() {
+        CrashLog.reports(dev).forEach { it.delete() }
+        CrashLog.save(dev, "crash", "one")
+        CrashLog.save(dev, "exit", "two")
+        val out = dev.getExternalFilesDir(DevCommands.EXPORT_DIR)!!
+        java.io.File(out, "crash-0.txt").writeText("stale")
+        send(DevCommands.EXPORT_CRASHES)
+        assertEquals(CrashLog.reports(dev).map { it.name }.sorted(), out.listFiles()!!.map { it.name }.sorted())
+        assertEquals(setOf("one", "two"), out.listFiles()!!.map { it.readText() }.toSet())
+        CrashLog.reports(dev).forEach { it.delete() }
     }
 }

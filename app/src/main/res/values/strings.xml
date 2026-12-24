@@ -746,7 +746,7 @@
     <string name="folio_gestures_are_starting_swipe_down_a">Folio gestures are starting. Swipe down again.</string>
     <string name="android_couldn_t_open_the_system_panel">Android couldn’t open the system panel.</string>
     <string name="turn_on_folio_gestures">Turn On Folio Gestures</string>
-    <string name="shade_setup_steps">Android asks you to turn this on yourself:\n\n1. Tap Open Settings, find “%1$s” (often under Installed apps) and turn it on.\n2. If it\'s greyed out, or you see “App was denied access” or “Restricted setting”, tap App Info below, open the ⋮ menu (top right), choose “Allow restricted settings” and confirm, then come back and turn it on. Android does this for apps installed from a browser or file; it\'s a one-time step.\n\n</string>
+    <string name="shade_setup_steps">Android asks you to turn this on yourself:\n\n1. Tap Open Settings, find “%1$s” (often under Installed apps) and turn it on.\n2. If it\'s grayed out, or you see “App was denied access” or “Restricted setting”, tap App Info below, open the ⋮ menu (top right), choose “Allow restricted settings” and confirm, then come back and turn it on. Android does this for apps installed from a browser or file; it\'s a one-time step.\n\n</string>
     <string name="folio_uses_it_to_open_notification_cente">Folio uses it to open Notification Center and Control Center, and for the dock and island over other apps.\u0020</string>
     <string name="it_can_t_read_what_s_on_your_screen">It can\'t read what\'s on your screen.</string>
     <string name="app_info">App Info</string>
@@ -884,7 +884,7 @@
     <string name="widget_map_state">Column %1$d, row %2$d, %3$d wide, %4$d tall</string>
     <string name="widget_map_taken">That spot is taken, so the widget went back. Move it somewhere free or pick a smaller size.</string>
     <string name="widget_map_no_room">There isn\'t room for this size on any page. Choose a smaller size.</string>
-    <string name="widget_map_description">%1$s with the widget in blue and what is already there in grey. Drag the widget to move it; use the size buttons to resize it.</string>
+    <string name="widget_map_description">%1$s with the widget in blue and what is already there in gray. Drag the widget to move it; use the size buttons to resize it.</string>
     <string name="widget_map_move_left">Move left</string>
     <string name="widget_map_move_right">Move right</string>
     <string name="widget_map_move_up">Move up</string>
@@ -1410,6 +1410,9 @@
     <string name="folio_couldn_t_hand_that_app_to_android">Folio couldn\'t hand that app to Android.</string>
     <string name="android_didn_t_install_it_1_s">Android didn\'t install it: %1$s</string>
     <string name="android_didn_t_install_that_app">Android didn\'t install that app.</string>
+    <string name="android_blocked_it_developer_not_verified">Android blocked it: Google couldn\'t verify who made this app.</string>
+    <string name="android_couldn_t_check_who_made_it_offline">Android couldn\'t check who made this app without a connection. Try again when you\'re online.</string>
+    <string name="android_couldn_t_check_who_made_it">Android couldn\'t check who made this app. Try again later.</string>
     <string name="folio_can_t_check_this_app_s_developer">Folio can\'t check this app\'s developer, because its source doesn\'t list one, so it can\'t install it for you.</string>
     <string name="install_with_folio">Install with Folio</string>
     <string name="an_app_of_its_own">An app of its own</string>
@@ -1518,7 +1521,6 @@
     <string name="move_to_page">Move to Page</string>
     <string name="edit_stack">Edit Stack</string>
     <string name="widget_page_full">No room for this widget on that page</string>
-    <string name="wallpaper_appearance_2">Wallpaper &amp; Appearance</string>
     <string name="add_page">Add Page</string>
     <string name="remove_this_empty_page">Remove This Empty Page</string>
     <string name="folio_settings">Folio Settings</string>
@@ -1763,10 +1765,7 @@
     <string name="count_of_total">%1$d of %2$d</string>
     <string name="home_page_1_d_of_2_d">Home page %1$d of %2$d</string>
     <string name="dp_value">%1$d dp</string>
-    <plurals name="setup_steps_left_full">
-        <item quantity="one">%1$d step left for the full experience</item>
-        <item quantity="other">%1$d steps left for the full experience</item>
-    </plurals>
+    <string name="setup_next_step">Next: %1$s</string>
     <plurals name="setup_steps_left">
         <item quantity="one">%1$d setup step left</item>
         <item quantity="other">%1$d setup steps left</item>
@@ -2412,7 +2411,6 @@
     <string name="fine_tune_look_note">Looks set weight, font and shadow together. Change one and it becomes your own.</string>
     <string name="fine_tune_hours_note">System follows your phone\'s 12 or 24-hour setting.</string>
     <string name="fine_tune_next_note">Your next calendar event or alarm, under the time.</string>
-    <string name="capability_risk_line">What it does: %1$s</string>
     <string name="risk_observe">Read only</string>
     <string name="risk_reversible">Easy to undo</string>
     <string name="risk_stateful">Changes stay until undone</string>
@@ -2425,14 +2423,14 @@
     <string name="system_bridge_intro">Extra ways for Folio to reach your system, only if you set them up. Folio works fully without any of them.</string>
     <string name="system_bridge_safe_mode">Safe Mode turned System Bridge off. Your settings are kept.</string>
     <string name="allow_system_access">Allow system access</string>
-    <string name="allow_system_access_note">One switch for Shizuku, root and system integration. Standard Folio is never affected.</string>
+    <string name="allow_system_access_note">One switch for Shizuku, root and system integration.</string>
     <string name="bridge_ways">Ways to connect</string>
     <string name="bridge_way_standard">Standard Folio</string>
     <string name="bridge_way_standard_uses">Everything in Folio works here, with no extra access.</string>
     <string name="bridge_way_shizuku">Shizuku</string>
     <string name="bridge_way_shizuku_uses">Optional system actions, if you run Shizuku.</string>
     <string name="bridge_way_root">Root</string>
-    <string name="bridge_way_root_uses">Optional. Folio never roots your phone.</string>
+    <string name="bridge_way_root_uses">Optional system actions, if your phone is already rooted.</string>
     <string name="bridge_way_system">System integration</string>
     <string name="bridge_way_system_uses">A real status bar and Quick Settings. Research, not promised.</string>
     <string name="bridge_way_device">Device extensions</string>
@@ -2775,7 +2773,6 @@
     <string name="icon_actions_access_title">Turn On Accessibility</string>
     <string name="icon_actions_access_lead">Android only lets an accessibility service press Back, Home and Recents for you. Folio already uses its service to lock the screen and open panels.</string>
     <string name="icon_actions_access_off_note">You can turn it off in Android’s settings any time, and these actions stop.</string>
-    <string name="icon_actions_access_open">Open Accessibility Settings</string>
     <string name="icon_actions_access_restricted">If Android says the setting is restricted, open Settings › Apps › Folio, tap the menu at the top right, choose Allow restricted settings, then turn the service on.</string>
     <string name="icon_actions_choose_app">Choose an App</string>
     <string name="icon_actions_choose_shortcut">Choose a Shortcut</string>
@@ -2838,7 +2835,7 @@
     <string name="discover_choose_dock_app">Choose dock app on home</string>
     <string name="profile_app">%1$s app</string>
     <string name="home_apps_title">Your Home apps</string>
-    <string name="home_apps_detail">Tick what you want on Home. Folio ticked up to eight everyday apps, one for each job it found on this phone. You can change this any time.</string>
+    <string name="home_apps_detail">Check what you want on Home. Folio checked up to eight everyday apps, one for each job it found on this phone, then filled the rest of Home with your other apps. You can change this any time.</string>
     <string name="home_apps_none">Nothing on Home yet</string>
     <string name="home_apps_show_all">Show all apps</string>
     <string name="use_folio_now">Use Folio now</string>
@@ -3258,7 +3255,7 @@
     <string name="onboarding_tip_market">Find tweaks in Settings › Market</string>
     <string name="market_stat_get_on">Get it on</string>
     <string name="page_overview">Page overview</string>
-    <string name="page_overview_hint">Tick a page to show it on Home. Hold and drag a page to move it.</string>
+    <string name="page_overview_hint">Check a page to show it on Home. Hold and drag a page to move it.</string>
     <string name="page_overview_shown">Shown</string>
     <string name="page_overview_hidden">Hidden</string>
     <string name="page_overview_keep_one">Keep at least one page showing.</string>
@@ -3546,4 +3543,41 @@
     <string name="flipbook_preview_pause">Pause preview</string>
     <string name="alarm_snooze">Snooze</string>
     <string name="alarm_stop">Stop</string>
+    <string name="share_summary">Share Summary</string>
+    <string name="delete_report">Delete This Report</string>
+    <string name="failure_summary_note">Share Summary sends only the lines above. Share Latest sends the full report: the error\'s stack, recent steps, your phone model and widget details. Delete This Report removes only the one shown.</string>
+    <string name="failure_what_crash">Folio crashed</string>
+    <string name="failure_what_restart">The phone restarted while Folio was on screen</string>
+    <string name="failure_what_freeze">Folio stopped responding</string>
+    <string name="failure_what_native">Folio had a native crash</string>
+    <string name="failure_what_memory">Android closed Folio to free memory</string>
+    <string name="failure_what_resources">Android closed Folio for using too many resources</string>
+    <string name="failure_what_start">Folio failed to start</string>
+    <string name="failure_what_system">The system stopped Folio</string>
+    <string name="failure_what_other">Folio stopped</string>
+    <string name="failure_when">When: %1$s</string>
+    <string name="failure_reason">Reason: %1$s</string>
+    <plurals name="failure_ran">
+        <item quantity="one">Had run for %1$d second</item>
+        <item quantity="other">Had run for %1$d seconds</item>
+    </plurals>
+    <string name="compat_state_ok">Met</string>
+    <string name="compat_state_note">Note</string>
+    <string name="compat_state_blocked">Not met</string>
+    <string name="compat_fix_update_folio">To fix it, update Folio, then try again.</string>
+    <string name="compat_fix_other_version">To fix it, look for a version of this package made for your Android.</string>
+    <string name="adb_copied">Copied</string>
+    <string name="adb_note_xiaomi">On Xiaomi, Redmi and POCO phones, also turn on "USB debugging (Security settings)" in Developer options, or the command is refused.</string>
+    <string name="progress_waiting_source">Waiting for the source, %1$d s</string>
+    <string name="progress_downloading_seconds">Downloading, %1$d s</string>
+    <string name="market_mobile_data_warning">You are on mobile data, and this downloads about %1$s. Get goes ahead; Cancel waits until you are on Wi-Fi.</string>
+    <string name="market_mobile_data_warning_at_least">You are on mobile data, and this downloads at least %1$s. Get goes ahead; Cancel waits until you are on Wi-Fi.</string>
+    <string name="market_mobile_data_warning_unsized">You are on mobile data, and the source doesn\'t list how much this downloads. Get goes ahead; Cancel waits until you are on Wi-Fi.</string>
+    <string name="failure_group_line">%1$s · %2$s · %3$s</string>
+    <string name="failure_group_line_plain">%1$s · %2$s</string>
+    <plurals name="failure_group_count">
+        <item quantity="one">%1$d time</item>
+        <item quantity="other">%1$d times</item>
+    </plurals>
+    <string name="failure_group_order">Newest first.</string>
 </resources>

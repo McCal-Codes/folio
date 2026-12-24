@@ -679,7 +679,8 @@ internal object SoftwareUpdate {
 /** Android's installer reports back here; when it needs the user's OK, its confirmation screen is shown. */
 class SoftwareUpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (installOutcome(intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE))) {
+        val reason = verificationReason(intent)
+        when (installOutcome(intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE), reason)) {
             InstallOutcome.NEEDS_CONFIRM -> {
                 @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 // Android may block starting a screen while Folio isn't in front, so then ask with a notification.
@@ -690,6 +691,9 @@ class SoftwareUpdateReceiver : BroadcastReceiver() {
             InstallOutcome.SUCCESS -> Unit
             // Cancel on Android's prompt: the download is still good, so offer it again rather than showing a failure.
             InstallOutcome.CANCELLED -> SoftwareUpdate.cancelled(context)
+            // Not a Cancel: offering the same download again would be stopped the same way.
+            InstallOutcome.UNVERIFIED -> SoftwareUpdate.status.value =
+                SoftwareUpdate.Status.Failed(context.getString(verificationMessage(reason ?: VERIFICATION_REASON_UNKNOWN)))
             InstallOutcome.FAILED -> SoftwareUpdate.status.value = SoftwareUpdate.Status.Failed(
                 intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.let { context.getString(R.string.the_update_wasn_t_installed_1_s, it) } ?: context.getString(R.string.the_update_wasn_t_installed))
         }

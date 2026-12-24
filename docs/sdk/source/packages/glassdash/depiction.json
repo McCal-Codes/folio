@@ -1,0 +1,38 @@
+{
+  "$schema": "https://folio.mccal.dev/schema/v1/depiction.schema.json",
+  "format": 1,
+  "tint": "#3F7FE8",
+  "blocks": [
+    {
+      "type": "hero",
+      "image": "assets/heroes/glassdash.webp"
+    },
+    {
+      "type": "featureList",
+      "items": [
+        "The road around you, drawn live in 3D",
+        "Turn-by-turn directions shown on the road",
+        "Your music from several apps in one place",
+        "A dashcam that saves your drive as a video",
+        "Find your parked car"
+      ]
+    },
+    {
+      "type": "screenshots",
+      "images": [
+        "assets/screenshots/glassdash-devices.webp",
+        "assets/screenshots/glassdash-3d-road.webp",
+        "assets/screenshots/glassdash-road-vision.webp"
+      ]
+    },
+    {
+      "type": "markdown",
+      "text": "0xProbability makes GlassDash. It is in a free beta, by invite only: sign up on its beta page first, and then Google Play lets you install it. Its maker says it needs Android 8 or later, on a tablet or a phone. Android asks you before it can use your location, camera or microphone, which it uses for directions and the dashcam.\n\nGet opens it on Google Play, where Android installs it. Folio does not install it, change it, or share anything with it.\n\nOnly use it in a way that keeps your eyes on the road and follows the law where you drive."
+    },
+    {
+      "type": "link",
+      "title": "Join the GlassDash beta",
+      "url": "https://oxdev.net/glassdash"
+    }
+  ]
+}

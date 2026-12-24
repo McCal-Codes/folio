@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /**
@@ -320,7 +321,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     if (setupLeft > 0) {
                         val required = setupSteps.count { it.required }
                         CustomizationDestination(Icons.Rounded.Checklist, stringResource(R.string.finish_setting_up_folio),
-                            pluralStringResource(R.plurals.setup_steps_left_full, setupLeft, setupLeft), "customization-setup",
+                            // The sidebar beside it already says how many are left, so this names the next one instead.
+                            stringResource(R.string.setup_next_step, setupSteps.first { it.required && !it.done }.title), "customization-setup",
                             leading = { SetupRing(required - setupLeft, required, 40.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .15f)) }) {
                             onPage(CustomizationPage.PERMISSIONS)
                         }
@@ -1147,7 +1149,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     var notifyUpdates by remember { mutableStateOf(marketPrefs.notifyUpdates) }
                     var autoUpdate by remember { mutableStateOf(marketPrefs.autoUpdatePackages) }
                     var notifyRefused by remember { mutableStateOf(false) }
-                    val marketNotifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+                    val marketNotifyPermission = rememberPermissionAsker(android.Manifest.permission.POST_NOTIFICATIONS) { granted ->
                         // Android said no: the switch goes back off instead of staying on and never showing anything.
                         if (!granted) { notifyUpdates = false; marketPrefs.notifyUpdates = false; notifyRefused = true }
                     }
@@ -1170,7 +1172,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                                 notifyUpdates = it
                                 marketPrefs.notifyUpdates = it
                                 notifyRefused = false
-                                if (it && !SoftwareUpdate.canPostNotifications(sheetContext)) marketNotifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                if (it && !SoftwareUpdate.canPostNotifications(sheetContext)) marketNotifyPermission()
                             }
                             MenuDivider()
                             SwitchRow(stringResource(R.string.only_on_wifi), stringResource(if (wifiOnly) R.string.never_uses_mobile_data else R.string.any_network), wifiOnly) {
@@ -1849,6 +1851,8 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.airpods_report to CustomizationPage.SYSTEM_BRIDGE,
     R.string.copy_diagnostics to CustomizationPage.ADVANCED,
     R.string.share_latest to CustomizationPage.ADVANCED,
+    R.string.share_summary to CustomizationPage.ADVANCED,
+    R.string.delete_report to CustomizationPage.ADVANCED,
     R.string.storage_free_up_space to CustomizationPage.STORAGE,
     R.string.storage_settings to CustomizationPage.STORAGE,
     R.string.storage_files to CustomizationPage.STORAGE,
@@ -2014,12 +2018,14 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
 @Composable private fun SettingsSearchRow(title: String, where: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        // Both share the row: a long section name in a narrow pane (the unfolded list) used to take all of it and leave the title one letter wide.
-        // The title gets the larger share so a long word in it ("background") is never broken; the section name wraps between its own words.
-        Text(title, color = androidx.compose.ui.graphics.Color.White, fontSize = FolioType.BODY.sp, modifier = Modifier.weight(1.8f))
-        where?.let { Text(it, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            modifier = Modifier.weight(1f, fill = false).padding(start = FolioSpace.SMALL.dp)) }
-        Icon(Icons.Rounded.ChevronRight, null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = .3f), modifier = Modifier.mirroredForRtl())
+        // The section name goes under the title, as iOS shows where a result lives. Side by side, a narrow pane (the unfolded
+        // list) left one of them too little room and broke a long word in it ("Notificatio-ns", Fold8, 23 Dec 2026).
+        Column(Modifier.weight(1f)) {
+            Text(title, color = androidx.compose.ui.graphics.Color.White, fontSize = FolioType.BODY.sp)
+            where?.let { Text(it, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp) }
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = .3f),
+            modifier = Modifier.padding(start = FolioSpace.SMALL.dp).mirroredForRtl())
     }
 }
 
@@ -2411,6 +2417,16 @@ internal fun focusRowStatus(context: android.content.Context, mode: FocusMode, o
     }
 }
 
+/** A tier as people read it, with the same names the Capabilities and System Bridge rows use (the A0 to A5 codes stay in the docs). */
+private fun tierName(tier: PrivilegeTier) = when (tier) {
+    PrivilegeTier.STANDARD -> R.string.bridge_way_standard
+    PrivilegeTier.NOTIFICATIONS -> R.string.capability_notifications
+    PrivilegeTier.ACCESSIBILITY -> R.string.capability_accessibility
+    PrivilegeTier.SHIZUKU -> R.string.bridge_way_shizuku
+    PrivilegeTier.ROOT -> R.string.bridge_way_root
+    PrivilegeTier.HOOKS -> R.string.bridge_way_system
+}
+
 private fun riskLabel(risk: OperationRisk) = when (risk) {
     OperationRisk.OBSERVE -> R.string.risk_observe
     OperationRisk.REVERSIBLE -> R.string.risk_reversible
@@ -2436,9 +2452,9 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
             }
             Row(Modifier.fillMaxWidth().padding(vertical = FolioSpace.SMALL.dp).testTag("capability-${row.tier.code}"), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${row.tier.code} · ${stringResource(name)}", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(name), style = MaterialTheme.typography.bodyLarge)
                     Text(stringResource(uses), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.capability_risk_line, stringResource(riskLabel(row.risk))), style = MaterialTheme.typography.bodySmall,
+                    Text(stringResource(riskLabel(row.risk)), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("capability-risk-${row.tier.code}"))
                 }
                 Text(stringResource(if (row.on) R.string.on else R.string.capability_off), style = MaterialTheme.typography.bodyMedium)
@@ -2481,8 +2497,28 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
     SettingsCard(stringResource(R.string.crash_reports)) {
         Text(if (reports.isEmpty()) stringResource(R.string.no_problems_recorded) else pluralStringResource(R.plurals.reports_saved, reports.size, reports.size),
             style = MaterialTheme.typography.bodyMedium)
+        // Several saved reports are counted by kind and reason, newest first, so a failure that keeps coming back shows as one line.
+        if (reports.size >= 2) {
+            // Each saved report is read from storage, so off the main thread.
+            val groups by produceState(emptyList<FailureGroup>(), reports) { value = withContext(kotlinx.coroutines.Dispatchers.IO) { failureGroups(reports.map { FailureSummary.of(it) }) } }
+            groups.forEach { g ->
+                val what = FailureSummary(g.kind, null, null, null).what(context)
+                val times = pluralStringResource(R.plurals.failure_group_count, g.count, g.count)
+                Text(if (g.reason != null) stringResource(R.string.failure_group_line, what, if (g.kind == FailureSummary.Kind.CRASH) shortErrorName(g.reason) else g.reason, times) else stringResource(R.string.failure_group_line_plain, what, times),
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("failure-group"))
+            }
+            CardNote(stringResource(R.string.failure_group_order))
+        }
         reports.firstOrNull()?.let { latest ->
-            CardNote(latest.readLines().take(5).joinToString("\n"))
+            // The summary is the whole of what Share Summary sends, so it is read in full before anything leaves the phone.
+            val summary by produceState("", latest) { value = withContext(kotlinx.coroutines.Dispatchers.IO) { FailureSummary.of(latest).text(context) } }
+            Text(summary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().testTag("failure-summary")
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+            CardAction(stringResource(R.string.share_summary), Modifier.fillMaxWidth().testTag("share-summary"), enabled = summary.isNotEmpty(),
+                onClick = { runCatching { context.startActivity(failureSummaryShareIntent(summary).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } })
+            CardAction(stringResource(R.string.delete_report), Modifier.fillMaxWidth().testTag("delete-report"), destructive = true,
+                onClick = { CrashLog.delete(latest); reports = CrashLog.reports(context) })
+            CardNote(stringResource(R.string.failure_summary_note))
             CardAction(stringResource(R.string.share_latest), Modifier.fillMaxWidth(), onClick = { runCatching { context.startActivity(CrashLog.shareIntent(latest).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } })
             CardAction(stringResource(R.string.clear), Modifier.fillMaxWidth(), destructive = true, onClick = { CrashLog.clear(context); reports = emptyList() })
         }
@@ -3500,14 +3536,13 @@ internal fun tweaksLeftToGet(offered: Int, added: Int): Int? = (offered - added)
         }
     }
     var mode by remember { mutableStateOf(SoftwareUpdate.mode(context)) }
-    val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    val notifyPermission = rememberPermissionAsker(android.Manifest.permission.POST_NOTIFICATIONS)
     var beta by remember { mutableStateOf(SoftwareUpdate.beta(context)) }
     SettingsCard(stringResource(R.string.updates)) {
         IosMenuRow(stringResource(R.string.automatic_updates), SoftwareUpdate.Mode.entries.map { it to stringResource(it.label) }, mode, {
             mode = it; SoftwareUpdate.setMode(context, it)
             if (it != SoftwareUpdate.Mode.MANUAL && !SoftwareUpdate.canPostNotifications(context))
-                notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                notifyPermission()
         }, tag = "update-mode")
         CardNote(when (mode) {
             SoftwareUpdate.Mode.AUTOMATIC -> stringResource(R.string.folio_checks_once_a_day_downloads_new_ve)
@@ -3727,16 +3762,16 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
     SettingsCard(stringResource(R.string.bridge_ways)) {
         val gated = SystemBridge.wayLabel(off, safe)
         val ways = listOf(
-            BridgeWayRow(PrivilegeTier.STANDARD, R.string.bridge_way_standard, R.string.bridge_way_standard_uses, R.string.bridge_state_always, "A0 to A2", "bridge-way-standard"),
-            BridgeWayRow(PrivilegeTier.SHIZUKU, R.string.bridge_way_shizuku, R.string.bridge_way_shizuku_uses, gated, "A3", "bridge-way-shizuku"),
-            BridgeWayRow(PrivilegeTier.ROOT, R.string.bridge_way_root, R.string.bridge_way_root_uses, SystemBridge.rootWayLabel(rootState, off, safe), "A4", "bridge-way-root"),
-            BridgeWayRow(PrivilegeTier.HOOKS, R.string.bridge_way_system, R.string.bridge_way_system_uses, gated, "A5", "bridge-way-system"),
-            BridgeWayRow(null, R.string.bridge_way_device, R.string.bridge_way_device_uses, gated, "", "bridge-way-device"),
+            BridgeWayRow(PrivilegeTier.STANDARD, R.string.bridge_way_standard, R.string.bridge_way_standard_uses, R.string.bridge_state_always, "bridge-way-standard"),
+            BridgeWayRow(PrivilegeTier.SHIZUKU, R.string.bridge_way_shizuku, R.string.bridge_way_shizuku_uses, gated, "bridge-way-shizuku"),
+            BridgeWayRow(PrivilegeTier.ROOT, R.string.bridge_way_root, R.string.bridge_way_root_uses, SystemBridge.rootWayLabel(rootState, off, safe), "bridge-way-root"),
+            BridgeWayRow(PrivilegeTier.HOOKS, R.string.bridge_way_system, R.string.bridge_way_system_uses, gated, "bridge-way-system"),
+            BridgeWayRow(null, R.string.bridge_way_device, R.string.bridge_way_device_uses, gated, "bridge-way-device"),
         )
         val (now, later) = SystemBridge.splitNotYet(ways) { it.state }
-        now.forEach { BridgeWay(it.tier, it.name, it.uses, it.state, it.code, it.tag) }
+        now.forEach { BridgeWay(it.tier, it.name, it.uses, it.state, it.tag) }
         if (later.isNotEmpty()) BridgeNotYet(later.size, R.string.bridge_not_yet_ways_cd, "bridge-ways-later") {
-            later.forEach { BridgeWay(it.tier, it.name, it.uses, it.state, it.code, it.tag) }
+            later.forEach { BridgeWay(it.tier, it.name, it.uses, it.state, it.tag) }
         }
     }
     BridgeWarning(stringResource(R.string.bridge_knox))
@@ -3811,9 +3846,7 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
                 }
                 CardNote(stringResource(if (granted) R.string.bridge_grant_revoke_note else R.string.bridge_grant_step_3))
-                CardAction(stringResource(if (granted) R.string.bridge_grant_copy_revoke else R.string.bridge_grant_copy), Modifier.fillMaxWidth().testTag("bridge-grant-copy"), onClick = {
-                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Folio command", command))
-                })
+                AdbCommandExtras(command, stringResource(if (granted) R.string.bridge_grant_copy_revoke else R.string.bridge_grant_copy), "bridge-grant-copy")
             }
             // With root working, the owner may let Folio do the same command itself. Off until they turn it on, and only a button press runs it.
             if (rootState == RootState.READY) {
@@ -3895,7 +3928,7 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
         calls.forEach { e ->
             Column(Modifier.fillMaxWidth().padding(vertical = FolioSpace.TINY.dp)) {
                 Text(stringResource(SystemBridge.capabilityName(e.capability)), style = MaterialTheme.typography.bodyMedium)
-                Text("${e.via?.code ?: "-"} · ${stringResource(SystemBridge.outcomeLabel(e.outcome))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(listOfNotNull(e.via?.let { stringResource(tierName(it)) }, stringResource(SystemBridge.outcomeLabel(e.outcome))).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         CardNote(stringResource(R.string.bridge_recent_note))
@@ -3961,9 +3994,9 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
     }
 }
 
-/** One way of getting access: its tier code, what it is for and the state in words (never color alone). */
+/** One way of getting access: its name, what it is for and the state in words (never color alone). */
 private data class BridgeWayRow(val tier: PrivilegeTier?, @androidx.annotation.StringRes val name: Int, @androidx.annotation.StringRes val uses: Int,
-    @androidx.annotation.StringRes val state: Int, val code: String, val tag: String)
+    @androidx.annotation.StringRes val state: Int, val tag: String)
 
 /** One row that stands for the things that are not available yet; it opens to list them. */
 @Composable private fun BridgeNotYet(count: Int, @androidx.annotation.StringRes description: Int, tag: String, content: @Composable () -> Unit) {
@@ -3986,10 +4019,10 @@ private data class BridgeWayRow(val tier: PrivilegeTier?, @androidx.annotation.S
 }
 
 @Composable private fun BridgeWay(tier: PrivilegeTier?, @androidx.annotation.StringRes name: Int, @androidx.annotation.StringRes uses: Int,
-    @androidx.annotation.StringRes state: Int, code: String, tag: String) {
+    @androidx.annotation.StringRes state: Int, tag: String) {
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = FolioSpace.SMALL.dp).semantics(mergeDescendants = true) {}.testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(if (code.isEmpty()) stringResource(name) else "$code · ${stringResource(name)}", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(name), style = MaterialTheme.typography.bodyLarge)
             Text(stringResource(uses), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(stringResource(state), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = FolioSpace.SMALL.dp),

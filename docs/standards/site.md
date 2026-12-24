@@ -105,6 +105,10 @@ that shape of mistake.
 - **WEB-25 MUST** give each help page the release it was written for, set by hand, so the freshness check can fail. A
   page is flagged when what it describes changed, not because time passed.
 - **WEB-26 MUST** make a green deploy mean the site was published. A missing deploy token fails the run.
+- **WEB-26a MUST** treat a red deploy as broken until fixed, not as noise: after publishing a release, check that the
+  next deploy run is green and that /download/ names the new version. The daily deploy failed quietly from 10 Nov to
+  23 Dec 2026 (no share image for 0.6.9.1 and 0.6.9.2), so the site offered 0.6.9 and its checksum for six weeks. A new
+  release's changelog card is drawn with `npm run og -- --missing`, which leaves the other cards as they are.
 - **WEB-27 SHOULD** show the work before it is committed: screenshots or a preview of any visible change, and what was
   and was not checked in the pull request. Say what you could not check.
 

@@ -44,6 +44,8 @@ class DamagedLayoutTest {
 
     @Before fun damagedHome() {
         prefs.edit().clear().putString(SettingKeys.STATE, damaged).commit()
+        // Layout History lives for the whole test sandbox, and restores in other classes save to it even with it off.
+        LayoutHistory.clear(context)
         model = ViewModelProvider.create(store, ViewModelProvider.AndroidViewModelFactory(), MutableCreationExtras().apply {
             set(ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY, context)
         })[LauncherModel::class]

@@ -168,7 +168,7 @@ internal fun IconActionsEditor(app: AppEntry, current: IconActions, apps: List<A
                 Title(stringResource(R.string.icon_actions_access_title))
                 CardNote(stringResource(R.string.icon_actions_access_lead))
                 CardNote(stringResource(R.string.icon_actions_access_off_note))
-                IosActionRow(stringResource(R.string.icon_actions_access_open), onClick = {
+                IosActionRow(stringResource(R.string.open_accessibility_settings), onClick = {
                     runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     back()

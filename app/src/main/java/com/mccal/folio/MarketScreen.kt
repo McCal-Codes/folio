@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -63,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
@@ -322,7 +324,8 @@ internal fun MarketScreen(
         }
         // One at a time. Two installs at once would each write the list of what's installed from a copy read before
         // the other started, so one package would be applied to Home and forgotten, with no way left to remove it.
-        val started = MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install)) { session.get(entry) }
+        val started = MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install),
+            connects = entry.source.kind != Source.Kind.BUILT_IN) { session.get(entry) }
         if (!started) say(context.getString(R.string.market_busy_try_again))
     }
 
@@ -654,11 +657,12 @@ internal fun MarketScreen(
         )
         return
     }
+    // Outside the question: Turn On closes it before Android answers, and an asker that left with it never heard the answer.
+    val notifyPermission = rememberPermissionAsker(android.Manifest.permission.POST_NOTIFICATIONS) { granted ->
+        if (!granted) session.prefs.notifyUpdates = false
+    }
     // Not over the Add Source sheet a shared link opened: the question waits until the sheet is closed.
     if (askingUpdates && !addingSource) {
-        val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-            if (!granted) session.prefs.notifyUpdates = false
-        }
         AlertDialog(onDismissRequest = { session.prefs.updatesQuestionSeen = true; askingUpdates = false },
             title = { Text(stringResource(R.string.updates_question_title)) },
             text = { Text(stringResource(R.string.updates_question_body)) },
@@ -670,7 +674,7 @@ internal fun MarketScreen(
                     MarketRefreshJob.schedule(context)
                     session.prefs.updatesQuestionSeen = true
                     askingUpdates = false
-                    if (!SoftwareUpdate.canPostNotifications(context)) notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    if (!SoftwareUpdate.canPostNotifications(context)) notifyPermission()
                 }) { Text(stringResource(R.string.turn_on)) }
             })
     }
@@ -1455,6 +1459,10 @@ private fun MarketFlatGroup(modifier: Modifier = Modifier, content: @Composable 
     Column(modifier.fillMaxWidth(), content = content)
 }
 
+/** One item of the Market's list: with [motion] it glides to its new place and fades in and out ([settle]); without, it stays put. */
+private fun androidx.compose.foundation.lazy.LazyListScope.marketItem(key: String, motion: Boolean, content: @Composable () -> Unit) =
+    item(key = key) { Box(if (motion) settle() else Modifier) { content() } }
+
 /** The hairline under a row, starting where its text does ([inset]) so the icon column reads as one. */
 private fun Modifier.marketRowDivider(inset: androidx.compose.ui.unit.Dp) = drawBehind {
     val y = size.height - .5.dp.toPx()
@@ -1582,6 +1590,12 @@ private fun MarketList(
             divider = divider,
         )
     }
+    // The Installed tab glides when a package is updated, removed or moves to another group, instead of jumping. Not in the
+    // first frame of a tab, so changing tabs doesn't fade the whole list in.
+    var tabShown by remember(tab) { mutableStateOf(false) }
+    LaunchedEffect(tab) { androidx.compose.runtime.withFrameNanos { }; tabShown = true }
+    val motion = tab == MarketTab.INSTALLED && tabShown
+    val groupMotion = if (motion && !LocalReduceMotion.current) Modifier.animateContentSize(FolioMotion.spring(FolioMotion.Settle)) else Modifier
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = FolioSpace.LARGE.dp), state = state, verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp)) {
         item {
             if (lookStyle.classic) Column(Modifier.padding(top = FolioSpace.MEDIUM.dp, bottom = FolioSpace.TINY.dp)) {
@@ -1652,7 +1666,7 @@ private fun MarketList(
             item(key = "settings") { MarketOwnSettings(style = style, onStyle = onStyle, onIntroduce = onIntroduce, look = look, onLook = onLook, fullPages = fullPages, onFullPages = onFullPages) }
         }
         if (tab == MarketTab.INSTALLED && updates.isNotEmpty()) {
-            item(key = "updates-label") {
+            marketItem("updates-label", motion) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { MarketSectionLabel(stringResource(R.string.updates)) }
                     if (updateAll.isNotEmpty()) {
@@ -1662,12 +1676,12 @@ private fun MarketList(
                             onClick = { onUpdateAll(updateAll) },
                             modifier = Modifier.heightIn(min = FolioTouch.MIN.dp).testTag("update-all")
                                 .semantics { contentDescription = said },
-                        ) { Text(label, fontSize = FolioType.SUBHEAD.sp) }
+                        ) { ContentSwap(label, "update-all") { Text(it, fontSize = FolioType.SUBHEAD.sp) } }
                     }
                 }
             }
-            item(key = "updates") {
-                if (!lookStyle.classic) MarketLookGroup(lookStyle, updates, 1, Modifier.padding(bottom = FolioSpace.COMPACT.dp)) { entry, inset, divider ->
+            marketItem("updates", motion) {
+                if (!lookStyle.classic) MarketLookGroup(lookStyle, updates, 1, groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) { entry, inset, divider ->
                     MarketRow(
                         changelog = noteFor(entry),
                         session = session,
@@ -1683,7 +1697,7 @@ private fun MarketList(
                         inset = inset,
                         divider = divider,
                     )
-                } else MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+                } else MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
                     for (entry in updates) {
                         MarketRow(
                             changelog = noteFor(entry),
@@ -1703,8 +1717,8 @@ private fun MarketList(
             }
         }
         if (tab == MarketTab.INSTALLED && waitingRows.isNotEmpty()) {
-            item(key = "waiting-label") { MarketSectionLabel(stringResource(R.string.market_waiting_for_folio)) }
-            item(key = "waiting") {
+            marketItem("waiting-label", motion) { MarketSectionLabel(stringResource(R.string.market_waiting_for_folio)) }
+            marketItem("waiting", motion) {
                 val waitingRow: MarketLookRow<MarketEntry> = { entry, inset, divider ->
                     val needs = folioNeeded(entry.entry.manifest?.let { session.listingCompatibility(it) }.orEmpty())
                     MarketRow(
@@ -1725,16 +1739,16 @@ private fun MarketList(
                         divider = divider,
                     )
                 }
-                if (!lookStyle.classic) MarketLookGroup(lookStyle, waitingRows, 1, Modifier.padding(bottom = FolioSpace.COMPACT.dp), waitingRow)
-                else MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+                if (!lookStyle.classic) MarketLookGroup(lookStyle, waitingRows, 1, groupMotion.padding(bottom = FolioSpace.COMPACT.dp), waitingRow)
+                else MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
                     for (entry in waitingRows) waitingRow(entry, 0.dp, true)
                 }
             }
         }
         if (tab == MarketTab.INSTALLED && autoUpdated.isNotEmpty()) {
-            item(key = "recent-label") { MarketSectionLabel(stringResource(R.string.updated_recently)) }
-            item(key = "recent") {
-                MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+            marketItem("recent-label", motion) { MarketSectionLabel(stringResource(R.string.updated_recently)) }
+            marketItem("recent", motion) {
+                MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
                     autoUpdated.forEach { u ->
                         // Undo only on a package's newest update, and only while the version it made is still the one installed.
                         val canUndo = autoUpdated.first { it.id == u.id } == u && installed[u.id]?.let { it.version == u.to && it.enabled } == true
@@ -1758,7 +1772,7 @@ private fun MarketList(
             }
         }
         if (shown.isEmpty() && tab == MarketTab.INSTALLED && updates.isEmpty() && waitingRows.isEmpty() && fromFiles.isEmpty()) {
-            item {
+            marketItem("installed-empty", motion) {
                 Text(
                     stringResource(R.string.nothing_yet_themes_and_tweaks_you_get),
                     color = Color.White.copy(alpha = .55f), modifier = Modifier.padding(vertical = FolioSpace.XXL.dp),
@@ -1768,10 +1782,10 @@ private fun MarketList(
         for (section in Section.entries) {
             val inSection = shown.filter { it.entry.manifest?.section == section }
             if (inSection.isEmpty()) continue
-            item(key = "label-${section.id}") { MarketSectionLabel(section.id.replaceFirstChar(Char::uppercase)) }
-            item(key = "group-${section.id}") {
-                if (!lookStyle.classic) MarketLookGroup(lookStyle, inSection, columns, Modifier.padding(bottom = FolioSpace.COMPACT.dp), lookRow)
-                else MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+            marketItem("label-${section.id}", motion) { MarketSectionLabel(section.id.replaceFirstChar(Char::uppercase)) }
+            marketItem("group-${section.id}", motion) {
+                if (!lookStyle.classic) MarketLookGroup(lookStyle, inSection, columns, groupMotion.padding(bottom = FolioSpace.COMPACT.dp), lookRow)
+                else MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
                     // Row by row, left to right, so reading order and TalkBack's order stay the list's order.
                     for (pair in inSection.chunked(columns)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1800,9 +1814,9 @@ private fun MarketList(
             }
         }
         if (fromFiles.isNotEmpty()) {
-            item(key = "label-files") { MarketSectionLabel(stringResource(R.string.opened_from_files)) }
-            item(key = "group-files") {
-                MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+            marketItem("label-files", motion) { MarketSectionLabel(stringResource(R.string.opened_from_files)) }
+            marketItem("group-files", motion) {
+                MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
                     for (pkg in fromFiles) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp),
@@ -2834,10 +2848,20 @@ private fun marketProgressWords(wording: MarketProgress.Wording): String = when 
     is MarketProgress.Wording.Minutes ->
         pluralStringResource(R.plurals.progress_about_minutes_left, wording.minutes, wording.minutes)
     is MarketProgress.Wording.Megabytes -> stringResource(R.string.progress_megabytes, wording.soFar, wording.total)
+    is MarketProgress.Wording.WaitingForSource -> stringResource(R.string.progress_waiting_source, wording.seconds)
+    is MarketProgress.Wording.Downloading -> stringResource(R.string.progress_downloading_seconds, wording.seconds)
 }
 
 @Composable
 private fun InstallProgress(progress: MarketProgress?, words: Boolean, name: String) {
+    // The seconds in a waiting line tick once a second, only on the page that shows words, and only for a wait that counts seconds:
+    // waiting for the source, or a download whose size is unknown. A known size keeps its own estimate, which a clock would only skew.
+    val counting = words && progress != null && (progress.phase == MarketProgress.Phase.CONNECTING ||
+        (progress.phase == MarketProgress.Phase.DOWNLOADING && progress.total <= 0))
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    if (counting) androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) { clock = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000L) }
+    }
     val fraction = progress?.fraction
     val doing = stringResource(
         if (progress?.phase == MarketProgress.Phase.APPLYING) R.string.applying_1_s else R.string.installing_1_s, name,
@@ -2852,11 +2876,12 @@ private fun InstallProgress(progress: MarketProgress?, words: Boolean, name: Str
         // Only on the page. In a row the line squeezes the package's name, which the lab's checks caught on a
         // small phone; the App Store shows a bare ring in a list for the same reason.
         if (words) {
-            progress?.wording?.let { marketProgressWords(it) }?.let {
+            progress?.let { if (counting) it.at(maxOf(clock, it.now)) else it }?.wording?.let { marketProgressWords(it) }?.let {
                 // It wraps rather than being cut short: at 200% text "About 20 seconds left" is wider than the
                 // column, and half a sentence about how long is left is worse than two lines of it.
                 Text(
                     it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.width(8.dp))
