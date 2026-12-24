@@ -1,6 +1,9 @@
 package com.mccal.folio
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -8,6 +11,11 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -174,5 +182,69 @@ class MarketConsoleTest {
             }
         }
         compose.onNodeWithText("line 79").assertIsDisplayed()
+    }
+
+    private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() &&
+        runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess
+
+    private fun sheet(start: MarketConsole): (MarketConsole) -> Unit {
+        var c by mutableStateOf(start)
+        compose.setContent {
+            MarketConsoleSheet(c, canUndo = false, backToReview = false, onHide = {}, onCopy = {}, onUndo = {}, onBackToReview = {})
+        }
+        return { c = it; compose.waitForIdle() }
+    }
+
+    @Test fun `at the bottom, the log follows each new line and offers no Latest`() {
+        var c = MarketConsole.start("Making 1 change")
+        repeat(80) { c = c.line("line $it") }
+        val show = sheet(c)
+        assertTrue(shown("line 79"))
+        c = c.line("line 80"); show(c)
+        assertTrue("the newest line is in view", shown("line 80"))
+        compose.onNodeWithTag("market-console-latest").assertDoesNotExist()
+    }
+
+    @Test fun `scrolled back, the reader keeps their place, and Latest takes them to the newest line`() {
+        var c = MarketConsole.start("Making 1 change")
+        repeat(80) { c = c.line("line $it") }
+        val show = sheet(c)
+        repeat(4) { compose.onNodeWithTag("market-console-log").performTouchInput { swipeDown() } }
+        compose.waitForIdle()
+        repeat(3) { c = c.line("new $it"); show(c) }
+        assertFalse("new lines don't pull the log down", shown("new 2"))
+        assertFalse("still where the reader left it", shown("line 79"))
+        compose.onNodeWithTag("market-console-latest").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertTrue(shown("new 2"))
+        compose.onNodeWithTag("market-console-latest").assertDoesNotExist()
+        // And it follows again from there.
+        c = c.line("after"); show(c)
+        assertTrue(shown("after"))
+    }
+
+    @Test fun `scrolling back down to the bottom by hand starts following again`() {
+        var c = MarketConsole.start("Making 1 change")
+        repeat(80) { c = c.line("line $it") }
+        val show = sheet(c)
+        compose.onNodeWithTag("market-console-log").performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        repeat(40) { compose.onNodeWithTag("market-console-log").performTouchInput { swipe(Offset(width * .2f, height * .8f), Offset(width * .2f, height * .1f)) } }
+        compose.waitForIdle()
+        assertTrue("back at the bottom", shown("line 79"))
+        compose.onNodeWithTag("market-console-latest").assertDoesNotExist()
+        c = c.line("after"); show(c)
+        assertTrue(shown("after"))
+    }
+
+    @Test fun `only the bottom follows`() {
+        assertTrue(consoleFollows(atBottom = true, readerDragging = false))
+        assertFalse(consoleFollows(atBottom = false, readerDragging = false))
+    }
+
+    // A line arriving mid-drag scrolled the log to it and took the reader's place away.
+    @Test fun `nothing follows while the reader has hold of the log`() {
+        assertFalse(consoleFollows(atBottom = true, readerDragging = true))
+        assertFalse(consoleFollows(atBottom = false, readerDragging = true))
     }
 }

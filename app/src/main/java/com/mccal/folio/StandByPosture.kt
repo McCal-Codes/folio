@@ -60,6 +60,8 @@ internal data class StandByPostureSignals(
     val tentState: Boolean? = null,
     /** True when accelerometer gravity is predominantly along the device X axis (sideways) vs Y/Z (tabletop/upright). */
     val sidewaysGravity: Boolean = false,
+    /** A phone that folds across its short side ([FlipPhone]): both of its screens are phone-sized, so size can't tell them apart. */
+    val flip: Boolean = false,
 )
 
 /**
@@ -68,13 +70,20 @@ internal data class StandByPostureSignals(
 internal fun resolveStandByPosture(s: StandByPostureSignals): StandByPosture {
     val regularWindow = fitsRegularHomeLayout(s.widthDp, s.heightDp, s.classScale)
     val onCover = !regularWindow
-    val isTent = onCover && (s.way == StandByWay.TENT || (s.tentState ?: s.hingeHalfway))
-    if (isTent && s.widthDp >= s.heightDp) return StandByPosture.TENT
 
-    // 1. Explicit WindowManager Half-Open fold orientation (Home overlay)
+    // 1. Explicit WindowManager Half-Open fold orientation (Home overlay). A fold in the window means the inside screen, never a tent.
     if (s.halfOpenVerticalCrease != null) {
         return if (s.halfOpenVerticalCrease) StandByPosture.BOOK else StandByPosture.TABLETOP
     }
+    // A half-folded Flip on its inside screen, in the screen saver: standing like a laptop, or on its side like a book.
+    val insideFlip = s.flip && onCover && maxOf(s.widthDp, s.heightDp) * s.classScale >= FLIP_INSIDE_MIN_DP
+    if (insideFlip && s.hingeHalfway && s.tentState != true) {
+        return if (s.widthDp >= s.heightDp) StandByPosture.BOOK else StandByPosture.TABLETOP
+    }
+    val isTent = onCover && !insideFlip && (s.way == StandByWay.TENT || (s.tentState ?: s.hingeHalfway))
+    // A Flip's cover screen is nearly square and stands upright in a tent, so there "wider than tall" says nothing.
+    if (isTent && (s.flip || s.widthDp >= s.heightDp)) return StandByPosture.TENT
+
     if (regularWindow && s.way == StandByWay.HALF_OPEN) {
         return if (s.hingeSpansPx.isNotEmpty() || s.sidewaysGravity) StandByPosture.BOOK else StandByPosture.TABLETOP
     }
@@ -90,9 +99,12 @@ internal fun resolveStandByPosture(s: StandByPostureSignals): StandByPosture {
     return if (s.widthDp >= s.heightDp) StandByPosture.LANDSCAPE else StandByPosture.PORTRAIT
 }
 
+/** A Flip's inside screen is far longer than this and its cover screen well under it, in dp. */
+private const val FLIP_INSIDE_MIN_DP = 640f
+
 internal enum class StandByClockLook { THIN, BOLD, ANALOG, NUMERALS, FLIP, WORLD, SOLAR, WORDS, STACK, NEON, NIXIE, MINIMAL }
 internal enum class StandByPlayerStyle { LEGACY_SLAB, CARD, COMPACT, OFF }
-internal enum class StandByNotifMode { OFF, COUNT_ONLY, COLORS }
+internal enum class StandByNotifMode { OFF, COUNT_ONLY, COLORS, TYPES }
 internal enum class StandByNightMode { SCHEDULE, ROOM_LIGHT, NEVER }
 
 /**
@@ -105,6 +117,8 @@ internal data class StandByEffectiveConfig(
     val clockLook: StandByClockLook = StandByClockLook.THIN,
     val playerStyle: StandByPlayerStyle = StandByPlayerStyle.LEGACY_SLAB,
     val upNext: Boolean = true,
+    /** The month and the battery and status cards. */
+    val infoCards: Boolean = true,
     val timersBesideMedia: Boolean = false,
     val notifMode: StandByNotifMode = StandByNotifMode.OFF,
     val nightMode: StandByNightMode = StandByNightMode.SCHEDULE,
@@ -118,7 +132,29 @@ internal data class StandByEffectiveConfig(
     val ambientLamp: Boolean = true,
     /** Keep the clock and glow still. On by default; off lets the colon, neon, nixie and glow loops run (day only, never under Reduce Motion). */
     val steadyClock: Boolean = true,
+    /** The tweak's saved options, which hold each posture's own clock ([StandByProfiles]). */
+    val saved: Map<String, String> = emptyMap(),
+    /** Afterglow's StandBy clock: by day the clock takes the color of the song that is playing. */
+    val clockFollowsAlbum: Boolean = false,
+    /** What StandBy does after [idleAfterMin] minutes without a touch, and what the dim clock shows then. */
+    val idle: StandByIdle = StandByIdle.BRIGHT,
+    val idleAfterMin: Int = 5,
+    val dimBattery: Boolean = true,
+    val dimAlarm: Boolean = true,
+    val dimMusic: Boolean = false,
+    /** With [StandByNotifMode.TYPES]: the types that get a mark, and whether each has its own shape by day as well. */
+    val markTypes: Set<StandByAppType> = emptySet(),
+    val markShapes: Boolean = false,
+    /** "PM" before the date on a 12-hour phone, and the World clock's two cities ("" is the one Folio picks). */
+    val amPm: Boolean = false,
+    val cityOne: String = "UTC",
+    val cityTwo: String = "",
+    val nightHours: StandByNightHours = StandByNightHours(),
+    /** Apps hidden in Folio: StandBy says nothing about their notifications. */
+    val hiddenPackages: Set<String> = emptySet(),
 ) {
+    val clockWords get() = StandByClockWords(amPm, cityOne, cityTwo)
+
     companion object {
         val LEGACY_0_6_9 = StandByEffectiveConfig()
     }
@@ -131,6 +167,7 @@ internal fun resolveStandByConfig(
     clockLook: StandByClockLook = StandByClockLook.THIN,
     playerStyle: StandByPlayerStyle = StandByPlayerStyle.CARD,
     upNext: Boolean = true,
+    infoCards: Boolean = true,
     timersBesideMedia: Boolean = true,
     notifMode: StandByNotifMode = StandByNotifMode.COLORS,
     nightMode: StandByNightMode = StandByNightMode.SCHEDULE,
@@ -141,6 +178,7 @@ internal fun resolveStandByConfig(
     sunriseBeforeAlarm: Boolean = true,
     ambientLamp: Boolean = true,
     steadyClock: Boolean = true,
+    saved: Map<String, String> = emptyMap(),
 ): StandByEffectiveConfig {
     if (!gateOpen || !packageInstalled || !packageEnabled) return StandByEffectiveConfig.LEGACY_0_6_9
     return StandByEffectiveConfig(
@@ -148,6 +186,7 @@ internal fun resolveStandByConfig(
         clockLook = clockLook,
         playerStyle = playerStyle,
         upNext = upNext,
+        infoCards = infoCards,
         timersBesideMedia = timersBesideMedia,
         notifMode = notifMode,
         nightMode = nightMode,
@@ -160,6 +199,7 @@ internal fun resolveStandByConfig(
         sunriseBeforeAlarm = sunriseBeforeAlarm,
         ambientLamp = ambientLamp,
         steadyClock = steadyClock,
+        saved = saved,
     )
 }
 
@@ -194,9 +234,11 @@ internal fun resolveStandByConfig(
         else -> StandByPlayerStyle.CARD
     }
     val upNext = TweakOptions.on(opts, STANDBY2_ID, "upNext")
+    val infoCards = TweakOptions.on(opts, STANDBY2_ID, "infoCards")
     val timers = TweakOptions.on(opts, STANDBY2_ID, "timers")
     val notifMode = when (TweakOptions.value(opts, STANDBY2_ID, "notif")) {
         "count" -> StandByNotifMode.COUNT_ONLY
+        "types" -> StandByNotifMode.TYPES
         "off" -> StandByNotifMode.OFF
         else -> StandByNotifMode.COLORS
     }
@@ -223,6 +265,7 @@ internal fun resolveStandByConfig(
         clockLook = clockLook,
         playerStyle = playerStyle,
         upNext = upNext,
+        infoCards = infoCards,
         timersBesideMedia = timers,
         notifMode = notifMode,
         nightMode = nightMode,
@@ -233,7 +276,31 @@ internal fun resolveStandByConfig(
         sunriseBeforeAlarm = sunrise,
         ambientLamp = ambientLamp,
         steadyClock = steadyClock,
-    )
+        saved = opts[STANDBY2_ID].orEmpty(),
+    ).let {
+        val album = FeatureScopes.on(state.featureScopes, AFTERGLOW_ID, state.tintMedia, screenFor(wide = !onCover)) && TweakOptions.on(opts, AFTERGLOW_ID, "standby")
+        if (!it.activePackage) it else it.copy(
+            clockFollowsAlbum = album,
+            idle = when (TweakOptions.value(opts, STANDBY2_ID, "idle")) {
+                "dim" -> StandByIdle.DIM
+                "dark" -> StandByIdle.DARK
+                else -> StandByIdle.BRIGHT
+            },
+            idleAfterMin = TweakOptions.value(opts, STANDBY2_ID, "idleAfter").toIntOrNull() ?: 5,
+            dimBattery = TweakOptions.on(opts, STANDBY2_ID, "dimBattery"),
+            dimAlarm = TweakOptions.on(opts, STANDBY2_ID, "dimAlarm"),
+            dimMusic = TweakOptions.on(opts, STANDBY2_ID, "dimMusic"),
+            markTypes = StandByAppType.entries.filterTo(mutableSetOf()) { type -> TweakOptions.on(opts, STANDBY2_ID, type.option) },
+            markShapes = TweakOptions.on(opts, STANDBY2_ID, "dotShapes"),
+            amPm = TweakOptions.on(opts, STANDBY2_ID, "amPm"),
+            cityOne = TweakOptions.value(opts, STANDBY2_ID, "cityOne"),
+            cityTwo = TweakOptions.value(opts, STANDBY2_ID, "cityTwo"),
+            nightHours = standByNightHoursOf(opts),
+            // The id of an app is its component, with its profile in front for a copy. Read from the id, since the screen saver can run
+            // without the list of apps.
+            hiddenPackages = state.hiddenApps.mapTo(mutableSetOf()) { id -> (parseProfileAppId(id)?.component ?: id).substringBefore('/') },
+        )
+    }
 }
 
 /**
@@ -299,6 +366,27 @@ internal class RoomLightTracker(
 }
 
 /**
+ * Where a [StandByNightMode.ROOM_LIGHT] StandBy starts, so its first frame already has the right look rather than the
+ * schedule's look changing a few seconds later (a bright face dimming in a dark room). [lastLux] is the last light
+ * reading Folio heard, [ageMs] how long ago it was still current. A reading too old to trust, or none, or one in the
+ * deadband between [RoomLightTracker.ENTER_DARK_LUX] and [RoomLightTracker.EXIT_DARK_LUX], keeps the schedule.
+ */
+internal fun roomLightStartsNight(
+    lastLux: Float?,
+    ageMs: Long,
+    scheduleNight: Boolean,
+    maxAgeMs: Long = ROOM_LIGHT_START_MAX_AGE_MS,
+): Boolean = when {
+    lastLux == null || lastLux.isNaN() || ageMs < 0L || ageMs > maxAgeMs -> scheduleNight
+    lastLux <= RoomLightTracker.ENTER_DARK_LUX -> true
+    lastLux >= RoomLightTracker.EXIT_DARK_LUX -> false
+    else -> scheduleNight
+}
+
+/** How long a light reading stays good enough to start StandBy by, counted from when it was last known to be current. */
+internal const val ROOM_LIGHT_START_MAX_AGE_MS = 10 * 60_000L
+
+/**
  * Pure night-mode resolver combining [StandByNightMode], the schedule rule (`22:00..06:00`), and the optional
  * [RoomLightTracker] reading ([roomDark], or `null` when no light sensor is present).
  */
@@ -336,19 +424,13 @@ internal fun formatStandByTimer(baseMs: Long, nowMs: Long, countDown: Boolean): 
 }
 
 /**
- * Formats a positive `BatteryManager.computeChargeTimeRemaining()` millisecond duration into `"1 h 20 min"` / `"45 min"`,
- * or returns `null` when unknown (`<= 0L`).
+ * The hours and minutes of a positive `BatteryManager.computeChargeTimeRemaining()`, rounded up to a minute, or `null` when unknown
+ * (`<= 0L`).
  */
-internal fun formatStandByChargeDuration(remainingMs: Long): String? {
+internal fun standByChargeTime(remainingMs: Long): Pair<Int, Int>? {
     if (remainingMs <= 0L) return null
-    val totalMinutes = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-    val hours = totalMinutes / 60L
-    val minutes = totalMinutes % 60L
-    return when {
-        hours > 0L && minutes > 0L -> "$hours h $minutes min" // english-only
-        hours > 0L -> "$hours h" // english-only
-        else -> "$minutes min" // english-only
-    }
+    val minutes = ((remainingMs + 59_999L) / 60_000L).toInt()
+    return minutes / 60 to minutes % 60
 }
 
 /**
@@ -363,11 +445,12 @@ internal fun formatStandByChargeLine(
     chargeOnHold: Boolean,
     onHoldFormat: (Int) -> String,
     fullInFormat: (String) -> String,
+    durationFormat: (hours: Int, minutes: Int) -> String,
 ): String? {
     if (!showChargingLine || !charging) return null
     if (chargeOnHold && battery != null) return onHoldFormat(battery)
-    val duration = chargeFullInMs?.let(::formatStandByChargeDuration) ?: return null
-    return fullInFormat(duration)
+    val (hours, minutes) = chargeFullInMs?.let(::standByChargeTime) ?: return null
+    return fullInFormat(durationFormat(hours, minutes))
 }
 
 /**
@@ -477,6 +560,8 @@ internal data class StandByNotifCandidate(
     val canShowBadge: Boolean = true,
     val visibility: Int = 1,
     val silenced: Boolean = false,
+    /** Null for a type that gets no mark. */
+    val type: StandByAppType? = null,
 )
 
 /**
@@ -495,6 +580,8 @@ internal data class StandByNotifSummary(
     val newestGlowKey: String? = null,
     val newestGlowColor: Int? = null,
     val newestGlowSilenced: Boolean = true,
+    /** With [StandByNotifMode.TYPES]: the types with something waiting, in their fixed order. */
+    val types: List<StandByAppType> = emptyList(),
 )
 
 /**
@@ -521,6 +608,11 @@ internal fun resolveStandByNotifications(
 
     if (mode == StandByNotifMode.COUNT_ONLY) {
         return StandByNotifSummary(totalCount = matching.size)
+    }
+
+    if (mode == StandByNotifMode.TYPES) {
+        val types = matching.mapNotNull { it.type }
+        return StandByNotifSummary(totalCount = types.size, types = types.distinct().sorted())
     }
 
     val byPackage = matching
@@ -563,4 +655,9 @@ internal fun shouldTriggerStandByGlow(
     return lastGlowElapsedMs < 0L || (nowElapsedMs - lastGlowElapsedMs) >= StandBySafetyCaps.MIN_GLOW_INTERVAL_MS
 }
 
-
+/** The hours of StandBy's night as set in its options, or 10 PM to 6 AM. */
+internal fun standByNightHoursOf(opts: Map<String, Map<String, String>>) = StandByNightHours(
+    start = minuteOf(TweakOptions.value(opts, STANDBY2_ID, "nightStart")) ?: StandByNightHours().start,
+    end = minuteOf(TweakOptions.value(opts, STANDBY2_ID, "nightEnd")) ?: StandByNightHours().end,
+    withAlarm = TweakOptions.on(opts, STANDBY2_ID, "nightAlarm"),
+)

@@ -52,23 +52,22 @@ import kotlin.math.sqrt
  * up or swiping up from the bottom leaves it, onto the lock screen, as iPhone's StandBy does. It dims at night, and the
  * clock shifts a few pixels each minute so a clock left on all night doesn't burn in (after Google's Clock,
  * Apache-2.0). Compose needs the owners an activity would give it, so the service provides them, as StandBy-Android
- * (MIT) does.
+ * (MIT) does, one set for each window ([DreamWindowOwners]).
  */
-class StandByScreenSaver : DreamService(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
-    private val registry = LifecycleRegistry(this)
-    private val savedState = SavedStateRegistryController.create(this)
-    override val lifecycle: Lifecycle get() = registry
-    override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
-    override val viewModelStore = ViewModelStore()
-
+class StandByScreenSaver : DreamService() {
     // Made in onCreate: a service has no context while it's being constructed. The screen saver runs in Home's
     // process, so a crash here takes Home down with it; StandByScreenSaverTest builds the service to keep it honest.
     private lateinit var status: DeviceStatusMonitor
+    internal lateinit var owners: DreamWindowOwners
+        private set
     private var sensors: SensorManager? = null
     private var dreaming = false
     private val pickUp = PickUpDetector()
     private val hingeHalfway = androidx.compose.runtime.mutableStateOf(false)
     private val sidewaysGravity = androidx.compose.runtime.mutableStateOf(false)
+    /** Android's own word for a tent, or null where it doesn't say ([DeviceStateWatcher]). The hinge reads a narrow tent as closed. */
+    private val tentState = androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+    private val tentWatcher by lazy { DeviceStateWatcher(this) { tentState.value = it } }
     private val motion = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             when (event.sensor.type) {
@@ -89,21 +88,30 @@ class StandByScreenSaver : DreamService(), LifecycleOwner, SavedStateRegistryOwn
     override fun onCreate() {
         super.onCreate()
         status = DeviceStatusMonitor(this)
-        savedState.performRestore(null)
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-        registry.addObserver(status)
+        owners = newOwners()
     }
+
+    private fun newOwners() = DreamWindowOwners().also { it.lifecycle.addObserver(status) }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         isInteractive = true
         isFullscreen = true
-        isScreenBright = !isStandByNight(LocalDateTime.now())
+        // Bright or dim from the first frame by the night's own hours, so a night set to start early doesn't open at full brightness and
+        // then dim a moment later. The face corrects it as soon as it knows more (an alarm, the room's light).
+        val saved = FolioSettingsBridge.liveModel?.get()?.state?.value ?: runCatching {
+            decodeLauncherState(getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}", null)
+        }.getOrNull()
+        isScreenBright = !(saved?.let { standByNightHoursOf(it.tweakOptions) } ?: StandByNightHours()).isNight(LocalDateTime.now())
+        // A window after the first went: Android rebuilt the dream's activity (the screen turned, the phone folded),
+        // and a lifecycle that has ended can't run again.
+        if (owners.ended) owners = newOwners()
+        val owners = owners
         val content = ComposeView(this)
         listOfNotNull(content, window?.decorView).forEach {
-            it.setViewTreeLifecycleOwner(this)
-            it.setViewTreeSavedStateRegistryOwner(this)
-            it.setViewTreeViewModelStoreOwner(this)
+            it.setViewTreeLifecycleOwner(owners)
+            it.setViewTreeSavedStateRegistryOwner(owners)
+            it.setViewTreeViewModelStoreOwner(owners)
         }
         val sysReduce = reduceMotionEnabled(this)
         content.setContent {
@@ -116,42 +124,58 @@ class StandByScreenSaver : DreamService(), LifecycleOwner, SavedStateRegistryOwn
                         monitor = status,
                         hingeHalfway = hingeHalfway.value,
                         sidewaysGravity = sidewaysGravity.value,
+                        tentState = tentState.value,
                         onNight = { isScreenBright = !it },
                         onLeave = ::leave,
                     )
                 }
             }
         }
+        // The dream's window takes Folio's theme, whose background is blue-gray (#567587): until StandBy's first frame,
+        // or while Android rebuilds the dream (the screen turned, a charger went in), that showed behind the night face.
+        window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         setContentView(content)
     }
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
         dreaming = true
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        owners.show()
         sensors = getSystemService(SensorManager::class.java)
         sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors?.registerListener(motion, it, SensorManager.SENSOR_DELAY_NORMAL) }
         if (hasHinge(this)) {
+            tentWatcher.start()
             sensors?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let { sensors?.registerListener(motion, it, SensorManager.SENSOR_DELAY_NORMAL) }
         }
     }
 
+    // Android doesn't keep these three in one order. When the dream's window goes first (its activity was closed, or
+    // rebuilt as the screen turned), the stop comes afterwards from onDestroy, and it closed Folio on Android 12 and 13
+    // ("State is 'DESTROYED' and cannot be moved to 'STARTED'", 0.6.9 and 0.6.9.2). So each may come first, or twice.
     override fun onDreamingStopped() {
         dreaming = false
-        sensors?.unregisterListener(motion)
-        hingeHalfway.value = false
-        sidewaysGravity.value = false
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        stopSensors()
+        owners.hide()
         super.onDreamingStopped()
     }
 
     override fun onDetachedFromWindow() {
-        sensors?.unregisterListener(motion)
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-        viewModelStore.clear()
+        stopSensors()
+        owners.end()
         super.onDetachedFromWindow()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy() // stops the dream first, if Android hasn't yet
+        stopSensors()
+        owners.end()
+    }
+
+    private fun stopSensors() {
+        sensors?.unregisterListener(motion)
+        tentWatcher.stop()
+        hingeHalfway.value = false
+        sidewaysGravity.value = false
     }
 
     /** Off to the lock screen, once. */
@@ -162,11 +186,49 @@ class StandByScreenSaver : DreamService(), LifecycleOwner, SavedStateRegistryOwn
     }
 }
 
+/**
+ * What Compose needs from an activity, for one window of the screen saver: a lifecycle, saved state and view models.
+ * It runs while the dream shows, rests when the dream stops, and ends with the window. A call that arrives late or
+ * twice does nothing, because a lifecycle that has ended throws if it is moved again.
+ */
+internal class DreamWindowOwners : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+    private val registry = LifecycleRegistry(this)
+    private val savedState = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = registry
+    override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
+    override val viewModelStore = ViewModelStore()
+
+    init {
+        savedState.performRestore(null)
+        registry.currentState = Lifecycle.State.CREATED
+    }
+
+    val ended: Boolean get() = registry.currentState == Lifecycle.State.DESTROYED
+
+    /** The dream is showing. */
+    fun show() {
+        if (!ended) registry.currentState = Lifecycle.State.RESUMED
+    }
+
+    /** The dream has stopped; its window may still be there. */
+    fun hide() {
+        if (registry.currentState.isAtLeast(Lifecycle.State.STARTED)) registry.currentState = Lifecycle.State.CREATED
+    }
+
+    /** The window has gone: Compose lets go and the view models are cleared, once. */
+    fun end() {
+        if (ended) return
+        registry.currentState = Lifecycle.State.DESTROYED
+        viewModelStore.clear()
+    }
+}
+
 @Composable
 private fun ScreenSaverFace(
     monitor: DeviceStatusMonitor,
     hingeHalfway: Boolean = false,
     sidewaysGravity: Boolean = false,
+    tentState: Boolean? = null,
     onNight: (Boolean) -> Unit,
     onLeave: () -> Unit,
 ) {
@@ -191,7 +253,7 @@ private fun ScreenSaverFace(
     } else {
         StandByEffectiveConfig.LEGACY_0_6_9
     }
-    val scheduleNight = isStandByNight(displayNow(tick))
+    val scheduleNight = rememberNightByHours(config, tick)
     val roomDark = rememberRoomLightNight(
         enabled = config.activePackage && config.nightMode == StandByNightMode.ROOM_LIGHT,
         initialNight = scheduleNight,
@@ -199,6 +261,7 @@ private fun ScreenSaverFace(
     val night = resolveStandByNight(config.nightMode, scheduleNight = scheduleNight, roomDark = roomDark)
     LaunchedEffect(night) { onNight(night) }
     val (dx, dy) = rememberBurnInOffset(tick)
+    val flip = remember { FlipPhone.known(context) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).swipeUpToLeave(onLeave)) {
         val posture = resolveStandByPosture(
             StandByPostureSignals(
@@ -207,6 +270,8 @@ private fun ScreenSaverFace(
                 classScale = cfg.classScale,
                 hingeHalfway = hingeHalfway,
                 sidewaysGravity = sidewaysGravity,
+                tentState = tentState,
+                flip = flip,
             )
         )
         StandByFace(

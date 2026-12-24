@@ -9,9 +9,10 @@ say no. You can check this list against `app/src/main/AndroidManifest.xml`; noth
 |---|---|---|
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Checking for Folio updates, the roadmap, the Supporters list, and the Market sources you add. `ACCESS_NETWORK_STATE` also tells the status area and Control Center whether Wi-Fi is connected, and lets the update and Market refresh jobs wait for a network (`SoftwareUpdate.kt`, `MarketRefreshJob.kt`, `DeviceStatus.kt`) | Nothing to grant: Android gives both with the app, no prompt. With Software Update on Manual and no Market sources, Folio goes online only when you open Software Update, the Roadmap or the Supporters list |
 | `POST_NOTIFICATIONS` | Telling you a Folio update is ready, and that Market packages you installed have updates, if you turn those notices on (`SoftwareUpdate.kt`, `MarketUpdateNotice.kt`) | No update notices |
-| `PACKAGE_USAGE_STATS` | App suggestions, and how often you open apps, for sorting (`Suggestions.kt`, `LayoutHistory.kt`). You grant it on a separate system screen | Suggestions are off; nothing else changes |
+| `PACKAGE_USAGE_STATS` | App suggestions, how often you open apps, for sorting, and today's screen time in Cabinet's panel if you turn that on (`Suggestions.kt`, `LayoutHistory.kt`, `Cabinet.kt`). You grant it on a separate system screen | Suggestions are off; nothing else changes |
 | `MANAGE_EXTERNAL_STORAGE` | Only Duet's Wallpaper blur (Duet settings, with Duo Clip and Android's wallpaper): Android lets an app read the phone's wallpaper image only with All files access, and Folio reads nothing else with it. It reads the wallpaper to blur it with the fold, keeps nothing and sends nothing (`PhoneWallpaperCopy.kt`). You grant it on a separate system screen | Duo Clip still darkens the wallpaper but cannot blur it; choosing Folio background in Wallpaper blurs without it |
 | `READ_CONTACTS` | People in Spotlight search (`Spotlight.kt`) | Search covers apps and settings only |
+| `SET_ALARM` (`com.android.alarm.permission.SET_ALARM`) | Spotlight timers and alarms: typing "timer 10 min" or "alarm 7:30" shows a row that hands the timer or alarm to your clock app (`ClockHandoff.kt`). Folio never skips the clock app's screen, so the clock app shows it and you confirm it there; Folio sets nothing on its own. While an alarm of Samsung's Clock rings, Snooze and Stop in StandBy ask it to snooze or dismiss that alarm, and Stop asks it to dismiss a timer that ran out, without opening the Clock (`StandByAlarm.kt`). The row appears only when a clock app answers. Android gives it with the app, no prompt | Nothing to grant. Without it some clock apps refuse the hand-off, and the row does nothing |
 | `READ_CALENDAR` | The next event in Up Next and Smart Stacks (`UpNext.kt`) | Those widgets say there's nothing to show |
 | `ACCESS_COARSE_LOCATION` | Switching the appearance between light and dark at your local sunrise and sunset, if you pick that (`MainActivity.kt`) | Folio follows the system light/dark setting |
 | `ACCESS_WIFI_STATE` | Whether Wi-Fi is connected, and its signal, in the status area and Control Center (`DeviceStatus.kt`). The network's name needs `ACCESS_FINE_LOCATION`, below | Nothing to grant: Android gives it with the app, no prompt |
@@ -32,7 +33,8 @@ Folio keeps working.
 
 **Folio's accessibility service** (`SystemShadeAccessibilityService`, off until you turn it on) is how Android lets any
 app open the system notifications and Quick Settings panels: there is no other way for an app to do it. It also shows
-Folio's dock handle and Dynamic Island over other apps, if you turn those on. And it runs Android's "global actions"
+Folio's dock handle and Dynamic Island over other apps, if you turn those on. While an alarm rings and StandBy is up, it draws
+StandBy above Android's pop-up for that alarm, never over another app (`StandByCover.kt`). And it runs Android's "global actions"
 when you ask for one: Back, Home and Recents (Big Buttons and the dock), lock screen, screenshot, the power menu, split
 screen, play/pause, closing the shade, and Android's accessibility All Apps menu, from Control Center, Folio's
 actions and any Icon Action you set, each once, when you trigger it (`EverywhereOverlay.kt`, `ActionSpecs.kt`, `FolioActions.kt`, `TopPanels.kt`). It observes no events, cannot read the text or structure of other apps' windows, and cannot tap or type for you
@@ -69,6 +71,17 @@ report you can copy replaces Bluetooth addresses and shortens device names. Turn
 any accessibility service is on, whichever app it belongs to. That is the bank's own fraud check, and it cannot tell a
 service that reads nothing from one that reads everything. If a bank app does it, turning Folio's service off in
 Android Settings › Accessibility is safe: Folio keeps working, and you can turn it back on afterwards.
+
+## What Folio shares with Fold Live
+
+Fold Live is a separate fold-animation app. Through a read-only provider (`HomeSnapshotProvider.kt`) it reads a picture
+of the settled Home, Folio's own background, the rounded-corner setting and whether StandBy 2 is on. Pictures are kept
+in Folio's cache, only while Fold Live is the chosen fold animation and is on, and are deleted when it is not.
+
+Fold Live is signed with its own key, so the provider has no manifest permission: on every request it asks Android which
+app is calling and lets in only a short list of package name and signing certificate SHA-256 (`FoldLiveAccess.kt`), or a
+Fold Live build signed with the same key as this Folio. Any other app is refused, and so is everyone while Fold Live is
+not chosen.
 
 ## What Folio never does
 

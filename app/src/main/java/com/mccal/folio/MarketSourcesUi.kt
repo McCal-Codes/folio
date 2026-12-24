@@ -103,7 +103,8 @@ internal fun MarketSourcesTab(
         }
         Text(
             stringResource(R.string.folio_shows_a_source_s_key_fingerprint),
-            color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.padding(bottom = FolioSpace.LARGE.dp),
+            color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+            modifier = Modifier.padding(horizontal = FolioSpace.LARGE.dp).padding(bottom = FolioSpace.LARGE.dp),
         )
     }
 }
@@ -175,11 +176,15 @@ internal fun MarketSourcePage(
     source: Source,
     status: SourceStatus?,
     packageCount: Int,
+    /** Packages in this source's list that the page doesn't show because Folio lists its own copy (see mergeEntries). */
+    listedUnderFolio: Int = 0,
     showBack: Boolean,
     backTitle: String? = null,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onForget: () -> Unit,
+    /** The source's banner carousel, shown under its name in a look that has one; null shows nothing. */
+    banners: (@Composable () -> Unit)? = null,
     rows: @Composable () -> Unit,
 ) {
     val builtIn = source.kind == Source.Kind.BUILT_IN
@@ -221,6 +226,7 @@ internal fun MarketSourcePage(
                 )
             }
         }
+        banners?.invoke()
         status?.failure?.let { failure ->
             SheetGroup(Modifier.padding(top = FolioSpace.COMFY.dp)) {
                 Column(Modifier.padding(FolioSpace.COMFY.dp)) {
@@ -235,7 +241,9 @@ internal fun MarketSourcePage(
         SheetGroupLabel(stringResource(R.string.information))
         SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp)) {
             Column(Modifier.padding(FolioSpace.COMFY.dp)) {
-                Text(pluralStringResource(R.plurals.n_packages, packageCount, packageCount), color = Color.White.copy(alpha = .85f), fontSize = FolioType.COMPACT.sp)
+                // The same total the Sources list shows for this source.
+                val total = packageCount + listedUnderFolio
+                Text(pluralStringResource(R.plurals.n_packages, total, total), color = Color.White.copy(alpha = .85f), fontSize = FolioType.COMPACT.sp)
                 Text(
                     when {
                         builtIn -> stringResource(R.string.it_updates_with_folio_and_uses_no)
@@ -265,14 +273,21 @@ internal fun MarketSourcePage(
             }
         }
         SheetGroupLabel(stringResource(R.string.from_this_source))
-        if (packageCount == 0) {
+        if (packageCount == 0 && listedUnderFolio == 0) {
             Text(
                 stringResource(R.string.nothing_from_this_source_yet),
                 color = Color.White.copy(alpha = .55f), fontSize = FolioType.COMPACT.sp,
                 modifier = Modifier.padding(vertical = FolioSpace.LARGE.dp),
             )
-        } else {
+        } else if (packageCount > 0) {
             rows()
+        }
+        if (listedUnderFolio > 0) {
+            Text(
+                pluralStringResource(R.plurals.n_more_listed_under_folio, listedUnderFolio, listedUnderFolio),
+                color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+                modifier = Modifier.padding(top = FolioSpace.SMALL.dp).testTag("source-listed-under-folio"),
+            )
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -359,12 +374,22 @@ internal fun refreshMessage(context: android.content.Context, source: Source, re
     is RefreshResult.Updated -> context.getString(R.string.source_updated, result.snapshot.index.name.english)
     is RefreshResult.Unchanged -> context.getString(R.string.source_is_up_to_date, source.label)
     is RefreshResult.NeedsTrust -> context.getString(R.string.source_needs_its_key_checked, source.label)
-    is RefreshResult.Failed -> result.message
+    is RefreshResult.Failed -> MarketText.standalone(result.message)
+}
+
+/**
+ * Whether [url] is an address Folio could read a source from: https, or plain http to this phone itself, which only
+ * Folio Dev reads ([com.mccal.folio.market.RepoClient.refreshLocalDev]). Anything else is turned away in the sheet,
+ * which stays open to say it needs https; it used to close and say a local source has to be on this phone (beta 9 QA).
+ */
+internal fun sourceAddressUsable(url: String): Boolean {
+    val base = com.mccal.folio.market.normalizeSourceUrl(url)
+    return base.startsWith("https://") || (base.startsWith("http://") && com.mccal.folio.market.RepoClient.isLocal(base))
 }
 
 /** Typing in a source's address. Folio checks it's https and reads its key before anything else happens. */
 @Composable
-internal fun MarketAddSourceSheet(url: String, onUrl: (String) -> Unit, onNext: () -> Unit, onCancel: () -> Unit) {
+internal fun MarketAddSourceSheet(url: String, onUrl: (String) -> Unit, onNext: () -> Unit, onCancel: () -> Unit, error: String? = null) {
     Column(Modifier.fillMaxWidth().padding(FolioSpace.XL.dp).testTag("market-add-source")) {
         Text(stringResource(R.string.add_a_source), color = Color.White, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.SemiBold)
         Text(
@@ -378,6 +403,9 @@ internal fun MarketAddSourceSheet(url: String, onUrl: (String) -> Unit, onNext: 
             modifier = Modifier.padding(vertical = FolioSpace.TINY.dp),
             onSearch = onNext,
         )
+        error?.let {
+            Text(it, color = FolioColors.RedSoft, fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.padding(top = FolioSpace.TINY.dp).testTag("market-add-source-error"))
+        }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Text(

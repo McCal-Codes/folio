@@ -107,24 +107,31 @@ private fun RollingSlot(value: String, up: Boolean, content: @Composable (String
 /**
  * True for a moment after an install or update finishes: [busy] has just gone from true to false and the package is on
  * the phone. It is the cue to show [InstallDonePop] before the row settles back to its button (under Reduce Motion the
- * check fades in instead of popping). Never true with the motion pass off, and never after a failure (the package has to be there).
+ * check fades in instead of popping). Never true with the motion pass off, and never after a failure (a version has to have gone on).
  */
 @Composable
-internal fun rememberJustInstalled(busy: Boolean, installed: Boolean): Boolean {
-    val installedNow = rememberUpdatedState(installed)
+internal fun rememberJustInstalled(busy: Boolean, installedVersion: Any?): Boolean {
+    val installedNow = rememberUpdatedState(installedVersion)
     var wasBusy by remember { mutableStateOf(busy) }
+    // The version on the phone when the work began: an update that failed leaves the old one there, and that used to
+    // read as a success, so a failed checksum showed the check for a second before its error (beta 9 QA).
+    var before by remember { mutableStateOf(installedVersion) }
     var show by remember { mutableStateOf(false) }
     LaunchedEffect(busy) {
         val finished = wasBusy && !busy
+        if (busy && !wasBusy) before = installedNow.value
         wasBusy = busy
         if (finished && FolioMotion.v2) {
             // The package list updates a beat after the work ends; look again before calling it a success.
             delay(250)
-            if (installedNow.value) { show = true; delay(900); show = false }
+            if (installSucceeded(before, installedNow.value)) { show = true; delay(900); show = false }
         }
     }
     return show
 }
+
+/** Whether work on a package put a version on: something is installed now that wasn't there, or wasn't this version, before. */
+internal fun installSucceeded(before: Any?, after: Any?): Boolean = after != null && after != before
 
 /**
  * The ring's last beat: a check pops in on [FolioMotion.Bounce], with a small overshoot, in the size the ring had. Under

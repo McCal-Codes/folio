@@ -16,13 +16,15 @@ internal fun LayoutRestorePreview(preview: LayoutImportPreview, onRestore: () ->
     AlertDialog(onDismissRequest = onCancel, modifier = Modifier.testTag("layout-restore-preview"),
         title = { Text(stringResource(R.string.review_restored_layout)) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
+                // A named style replaces the alert's own, color and all, and leaves the text black on the dark card.
+                val small = MaterialTheme.typography.bodySmall.copy(color = LocalTextStyle.current.color)
                 Text(listOf(
                     pluralStringResource(R.plurals.restore_apps, preview.appCount, preview.appCount),
                     pluralStringResource(R.plurals.restore_folders, preview.folderCount, preview.folderCount),
                     pluralStringResource(R.plurals.restore_widgets, preview.widgetCount, preview.widgetCount),
                 ).joinToString(" · "))
                 if (preview.layout.leadingSlots.any { it != null } || preview.layout.widgetPlacements.any { it.page == -1 })
-                    Text(stringResource(R.string.includes_your_unfolded_only_page), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.includes_your_unfolded_only_page), style = small)
                 if (!preview.fromNova) Text(stringResource(R.string.this_also_restores_icon_layout_labels_se))
                 val setup = preview.setup
                 if (setup != null) {
@@ -35,11 +37,11 @@ internal fun LayoutRestorePreview(preview: LayoutImportPreview, onRestore: () ->
                         setup.photo != null -> R.string.restore_includes_photo
                         setup.wallpaper != null -> R.string.restore_includes_wallpaper
                         else -> R.string.restore_photo_not_in_backup
-                    }), style = MaterialTheme.typography.bodySmall)
+                    }), style = small)
                     if (setup.sources.isNotEmpty()) Text(pluralStringResource(R.plurals.restore_includes_sources, setup.sources.size, setup.sources.size),
-                        style = MaterialTheme.typography.bodySmall)
+                        style = small)
                 } else if (!preview.fromNova) Text(stringResource(if (preview.setupFromNewerFolio) R.string.restore_settings_from_newer_folio
-                    else R.string.your_selected_launcher_background_photo), style = MaterialTheme.typography.bodySmall)
+                    else R.string.your_selected_launcher_background_photo), style = small)
                 if (preview.missingApps.isNotEmpty()) {
                     Text(stringResource(R.string.unavailable_apps_1, preview.missingApps.size), style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.error)
@@ -62,9 +64,9 @@ internal fun LayoutRestorePreview(preview: LayoutImportPreview, onRestore: () ->
                     if (preview.leftOutOnImport > 0) Text(pluralStringResource(R.plurals.nova_items_left_out, preview.leftOutOnImport, preview.leftOutOnImport))
                     // The ones with a name in Nova; a duplicate of an app already on Home isn't named.
                     preview.leftOutNamesOnImport.forEach { Text("• $it") }
-                    Text(stringResource(R.string.nova_settings_stay_in_nova), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.nova_settings_stay_in_nova), style = small)
                 }
-                Text(stringResource(R.string.nothing_changes_until_you_choose_restore), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.nothing_changes_until_you_choose_restore), style = small)
             }
         }, confirmButton = { TextButton(onClick = onRestore, modifier = Modifier.testTag("layout-restore-apply")) { Text(stringResource(R.string.restore)) } },
         dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("layout-restore-cancel")) { Text(stringResource(R.string.cancel)) } })

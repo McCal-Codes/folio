@@ -123,6 +123,21 @@ class SourceStore(private val store: KeyValueStore) {
  */
 fun normalizeSourceUrl(url: String): String = githubPagesUrl(url) ?: (url.trim().trimEnd('/') + "/")
 
+/**
+ * Whether [a] and [b] name the same source: their [normalizeSourceUrl] forms, equal exactly except that the scheme and
+ * host may differ in case, as they can on the web. The path keeps its case, so `…/Folio/` and `…/folio/` on one host
+ * are two different sources. The one check for "the source that installed it", for updates by hand and by themselves.
+ */
+fun sameSource(a: String, b: String): Boolean = sourceIdentity(normalizeSourceUrl(a)) == sourceIdentity(normalizeSourceUrl(b))
+
+/** [url] with its scheme and host lowercased and everything after the host as written. */
+private fun sourceIdentity(url: String): String {
+    val scheme = url.indexOf("://")
+    if (scheme < 0) return url
+    val pathAt = url.indexOf('/', scheme + 3).let { if (it < 0) url.length else it }
+    return url.substring(0, pathAt).lowercase(java.util.Locale.ROOT) + url.substring(pathAt)
+}
+
 private val GITHUB_REPO = Regex("""^(?:https://)?(?:www\.)?github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9_.-]+?)(?:\.git)?/?$""", RegexOption.IGNORE_CASE)
 
 /** The GitHub Pages site for a `github.com/owner/repo` address, or null for anything that isn't exactly that. */

@@ -18,17 +18,80 @@
       "package": "com.bunsoootchi.performatively",
       "label": "From a friend of Folio",
       "image": "assets/performatively-banner.webp"
+    },
+    {
+      "package": "dev.farrigo.dotto",
+      "label": "A pet for your Home Screen",
+      "image": "assets/dotto-banner.webp"
+    },
+    {
+      "package": "com.oxprobabillity.glassdash",
+      "label": "A dashboard for any car",
+      "image": "assets/glassdash-banner.webp"
     }
   ],
+  "banners": {
+    "itemSize": {
+      "width": 320,
+      "height": 160
+    },
+    "items": [
+      {
+        "image": "assets/heroes/cabinet.webp",
+        "title": "Cabinet",
+        "package": "com.mccal.folio.cabinet"
+      },
+      {
+        "image": "assets/heroes/dotto.webp",
+        "title": "Dotto",
+        "package": "dev.farrigo.dotto"
+      },
+      {
+        "image": "assets/heroes/standby-2.webp",
+        "title": "StandBy 2",
+        "package": "com.mccal.folio.standby-2"
+      },
+      {
+        "image": "assets/heroes/flipbook.webp",
+        "title": "Flipbook",
+        "package": "com.mccal.folio.flipbook"
+      },
+      {
+        "image": "assets/heroes/duet.webp",
+        "title": "Duet",
+        "package": "com.mccal.folio.duet"
+      },
+      {
+        "image": "assets/heroes/harborline.webp",
+        "title": "Harborline",
+        "package": "com.mccal.folio.harborline"
+      },
+      {
+        "image": "assets/heroes/roll-call.webp",
+        "title": "Roll Call",
+        "package": "com.mccal.folio.roll-call"
+      },
+      {
+        "image": "assets/heroes/palette.webp",
+        "title": "Palette",
+        "package": "com.mccal.folio.palette"
+      },
+      {
+        "image": "assets/heroes/colored-albums.webp",
+        "title": "Afterglow",
+        "package": "com.mccal.folio.colored-albums"
+      }
+    ]
+  },
   "packages": [
     {
       "id": "com.mccal.folio.cabinet",
-      "version": "1.0.0",
+      "version": "1.0.2",
       "manifest": {
         "format": 1,
         "id": "com.mccal.folio.cabinet",
         "name": "Cabinet",
-        "version": "1.0.0",
+        "version": "1.0.2",
         "author": {
           "name": "Folio",
           "url": "https://github.com/McCal-Codes/folio"
@@ -58,12 +121,12 @@
     },
     {
       "id": "com.mccal.folio.harborline",
-      "version": "1.0.0",
+      "version": "1.0.2",
       "manifest": {
         "format": 1,
         "id": "com.mccal.folio.harborline",
         "name": "Harborline",
-        "version": "1.0.0",
+        "version": "1.0.2",
         "author": {
           "name": "Folio",
           "url": "https://github.com/McCal-Codes/folio"
@@ -93,12 +156,12 @@
     },
     {
       "id": "com.mccal.folio.roll-call",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "manifest": {
         "format": 1,
         "id": "com.mccal.folio.roll-call",
         "name": "Roll Call",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "author": {
           "name": "Folio",
           "url": "https://github.com/McCal-Codes/folio"
@@ -128,12 +191,12 @@
     },
     {
       "id": "com.mccal.folio.palette",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "manifest": {
         "format": 1,
         "id": "com.mccal.folio.palette",
         "name": "Palette",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "author": {
           "name": "Folio",
           "url": "https://github.com/McCal-Codes/folio"
@@ -163,12 +226,12 @@
     },
     {
       "id": "com.mccal.folio.colored-albums",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "manifest": {
         "format": 1,
         "id": "com.mccal.folio.colored-albums",
         "name": "Afterglow",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "author": {
           "name": "Folio",
           "url": "https://github.com/McCal-Codes/folio"
@@ -198,17 +261,17 @@
     },
     {
       "id": "com.mccal.folio.flipbook",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "manifest": {
         "format": 1,
         "id": "com.mccal.folio.flipbook",
         "name": "Flipbook",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "author": {
           "name": "Folio",
           "url": "https://github.com/McCal-Codes/folio"
         },
-        "minFolio": "0.6.7",
+        "minFolio": "0.7.0",
         "section": "tweaks",
         "kind": [
           "tweakBundle"
@@ -223,7 +286,7 @@
         "icon": "assets/icons/flipbook.png",
         "depiction": "depiction.json",
         "license": "MIT",
-        "description": "Home pages move in 3D as you swipe, instead of sliding flat.",
+        "description": "Choose how Home pages turn as you swipe, with effects that respect Reduce Motion and editing gestures.",
         "requires": {
           "features": [
             "tweaks.pageEffects"
@@ -233,17 +296,17 @@
     },
     {
       "id": "com.mccal.folio.duet",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "manifest": {
         "format": 1,
         "id": "com.mccal.folio.duet",
         "name": "Duet",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "author": {
           "name": "Folio",
           "url": "https://github.com/McCal-Codes/folio"
         },
-        "minFolio": "0.6.8",
+        "minFolio": "0.7.0",
         "section": "tweaks",
         "kind": [
           "tweakBundle"
@@ -268,12 +331,12 @@
     },
     {
       "id": "com.mccal.folio.standby-2",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "manifest": {
         "format": 1,
         "id": "com.mccal.folio.standby-2",
         "name": "StandBy 2",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "author": {
           "name": "Folio",
           "url": "https://github.com/McCal-Codes/folio"
@@ -314,7 +377,7 @@
         },
         "minFolio": "0.7.0",
         "section": "apps",
-          "icon": "assets/icons/performatively.png",
+        "icon": "assets/icons/performatively.png",
         "kind": [
           "externalApp"
         ],
@@ -329,6 +392,71 @@
           {
             "store": "playStore",
             "id": "com.bunsoootchi.performatively"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dev.farrigo.dotto",
+      "version": "1.1.7",
+      "manifest": {
+        "format": 1,
+        "id": "dev.farrigo.dotto",
+        "name": "Dotto",
+        "version": "1.1.7",
+        "author": {
+          "name": "Farrigo Di Maggio"
+        },
+        "minFolio": "0.7.0",
+        "section": "apps",
+        "icon": "assets/icons/dotto.png",
+        "kind": [
+          "externalApp"
+        ],
+        "permissions": [],
+        "screens": [
+          "cover",
+          "inner"
+        ],
+        "depiction": "depiction.json",
+        "description": "A tiny virtual pet made of dots that lives in a widget on your Home Screen.",
+        "via": [
+          {
+            "store": "playStore",
+            "id": "dev.farrigo.dotto"
+          }
+        ]
+      }
+    },
+    {
+      "id": "com.oxprobabillity.glassdash",
+      "version": "1.12",
+      "manifest": {
+        "format": 1,
+        "id": "com.oxprobabillity.glassdash",
+        "name": "GlassDash",
+        "version": "1.12",
+        "author": {
+          "name": "0xProbability",
+          "url": "https://oxdev.net"
+        },
+        "minFolio": "0.7.0",
+        "section": "apps",
+        "icon": "assets/icons/glassdash.png",
+        "kind": [
+          "externalApp"
+        ],
+        "permissions": [],
+        "screens": [
+          "cover",
+          "inner"
+        ],
+        "depiction": "depiction.json",
+        "description": "Turns an Android tablet or phone into a dashboard for any car: the road around you in 3D, navigation, music and a dashcam.",
+        "via": [
+          {
+            "store": "playStore",
+            "id": "com.oxprobabillity.glassdash"
           }
         ]
       }

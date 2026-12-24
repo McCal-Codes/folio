@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -92,10 +94,10 @@ internal const val SLIDER_TRACK_ALPHA = .34f
 /** iOS slider: thin track filled in system blue with a round white thumb. */
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-internal fun IosSlider(value: Float, onValueChange: (Float) -> Unit, valueRange: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier,
-    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null) {
+internal fun IosSlider(value: Float, onValueChange: (Float) -> Unit, valueRange: ClosedFloatingPointRange<Float>, label: String, modifier: Modifier = Modifier,
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null, enabled: Boolean = true) {
     val interaction = interactionSource ?: androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Slider(value, onValueChange, modifier, valueRange = valueRange, interactionSource = interaction,
+    Slider(value, onValueChange, modifier.semantics { contentDescription = label }, enabled = enabled, valueRange = valueRange, interactionSource = interaction,
         thumb = { Box(Modifier.size(28.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape)) },
         track = { state ->
             val span = state.valueRange.endInclusive - state.valueRange.start
@@ -106,15 +108,19 @@ internal fun IosSlider(value: Float, onValueChange: (Float) -> Unit, valueRange:
         })
 }
 
+/** The field's wash of the ink, and the ink's strength for its magnifier, placeholder and clear button, as measured on the panel by LibraryLayoutTest. */
+internal const val SEARCH_FIELD_ALPHA = .12f
+internal const val SEARCH_HINT_ALPHA = .85f
+
 /** iOS search field: frosted rounded capsule, magnifier, placeholder and a clear button. */
 @Composable
 internal fun IosSearchField(query: String, onQuery: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
     fieldModifier: Modifier = Modifier, ink: Color = Color.White, onSearch: (() -> Unit)? = null) {
     // 40 dp at the normal text size, taller only when larger text needs it (A11Y-12). The row is as tall as its
     // content (IntrinsicSize.Min), so the clear button's fillMaxHeight fills the field, not the space around it.
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.ROW.dp)).background(ink.copy(alpha = .12f))
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.ROW.dp)).background(ink.copy(alpha = SEARCH_FIELD_ALPHA))
         .heightIn(min = 40.dp).height(IntrinsicSize.Min).padding(start = FolioSpace.COMPACT.dp, end = FolioSpace.HAIR.dp), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Search, null, tint = ink.copy(alpha = .55f), modifier = Modifier.size(20.dp))
+        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Search, null, tint = ink.copy(alpha = SEARCH_HINT_ALPHA), modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
             // The placeholder is drawn inside the field, so TalkBack takes it as the field's name. Beside the field it
@@ -125,7 +131,8 @@ internal fun IosSearchField(query: String, onQuery: (String) -> Unit, placeholde
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
                 decorationBox = { field ->
                     Box {
-                        if (query.isEmpty()) androidx.compose.material3.Text(placeholder, color = ink.copy(alpha = .55f), fontSize = FolioType.BODY.sp, maxLines = 1)
+                        // At large text sizes a long hint ends in "…" instead of stopping mid-word.
+                        if (query.isEmpty()) androidx.compose.material3.Text(placeholder, color = ink.copy(alpha = SEARCH_HINT_ALPHA), fontSize = FolioType.BODY.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         field()
                     }
                 })
@@ -133,7 +140,7 @@ internal fun IosSearchField(query: String, onQuery: (String) -> Unit, placeholde
         // The row's height comes from its text, so this only widens the target: nothing drawn moves (A11Y-1).
         if (query.isNotEmpty()) Box(Modifier.width(FolioTouch.MIN.dp).fillMaxHeight().clip(androidx.compose.foundation.shape.CircleShape).clickable { onQuery("") },
             contentAlignment = Alignment.Center) {
-            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Cancel, stringResource(R.string.clear_search), tint = ink.copy(alpha = .5f), modifier = Modifier.size(20.dp))
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Cancel, stringResource(R.string.clear_search), tint = ink.copy(alpha = SEARCH_HINT_ALPHA), modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -231,7 +238,7 @@ internal fun reduceMotionPreferred(context: android.content.Context): Boolean =
  */
 @Composable
 internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier, tag: String? = null, enabled: Boolean = true) {
+    modifier: Modifier = Modifier, tag: String? = null, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null) {
     var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val current = options.firstOrNull { it.first == selected }?.second ?: ""
@@ -239,6 +246,7 @@ internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selec
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.choose_1_s, title)) { open = true }
         .then(if (tag != null) Modifier.testTag(tag) else Modifier)
         .androidxAlpha(if (enabled) 1f else .4f), verticalAlignment = Alignment.CenterVertically) {
+        leading?.invoke()
         LabelValueLayout(Modifier.weight(1f), label = { androidx.compose.material3.Text(title, color = Color.White, fontSize = FolioType.BODY.sp) }) {
         Box {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -410,9 +418,12 @@ internal fun <T> IosSegmented(options: List<Pair<T, String>>, selected: T, onSel
         .background(Color.White.copy(alpha = .12f)).padding(FolioSpace.HAIR.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier)) {
         val segment = maxWidth / options.size
         val x by animateDpAsState(segment * index, FolioMotion.spring(FolioMotion.calm(FolioMotion.Control, LocalReduceMotion.current)), label = "segment")
-        // matchParentSize: the thumb is as tall as the track, whatever height the labels gave it.
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToPx(), 0) }.width(segment).matchParentSize()
-            .shadow(2.dp, RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)).clip(RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)).background(FolioColors.SegmentThumb))
+        // matchParentSize: the thumb is as tall as the track, whatever height the labels gave it. It sizes the box around the thumb, not
+        // the thumb: on the thumb itself it also took the track's width, so the highlight ran from the chosen option to the end.
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToPx(), 0) }.width(segment).fillMaxHeight().testTag(SEGMENT_THUMB_TAG)
+                .shadow(2.dp, RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)).clip(RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp)).background(FolioColors.SegmentThumb))
+        }
         Row(Modifier.fillMaxWidth().heightIn(min = SEGMENT_HEIGHT.dp - FolioSpace.HAIR.dp * 2).height(IntrinsicSize.Min)) {
             options.forEach { (value, label) ->
                 Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(FolioRadius.SEGMENT_THUMB.dp))
@@ -426,6 +437,9 @@ internal fun <T> IosSegmented(options: List<Pair<T, String>>, selected: T, onSel
         }
     }
 }
+
+/** The highlight behind the chosen option, for tests. */
+internal const val SEGMENT_THUMB_TAG = "segmented-thumb"
 
 /** The segmented control's height at the default text size, in dp. */
 private const val SEGMENT_HEIGHT = 36

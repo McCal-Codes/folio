@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -70,6 +71,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
@@ -135,6 +137,13 @@ fun DuoTheme(dark: Boolean = false, accent: AccentChoice = DuoAppearanceRuntime.
 }
 
 
+/** The full-dock refusal tick, read inside the Dock's haptic host so the Dock switch governs it, not Home's. */
+@Composable
+private fun DockRefuseTick(blocked: Boolean) {
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(blocked) { if (blocked) haptic.perform(FolioHaptic.Refuse) }
+}
+
 @Composable
 fun LauncherScreen(
     state: LauncherState, model: LauncherModel, widgets: WidgetController, homeRequests: Int,
@@ -162,11 +171,14 @@ fun LauncherScreen(
     var sheet by rememberSaveable { mutableStateOf("") }
     // Customize (icon looks over Home), opened from the Edit menu.
     var customizeHome by rememberSaveable { mutableStateOf(false) }
+    var liquidGlassSheet by rememberSaveable { mutableStateOf(false) }
     var dockSlot by rememberSaveable { mutableIntStateOf(0) }
     var widgetSession by remember { mutableStateOf<WidgetPickerSession?>(null) }
     var widgetPlacementMessage by remember { mutableStateOf<String?>(null) }
     val picker = rememberWidgetRequest()
     val resize = rememberWidgetResize()
+    // What the last edit did, named on the Undo pill ("Widget resized", "Folder created") while that edit is the one Undo takes back.
+    var undoNote by remember { mutableStateOf<UndoNote?>(null) }
     // The Performance log times Home's swipe and a widget's resize on their own, so a slow one shows up by name.
     LaunchedEffect(resize.active) {
         if (!resize.active) return@LaunchedEffect
@@ -184,6 +196,8 @@ fun LauncherScreen(
     val clockCustomize = rememberGateOpen(FeatureGate.CLOCK_CUSTOMIZE)
     val overlays = rememberHomeOverlays()
     var customizationPage by rememberSaveable { mutableStateOf(CustomizationPage.OVERVIEW) }
+    // The Market was opened from its page in Settings, so Back at the Market's top goes back to that page (see marketBackTarget).
+    var marketFromSettings by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(sheet) {
         if (sheet != "widgets") { picker.stackSlot = null; picker.toToday = false }
     }
@@ -250,7 +264,7 @@ fun LauncherScreen(
     }
     // Keyd's source, offered once to anyone with the Market open. Apart from recovery above so Home never waits on the network.
     LaunchedEffect(marketSession) {
-        if (MarketAccess.isOpen(recoveryContext)) withContext(Dispatchers.IO) { MarketAccess.offerKeydSource(marketSession.sources, marketSession.prefs) }
+        if (MarketAccess.isOpen(recoveryContext)) withContext(Dispatchers.IO) { MarketAccess.offerDefaultSources(marketSession.sources, marketSession.prefs) }
     }
     DisposableEffect(sheet == "widgets") {
         val active = sheet == "widgets"
@@ -265,6 +279,10 @@ fun LauncherScreen(
         onDispose { if (folderOwnsInput) LiveDiscover.setExternalResultPending(launcherActivity, "main", "folder-panel", false) }
     }
     val haptic = LocalHapticFeedback.current
+    // The Dock's own haptics (its switch, not Home's): the master choice, or nothing when the Dock is switched off.
+    val dockHaptic = hapticsFor(LocalSurfaceHaptics.current ?: haptic, HapticSurface.DOCK, state.hapticOff)
+    // The saved Liquid Glass (never the drawn one, which Battery Saver forces off): what the editors start from and write back.
+    val savedGlass = model.state.collectAsStateWithLifecycle().value.liquidGlass
     val homeEdit = remember { HomeEditMode() }
     homeEdit.onRemove = { target -> if (target is DropTarget.Widget) widgets.remove(target.index) else model.removePlacement(target) }
     // While a Focus limits Home's pages, editing is locked; trying explains why instead. Pages the person hid are not a lock:
@@ -425,8 +443,9 @@ fun LauncherScreen(
     // (DYN-11, A11Y-14), and off while an icon or widget is being moved, because a drop lands by coordinates and a
     // layer transform would move the coordinates under the finger.
     val pageEffectsOpen = rememberGateOpen(FeatureGate.PAGE_EFFECTS)
+    val chosenEffect = remember(state) { state.pageEffectSpec() }
     val pageEffect = if (pageEffectsOpen && !LocalReduceMotion.current && !drag.active && !resize.active && widgetSession == null)
-        state.pageEffectSpec() else PageEffect.NONE.spec
+        chosenEffect else PageEffect.NONE.spec
     var nativeMotion by remember { mutableStateOf(false) }
     DisposableEffect(nativePager) {
         val callback: (Float) -> Unit = { progress ->
@@ -561,6 +580,7 @@ fun LauncherScreen(
     var sheetBefore by remember { mutableStateOf(sheet) }
     LaunchedEffect(sheet) {
         if (sheetBefore == "market" && sheet != "market") MarketImport.pending = null
+        if (sheet != "market") marketFromSettings = false
         sheetBefore = sheet
     }
     // Saved layout damaged, or apps failed to load: say so instead of quietly showing an empty Home.
@@ -640,16 +660,23 @@ fun LauncherScreen(
             setOfNotNull((dragWindowPage - 1).takeIf { it >= -1 }, dragWindowPage)
         } else setOf(dragWindowPage)
     }
-    val rawTarget = if (drag.active) drag.destination(drag.pointer, eligibleDragPages)?.target else null
-    val target = if (rawTarget is DropTarget.Home && drag.source?.target is DropTarget.Widget) {
-        val slot = (drag.source!!.target as DropTarget.Widget).index
-        model.placement(slot)?.let {
-            DropTarget.Home(adjustedWidgetDropIndex(rawTarget.index, it, drag.source!!.bounds, drag.origin))
-        } ?: rawTarget
-    } else rawTarget
+    // Derived, so the finger moving inside the same cell does not recompose the whole screen: the pointer is read here,
+    // and the screen only reads the answer, which changes when the finger crosses into another target. Keyed on what
+    // the answer also depends on that is not snapshot state.
+    val target by remember(eligibleDragPages, state.layout) {
+        derivedStateOf {
+            val rawTarget = if (drag.active) drag.destination(drag.pointer, eligibleDragPages)?.target else null
+            if (rawTarget is DropTarget.Home && drag.source?.target is DropTarget.Widget) {
+                val slot = (drag.source!!.target as DropTarget.Widget).index
+                model.placement(slot)?.let {
+                    DropTarget.Home(adjustedWidgetDropIndex(rawTarget.index, it, drag.source!!.bounds, drag.origin))
+                } ?: rawTarget
+            } else rawTarget
+        }
+    }
+    // The same answer the drop gives (carriedDockRefusal), so "Dock full" never shows for a drop that then lands.
     val blockedDock = drag.moved && target is DropTarget.Dock &&
-        if (drag.source?.folderId != null) state.dock.none { it == null }
-        else drag.source?.appId?.let { !canPlaceInDock(state.layout, it, model.dockCapacity) } == true
+        drag.source?.appId?.let { carriedDockRefusal(state.layout, it, drag.source?.folderId, model.dockCapacity) != null } == true
     val insertionTarget = target.takeIf { drag.moved && !blockedDock }
     LaunchedEffect(drag.active, drag.moved) {
         val source = drag.source
@@ -665,13 +692,12 @@ fun LauncherScreen(
     }
     // A light tick each time the dragged item snaps to a new spot.
     LaunchedEffect(insertionTarget) { if (insertionTarget != null && drag.moved) haptic.perform(FolioHaptic.Step) }
-    // A full dock turns an app away out loud: a refusal tick, and the dock shakes its head. Reduce Motion keeps the tick.
+    // A full dock turns an app away out loud: a refusal tick (in the Dock's own haptics, see DockRefuseTick), and the dock shakes its head.
     val dockShake = remember { Animatable(0f) }
     val dockReduceMotion = LocalReduceMotion.current
     LaunchedEffect(blockedDock) {
         if (!blockedDock) return@LaunchedEffect
-        haptic.perform(FolioHaptic.Refuse)
-        if (!dockReduceMotion) listOf(-8f, 8f, -5f, 5f, 0f).forEach { dockShake.animateTo(it, tween(55)) }
+        if (!dockReduceMotion) DOCK_SHAKE_STEPS.forEach { dockShake.animateTo(it, tween(DOCK_SHAKE_STEP_MS, easing = FastOutSlowInEasing)) }
     }
     val widgetRawTarget = widgetSession?.let { session -> drag.regions.values.firstOrNull {
         it.target is DropTarget.Home && it.page in eligibleDragPages && it.bounds.contains(session.pointer)
@@ -686,7 +712,9 @@ fun LauncherScreen(
         val d = launcherActivity.resources.displayMetrics.density
         layoutScreenFor(bounds.width() / d, bounds.height() / d, windowConfig.classScale)
     }
-    val homeAppRows = state.homeAppRowsFor(currentScreen)
+    val homeAppRows = state.resizePreviewRows(currentScreen)
+    // Edits commit with these rows too, so a drop or a resize lands where Home showed it (see editRowsOn).
+    SideEffect { model.screen = currentScreen }
     val visibleRows = visibleHomeRows(homeAppRows)
     fun pageRows(page: Int) = shownHomeRows(homeAppRows, state.layout.slotsForPage(page), state.widgetPlacements.filter { it.page == page })
     fun draftAt(index: Int, span: WidgetSpan, slot: Int) = widgetCandidate(state.layout, slot, index, span.width, span.height, pageRows(homeCellPage(index)))
@@ -714,18 +742,23 @@ fun LauncherScreen(
         val occupant = state.layout.slotAt(index) ?: return null
         return occupant.takeIf { state.layout.folder(it) != null && drag.source?.folderId != it }
     }
-    // Folder or make room (FolderOrRoom), with the motion pass and folders on drop: only the middle of an app, held, makes a
-    // folder; its edge or a gap, held a moment, makes room; passing over an app does nothing. Without the pass, any app under
-    // the finger means a folder, as before.
-    val folderOrRoom = FolioMotion.v2 && folderEditing
-    val heldCenter = if (!folderOrRoom || !drag.active || !drag.moved) null
-        else if (drag.landing.lifted) drag.landing.heldAt(drag.pointer - drag.rootOrigin) + Offset(drag.landing.size / 2f, drag.landing.size / 2f)
-        else drag.pointer - drag.rootOrigin
+    // Folder or make room (FolderOrRoom), with folders on drop: only the middle of an app, held, makes a folder; its edge or a gap,
+    // held a moment, makes room; passing over an app does nothing. The gesture is the same with or without the motion pass and with
+    // Reduce Motion: only how the plate and the room appear differs.
+    val folderOrRoom = FolderOrRoom.rulesApply(folderEditing)
     val hoverIndex = (insertionTarget as? DropTarget.Home)?.index
     val hoverApp = if (folderOrRoom && hoverIndex != null) folderMergeTarget(drag.source?.appId, hoverIndex) else null
-    val heldOverMiddle = hoverApp != null && FolderOrRoom.inMiddle(heldCenter, IconBounds.of(hoverApp)?.let {
-        androidx.compose.ui.geometry.Rect(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()).translate(-drag.landing.rootInWindow)
-    })
+    // The held position is read inside the derivation, so only the yes/no reaches composition, not every pointer move.
+    val heldOverMiddle by remember(hoverApp, folderOrRoom) {
+        derivedStateOf {
+            val heldCenter = if (!folderOrRoom || !drag.active || !drag.moved) null
+                else if (drag.landing.lifted) drag.landing.heldAt(drag.pointer - drag.rootOrigin) + Offset(drag.landing.size / 2f, drag.landing.size / 2f)
+                else drag.pointer - drag.rootOrigin
+            hoverApp != null && FolderOrRoom.inMiddle(heldCenter, IconBounds.of(hoverApp)?.let {
+                androidx.compose.ui.geometry.Rect(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()).translate(-drag.landing.rootInWindow)
+            })
+        }
+    }
     val middleIndex = hoverIndex.takeIf { heldOverMiddle }
     var armedMerge by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(middleIndex, folderOrRoom) {
@@ -751,15 +784,15 @@ fun LauncherScreen(
             folderOrRoom && id != null && drag.moved -> when {
                 armedMerge != null -> state.layout
                 insertionTarget is DropTarget.Home && folderDropTarget(id, insertionTarget.index) != null -> state.layout
-                roomTarget is DropTarget.Home || roomTarget is DropTarget.Dock -> dropApp(state.layout, id, roomTarget!!, homeAppRows, model.dockCapacity)
+                roomTarget is DropTarget.Home || roomTarget is DropTarget.Dock -> carriedLayout(state.layout, id, drag.source?.folderId, roomTarget!!, homeAppRows, model.dockCapacity)
                 else -> state.layout
             }
             // The live preview should not ghost-shift neighbors out of the way for a move that will not happen -
             // the target cell's own hover highlight is the only feedback until release, same as a real platform.
             id != null && insertionTarget is DropTarget.Home &&
                 (folderMergeTarget(id, insertionTarget.index) != null || folderDropTarget(id, insertionTarget.index) != null) -> state.layout
-            id != null && insertionTarget is DropTarget.Home -> dropApp(state.layout, id, insertionTarget, homeAppRows, model.dockCapacity)
-            id != null && insertionTarget is DropTarget.Dock -> dropApp(state.layout, id, insertionTarget, homeAppRows, model.dockCapacity)
+            id != null && insertionTarget is DropTarget.Home -> carriedLayout(state.layout, id, drag.source?.folderId, insertionTarget, homeAppRows, model.dockCapacity)
+            id != null && insertionTarget is DropTarget.Dock -> carriedLayout(state.layout, id, drag.source?.folderId, insertionTarget, homeAppRows, model.dockCapacity)
             drag.source?.target is DropTarget.Widget && insertionTarget is DropTarget.Home ->
                 moveWidgetMakingRoom(state.layout, (drag.source!!.target as DropTarget.Widget).index, insertionTarget.index, homeAppRows)
             // Resizing a widget: the apps in the way slide along as the handle moves, like they do while one is dragged.
@@ -768,9 +801,14 @@ fun LauncherScreen(
         }
     }
     val edgeWidth = with(LocalDensity.current) { 30.dp.toPx() }
-    val edgePointer = widgetSession?.takeIf { it.dragging }?.pointer ?: drag.pointer
     val edgeActive = (drag.active && drag.moved) || widgetSession?.dragging == true
-    val edge = if (!edgeActive) 0 else dragEdgeDirection(edgePointer, drag.rootBounds, edgeWidth)
+    // Derived: composition only sees -1, 0 or 1, not the finger's every position.
+    val edge by remember(widgetSession, edgeActive, edgeWidth) {
+        derivedStateOf {
+            if (!edgeActive) 0
+            else dragEdgeDirection(widgetSession?.takeIf { it.dragging }?.pointer ?: drag.pointer, drag.rootBounds, edgeWidth)
+        }
+    }
     LaunchedEffect(edgeActive, edge) {
         if (edge != 0) while (drag.active || widgetSession?.dragging == true) {
             delay(650)
@@ -799,11 +837,9 @@ fun LauncherScreen(
             !(destination is DropTarget.Home && (folderDropTarget(source.appId, destination.index) != null || mergesAt(source.appId, destination.index) != null))
         val releasedAt = drag.pointer - drag.rootOrigin
         val releaseSpeed = drag.releaseVelocity()
-        val changed = when {
-            source.folderId != null && destination is DropTarget.Folder ->
-                model.addAppToFolder(destination.id, source.appId ?: "")
-            source.folderId != null && destination != null && source.appId != null ->
-                model.removeAppFromFolder(source.folderId, source.appId, destination)
+        // An app carried out of a folder goes where it was let go ([LauncherModel.finishFolderCarry]); after a cancel there is no
+        // destination, so it falls through to the rest, which does nothing without one.
+        val changed = model.finishFolderCarry(source, destination) ?: when {
             destination == DropTarget.Remove -> model.removePlacement(source.target)
             destination is DropTarget.Home && source.target is DropTarget.Widget -> model.moveWidgetTo(source.target.index, destination.index)
             destination is DropTarget.Home && folderDropTarget(source.appId, destination.index) != null ->
@@ -811,7 +847,8 @@ fun LauncherScreen(
             // Drop an app on another app, like iOS and Android: the two become a new folder instead of swapping
             // places. Dropping on an existing folder already goes through DropTarget.Folder above.
             destination is DropTarget.Home && mergesAt(source.appId, destination.index) != null ->
-                model.createFolder(source.appId!!, mergesAt(source.appId, destination.index)!!, destination.index, newFolderTitle) != null
+                (model.createFolder(source.appId!!, mergesAt(source.appId, destination.index)!!, destination.index, newFolderTitle) != null)
+                    .also { if (it) undoNote = UndoNote(model.state.value.editRevision, R.string.folder_created) }
             destination != null && source.appId != null -> model.applyDrop(source.appId, destination)
             else -> false
         }
@@ -861,13 +898,13 @@ fun LauncherScreen(
         compositingStrategy = if (!hostedDiscover) androidx.compose.ui.graphics.CompositingStrategy.Auto
             else androidx.compose.ui.graphics.CompositingStrategy.Offscreen
         // The 0.6.9 motion pass (MO5): Home steps back a little while a folder is open; not under Reduce Motion.
-        if (FolioMotion.v2 && !dockReduceMotion && FolderOpening.id != null) {
-            val s = FolderOpening.homeScale(FolderOpening.progress); scaleX = s; scaleY = s
-        }
+        FolderOpening.homeScaleNow(FolioMotion.v2, dockReduceMotion).takeIf { it != 1f }?.let { s -> scaleX = s; scaleY = s }
     }.onSizeChanged { LiveDiscover.fullSize = androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }.testTag("launcher-root").onGloballyPositioned { drag.landing.rootInWindow = it.boundsInWindow().topLeft }.homeDragInput(drag,
         enabled = sheet.isEmpty() && !showFirstRun && overlays.menu == null && !resize.active && pager.currentPage >= 0,
         page = pager.currentPage, eligiblePages = eligibleDragPages, onStart = {
-            focus.clearFocus(); keyboard?.hide(); haptic.perform(FolioHaptic.PickedUp)
+            focus.clearFocus(); keyboard?.hide()
+            // An icon carried from the dock buzzes by the Dock switch, anything else by Home's.
+            (if (drag.source?.target is DropTarget.Dock) dockHaptic else haptic).perform(FolioHaptic.PickedUp)
             // The 0.6.9 motion pass: an app carried from Home or the dock lifts where it is and later lands (DragLanding).
             val carried = drag.source?.takeIf { (it.target is DropTarget.Home || it.target is DropTarget.Dock) && it.folderId == null }
                 ?.appId?.takeUnless(::isFolderId)
@@ -890,7 +927,8 @@ fun LauncherScreen(
         ProvideJiggle(homeEdit, homeHidden = { homeHiddenByPage(LauncherPages.isOpen(launcherActivity), SettingsPeek.value != null) }) {
         val panelWide = androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout()
         val tone = LocalWallpaperTone.current
-        val homeInk = rememberHomeInk(state.homeInk, tone)
+        val homeInk = rememberHomeInk(state.homeInk, tone).let { if (state.strongerLabels) it.copy(strongLabels = true) else it }
+        val swiping = remember(nativePager) { { nativePager.isScrollInProgress } }
         val basePalette = LocalDuoPalette.current
         val tintAmount = state.glassTintAmount
         val tinted = if (tintAmount > 0f) remember(basePalette, tone.primary, tintAmount) { basePalette.copy(glass = tintedGlass(basePalette.glass, tone.primary, tintAmount)) } else basePalette
@@ -907,9 +945,11 @@ fun LauncherScreen(
         // It gives way to the dim rather than darkening the same pixels twice, and stands down where Home's text is dark ink
         // and a dark scrim would take contrast away. See HomeScrim.
         val scrim = HomeScrim.of(state.homeScrim, homeInk.dark, dim)
+        // Liquid Glass bends a copy of the background: it needs the same gradient and dim, or its rims come out lighter than Home.
+        SideEffect { LiquidGlassTuning.scrim = scrim; LiquidGlassTuning.dim = dim }
         CompositionLocalProvider(LocalOpenMenuId provides homeLiftedMenuId(overlays.menu, overlays.libraryMenu), LocalDiscoverOpener provides discoverOpener, LocalWidgetStacks provides state.widgetStacks, LocalHomeDarkening provides HomeDarkening(dim, scrim), LocalStackRotate provides state.stackRotate, LocalHomeApps provides homeApps,
             LocalBigClockStyles provides bigClockStyles,
-            LocalHomeInk provides homeInk, LocalDuoPalette provides palette,
+            LocalHomeInk provides homeInk, LocalHomeSwiping provides swiping, LocalDuoPalette provides palette,
             // Remembered so every icon isn't recomposed each time Home recomposes (a new lambda changes the local).
             LocalStackedApps provides state.iconStacks.keys,
             LocalRemovedIcons provides removedIcons,
@@ -955,7 +995,7 @@ fun LauncherScreen(
             .union(rememberSideIslandInsets(state.island && androidx.compose.ui.platform.LocalConfiguration.current.let {
                 !it.fitsRegularHomeLayout() }))
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { homeBoxTop = it.positionInWindow().y }
-            .windowInsetsPadding(homeInsets)) {
+            .windowInsetsPadding(homeInsets).homeOverlayLayer(drag)) {
             // Tier C: a tiny cover screen gets the focused Home instead of a full page shrunk past tappable sizes.
             // Settings and first-run setup still open over the regular screen below.
             if (isMicroWindow(maxWidth.value, maxHeight.value) && sheet.isEmpty() && !showFirstRun) {
@@ -992,6 +1032,7 @@ fun LauncherScreen(
                 else -> 0.dp
             }
             val windowHeightDp = maxHeight.value
+            val railControlsShown = (if (pager.currentPage == -1) 1 else 0) + (if (!state.searchPill || pager.currentPage !in 0 until homePages) 1 else 0)
             val geometry = homeGeometry(maxWidth.value, maxHeight.value, preset, state.labels, dockSlots = shownDock.size, statusRail = state.verticalStatus,
                 statusHeight = if (state.verticalStatus) statusHeight + 22f else 0f,
                 labelHeight = with(density) { (LocalLabelSize.current.lineSp * glanceFontFactor(fontScale)).sp.toDp().value } + 6f, inLibrary = inLibrary,
@@ -1000,7 +1041,7 @@ fun LauncherScreen(
                 controlsSpace = homeControlsSpace(isDefaultHome, bottomControlsHeight.value),
                 // The rail's round controls, counted as the column at its bottom draws them: Search without the search
                 // pill or off the Home pages, and Back to Home on Discover. Home's own count anchors the dock.
-                railControls = (if (pager.currentPage == -1) 1 else 0) + (if (!state.searchPill || pager.currentPage !in 0 until homePages) 1 else 0),
+                railControls = railControlsShown,
                 homeRailControls = if (state.searchPill) 0 else 1, classScale = classScale, appRows = homeAppRows,
                 widgetsFillRows = fillRows,
                 foldAtCenter = hinge?.vertical == true, fillSpace = state.homeRows == 0, shrinkIconsForRows = state.homeRows > BASE_APP_ROWS,
@@ -1026,13 +1067,16 @@ fun LauncherScreen(
             // 8 dp higher than the left one on a Fold with no known cause; this says which input moved the next time it happens.
             if (DevBuild.isDevApp(launcherActivity)) {
                 val layoutLine = "Home layout ${maxWidth.value.roundToInt()}x${maxHeight.value.roundToInt()} top ${geometry.contentTop.roundToInt()} rows $homeAppRows fit ${geometry.fitAppRows} controls ${bottomControlsHeight.value.roundToInt()} status ${statusHeight.roundToInt()} $layoutScreen $currentScreen page ${pager.currentPage}" // english-only
-                LaunchedEffect(layoutLine) { Diagnostics.event(layoutLine) }
+                // Only once it settles: a resize or fold moves the size a dp a frame, and a line per frame filled the 15-line trail.
+                LaunchedEffect(layoutLine) { kotlinx.coroutines.delay(LAYOUT_LINE_SETTLE_MS); Diagnostics.event(layoutLine) }
             }
             SideEffect {
                 resize.pitchX = with(density) { geometry.cellWidth.dp.toPx() }
-                resize.pitchY = with(density) { minOf((geometry.widgetHeight + 18f) / 2f, geometry.rowHeight).dp.toPx() }
                 resize.topPitch = with(density) { ((geometry.widgetHeight + 18f) / 2f).dp.toPx() }
                 resize.appPitch = with(density) { geometry.rowHeight.dp.toPx() }
+                resize.geometry = geometry
+                MeasuredHomeGrid.grid = homeWidgetGrid(geometry, visibleRows)
+                resize.free = !geometry.splitColumns && hinge?.takeIf { it.active && !it.vertical } == null
             }
             LaunchedEffect(geometry.gridWidth, geometry.widgetHeight, geometry.rowHeight) { resize.stop() }
             SideEffect { expandedWorkspace = geometry.expanded }
@@ -1121,6 +1165,14 @@ fun LauncherScreen(
             var scrubberBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
             // The edit-mode dock grabber, so a downward drag on it moves the dock instead of opening Spotlight or the shade (#326).
             var grabberBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            // Unfolded with Today beside Home, Today stands next to the current Home page, so the page number alone
+            // let a pull down on Today open Spotlight. Its bounds keep it as still as the Today page is.
+            val todayBeside = todayMode && state.todayUnfolded == "BESIDE"
+            var todayBesideBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            val todayBesideContent: @Composable (Modifier) -> Unit = { pageModifier ->
+                DisposableEffect(Unit) { onDispose { todayBesideBounds = androidx.compose.ui.geometry.Rect.Zero } }
+                todayContent(pageModifier.onGloballyPositioned { todayBesideBounds = it.boundsInRoot() })
+            }
             val pagerInputEnabled = pager.currentPage in -firstHome..visibleHomePages && !drag.active &&
                 widgetSession == null && !resize.active && sheet.isEmpty() && !showFirstRun && overlays.menu == null &&
                 overlays.folder == null && overlays.emptyCell == null && overlays.newFolder == null &&
@@ -1128,6 +1180,7 @@ fun LauncherScreen(
                 !launcherActivity.backgrounds.pickerPending && widgets.setupStatus == null &&
                 widgets.reconfigureWidgetId == null
             val libraryPullZone = with(density) { 40.dp.toPx() }
+            val dockSwells = FeatureScopes.on(state.featureScopes, "dockMagnify", state.dockMagnify, screenFor(wide))
             Box(Modifier.fillMaxSize().onGloballyPositioned {
                 gestureOriginInRoot = it.boundsInRoot().topLeft
                 gestureOriginInWindow = it.boundsInWindow().topLeft
@@ -1144,6 +1197,7 @@ fun LauncherScreen(
                     // down, a downward drag scrolls the library.
                     if (pager.currentPage == visibleHomePages) point.y < libraryPullZone
                     else if (pager.currentPage !in 0 until visibleHomePages) false
+                    else if (todayBeside && todayBesideBounds.contains(point + gestureOriginInRoot)) false
                     // Home's page gestures see a touch before the grabber does, so a pull down on it opened Spotlight and only
                     // drags upward reached it: "the dock handle rarely works" (#326).
                     else if (homeEdit.active && grabberBounds.contains(point + gestureOriginInRoot)) false else {
@@ -1152,15 +1206,16 @@ fun LauncherScreen(
                         val screenPoint = point + gestureOriginInWindow +
                             Offset(rootOnScreen[0].toFloat(), rootOnScreen[1].toFloat())
                         // Sliding along the dock magnifies it (Harbor), so it never opens Spotlight.
-                        !(region?.target is DropTarget.Dock && (dockScroll.value > 0 ||
-                            FeatureScopes.on(state.featureScopes, "dockMagnify", state.dockMagnify, screenFor(wide)))) &&
+                        !(region?.target is DropTarget.Dock && (dockScroll.value > 0 || dockSwells)) &&
                             !((region?.target as? DropTarget.Widget)?.index?.let { state.widgetStacks[it]?.isNotEmpty() } == true) &&
                             // A swipe down on a stacked icon opens its stack, not Spotlight.
                             region?.appId?.let { it in state.iconStacks } != true &&
                             !nativeWidgetConsumesVerticalGesture(launcherRootView, screenPoint)
                     }
                 },
-                canStartGesture = { point -> geometry.expanded || homePages < 2 || !state.pageScrub || !scrubberBounds.contains(point + gestureOriginInRoot) },
+                // Along a bar at the bottom, a slide is sideways too: it swells the dock and leaves the page where it is.
+                canStartGesture = { point -> (geometry.expanded || homePages < 2 || !state.pageScrub || !scrubberBounds.contains(point + gestureOriginInRoot)) &&
+                    !(dockSwells && geometry.horizontalDock && drag.hit(point + gestureOriginInRoot, eligibleDragPages)?.target is DropTarget.Dock) },
                 onDownwardSwipe = { panel ->
                     // The App Library has its own search field, so a pull from its top middle does nothing.
                     if (panel == ShadePanel.SEARCH) {
@@ -1220,7 +1275,7 @@ fun LauncherScreen(
                         widgets = widgets, drag = drag, target = target, insertionTarget = insertionTarget,
                         libraryQuery = libraryQuery, onLibraryQuery = { libraryQuery = it },
                         onLaunch = onLaunch, onLaunchFrom = onLaunchFrom, onPinned = model::setPinned,
-                        onTurnOnWork = { model.turnOnWork(it) },
+                        onTurnOnWork = { model.turnOnWork(it) }, onRetryApps = { model.refresh() },
                         onActions = { overlays.menu = it.id }, onWidget = { if (focusLock != null) lockNotice++ else { picker.slot = it; sheet = "widgetActions" } },
                         onLibraryActions = { overlays.menu = it.id; overlays.libraryMenu = it.id },
                         onFolder = { overlays.folder = it },
@@ -1229,7 +1284,7 @@ fun LauncherScreen(
                         onProblem = onProblem,
                         libraryBack = { libraryBack }, libraryPlace = libraryPlace,
                         leftPageContent = leftPageContent,
-                        besideContent = if (todayMode && state.todayUnfolded == "BESIDE") todayContent else null,
+                        besideContent = if (todayBeside) todayBesideContent else null,
                     )
                 }
             } else {
@@ -1258,7 +1313,7 @@ fun LauncherScreen(
                                 .padding(top = FolioSpace.LARGE.dp, bottom = bottomSpace)
                                 .padding(libraryEdges(geometry.horizontalDock && !geometry.dockBesideRail && state.verticalStatus, preset.dockWidth, state.leftHanded,
                                     spansWindow = geometry.horizontalDock && !geometry.dockBesideRail)).testTag("library-page"),
-                            drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = { model.turnOnWork(it) }, place = libraryPlace)
+                            drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = { model.turnOnWork(it) }, onRetryApps = { model.refresh() }, place = libraryPlace)
                     } else {
                         // Centered beside the rail when the grid is narrower than the space (short, wide windows).
                         // Page Effects turn the page as it goes by, and only here, where one page fills the window.
@@ -1328,6 +1383,25 @@ fun LauncherScreen(
             val dockAwayForToday by remember(dockStepsAsideForToday, nativePager) {
                 derivedStateOf { dockStepsAsideForToday && nativePager.currentPage + nativePager.currentPageOffsetFraction <= .02f }
             }
+            // Harborline: the dock gets longer as its icons swell, into the free space on either side of it and no further: the status above
+            // the Side Bar dock (or the hinge) and the page's controls below it, or the edges of the window beside the bar. A dock that
+            // scrolls has none, so its icons only close up.
+            val dockSlideGrows = if (geometry.horizontalDock) !dockBarScrolls else dockHeightShown + 1f >= minOf(shownDock.size, geometry.dockShownSlots) * geometry.dockRowHeight + 16f
+            val dockSlide = if (!dockSwells || dockReduceMotion) null else {
+                val count = if (geometry.horizontalDock) shownDock.size else minOf(shownDock.size, geometry.dockShownSlots)
+                val (before, after) = if (geometry.horizontalDock) {
+                    val free = if (hinge?.active == true && hinge.vertical) contentWidth.value / 2 else geometry.dockBarRoom.takeIf { it > 0f } ?: contentWidth.value
+                    (if (!dockSlideGrows) 0f else (free - dockBarWidth.value) / 2 - FolioSpace.SMALL).let { it to it }
+                } else if (!dockSlideGrows) 0f to 0f
+                else {
+                    val top = maxOf(if (state.verticalStatus) statusTopShown + statusHeight else 0f, if (dockTopShown != geometry.dockTop) hingeBottom ?: 0f else 0f)
+                    // Without round controls below it, the dock can use the space kept for them.
+                    val foot = boxHeightDp - if (railControlsShown > 0) railControlsReserve(railControlsShown, geometry.iconSize) else FolioSpace.SMALL.toFloat()
+                    dockTopShown - top - FolioSpace.SMALL to foot - dockTopShown - dockHeightShown
+                }
+                rememberDockSlide(count, dockPitchShown, geometry.dockIcon, TweakOptions.magnifyAmount(state.tweakOptions), TweakOptions.magnifyReach(state.tweakOptions),
+                    before.coerceAtLeast(0f), after.coerceAtLeast(0f), busy = drag.active || homeEdit.active)
+            }
             // Edit mode: a grabber under the Side Bar dock to drag it up or down (#21). Only where the dock follows a saved
             // position rather than the grid, and below the dock so it never takes a drag meant for a dock app.
             if (homeEdit.active && sheet.isEmpty() && !geometry.horizontalDock && !geometry.dockBesideRail && !geometry.splitColumns &&
@@ -1392,18 +1466,27 @@ fun LauncherScreen(
                         translationY = towardToday * size.height * .6f
                     }
                     // Composite the stationary dock independently of the shared pager layer (not while magnifying: it would clip).
-                    compositingStrategy = if (state.dockMagnify) androidx.compose.ui.graphics.CompositingStrategy.Auto
+                    compositingStrategy = if (dockSlide != null) androidx.compose.ui.graphics.CompositingStrategy.Auto
                         else androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                }.background(Glass.copy(alpha = state.statusStyle.railGlass), RoundedCornerShape(FolioRadius.RAIL.dp))
-                .border(1.dp, LocalGlassLook.current.outlineColor, RoundedCornerShape(FolioRadius.RAIL.dp)).testTag("dock")) {
-                Column(if (geometry.horizontalDock) (if (dockBarScrolls) Modifier.fillMaxHeight().horizontalEdgeFade(dockBarScroll).horizontalScroll(dockBarScroll) else Modifier.fillMaxSize()).padding(horizontal = FolioSpace.SMALL.dp) else Modifier.padding(vertical = FolioSpace.SMALL.dp).edgeFade(dockScroll).verticalScroll(dockScroll)) {
-                    DockAppColumn(if (geometry.horizontalDock) shownDock else shownDock.take(geometry.dockShownSlots), if (geometry.horizontalDock) previewLayout.dock else previewLayout.dock.take(geometry.dockShownSlots), appsById, dockPitchShown,
+                }.testTag("dock")) {
+                // The glass is a layer of its own, so it can grow with Harborline's swell while the icons keep their places.
+                Box(Modifier.matchParentSize().dockGrown(geometry.horizontalDock) { dockSlide?.swollen }
+                    .background(liquidGlassFill(LiquidSurface.DOCK) ?: Glass.copy(alpha = state.statusStyle.railGlass), RoundedCornerShape(FolioRadius.RAIL.dp))
+                    .liquidGlassRim(LiquidSurface.DOCK, FolioRadius.RAIL * androidx.compose.ui.platform.LocalDensity.current.density)
+                    .border(1.dp, LocalGlassLook.current.outlineColor, RoundedCornerShape(FolioRadius.RAIL.dp)))
+                Column(if (geometry.horizontalDock) (if (dockBarScrolls) Modifier.fillMaxHeight().horizontalEdgeFade(dockBarScroll).horizontalScroll(dockBarScroll) else Modifier.fillMaxSize()).padding(horizontal = FolioSpace.SMALL.dp) else Modifier.padding(vertical = FolioSpace.SMALL.dp)
+                    // Scrolling cuts off what is outside its box, so a dock with all its apps in view does without while its icons can swell.
+                    .then(if (dockSlide != null && dockSlideGrows) Modifier else Modifier.edgeFade(dockScroll).verticalScroll(dockScroll))) {
+                    HapticSurfaceHost(HapticSurface.DOCK, state.hapticOff) { DockRefuseTick(blockedDock); DockAppColumn(if (geometry.horizontalDock) shownDock else shownDock.take(geometry.dockShownSlots), if (geometry.horizontalDock) previewLayout.dock else previewLayout.dock.take(geometry.dockShownSlots), appsById, dockPitchShown,
                         geometry.dockIcon, drag, insertionTarget,
                         onLaunch = onLaunchFrom, onChoose = { dockSlot = it; sheet = "dock" },
-                        magnify = FeatureScopes.on(state.featureScopes, "dockMagnify", state.dockMagnify, screenFor(wide)) &&
-                            !LocalReduceMotion.current, leftHanded = state.leftHanded, horizontal = geometry.horizontalDock,
-                        magnifyAmount = TweakOptions.magnifyAmount(state.tweakOptions), magnifyTick = TweakOptions.on(state.tweakOptions, "dockMagnify", "tick"))
+                        slide = dockSlide, slideTakesTouch = dockSlideGrows, magnifyTick = TweakOptions.on(state.tweakOptions, "dockMagnify", "tick"),
+                        letGoOpens = TweakOptions.on(state.tweakOptions, "dockMagnify", "letGo"),
+                        leftHanded = state.leftHanded, horizontal = geometry.horizontalDock) }
                 }
+                if (dockSlide != null && dockSlideGrows && TweakOptions.on(state.tweakOptions, "dockMagnify", "name")) DockNameBubble(dockSlide,
+                    previewLayout.dock.map { id -> id?.let(appsById::get)?.label }, geometry.dockIcon, if (geometry.horizontalDock) geometry.dockBarHeight else preset.dockWidth,
+                    geometry.horizontalDock, state.leftHanded)
             } }
             // Unfolded, the pager carries the extra left page beside Home, so a row centred on the whole pager lands
             // over that page's widgets rather than under the Home it belongs to (reported 20 Sep 2026). The extra
@@ -1436,8 +1519,8 @@ fun LauncherScreen(
                     val reduceStripMotion = LocalReduceMotion.current
                     androidx.compose.animation.AnimatedContent(stripOnDiscover, label = "discover strip",
                         transitionSpec = {
-                            (if (reduceStripMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
-                                (if (reduceStripMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))) using
+                            androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(reduceStripMotion)) togetherWith
+                                androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(reduceStripMotion)) using
                                 androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() }
                         }, contentAlignment = Alignment.Center) { stripMode ->
                     if (stripMode != DiscoverStrip.NORMAL) Box(Modifier.height(normalStripHeight).widthIn(min = FolioTouch.MIN.dp), contentAlignment = Alignment.Center) {
@@ -1481,8 +1564,8 @@ fun LauncherScreen(
                                         }
                                     }
                                 }.description(R.string.page_scrubber),
-                                transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) togetherWith
-                                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) },
+                                transitionSpec = { androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(reduceStripMotion)) togetherWith
+                                    androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(reduceStripMotion)) },
                                 contentAlignment = Alignment.Center) { view ->
                                 if (view == StripView.PILL) HomeSearchPill { if (!state.googleSearch || !onGoogleSearch(null)) launcherActivity.openSpotlight() }
                                 // Nothing at rest, but the strip keeps its height and width so Home never shifts and dragging
@@ -1591,6 +1674,10 @@ fun LauncherScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)
                     ) {
+                        undoNoteLabel(undoNote, state.editRevision)?.let { what ->
+                            Text(stringResource(what) + " ·", color = Color.White.copy(alpha = .85f), fontSize = FolioType.CAPTION.sp,
+                                modifier = Modifier.testTag("undo-pill-note"))
+                        }
                         Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, tint = LocalAccent.current.ink, modifier = Modifier.size(16.dp))
                         Text(stringResource(R.string.undo), color = Color.White, fontSize = FolioType.CAPTION.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -1607,7 +1694,10 @@ fun LauncherScreen(
             // way for what the lift falls short by (HomePagePane reads it from here).
             val barStripDp = if (barBoxTopPx < 0f) JIGGLE_BAR_LIFT else with(density) { barBoxTopPx.toDp() } + 6.dp
             SideEffect { homeEdit.barLift = barStripDp.coerceIn(0.dp, JIGGLE_BAR_LIFT) }
-            androidx.compose.animation.AnimatedVisibility(homeEdit.active && sheet.isEmpty(),
+            // On the same terms as the room Home makes for it: a carry that starts edit mode brings the bar at the drop, not over the top row.
+            var editBar by remember { mutableStateOf(homeEdit.active) }
+            editBar = editBarShown(editBar, homeEdit.active, drag.active)
+            androidx.compose.animation.AnimatedVisibility(editBar && sheet.isEmpty(),
                 // At the top in every posture, as on iOS, clear of the Dynamic Island. Unfolded it used to sit at the bottom beside
                 // the page dots and the Library button, where Edit, Undo and Redo crowded them. Unfolded, the pills gather at the
                 // pager's far end, away from the island at the middle of the top edge.
@@ -1735,7 +1825,7 @@ fun LauncherScreen(
                             onClear = { model.removePlacement(DropTarget.Dock(dockSlot)) },
                             onLongClick = { overlays.menu = it.id; sheet = "" },
                             canSelect = { canPlaceInDock(state.layout, it.id, model.dockCapacity) }, refusal = { dockRefusal(state.layout, it.id, model.dockCapacity) },
-                            blockedHint = if (state.dock.none { it == null }) stringResource(R.string.dock_full_move_an_app_out_first) else null)
+                            blockedHint = if (state.dock.none { it == null } && state.dock.size >= model.dockCapacity) stringResource(R.string.dock_full_move_an_app_out_first) else null)
                         "pins" -> Column(Modifier.fillMaxHeight(.9f).imePadding()) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.XL.dp), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { sheetExit.closeWithExit { sheet = "" } }) { Text(stringResource(R.string.done)) }
@@ -1747,12 +1837,13 @@ fun LauncherScreen(
                         "settings", "settings:wallpaper", "market" -> {
                           val settingsSheet: @Composable (String) -> Unit = { host ->
                             CompositionLocalProvider(LocalPreviewPage provides pager.currentPage.coerceIn(0, homePages - 1)) {
-                            CustomizationSheet(state, wide, model, initiallyUpright = layoutScreen == LayoutScreen.INNER_UPRIGHT, isDefaultHome = isDefaultHome,
+                            HapticSurfaceHost(HapticSurface.CONTROLS, state.hapticOff) { CustomizationSheet(LocalSettingsLook.current ?: state, wide, model, initiallyUpright = layoutScreen == LayoutScreen.INNER_UPRIGHT, isDefaultHome = isDefaultHome,
                             page = activeCustomizationPage, onPage = { customizationPage = it; sheet = host },
                             onMakeDefault = { sheet = ""; onMakeDefault() },
                             onClose = { sheetExit.closeWithExit { sheet = "" } }, onEditPins = { sheet = "pins" },
                             // Settings > Control Center > Edit controls: Settings closes and Control Center opens in edit mode.
                             onEditControlCenter = { sheet = ""; CcEditRequest.request(); launcherActivity.openSystemShade(ShadePanel.QUICK_SETTINGS) },
+                            onCustomizeLiquidGlass = { sheet = ""; liquidGlassSheet = true },
                             onWidget = { picker.slot = it; picker.anyApp(); sheet = "widgets" },
                             onAddWidget = { page -> picker.slot = model.nextWidgetSlot(); picker.targetIndex = page * HOME_CELLS; picker.anyApp(); sheet = "widgets" },
                             onRemoveWidget = widgets::remove,
@@ -1767,11 +1858,15 @@ fun LauncherScreen(
                             onShowWelcome = { sheet = ""; onShowWelcome() },
                             onShowWhatsNew = { sheet = ""; onShowWhatsNew() },
                             backgrounds = launcherActivity.backgrounds,
-                            onOpenMarket = { customizationPage = CustomizationPage.OVERVIEW; sheet = "market" },
-                            onWallpaperPreview = { sheet = ""; onWallpaperPreview() }, homePage = pager.currentPage.coerceIn(0, homePages - 1))
+                            onOpenMarket = { if (sheet != "market") marketFromSettings = true; customizationPage = CustomizationPage.OVERVIEW; sheet = "market" },
+                            onWallpaperPreview = { sheet = ""; onWallpaperPreview() }, homePage = pager.currentPage.coerceIn(0, homePages - 1)) }
                             }
                           }
                           if (sheet == "market") {
+                              // Added before the Market, so the Market's own pages and its Settings tab answer Back first.
+                              ModalDialogBackHandler(enabled = marketBackTarget(marketFromSettings) != null) {
+                                  marketBackTarget(marketFromSettings)?.let { customizationPage = it; sheet = "settings" }
+                              }
                               // The Market lives here, so its Settings tab is Folio's own Settings rather than a jump.
                               MarketScreen(marketSession, state.installedTweaks, onClose = { sheetExit.closeWithExit { sheet = "" } },
                                   settingsContent = { settingsSheet("market") })
@@ -1788,10 +1883,7 @@ fun LauncherScreen(
             // The widget's hold menu: a popover beside the widget, not a sheet (WidgetContextMenu).
             if (sheet == "widgetActions") OwnMethod {
                 model.placement(picker.slot)?.let { placement ->
-                    val topPitch = (geometry.widgetHeight + 18f) / 2f
-                    val gridSizing = WidgetGridSizing(GRID_COLUMNS, pageRows(placement.page).coerceAtLeast(visibleRows), geometry.cellWidth,
-                        minOf(topPitch, geometry.rowHeight), maxOf(topPitch, geometry.rowHeight), 10f, 18f,
-                        topRowHeightDp = topPitch, appRowHeightDp = geometry.rowHeight)
+                    val gridSizing = homeWidgetGrid(geometry, pageRows(placement.page).coerceAtLeast(visibleRows))
                     val constraints = widgets.manager.getAppWidgetInfo(placement.id)?.let { widgets.sizing(it, gridSizing) } ?: builtinWidgetConstraints(placement.id)
                     WidgetContextMenu(placement, constraints, rows = pageRows(placement.page),
                         stackCards = model.stackCards(placement.slot), stackLabel = { widgetLabel(launcherActivity, it, widgets, swappedApps) },
@@ -1805,7 +1897,9 @@ fun LauncherScreen(
                         canConfigure = widgets.canReconfigure(placement.id),
                         onConfigure = { widgets.reconfigure(placement.id); sheet = "" },
                         isValid = { x, y -> (x == placement.spanX && y == placement.spanY) || resizeWidgetMakingRoom(state.layout, picker.slot, x, y, homeAppRows) != state.layout },
-                        onResize = { x, y -> model.resizeWidget(picker.slot, x, y) },
+                        onResize = { x, y ->
+                            if (model.resizeWidget(picker.slot, x, y)) undoNote = UndoNote(model.state.value.editRevision, R.string.widget_resized)
+                        },
                         onStartResize = { x, y ->
                             resize.start(picker.slot, x, y, constraints)
                             sheet = ""
@@ -1829,6 +1923,7 @@ fun LauncherScreen(
                         onCustomize = if (placement.id == BIG_CLOCK_WIDGET && clockCustomize) {{ clockEditSlot = placement.slot; sheet = "" }}
                             else if (placement.id == PHOTO_WIDGET) {{ PhotoWidgetBus.requestOptions(); sheet = "" }} else null,
                         onRemovePhoto = if (placement.id == PHOTO_WIDGET && PhotoWidgetStore.load(launcherActivity).uris.isNotEmpty()) {{ PhotoWidgetBus.removeCurrent(launcherActivity); sheet = "" }} else null,
+                        onWeatherRefresh = if (placement.id == WEATHER_WIDGET) {{ WeatherRepository.requestRefresh(); sheet = "" }} else null,
                         onPlace = if (placement.id == BIG_CLOCK_WIDGET && clockCustomize && !geometry.splitColumns && !(hinge?.let { it.active && !it.vertical } ?: false)) {{ placeSlot = placement.slot; sheet = "" }} else null,
                         onExpand = if (placement.id in BACKUP_BUILTIN_WIDGETS || placement.id < 0) {{ sheet = "expandedWidget" }} else null)
                 }
@@ -1882,10 +1977,7 @@ fun LauncherScreen(
                     value = withContext(Dispatchers.IO) { widgetCatalog(launcherActivity, providers, selectedProfile) }
                 }
                 val topPitch = (geometry.widgetHeight + 18f) / 2f
-                val pickerSizing = remember(geometry, visibleRows) { WidgetGridSizing(GRID_COLUMNS, visibleRows,
-                    geometry.cellWidth, minOf(topPitch, geometry.rowHeight),
-                    maxOf(topPitch, geometry.rowHeight), 10f, 18f,
-                    topRowHeightDp = topPitch, appRowHeightDp = geometry.rowHeight) }
+                val pickerSizing = remember(geometry, visibleRows) { homeWidgetGrid(geometry, visibleRows) }
                 val footprint: (AppWidgetProviderInfo) -> WidgetSpan? = { provider ->
                     widgets.sizing(provider, pickerSizing)?.takeIf { it.minimumFitsGrid }?.preferred
                 }
@@ -2202,7 +2294,9 @@ fun LauncherScreen(
             val shape = RoundedCornerShape(side * .24f)
             AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
                 .offset {
-                    val p = if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value
+                    // The landing works in the launcher root's pixels; this copy is drawn in Home's safe-area layer.
+                    val p = drag.inLayer((if (drag.active) landing.heldAt(drag.pointer - drag.rootOrigin) else landing.position.value) + drag.rootOrigin,
+                        FolderOpening.homeScaleNow(FolioMotion.v2, dockReduceMotion))
                     IntOffset(p.x.roundToInt(), p.y.roundToInt())
                 }
                 .size(side)
@@ -2223,12 +2317,14 @@ fun LauncherScreen(
                 val size = 66.dp
                 val px = with(LocalDensity.current) { size.toPx() }
                 AppIcon(app, stringResource(R.string.moving_named, app.label), Modifier
-                    .offset { IntOffset((drag.pointer.x - drag.rootOrigin.x - px / 2).roundToInt(), (drag.pointer.y - drag.rootOrigin.y - px * .65f).roundToInt()) }
+                    // Home is drawn smaller while a folder it came out of fades (FolderOpening): the copy keeps to the finger all the same.
+                    .offset { val at = drag.inLayer(drag.pointer, FolderOpening.homeScaleNow(FolioMotion.v2, dockReduceMotion))
+                        IntOffset((at.x - px / 2).roundToInt(), (at.y - px * .65f).roundToInt()) }
                     .size(size).shadow(16.dp, RoundedCornerShape(FolioRadius.GROUP.dp)).clip(RoundedCornerShape(FolioRadius.GROUP.dp)).testTag("drag-ghost"))
             }
             drag.source?.appId?.let { state.layout.folder(it) }?.let { folder ->
-                Surface(Modifier.offset { IntOffset((drag.pointer.x - drag.rootOrigin.x - 42.dp.toPx()).roundToInt(),
-                    (drag.pointer.y - drag.rootOrigin.y - 52.dp.toPx()).roundToInt()) }.size(84.dp)
+                Surface(Modifier.offset { val at = drag.inLayer(drag.pointer)
+                    IntOffset((at.x - 42.dp.toPx()).roundToInt(), (at.y - 52.dp.toPx()).roundToInt()) }.size(84.dp)
                     .shadow(16.dp, RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)).testTag("folder-drag-ghost"),
                     color = Glass.copy(alpha = .96f), shape = RoundedCornerShape(FolioRadius.GROUPED_CARD.dp)) {
                     Box(contentAlignment = Alignment.Center) { Text(folder.title, color = Ink, textAlign = TextAlign.Center) }
@@ -2238,7 +2334,7 @@ fun LauncherScreen(
                 val width = 144.dp; val height = 108.dp
                 val x = with(LocalDensity.current) { width.toPx() }
                 val y = with(LocalDensity.current) { height.toPx() }
-                Surface(Modifier.offset { IntOffset((drag.pointer.x - x / 2).roundToInt(), (drag.pointer.y - y * .65f).roundToInt()) }
+                Surface(Modifier.offset { val at = drag.inLayer(drag.pointer); IntOffset((at.x - x / 2).roundToInt(), (at.y - y * .65f).roundToInt()) }
                     .size(width, height).shadow(16.dp, RoundedCornerShape(FolioRadius.PANEL.dp)).testTag("drag-ghost"),
                     color = Glass.copy(alpha = .95f), shape = RoundedCornerShape(FolioRadius.PANEL.dp)) {
                     Column(Modifier.padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2281,6 +2377,10 @@ fun LauncherScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = if (clockLow) Alignment.TopCenter else Alignment.BottomCenter) {
                     ClockEditBar(slot, state.bigClockStyles[slot], { model.setBigClockStyle(slot, it) },
                         onDone = { clockEditSlot = null }, enterFromTop = clockLow,
+                        // Built from the saved Liquid Glass: the drawn one is forced off under Battery Saver and must never be saved.
+                        saved = savedGlass.saved.map { it.toInt() }, recent = savedGlass.recent.map { it.toInt() },
+                        onSave = { model.setLiquidGlass(model.state.value.liquidGlass.saving(colorLong(it))) },
+                        onRecent = { model.setLiquidGlass(model.state.value.liquidGlass.remembering(colorLong(it))) },
                         modifier = if (clockLow) Modifier.windowInsetsPadding(WindowInsets.folioSafeTop).padding(top = FolioSpace.SMALL.dp)
                             else Modifier.navigationBarsPadding().padding(bottom = FolioSpace.LARGE.dp))
                 }
@@ -2290,56 +2390,120 @@ fun LauncherScreen(
             val placement = model.placement(slot)
             val bounds = drag.regions[DropTarget.Widget(slot)]?.bounds
             if (placement == null || bounds == null) LaunchedEffect(slot) { placeSlot = null }
-            else WidgetPlaceOverlay(placement, bounds, state.layout, resize.pitchX, resize.topPitch, resize.appPitch,
+            else WidgetPlaceOverlay(placement, drag.inLayer(bounds), state.layout, resize.pitchX, resize.topPitch, resize.appPitch,
                 onApply = { column, row -> model.placeWidgetFreely(slot, column, row); placeSlot = null }, onClose = { placeSlot = null })
         }
         resize.slot?.let { slot ->
             val placement = model.placement(slot)
             val bounds = drag.regions[DropTarget.Widget(slot)]?.bounds
-            if (placement != null && bounds != null) {
-                val minW = resize.constraints?.minimum?.width ?: 2
-                val minH = resize.constraints?.minimum?.height ?: 2
-                val maxW = minOf(GRID_COLUMNS - placement.column, resize.constraints?.maximum?.width ?: GRID_COLUMNS)
-                val maxH = minOf(pageRows(placement.page) - placement.row, resize.constraints?.maximum?.height ?: GRID_ROWS)
-                val feasible = placement.page >= -1 && placement.row in 0 until GRID_ROWS &&
-                    !(placement.id >= 0 && resize.constraints == null) && minW <= maxW && minH <= maxH
-                val candidate = resizeWidgetMakingRoom(state.layout, slot, resize.width, resize.height, homeAppRows)
-                val valid = feasible && ((resize.width == placement.spanX && resize.height == placement.spanY) || candidate != state.layout)
-                val widthPx = (bounds.width + (resize.width - placement.spanX) * resize.pitchX).coerceAtLeast(resize.pitchX)
+            val resizeGeometry = resize.geometry
+            if (placement != null && bounds != null && resizeGeometry != null) {
+                val limits = resizeBounds(placement, resize.constraints, pageRows(placement.page))
+                val block = resizeBlock(placement, resize.constraints, limits)
+                val feasible = block == null || block == ResizeBlock.FIXED_SIZE
+                val refusal = if (feasible) resizeRefusal(state.layout, slot, resize.width, resize.height, homeAppRows) else ResizeLimit.NONE
+                val valid = feasible && refusal == ResizeLimit.NONE
                 val density = LocalDensity.current
-                fun resizeRowTop(row: Int) = if (row <= 2) row * resize.topPitch else 2 * resize.topPitch + (row - 2) * resize.appPitch
-                val heightPx = (resizeRowTop(placement.row + resize.height) - resizeRowTop(placement.row) -
-                    with(density) { 18.dp.toPx() }).coerceAtLeast(resize.pitchY)
-                Box(Modifier.offset { IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()) }
-                    .size(with(density) { widthPx.toDp() }, with(density) { heightPx.toDp() })
-                    .border(3.dp, if (valid) Color.White else FolioColors.InvalidDrop, RoundedCornerShape(FolioRadius.PANEL.dp))
-                    .testTag("widget-resize-preview-$slot")) {
-                    Box(Modifier.align(Alignment.BottomEnd).offset(12.dp, 12.dp).size(44.dp)
-                        .background(if (valid) Color.White else FolioColors.InvalidDrop, CircleShape)
-                        .testTag("widget-resize-handle-$slot")
-                        .pointerInput(slot, resize.constraints) {
-                            var dx = 0f; var dy = 0f; var startWidth = resize.width; var startHeight = resize.height
-                            detectDragGestures(onDragStart = {
-                                dx = 0f; dy = 0f; startWidth = resize.width; startHeight = resize.height
-                            }, onDrag = { change, amount ->
-                                change.consume(); dx += amount.x; dy += amount.y
-                                if (feasible && resize.constraints?.canResizeHorizontally != false)
-                                    resize.width = (startWidth + (dx / resize.pitchX).roundToInt()).coerceIn(minW, maxW)
-                                if (feasible && resize.constraints?.canResizeVertically != false)
-                                    resize.height = (startHeight + (dy / resize.pitchY).roundToInt()).coerceIn(minH, maxH)
-                            })
-                        }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.OpenInFull, stringResource(R.string.drag_to_resize_widget), tint = Ink, modifier = Modifier.size(22.dp))
+                // The preview is the frame the widget takes once committed (see resizePreviewFrame), placed by where the widget is drawn
+                // now. Home already draws the resize's layout (previewLayout above), so the measured bounds are of that frame: they fix the
+                // page's origin, which also takes in a fold's shift. The widget's top-left cell stays put; only the far edges follow the handle.
+                val shownLayout = resizeWidgetMakingRoom(state.layout, slot, resize.width, resize.height, homeAppRows)
+                val drawn = committedWidgetFrame(resizeGeometry, shownLayout, slot, homeAppRows, resize.free)
+                val frame = resizePreviewFrame(resizeGeometry, state.layout, slot, resize.width, resize.height, homeAppRows, resize.free)
+                if (drawn != null && frame != null) {
+                    val dpPx = density.density
+                    // Drop regions are in root coordinates; this overlay is drawn in Home's safe-area layer, which starts below the status
+                    // bar and a camera cutout (about 100 px down on a Fold's cover), not at Home's root.
+                    val widget = drag.inLayer(bounds)
+                    val left = widget.left + (frame.x - drawn.x) * dpPx
+                    val top = widget.top + (frame.y - drawn.y) * dpPx
+                    val cells = homePageCells(resizeGeometry, state.widgetPlacements.filter { it.page == placement.page }, pageRows(placement.page))
+                    val dragCells by rememberUpdatedState(cells)
+                    val dragLimits by rememberUpdatedState(limits)
+                    val dragFeasible by rememberUpdatedState(feasible)
+                    val sizeLabel = widgetSizeLabel(WidgetSpan(resize.width, resize.height))
+                    val reason = when (if (refusal != ResizeLimit.NONE) refusal else resize.limit) {
+                        ResizeLimit.SMALLEST -> stringResource(R.string.widget_resize_smallest)
+                        ResizeLimit.LARGEST -> stringResource(R.string.widget_resize_largest)
+                        ResizeLimit.PAGE_EDGE -> stringResource(R.string.widget_resize_page_edge)
+                        ResizeLimit.WIDGET_IN_WAY -> stringResource(R.string.widget_resize_widget_in_way)
+                        ResizeLimit.NO_ROOM_FOR_APPS -> stringResource(R.string.widget_resize_no_room_for_apps)
+                        ResizeLimit.NONE -> null
                     }
-                    Row(Modifier.align(Alignment.TopCenter).padding(top = FolioSpace.SMALL.dp)
-                        .background(Glass.copy(alpha = .96f), RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))) {
-                        TextButton(onClick = { resize.stop() }) { Text(stringResource(R.string.cancel)) }
-                        TextButton(enabled = valid, onClick = {
-                            model.resizeWidget(slot, resize.width, resize.height); resize.stop()
-                        }) { Text(stringResource(R.string.apply)) }
+                    Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                        .size(frame.width.dp, frame.height.dp)
+                        .border(3.dp, if (valid) Color.White else FolioColors.InvalidDrop, RoundedCornerShape(FolioRadius.PANEL.dp))
+                        .semantics { stateDescription = listOfNotNull(sizeLabel, reason).joinToString(", ") }
+                        .testTag("widget-resize-preview-$slot")) {
+                        // The proposed footprint, beside the handle, and why a size can't be had when the reason is known. It hangs just
+                        // under the outline, so it covers none of the widget and a one-column widget doesn't squeeze it. Beside a narrow
+                        // widget in the left columns it would start off the screen, so it moves over to stay inside Home's safe-area layer.
+                        val labelEnd = 40.dp
+                        Box(Modifier.align(Alignment.BottomEnd).height(0.dp).padding(end = labelEnd)
+                            .wrapContentHeight(Alignment.Top, unbounded = true).wrapContentWidth(Alignment.End, unbounded = true)) {
+                        Column(Modifier.layout { measurable, constraints ->
+                                val label = measurable.measure(constraints)
+                                layout(label.width, label.height) {
+                                    label.place(resizeLabelShift(left + (frame.width - labelEnd.value) * dpPx, label.width.toFloat(), drag.layerWidth,
+                                        FolioSpace.SMALL * dpPx).roundToInt(), 0)
+                                }
+                            }
+                            .padding(top = FolioSpace.SMALL.dp).widthIn(max = 280.dp)
+                            .clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.Black.copy(alpha = .65f))
+                            .padding(horizontal = FolioSpace.SMALL.dp, vertical = FolioSpace.TINY.dp)
+                            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+                            .testTag("widget-resize-footprint-$slot"),
+                            horizontalAlignment = Alignment.End) {
+                            Text(sizeLabel, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = FolioType.CAPTION.sp)
+                            if (reason != null) Text(reason, color = Color.White, fontSize = FolioType.CAPTION.sp, textAlign = TextAlign.End,
+                                modifier = Modifier.testTag("widget-resize-reason-$slot"))
+                        }
+                        }
+                        Box(Modifier.align(Alignment.BottomEnd).offset(12.dp, 12.dp).size(44.dp)
+                            .background(if (valid) Color.White else FolioColors.InvalidDrop, CircleShape)
+                            .testTag("widget-resize-handle-$slot")
+                            .pointerInput(slot, resize.constraints) {
+                                var dx = 0f; var dy = 0f; var startWidth = resize.width; var startHeight = resize.height
+                                detectDragGestures(onDragStart = {
+                                    dx = 0f; dy = 0f; startWidth = resize.width; startHeight = resize.height
+                                }, onDrag = { change, amount ->
+                                    change.consume(); dx += amount.x; dy += amount.y
+                                    if (dragFeasible) {
+                                        val b = dragLimits
+                                        var limit = ResizeLimit.NONE
+                                        // In the page's own dp: the far edge goes to the grid line nearest the finger, so the handle
+                                        // stays under it across the half-height widget rows and the taller app rows.
+                                        // A direction the widget doesn't resize in keeps its size and says so (a fixed-size widget).
+                                        val wantedWidth = resizeColumnsWanted(dragCells.cellWidth, placement.column, startWidth, dx / dpPx)
+                                        if (resize.constraints?.canResizeHorizontally != false) {
+                                            resize.width = wantedWidth.coerceIn(b.minWidth, b.maxWidth)
+                                            limit = b.clampReason(wantedWidth, resize.width, b.minWidth, b.providerMaxWidth)
+                                        } else limit = fixedSizeReason(wantedWidth, startWidth)
+                                        val wantedHeight = resizeRowsWanted(dragCells, placement.row, startHeight, dy / dpPx)
+                                        (if (resize.constraints?.canResizeVertically != false) {
+                                            resize.height = wantedHeight.coerceIn(b.minHeight, b.maxHeight)
+                                            b.clampReason(wantedHeight, resize.height, b.minHeight, b.providerMaxHeight)
+                                        } else fixedSizeReason(wantedHeight, startHeight))
+                                            .takeIf { it != ResizeLimit.NONE }?.let { limit = it }
+                                        resize.limit = limit
+                                    }
+                                })
+                            }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.OpenInFull, stringResource(R.string.drag_to_resize_widget), tint = Ink, modifier = Modifier.size(22.dp))
+                        }
+                        // May be wider than a one-column widget, so neither label breaks inside a word ("Ap" / "ply").
+                        Row(Modifier.align(Alignment.TopCenter).wrapContentWidth(unbounded = true).padding(top = FolioSpace.SMALL.dp)
+                            .background(Glass.copy(alpha = .96f), RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))) {
+                            TextButton(onClick = { resize.stop() }, modifier = Modifier.testTag("widget-resize-cancel-$slot")) { Text(stringResource(R.string.cancel), softWrap = false, maxLines = 1) }
+                            TextButton(enabled = valid, onClick = {
+                                // At its own size this only puts a nudged widget back on its cells, as the preview shows.
+                                if (model.resizeWidget(slot, resize.width, resize.height)) undoNote = UndoNote(model.state.value.editRevision, R.string.widget_resized)
+                                resize.stop()
+                            }, modifier = Modifier.testTag("widget-resize-apply-$slot")) { Text(stringResource(R.string.apply), softWrap = false, maxLines = 1) }
+                        }
+                        if (!feasible && block != null) Text(stringResource(block.reason),
+                            color = Color.White, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.Black.copy(alpha = .65f)).padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp))
                     }
-                    if (!feasible) Text(stringResource(R.string.move_this_widget_into_the_six_row_grid_b),
-                        color = Color.White, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.Black.copy(alpha = .65f)).padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp))
                 }
             }
         }
@@ -2366,7 +2530,7 @@ fun LauncherScreen(
         }
         appsById[overlays.panel]?.let { app ->
             // Keyed by app, so another app's panel opens fresh rather than moving this one; the panel clears itself once it has closed.
-            key(app.id) { AppPanel(app, onDismiss = { overlays.panel = null }, onOpen = { onLaunchFrom(app, IconBounds.of(app.id)) }, openRequests = panelOpens) }
+            key(app.id) { AppPanel(app, onDismiss = { overlays.panel = null }, onOpen = { onLaunchFrom(app, IconBounds.of(app.id)) }, openRequests = panelOpens, options = state.tweakOptions) }
         }
         LaunchedEffect(overlays.menu) { if (overlays.menu == null) overlays.libraryMenu = null }
         appsById[overlays.menu]?.let { app ->
@@ -2441,6 +2605,9 @@ fun LauncherScreen(
             onTintFromWallpaper = { model.setIconTintFromWallpaper(true) },
             onTint = { model.setIconTintFromWallpaper(false); model.setIconStyle(IconStyle.TINTED, it) },
             onDone = { customizeHome = false })
+        // Liquid Glass is edited on Home, like the icon looks above: Settings closes and this short sheet opens over Home.
+        if (liquidGlassSheet) LiquidGlassSheet(savedGlass, model::setLiquidGlass, dark = palette.dark, inkDark = homeInk.dark, dim = dim,
+            onDone = { liquidGlassSheet = false })
         overlays.emptyCell?.let { index ->
             HomeEditMenu(anchor = editPillBounds.takeIf { homeEdit.active }, onDismiss = { overlays.emptyCell = null }, openRequests = editMenuOpens,
                 onWidgets = {
@@ -2528,8 +2695,9 @@ fun LauncherScreen(
                             val pages = (if (expandedWorkspace) listOf(-1) else emptyList()) + (0 until homePages)
                             val targetIndex = newFolderCell(state.layout, firstId, second.id, preferredPage, pages, blocked) { homeCellShown(it, homeAppRows) }
                             // Another page, or a new one, would leave the folder out of sight, so Home turns to it.
-                            if (model.createFolder(firstId, second.id, targetIndex, newFolderTitle) != null && homeCellPage(targetIndex) != preferredPage)
-                                revealFolderPage = homeCellPage(targetIndex)
+                            val made = model.createFolder(firstId, second.id, targetIndex, newFolderTitle) != null
+                            if (made) undoNote = UndoNote(model.state.value.editRevision, R.string.folder_created)
+                            if (made && homeCellPage(targetIndex) != preferredPage) revealFolderPage = homeCellPage(targetIndex)
                             overlays.newFolder = null
                         }, modifier = Modifier.fillMaxWidth().testTag("folder-app-${second.id}")) {
                             Text(second.label, Modifier.fillMaxWidth())
@@ -2686,3 +2854,13 @@ internal fun DamagedLayoutDialog(newerFolio: Boolean, onRestore: () -> Unit, onN
             if (!newerFolio) TextButton(onClick = onStartFresh) { Text(stringResource(R.string.start_fresh), color = FolioColors.Red) }
         } })
 }
+
+/**
+ * The full dock's refusal: two slow swings, left then right, then rest. Slow on purpose (WCAG 2.3.1): the old five
+ * steps of 55 ms turned about nine times a second, which is too close to a flicker for people prone to seizures.
+ */
+internal val DOCK_SHAKE_STEPS = listOf(-6f, 6f, 0f)
+internal const val DOCK_SHAKE_STEP_MS = 120
+
+/** How long Home's placement must hold still before the dev trail records it. */
+internal const val LAYOUT_LINE_SETTLE_MS = 300L

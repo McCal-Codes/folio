@@ -21,6 +21,12 @@ class DualScreenFoldTest {
         assertEquals(DualFoldOptions(on = false, probe = false), DualFoldOptions())
     }
 
+    @Test fun `the cover lights with the open screen unless Home moving first is asked for`() {
+        assertFalse(DualFoldOptions().coverFirst)
+        assertFalse(DualFoldOptions(on = true).coverFirst)
+        assertTrue("its own stored setting", DualFoldOptions.KEY_COVER_FIRST != DualFoldOptions.KEY_ON && DualFoldOptions.KEY_COVER_FIRST != DualFoldOptions.KEY_PROBE)
+    }
+
     @Test fun `Home carries on from the preview only when the preview was really on the cover`() {
         assertEquals(.3f, dualFoldSeed(becameVisible = true, drewThisFold = true, lastDrawnM = .3f, msSinceEnded = null)!!, 0f)
         assertNull("the window never became visible", dualFoldSeed(false, true, .3f, null))
@@ -254,5 +260,95 @@ class DualScreenFoldTest {
         assertEquals(RearAreaStatus.UNAVAILABLE, RearAreaStatus.of(true, "UNAVAILABLE"))
         assertEquals(RearAreaStatus.AVAILABLE, RearAreaStatus.of(true, "AVAILABLE"))
         assertEquals(RearAreaStatus.ACTIVE, RearAreaStatus.of(true, "ACTIVE"))
+    }
+
+    @Test fun `cover first asks for Home once, after the open screen has played its fold out`() {
+        assertEquals(TransferStep.REQUEST, transferStep(closing = true, ready = true, expanded = true, active = false, spent = false))
+        // The open screen is still folding to dark: asking now would cut it off, since Android turns that screen off at the move.
+        assertEquals(TransferStep.NONE, transferStep(closing = true, ready = false, expanded = true, active = false, spent = false))
+        // Already asked, or already refused in this fold: not again.
+        assertEquals(TransferStep.NONE, transferStep(closing = true, ready = true, expanded = true, active = true, spent = false))
+        assertEquals(TransferStep.NONE, transferStep(closing = true, ready = true, expanded = true, active = false, spent = true))
+        // Nothing is folding.
+        assertEquals(TransferStep.NONE, transferStep(closing = false, ready = true, expanded = true, active = false, spent = false))
+    }
+
+    @Test fun `cover first gives Home back when the fold ends on the open screen`() {
+        for (ready in listOf(true, false)) {
+            assertEquals(TransferStep.END, transferStep(closing = false, ready = ready, expanded = true, active = true, spent = false))
+            assertEquals(TransferStep.END, transferStep(closing = false, ready = ready, expanded = true, active = true, spent = true))
+        }
+    }
+
+    @Test fun `cover first never ends itself once Home is on the cover`() {
+        for (closing in listOf(true, false)) for (ready in listOf(true, false)) for (active in listOf(true, false)) for (spent in listOf(true, false))
+            assertEquals(TransferStep.NONE, transferStep(closing, ready, expanded = false, active = active, spent = spent))
+    }
+
+    @Test fun `the open screen's lead is most of the fold, and still leaves Home time to reach the cover`() {
+        assertEquals(COVER_FIRST_LEAD_MIN_MS, coverFirstLeadMs(250f), 0f)
+        assertEquals(650f * COVER_FIRST_LEAD_PART, coverFirstLeadMs(650f), .01f)
+        assertEquals(1_200f * COVER_FIRST_LEAD_PART, coverFirstLeadMs(1_200f), .01f)
+        assertEquals(COVER_FIRST_LEAD_MAX_MS, coverFirstLeadMs(5_000f), 0f)
+        // Home takes about 150 ms to arrive once asked for (measured on a Fold8), and should be there as a fold of the learned length ends.
+        for (close in listOf(650f, 900f, 1_200f, 1_800f)) assertTrue("lead leaves room at $close ms", coverFirstLeadMs(close) + 150f <= close)
+    }
+
+    @Test fun `the open screen dims to black evenly, at the Duo's pace, and is black before Home is asked across`() {
+        val lead = coverFirstLeadMs(1_200f)
+        assertEquals(0f, coverFirstBlackout(0f, lead), 0f)
+        var last = 0f
+        var since = 0f
+        while (since <= lead) {
+            val black = coverFirstBlackout(since, lead)
+            assertTrue("never lets go during the fold", black >= last)
+            // At 120 Hz no frame moves the black by more than a small step: a dim, not a cut.
+            assertTrue("no jump at $since ms", black - last < .02f)
+            last = black
+            since += 8f
+        }
+        // Half way through, about a quarter of the light is left (the Duo's recording shows 26 to 39 percent there).
+        val halfLight = Math.pow(1.0 - coverFirstBlackout(lead / 2f, lead), 2.2)
+        assertTrue("light half way is $halfLight", halfLight in .15..0.4)
+        assertEquals("black before Home is asked across", 1f, coverFirstBlackout(lead, lead), 0f)
+        assertTrue(coverFirstBlackout(lead, lead) >= COVER_FIRST_BLACK_ENOUGH)
+        assertEquals(1f, coverFirstBlackout(lead * 5f, lead), 0f)
+        assertEquals(1f, coverFirstBlackout(10f, 0f), 0f)
+    }
+
+    @Test fun `the cover-first angle is shut when shut, the sensor's when it is continuous, and timed when it steps`() {
+        assertEquals(0f, coverFirstAngle(shut = true, continuous = true, visual = 77f, sinceCloseStartMs = 100f, predictedCloseMs = 650f), 0f)
+        assertEquals(77f, coverFirstAngle(shut = false, continuous = true, visual = 77f, sinceCloseStartMs = 100f, predictedCloseMs = 650f), 0f)
+        assertEquals(90f, coverFirstAngle(shut = false, continuous = false, visual = 90f, sinceCloseStartMs = 325f, predictedCloseMs = 650f), .01f)
+        // A stepped fold that runs past its learned length reads as shut, never below it, and a nonsense length cannot divide by zero.
+        assertEquals(0f, coverFirstAngle(shut = false, continuous = false, visual = 90f, sinceCloseStartMs = 5_000f, predictedCloseMs = 650f), 0f)
+        assertEquals(0f, coverFirstAngle(shut = false, continuous = false, visual = null, sinceCloseStartMs = 10f, predictedCloseMs = 0f), 0f)
+    }
+
+    @Test fun `the cover's light on a cover-first fold rises evenly to clean and only then is it done`() {
+        val light = PreviewLight()
+        var now = 1_000L
+        var last = 0f
+        var shown = 0f
+        // A 650 ms stepped fold, drawn at 120 Hz, Home arriving on the cover 300 ms in.
+        while (now < 1_000L + 1_400L) {
+            val since = (now - 1_000L + 300L).toFloat()
+            val shut = since >= 650f
+            val angle = coverFirstAngle(shut, continuous = false, visual = null, sinceCloseStartMs = since, predictedCloseMs = 650f)
+            shown = light.step(now, previewLightAt(foldFraction(angle))) ?: 0f
+            assertTrue("the light never falls during the fold", shown >= last - 1e-4f)
+            assertTrue("and never moves faster than the cap", shown - last <= PREVIEW_LIGHT_PER_S * PREVIEW_STEP_MAX_MS / 1000f + 1e-4f)
+            assertFalse("not done while the phone is open", !shut && coverFirstDone(shut, shown))
+            last = shown
+            now += 8L
+        }
+        assertTrue("clean once the phone has been shut a moment", coverFirstDone(true, shown))
+    }
+
+    @Test fun `a hinge that comes back up gives the fold up, a wobble does not`() {
+        assertFalse(coverFirstReopened(value = 95f, lowest = 90f))
+        assertTrue(coverFirstReopened(value = 180f, lowest = 90f))
+        assertTrue(coverFirstReopened(value = 60f + COVER_FIRST_REOPEN_DEG, lowest = 60f))
+        assertFalse(coverFirstReopened(value = 40f, lowest = 60f))
     }
 }

@@ -161,8 +161,13 @@ internal fun SpotlightOverlay(visible: Boolean, progress: () -> Float, state: La
     val lift = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.toPx() }
     // Reduce Motion: the card only fades (the Lab's "Spotlight summon"), no lift and no scale; the back swipe does not preview either.
     val still = LocalReduceMotion.current
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress() }.background(FolioGlass.scrim)
-        .then(if (visible) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClose) else Modifier))
+    // Home's blurred picture (or the frosted stand-in until it arrives) sits under the scrim and fades with it, so Home is not blurred
+    // again on every frame of the open and the close (PNL-8). With no picture, Home's live blur is behind and only the scrim is drawn.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress() }
+        .then(if (visible) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClose) else Modifier)) {
+        ShadeBackdropPicture(LocalShadeBackdropImage.current, LocalShadeBackdropPending.current)
+        Box(Modifier.fillMaxSize().background(FolioGlass.scrim))
+    }
     Box(Modifier.fillMaxSize().graphicsLayer {
         val p = progress()
         // Moves with the back swipe's preview, fades only as it closes (OverlayBack).
@@ -254,11 +259,10 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
         Suggestions.cachedForNow(context, apps)?.let { value = it }
         value = withContext(Dispatchers.IO) { Suggestions.forNow(context, apps) }
     }
-    val recent = remember(apps, frecency, timely) {
-        val byId = apps.associateBy { it.id }
-        (timely + frecency.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] } +
-            RecentApps.load(context).mapNotNull(byId::get) + state.dock.mapNotNull { it?.let(byId::get) }).distinctBy { it.id }.take(8)
-    }
+    // Built once per app list and read once per open, not again each time the frecency and the full ranking arrive.
+    val byId = remember(apps) { apps.associateBy { it.id } }
+    val recentIds = remember(active) { RecentApps.load(context) }
+    val recent = remember(byId, frecency, timely, recentIds, state.dock) { suggestedApps(timely, frecency, recentIds, state.dock, byId) }
     val q = query.trim()
     fun shows(section: SpotlightSection) = section.name !in state.spotlightHidden
     val appHits = remember(q, apps, frecency) { if (q.isEmpty()) emptyList() else rankApps(apps, q, frecency) }
@@ -270,17 +274,35 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
     val tight = aboveKeyboard < SPOTLIGHT_TIGHT_ABOVE_KEYBOARD
     // Not even one compact row fits: the top hit rides in the field (below) and no row is drawn for the keyboard to cut in half.
     val inlineHit = tight && aboveKeyboard < SPOTLIGHT_INLINE_HIT_ABOVE_KEYBOARD && appHits.isNotEmpty()
-    val shortcuts = remember(context, configuration) { systemSettingShortcuts(context) }
+    // The phone's settings index (about 30 strings, each normalized) is only searched once something is typed, so it is built
+    // off the main thread after Spotlight opens instead of in its first frame. Typing before that waits for the same build.
+    val shortcuts = remember(context, configuration) { lazy { systemSettingShortcuts(context) } }
+    LaunchedEffect(shortcuts) { withContext(Dispatchers.Default) { shortcuts.value } }
     val settingsLabel = stringResource(R.string.settings)
     val settingsVisible = shows(SpotlightSection.SETTINGS)
     val settingHits = remember(q, shortcuts, settingsLabel, settingsVisible) {
-        if (settingsVisible) searchSystemSettings(shortcuts, q, settingsLabel) else emptyList()
+        // An empty query finds nothing (searchSystemSettings needs two letters), so it skips the index altogether.
+        if (settingsVisible && q.isNotEmpty()) searchSystemSettings(shortcuts.value, q, settingsLabel) else emptyList()
     }
     // Folio's own settings and pages, found the way Settings search finds them (the same index and gates), under the same Settings switch as the phone's.
     val folioHits = remember(q, settingsVisible, configuration) { if (settingsVisible && q.isNotEmpty()) folioSettingHits(context, q) else emptyList() }
-    val math = remember(q) { evaluateMath(q) }
+    val metricDefault = isMetricLocale(configuration.locales[0])
+    val math = remember(q, metricDefault) { evaluateMath(q) ?: convertUnits(q, metricDefault) }
+    // Read once per open and configuration, not on every keystroke.
+    val is24Hour = remember(active, configuration) { android.text.format.DateFormat.is24HourFormat(context) }
+    val clockWords = remember(configuration) { clockKeywords(context) }
+    // A timer or alarm row, only when a duration or time is typed and a clock app answers the hand-off.
+    // Which hand-offs a clock app answers, asked once per open and off the main thread, not on every keystroke.
+    val clockAnswers by produceState(emptyMap<String?, Boolean>(), context) {
+        value = withContext(Dispatchers.IO) {
+            listOf(ClockRequest.Timer(60), ClockRequest.Alarm(7, 0)).map { clockIntent(it) }.associate { it.action to clockAppAnswers(context, it) }
+        }
+    }
+    val clock = remember(q, is24Hour, configuration, clockAnswers) {
+        parseClockQuery(q, is24Hour, clockWords)?.let { request -> clockIntent(request).takeIf { clockAnswers[it.action] == true }?.let { request to it } }
+    }
     var contactsGranted by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
-    val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsGranted = it }
+    val contactsPermission = rememberPermissionAsker(Manifest.permission.READ_CONTACTS) { contactsGranted = it }
     val contacts by produceState(emptyList<ContactHit>(), q, contactsGranted) {
         if (contactsGranted && q.length >= 2) kotlinx.coroutines.delay(150) // debounce typing
         value = if (contactsGranted && q.length >= 2) withContext(Dispatchers.IO) { queryContacts(context, q) } else emptyList()
@@ -369,6 +391,18 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                             }
                         }
                     } }
+                    clock?.takeIf { shows(SpotlightSection.CALCULATOR) }?.let { (request, intent) -> item("clock") {
+                        Section(stringResource(R.string.calculator)) {
+                            val title = when (request) {
+                                is ClockRequest.Timer -> stringResource(R.string.clock_set_timer, clockDurationText(context, request.seconds))
+                                is ClockRequest.Alarm -> stringResource(R.string.clock_set_alarm, remember(request, is24Hour) {
+                                    val at = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, request.hour); set(java.util.Calendar.MINUTE, request.minute) }
+                                    android.text.format.DateFormat.getTimeFormat(context).format(at.time)
+                                })
+                            }
+                            ResultRow(if (request is ClockRequest.Timer) Icons.Rounded.Timer else Icons.Rounded.Alarm, title, q) { start(intent) }
+                        }
+                    } }
                     appHits.firstOrNull()?.let { top -> item("top") {
                         Section(if (tight) null else stringResource(R.string.top_hit)) {
                             TopHit(top, homeOffer(state.layout, top.id), compact = tight, onAdd = { onAddToHome(top) }) { launch(top) }
@@ -403,7 +437,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                         } }
                     } else if (shows(SpotlightSection.CONTACTS) && !contactsGranted && q.length >= 2) item("contacts-permission") {
                         Section(stringResource(R.string.contacts)) { ResultRow(Icons.Rounded.PersonSearch, stringResource(R.string.search_your_contacts), stringResource(R.string.allow_contacts_access)) {
-                            contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                            contactsPermission()
                         } }
                     }
                     if (shows(SpotlightSection.WEB)) item("web") {
@@ -411,9 +445,14 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                             WebSearchChips(WebSearchTarget.chips(state.searchEngine)) { target -> onClose(); openWebSearch(context, target, q) }
                         }
                     }
-                    if (math == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty()) item("none") {
-                        Text(stringResource(R.string.no_results_on_this_phone), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,
-                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    if (math == null && clock == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty()) item("none") {
+                        // Two sentences, each whole in strings.xml, so each translates on its own.
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.no_results_on_this_phone), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,
+                                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                            Text(stringResource(if (shows(SpotlightSection.WEB)) R.string.no_results_try_web else R.string.no_results_check_spelling),
+                                color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
@@ -568,6 +607,15 @@ private fun SpotlightRoundAction(icon: ImageVector, label: String, onClick: () -
 // Search logic
 
 /**
+ * Spotlight's suggestions while nothing is typed: the ranking for right now, then the most used apps, the recent ones and the
+ * dock, each app once, at most [limit]. Ids that are not in [byId] (hidden or uninstalled apps) are left out.
+ */
+internal fun suggestedApps(timely: List<AppEntry>, frecency: Map<String, Double>, recentIds: List<String>, dock: List<String?>,
+    byId: Map<String, AppEntry>, limit: Int = 8): List<AppEntry> =
+    (timely + frecency.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] } +
+        recentIds.mapNotNull(byId::get) + dock.mapNotNull { it?.let(byId::get) }).distinctBy { it.id }.take(limit)
+
+/**
  * Whether an app answers to [query] in a plain A–Z list (the App Library, the dock's and an icon stack's choosers):
  * the name you gave it or the one Android gives it, as typed or in pinyin. Spotlight ranks its results, with [rankApps].
  */
@@ -625,9 +673,7 @@ internal fun evaluateMath(input: String): String? {
     return runCatching {
         val parser = MathParser(text)
         val value = parser.expression()
-        if (!parser.done || value.isNaN() || value.isInfinite()) null
-        else if (value == Math.rint(value) && kotlin.math.abs(value) < 1e15) value.toLong().toString()
-        else String.format(java.util.Locale.ROOT, "%.6f", value).trimEnd('0').trimEnd('.')
+        if (!parser.done) null else formatCalcNumber(value)
     }.getOrNull()
 }
 

@@ -49,6 +49,13 @@ sealed interface PlanProblem {
     /** [first] and [second] can't both be on: a conflict or a break between them, in either direction. */
     data class Conflict(val first: String, val second: String) : PlanProblem
 
+    /**
+     * A `breaks` between [blocked] and the installed version of [update], in either direction, that a newer version of
+     * [update] in the person's sources fixes: "Update it first". Only said when that version exists; without one the
+     * plan says [Conflict]. Nothing is updated for the person: the update is theirs to get.
+     */
+    data class UpdateFirst(val update: String, val blocked: String) : PlanProblem
+
     /** [name] can't be installed here for a reason nothing in the plan changes (Android, Folio, a capability, a host tweak). */
     data class CannotInstall(val id: String, val name: String, val verdict: CompatVerdict.CannotInstall) : PlanProblem
 
@@ -69,6 +76,12 @@ sealed interface PlanProblem {
 
     /** Removing [removing] would leave [neededBy], still on the phone, without something it needs. */
     data class StillNeeded(val removing: String, val neededBy: String) : PlanProblem
+
+    /**
+     * The only listing that fits is older than the [installed] version on the phone, such as the copy built into Folio
+     * after a source delivered a newer one. A plan never goes backwards by itself, so it stops and names both versions.
+     */
+    data class Older(val name: String, val installed: DebVersion, val listing: DebVersion) : PlanProblem
 }
 
 /**
@@ -182,6 +195,8 @@ private class Resolver(
         visiting += id
         val name = listing.name
         for (relation in manifest.depends) {
+            // Folio itself is provided, never a listing to pick: whether this build meets it is checkPlan's to say.
+            if (relation.id == FolioCore.ID) continue
             // A version the plan puts on wins over the one on the phone now: that one is being replaced.
             val already = planned[relation.id]
             if (already != null) {
@@ -213,7 +228,13 @@ private class Resolver(
             }
         }
         visiting.removeAt(visiting.lastIndex)
-        planned[id] = PlanStep(listing, neededBy, replaces = context.installed.firstOrNull { it.id == id })
+        val replaces = context.installed.firstOrNull { it.id == id }
+        // Never backwards: putting an older listing over a newer installed version is not something a plan does.
+        if (replaces != null && listing.version < replaces.version) {
+            problems += PlanProblem.Older(name, replaces.version, listing.version)
+            return
+        }
+        planned[id] = PlanStep(listing, neededBy, replaces = replaces)
     }
 
     private sealed interface Pick {
@@ -268,13 +289,19 @@ private class Resolver(
     private fun checkPlan() {
         for (step in planned.values) {
             val manifest = step.listing.listing.manifest ?: continue
-            val ctx = CompatContext(context.capabilities, context.folioVersion, after(step.id), context.hasTweak, context.screens, context.androidSdk)
+            val ctx = CompatContext(context.capabilities, context.folioVersion, after(step.id), context.hasTweak, context.screens, context.androidSdk, context.folioPackage)
             val checks = PackageCompatibility.check(manifest, ctx, builtIn = step.listing.sourceKind == Source.Kind.BUILT_IN)
                 .filter { it !is CompatCheck.Needs }
             for (check in checks.filter { it.state == CompatState.BLOCKED }) {
                 when (check) {
                     is CompatCheck.Replaces -> problems += PlanProblem.Conflict(step.name, check.installed!!.name)
-                    is CompatCheck.Breaks -> check.broken.forEach { problems += PlanProblem.Conflict(step.name, "${it.name} ${it.version}") }
+                    is CompatCheck.Breaks -> check.broken.forEach { broken ->
+                        // An update of what is on the phone fixes it when that version is past the step's `breaks`.
+                        val fixed = broken.id !in planned && updateFor(broken) { newer ->
+                            (manifest.breaks + manifest.conflicts).none { it.id == broken.id && it.matches(newer.version) }
+                        }
+                        problems += if (fixed) PlanProblem.UpdateFirst(broken.name, step.name) else PlanProblem.Conflict(step.name, "${broken.name} ${broken.version}")
+                    }
                     else -> (PackageCompatibility.verdict(checks) as? CompatVerdict.CannotInstall)?.let {
                         problems += PlanProblem.CannotInstall(step.id, step.name, it)
                     }
@@ -301,9 +328,30 @@ private class Resolver(
         for (installed in staying.filter { it.id !in planned }) {
             val manifest = installedManifest(installed) ?: continue
             for (step in planned.values) {
-                val clash = (manifest.conflicts + manifest.breaks).any { it.id == step.id && it.matches(step.listing.version) }
-                if (clash) problems += PlanProblem.Conflict(step.name, installed.name)
+                fun hits(relations: List<PackageRelation>) = relations.any { it.id == step.id && it.matches(step.listing.version) }
+                when {
+                    hits(manifest.conflicts) -> problems += PlanProblem.Conflict(step.name, installed.name)
+                    // It breaks the step: a newer version of it that no longer does is the update to get first.
+                    hits(manifest.breaks) -> problems += if (updateFor(installed) { newer ->
+                            newer.listing.manifest?.let { hits(it.breaks + it.conflicts) } == false
+                        }) PlanProblem.UpdateFirst(installed.name, step.name) else PlanProblem.Conflict(step.name, installed.name)
+                }
             }
+        }
+    }
+
+    /**
+     * Whether a source the person has lists a newer version of [installed] that [fits], one that could be got: not
+     * pulled, readable, installable on this phone, and from the source it was installed from when it came from one. A package Folio ships or one
+     * opened from a file names no source, so any of theirs counts.
+     */
+    private fun updateFor(installed: InstalledPackage, fits: (PlanListing) -> Boolean): Boolean {
+        val from = installed.sourceUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        return listings.any { listing ->
+            listing.id == installed.id && listing.version > installed.version && listing.unavailable == null &&
+                listing.listing.manifest != null && (from == null || sameSource(from, listing.sourceUrl)) && fits(listing) &&
+                // Only an update this phone could take: nothing it declares (a slot, an Android or Folio it needs) stops it.
+                PackageCompatibility.verdict(listing.listing.manifest, context) !is CompatVerdict.CannotInstall
         }
     }
 

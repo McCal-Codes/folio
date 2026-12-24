@@ -99,6 +99,21 @@ class BackupRestoreTest {
         assertEquals(setOf("something the old phone never saw"), new.host.on)
     }
 
+    // Ignore Updates (beta 9) is kept with the Market's settings, in the same store as the installed packages. A backup
+    // carries none of it: the export is the same with or without a hold, so restoring on an older Folio is unaffected.
+    @Test fun `a hold on updates stays out of the backup and leaves it unchanged`() {
+        val files = MemoryStore()
+        val store = InstalledStore(files)
+        PackageInstaller(store, Host(), authors = AuthorTrust(MemoryStore())).install(pack())
+        val before = store.export()
+        MarketPrefs(files).setHeld(cabinet, true)
+        assertTrue(MarketPrefs(files).isHeld(cabinet))
+        assertEquals(before, store.export())
+        assertTrue(!store.export().contains("held"))
+        val new = Phone()
+        assertEquals(listOf(cabinet), new.installer.restoreBackup(store.export(), offReason) {}!!.on.map { it.id })
+    }
+
     @Test fun `a package Safe Mode turned off comes back off, with its changes not applied`() {
         val old = Phone()
         old.installer.install(pack())

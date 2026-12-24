@@ -10,6 +10,12 @@ internal object SettingKeys {
     const val PRIVATE_WHILE_RECORDING = "privateWhileRecording"
     /** Clear Suggestions History: uses at or before this time are ignored, a plain long beside the state so no schema changes. */
     const val SUGGESTIONS_CLEARED_AT = "suggestionsClearedAt"
+    /** This phone folds across its short side ([FlipPhone]), a plain boolean beside the state, written once Home has seen the fold. */
+    const val FOLD_IS_FLIP = "foldIsFlip"
+    /** How often StandBy has said that its clock can be held ([StandByHoldHint]), a plain count beside the state. */
+    const val STANDBY_HOLD_HINTS = "standbyHoldHints"
+    /** The card StandBy was left on, by its name in [StandByCard]. */
+    const val STANDBY_CARD = "standbyCard"
     const val DOCK = "dock"
     const val LEFT_HANDED = "leftHanded"
     const val DOCK_EVERYWHERE = "dockEverywhere"
@@ -25,6 +31,8 @@ internal object SettingKeys {
     const val ISLAND_ALERTS = "islandAlerts"
     /** Apps turned off in that list (package names). */
     const val ISLAND_ALERT_APPS_OFF = "islandAlertAppsOff"
+    /** Haptic areas switched off on their own (names of HapticSurface), under the master haptics switch. */
+    const val HAPTIC_OFF = "hapticOff"
     /** Buttons in Every App: a large Back / Home / Recents bar drawn over other apps. */
     const val BUTTON_BAR = "buttonBar"
     const val BUTTON_BAR_HEIGHT = "buttonBarHeight"

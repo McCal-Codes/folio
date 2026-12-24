@@ -36,7 +36,7 @@ val releaseStoreFile = releaseSigningValues["FOLIO_RELEASE_STORE_FILE"]?.let { c
     }
 }
 
-val folioVersion = "0.7.0-beta.6"
+val folioVersion = "0.7.0-beta.9"
 
 /**
  * Bundles the changelog so Folio can show What's New after an update: CHANGELOG.md with the notes still waiting in
@@ -276,9 +276,9 @@ android {
     }
     // "fast" uses release's no-op tracing/diagnostic sources.
     sourceSets {
-        getByName("fast") { kotlin.directories.add("src/release/java"); res.directories.add("src/dev/res") }
+        getByName("fast") { kotlin.directories.add("src/release/java"); kotlin.directories.add("src/dev/java"); res.directories.add("src/dev/res") }
         // Folio Dev (debug and fast builds) gets an amber icon so it's easy to tell apart from the release.
-        getByName("debug") { res.directories.add("src/dev/res") }
+        getByName("debug") { kotlin.directories.add("src/dev/java"); res.directories.add("src/dev/res") }
         getByName("main") {
             assets.srcDir(layout.buildDirectory.dir("generated/changelog").get().asFile)
             assets.srcDir(layout.buildDirectory.dir("generated/market").get().asFile)
@@ -287,9 +287,15 @@ android {
     buildFeatures { compose = true }
     // Robolectric needs the app's resources and manifest in unit tests.
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Gradle's own limit is 512 MB, and over 4,000 tests keeping a pretend Android per version ran out of it.
+    testOptions.unitTests.all { it.maxHeapSize = "1g" }
     // The Mockup Lab parity tests find the lab's own clone through this (MockupLab in the unit tests says more).
     providers.gradleProperty("folio.labDir").orNull?.let { lab ->
         testOptions.unitTests.all { it.systemProperty("folio.labDir", lab) }
+    }
+    // Page effect clips (PageEffectClipsTest) are written only when asked: -Pfolio.clipsDir=<folder>.
+    providers.gradleProperty("folio.clipsDir").orNull?.let { dir ->
+        testOptions.unitTests.all { it.systemProperty("folio.clipsDir", dir) }
     }
     // The UI matrix writes its PNGs only when asked: ./gradlew :app:testDebugUnitTest --tests "*UiMatrix*" -Pfolio.captureUi
     // (CI does, and uploads them). Without it Roborazzi's capture is a no-op, so the normal run stays fast.

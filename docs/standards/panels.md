@@ -42,9 +42,10 @@ than Apple", "there should be some standards for the control center and notifica
 
 ### Backdrop and motion
 
-- **PNL-8 MUST** draw the backdrop once: one screenshot, shrunk and blurred once off the main thread, drawn as an image.
+- **PNL-8 MUST** draw the backdrop once: one screenshot, shrunk and blurred once off the main thread, drawn as an image at
+  full strength (at 94% the sharp screen behind it measured 3.5% through the dim, enough to read a widget's text).
   Never blur per frame and never per tile. Where a picture is not possible (a secure window, the service not allowed, a slow
-  phone) the frosted stand-in shows, so the panel never waits on it.
+  phone) the frosted stand-in shows, so the panel never waits on it. Spotlight over Home uses the same picture, under its scrim.
 - **PNL-9 MUST** cover every pixel of the window with the dim, edge to edge, including under the cutout and the bars. Check it
   by measuring the dim against Home row by row (it was 0.57 at every row on the Fold 8 cover and the phone emulator).
 - **PNL-10 MUST** open and close on springs from `FolioMotion`; the blur and the dim fade in and out rather than pop;

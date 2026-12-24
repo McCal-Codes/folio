@@ -35,8 +35,8 @@ class SettingsSearchCoverageTest {
     /** Settings on a tweak's own page, which Settings search reaches through the tweak (searchableTweaks). */
     private val onTweakPages = setOf("enabled", "intensity", "preview", "duet_tilt", "duet_frost", "duet_shade", "standby2_steady", "standby2_ambient_lamp")
 
-    /** Shown only in the moment they apply (a dialog button, an undo, the Market's intro, the Set as home banner). */
-    private val onDemand = setOf("cancel", "undo_last_layout_change", "undo_theme_change", "use_island", "set_as_home_app", "show_the_introduction_again", "duet_reset_style", "add_widget_to_this_page_2", "clear", "set", "supporter")
+    /** Shown only in the moment they apply (a dialog button, an undo, the Market's intro, the Set as home banner, Choose a Photo under Liquid Glass while Android's wallpaper is on). */
+    private val onDemand = setOf("cancel", "choose_a_photo", "undo_last_layout_change", "undo_theme_change", "use_island", "set_as_home_app", "show_the_introduction_again", "duet_reset_style", "add_widget_to_this_page_2", "clear", "set", "supporter")
 
     @Test fun `every row has an entry of its own, so a result can scroll to it`() {
         val own = SettingsRows.map { it.first }.toSet() + SettingsIndex.map { it.first }.toSet()
@@ -52,6 +52,17 @@ class SettingsSearchCoverageTest {
             if (indexed.any { (title, keywords) -> settingsMatches(text, title, keywords) }) null else "$name: $text"
         }
         assertTrue("Settings search can't find: ${missing.sorted()}", missing.isEmpty())
+    }
+
+    /** The Market's look picker is a list of its own (MarketLookPicker), not one of the rows above, so it is named here. */
+    @Test fun `the Market's look and Featured style can be found`() {
+        for (query in listOf("Look", "Sileo", "iOS-style", "Material", "Featured style")) {
+            val page = SettingsEntries.firstOrNull { (title, keywords) ->
+                settingsMatches(query, english(title), keywords?.let(::english).orEmpty())
+            }
+            assertTrue("Settings search can't find \"$query\"", page != null)
+        }
+        assertTrue(SettingsRows.any { (title, page) -> title == R.string.market_look && page == CustomizationPage.MARKET })
     }
 
     @Test fun `a lone symbol in a query doesn't stop a page's own name from matching`() {

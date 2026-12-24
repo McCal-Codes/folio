@@ -13,7 +13,8 @@
   adds the APK and certificate hashes, the version and the versionCode to the top of the page, from the build itself.
 
   It stops if the APK's hash does not match SHA256SUMS.txt, if the signing certificate is not the usual one, if the
-  tag or the tree is wrong, or (when publishing) if the release already exists on folio-beta.
+  APK is debuggable or not aligned for 16 KB memory pages, if the tag or the tree is wrong, or (when publishing) if the
+  release already exists on folio-beta.
 
 .PARAMETER Root
   The release checkout. Default: the repository this script is in.
@@ -80,12 +81,20 @@ if ($badging -join ' ' -notmatch "package: name='com.mccal.folio' versionCode='(
     Stop-Publish "The APK's package, versionName or versionCode is not what $version should be."
 }
 $versionCode = $Matches[1]
+# A release build is never debuggable (anyone could attach to it and read Folio's data).
+if ($badging -match 'application-debuggable') { Stop-Publish 'The APK is debuggable. Build it with scripts/release-signed.ps1, not a debug task.' }
+# Android 15+ phones with 16 KB memory pages load native libraries only when they sit on 16 KB boundaries in the APK.
+$zipalign = Join-Path (Split-Path -Parent $aapt) 'zipalign.exe'
+$aligned = & $zipalign -c -P 16 4 $apk 2>&1
+if ($LASTEXITCODE -ne 0) { Stop-Publish "The APK is not aligned for 16 KB pages: $(($aligned | Select-Object -Last 3) -join ' ')" }
 
 # 3. The release page, from the notes: the intro paragraph, then "What's new" up to "Verify it".
 $notesPath = if ($NotesFile) { $NotesFile } else { "docs/releases/$version.md" }
 if (-not (Test-Path $notesPath)) { Stop-Publish "Missing $notesPath." }
 $notes = Get-Content $notesPath -Raw
-if ($notes -match 'DRAFT') { Stop-Publish "$notesPath still says DRAFT." }
+# -cmatch: the marker is the word in capitals, as tools/check-release-notes.py reads it. -match ignores case, and beta 7's
+# finished notes were stopped here by "throws your draft away" in a fix line.
+if ($notes -cmatch 'DRAFT') { Stop-Publish "$notesPath still says DRAFT." }
 $intro = ($notes -split "`r?`n" | Select-Object -Skip 1 | Where-Object { $_.Trim() -and -not $_.StartsWith('*') } | Select-Object -First 1)
 $start = $notes.IndexOf("## What's new")
 $end = $notes.IndexOf('## Verify it')

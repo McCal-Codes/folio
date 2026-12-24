@@ -152,9 +152,9 @@ internal fun ControlCenterSettingsCards(state: LauncherState, model: LauncherMod
     // The network's name needs precise location from Android (it can reveal where the phone is); Folio only reads the name for the rail and the Connectivity page.
     val nameContext = androidx.compose.ui.platform.LocalContext.current
     var nameAllowed by remember { mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(nameContext, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
-    val askName = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { nameAllowed = it }
+    val askName = rememberPermissionAsker(android.Manifest.permission.ACCESS_FINE_LOCATION) { nameAllowed = it }
     if (!nameAllowed) SettingsCard(null) {
-        IosActionRow(stringResource(R.string.cc_wifi_name), "cc-wifi-name") { runCatching { askName.launch(android.Manifest.permission.ACCESS_FINE_LOCATION) } }
+        IosActionRow(stringResource(R.string.cc_wifi_name), "cc-wifi-name") { askName() }
         CardNote(stringResource(R.string.cc_wifi_name_note))
     }
     SettingsCard(stringResource(R.string.cc_sliders_title)) {

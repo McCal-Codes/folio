@@ -35,7 +35,8 @@ class BackupImportFuzzTest {
     private val home = LauncherState(apps = apps, loading = false)
 
     /** What a hostile or broken file might put where a value should be. */
-    private val junk: List<Any> = listOf(
+    // Made afresh each time: one shared list and object would end up inside each other after enough mutations, a loop no file can hold.
+    private val junk: List<Any> get() = listOf(
         JSONObject.NULL, "", " ", "null", "🙂".repeat(200), "x".repeat(5_000), -1, 0, Int.MAX_VALUE, Int.MIN_VALUE, Long.MIN_VALUE,
         Long.MAX_VALUE, 1e308, -1e308, 0.5, true, false, JSONArray(), JSONObject(), JSONArray().put(JSONArray().put(1)),
         "https://example.com/", "http://example.com/", "https://user:pw@example.com/?token=1", "art:", "art:moon-hills", "photo",
@@ -58,7 +59,7 @@ class BackupImportFuzzTest {
         val state = home.copy(iconShape = IconShape.CIRCLE, reduceMotion = true, cornerRadius = 22f, minPages = 3, hiddenPages = setOf(1),
             folderColors = mapOf("folder:a" to 0xFF336699), islandAlertAppsOff = setOf("com.example.mail"), messagesApp = "com.example.chat",
             iconStacks = mapOf(apps[0].id to listOf(apps[1].id)), widgetStacks = mapOf(5 to listOf(CLOCK_WIDGET)),
-            bigClockStyles = mapOf(5 to BigClockStyle(weight = 300)))
+            bigClockStyles = mapOf(5 to BigClockStyle(weight = 300)), standByStands = listOf(StandAngle(0f, .94f, .34f)))
         val prefs = mapOf(
             SetupPrefs.APPEARANCE to mapOf("mode" to "DARK", "accent" to "FOLIO_TEAL"),
             SetupPrefs.FOLIO to mapOf("island_extra_cover" to 12.5f, "island_pos_cover" to "0.5,12", "fold_motion_ripple" to false,
@@ -126,6 +127,7 @@ class BackupImportFuzzTest {
         val restored = withRestoredSettings(base, state, mapOf(5 to 9))
         assertTrue("private lists stay this phone's: $from", restored.hiddenApps == base.hiddenApps && restored.badgesSeen == base.badgesSeen &&
             restored.activeFocus == base.activeFocus && restored.homeSlots == base.homeSlots)
+        assertTrue("stands StandBy can use: $from", restored.standByStands.size <= StandAngles.MAX && restored.standByStands.none(StandAngles::tooFlat))
         withRestoredSettingsKeepingSlots(base, state)
     }
 

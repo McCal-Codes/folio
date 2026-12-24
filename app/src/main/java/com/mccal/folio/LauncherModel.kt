@@ -166,6 +166,8 @@ data class LauncherState(
     val standByCharging: Boolean = true,
     /** StandBy in a tent on the cover screen, off the charger too; the Fold only shows a tent past halfway. */
     val standByTent: Boolean = false,
+    /** Angles the person taught StandBy, for a stand that doesn't hold the phone on its side. */
+    val standByStands: List<StandAngle> = emptyList(),
     /** StandBy 2 tweak switch (looks, cards and night options on top of StandBy; see [STANDBY2_ID]). */
     val standBy2: Boolean = false,
     /** Spotlight sections the user turned off (names of [SpotlightSection]). */
@@ -258,6 +260,10 @@ data class LauncherState(
     val glassTint: Float = .5f,
     /** Accessibility › Reduce Transparency: glass becomes nearly solid (also follows Android's high contrast). */
     val reduceTransparency: Boolean = false,
+    /** Accessibility › Stronger label contrast: Home's app and folder names get a soft pill behind them and Medium weight. */
+    val strongerLabels: Boolean = false,
+    /** Accessibility › Follow Battery Saver: while Android's Battery Saver is on, Home draws without its costly looks. Never changes the settings below. */
+    val followBatterySaver: Boolean = true,
     /** Black rounded corners over Home, like the iPhone Duo concept (issue #8). */
     val roundedCorners: Boolean = false,
     /** Dock along the bottom on phone-sized screens (the cover) in portrait, instead of on the Side Bar. */
@@ -290,6 +296,8 @@ data class LauncherState(
      * wallpaper (A11Y-9). See [HomeScrim] for what it draws and how it composes with [dimWallpaperDark] and [homeInk].
      */
     val homeScrim: Boolean = true,
+    /** Liquid Glass (Settings › Wallpaper & Appearance): off until switched on. See [LiquidGlass]. */
+    val liquidGlass: LiquidGlass = LiquidGlass(),
     /** Tinted icons use the wallpaper's color instead of [iconTint]. */
     val iconTintFromWallpaper: Boolean = false,
     /** Velvet-style: notification cards take on their app icon's color. */
@@ -303,6 +311,8 @@ data class LauncherState(
     /** Activator-style trigger → action (names of [FolioTrigger] → [FolioAction]). */
     val triggerActions: Map<String, String> = emptyMap(),
     val haptics: Boolean = true,
+    /** Areas whose haptics are turned off on their own, under the master [haptics] switch. Empty: every area follows it. */
+    val hapticOff: Set<HapticSurface> = emptySet(),
     /** iPhone-style cover shown when unlocking straight to Home. */
     val lockCover: Boolean = true,
     /** Per-screen overrides for tweaks: feature id → screen → "ON"/"OFF" (absent = follow the main switch). */
@@ -537,6 +547,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     private var needsMigration = sourceSchema < 2
     private var statePayloadInvalid = false
     private val mutable = MutableStateFlow(load())
+    private val saver = LatestWinsSaver(viewModelScope, ::encodeState, ::writeState)
     val state = mutable.asStateFlow()
     private var undoLayout: Pair<HomeLayout, HomeLayout>? = null
     /** What Undo just took back, as (the layout now, the layout it undid): Redo puts the second back while the first is still what Home shows. */
@@ -758,7 +769,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
                 mutable.update { old ->
                     val entries = apps.entries.withAppNames(old.appNames)
                     val profiles = apps.profiles
-                    val dock = if (!prefs.getBoolean("initialized", false)) initialDock(entries) else old.dock
+                    // savedThisRun as well as the flag on disk: a save is written in the background now, so a second
+                    // refresh right after the first save must not take the dock for unsaved and build it again.
+                    val dock = if (!savedThisRun && !prefs.getBoolean("initialized", false)) initialDock(entries) else old.dock
                     val installed = entries.map { it.id }
                     val legacyPins = if (needsMigration) migrateHomePins(old.order, installed, suggestedPins(entries, dock))
                         else old.homeSlots
@@ -787,7 +800,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
                         else pinHomeApp(slots, app.id, true, blockedForArrivals, old.homeAppRows)
                     }
                     val validPins = withArrivals.map { it?.takeUnless(removedIds::contains) }
-                    val validDock = dock.map { it?.takeUnless(removedIds::contains) }
+                    val validDock = dockWithoutAll(dock, removedIds::contains)
                     val reconciled = reconcileFolders(HomeLayout(validPins, validDock, old.widgetPlacements, old.folders,
                         old.widgetRestores, old.leadingSlots, old.minPages), removedIds)
                     old.copy(apps = entries, profiles = profiles, homeSlots = reconciled.slots, leadingSlots = reconciled.leadingSlots,
@@ -1039,12 +1052,18 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         var target = from + offset
         val step = if (offset < 0) -1 else 1
         val range = if (page == -1) homeCellIndex(-1, 0)..homeCellIndex(-1, HOME_CELLS - 1) else 0..maxOf(old.homeSlots.lastIndex, from)
-        while (target in range && target != from && !homeCellShown(target, old.homeAppRows)) target += step
+        while (target in range && target != from && !homeCellShown(target, old.editRowsOn(screen))) target += step
         applyDrop(id, DropTarget.Home(target.coerceIn(range)))
     }
 
     /** How many dock places the window now shown has (see [com.mccal.folio.dockCapacity]); set by the Home screen, not saved. */
     @Volatile var dockCapacity: Int = STANDARD_DOCK_SLOTS
+
+    /**
+     * Which screen Home is on now (set by the Home screen, not saved). Home's edits commit with that screen's app rows
+     * ([editRowsOn]), the rows its live previews already use, so a drop or a resize lands where it was shown.
+     */
+    @Volatile var screen: LayoutScreen? = null
 
     fun applyDrop(id: String, target: DropTarget): Boolean {
         val old = mutable.value
@@ -1052,7 +1071,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         if (old.apps.none { it.id == id } && folder == null) return false
         if (target is DropTarget.Folder) return folder == null && addAppToFolder(target.id, id)
         if (folder != null && target !is DropTarget.Home) return false
-        return commitLayout(dropApp(old.layout, id, target, old.homeAppRows, dockCapacity))
+        return commitLayout(dropApp(old.layout, id, target, old.editRowsOn(screen), dockCapacity))
     }
 
     fun createFolder(firstAppId: String, secondAppId: String, targetIndex: Int, title: String = "Folder"): String? {
@@ -1072,8 +1091,18 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val installed = mutable.value.apps.mapTo(mutableSetOf()) { it.id }
         return commitLayout(com.mccal.folio.addAppsToFolder(mutable.value.layout, folderId, appIds.filter { it in installed }))
     }
+    /**
+     * What letting go of an app carried out of a folder does (LauncherScreen's finishDrag): onto a folder it goes in, anywhere else it
+     * comes out there. Null when [source] isn't from a folder, or there is no [destination] (a cancel), so the drag ends as any other.
+     */
+    internal fun finishFolderCarry(source: DragRegion, destination: DropTarget?): Boolean? = when {
+        source.folderId == null -> null
+        destination is DropTarget.Folder -> addAppToFolder(destination.id, source.appId ?: "")
+        destination != null && source.appId != null -> removeAppFromFolder(source.folderId, source.appId, destination)
+        else -> null
+    }
     fun removeAppFromFolder(folderId: String, appId: String, target: DropTarget) =
-        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.homeAppRows))
+        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.editRowsOn(screen), dockCapacity))
     fun moveFolderApp(folderId: String, appId: String, index: Int) =
         commitLayout(com.mccal.folio.moveFolderApp(mutable.value.layout, folderId, appId, index))
     fun sortFolderAlphabetically(folderId: String): Boolean {
@@ -1105,7 +1134,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             old.iconActions + preview.iconActions == old.iconActions &&
             (preview.libraryOrganization == null || preview.libraryOrganization == old.libraryOrganization)) return false
         if (recovering) leaveDamagedLayout(restoring = true)
-        else if (old.layoutHistory && !old.loading) LayoutHistory.add(getApplication(), "Before restoring a backup", kept.layout)
+        // Saved even with Layout History off, like restoring a snapshot: an interrupted restore keeps the restored Home
+        // and tells the user Layout History has the one from before, so it has to be there.
+        else if (!old.loading) LayoutHistory.add(getApplication(), "Before restoring a backup", kept.layout)
         // The backup's widgets get slot numbers nothing here uses, so a stack or clock look kept for Undo stays on its own widget.
         val (restored, newSlots) = renumberRestoredWidgets(preview.layout,
             maxOf(nextWidgetSlot(), kept.widgetPlacements.maxOfOrNull { it.slot + 1 } ?: 0))
@@ -1188,9 +1219,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val target = mutable.value.layout.placement(to) ?: return false
         return moveWidgetTo(from, target.page * HOME_CELLS + target.row * GRID_COLUMNS + target.column)
     }
-    fun moveWidgetTo(slot: Int, index: Int) = mutable.value.let { commitLayout(moveWidgetMakingRoom(it.layout, slot, index, it.homeAppRows)) }
+    fun moveWidgetTo(slot: Int, index: Int) = mutable.value.let { commitLayout(moveWidgetMakingRoom(it.layout, slot, index, it.editRowsOn(screen))) }
     fun placeWidgetFreely(slot: Int, column: Float, row: Float) = commitLayout(placeWidgetFreely(mutable.value.layout, slot, column, row))
-    fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = mutable.value.let { commitLayout(resizeWidgetMakingRoom(it.layout, slot, spanX, spanY, it.homeAppRows)) }
+    fun resizeWidget(slot: Int, spanX: Int, spanY: Int) = mutable.value.let { commitLayout(resizeWidgetMakingRoom(it.layout, slot, spanX, spanY, it.editRowsOn(screen))) }
     fun placeWidget(placement: WidgetPlacement) = commitLayout(placeWidget(mutable.value.layout, placement))
     fun placement(slot: Int) = mutable.value.layout.placement(slot)
     // Never reuse a slot number that a (possibly undoable) stack still refers to.
@@ -1378,6 +1409,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     /** One slider for both: all the way to Clear turns tinting off. */
     fun setGlassTint(value: Float) = updateSettings(soon = true) { it.copy(tintedGlass = value > .01f, glassTint = if (value > .01f) value.coerceIn(0f, 1f) else it.glassTint) }
     fun setReduceTransparency(value: Boolean) = updateSettings(soon = false) { it.copy(reduceTransparency = value) }
+    fun setStrongerLabels(value: Boolean) = updateSettings(soon = false) { it.copy(strongerLabels = value) }
+    fun setFollowBatterySaver(value: Boolean) = updateSettings(soon = false) { it.copy(followBatterySaver = value) }
     fun setRoundedCorners(value: Boolean) = updateSettings(soon = false) { it.copy(roundedCorners = value) }
     fun setCornerRadius(value: Float) = updateSettings(soon = true) { it.copy(cornerRadius = value.coerceIn(16f, 72f)) }
     fun setWidgetGlass(value: Float) = updateSettings(soon = true) { it.copy(widgetGlass = value.coerceIn(0f, 1f)) }
@@ -1442,17 +1475,25 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         it.copy(widgetGlass = frost, statusStyle = it.statusStyle.copy(railGlass = frost)) }
     fun setDimWallpaperDark(value: Boolean) = updateSettings(soon = false) { it.copy(dimWallpaperDark = value) }
     fun setHomeScrim(value: Boolean) = updateSettings(soon = false) { it.copy(homeScrim = value) }
+    /** Saved soon rather than at once: its sliders send a value for every step of a drag. */
+    fun setLiquidGlass(value: LiquidGlass) = updateSettings(soon = true) { it.copy(liquidGlass = value) }
     fun setIconTintFromWallpaper(value: Boolean) = updateSettings(soon = false) { it.copy(iconTintFromWallpaper = value) }
     fun setTintNotifications(value: Boolean) = updateSettings(soon = false) { it.copy(tintNotifications = value) }
     fun setTintMedia(value: Boolean) = updateSettings(soon = false) { it.copy(tintMedia = value) }
     fun setDockMagnify(value: Boolean) = updateSettings(soon = false) { it.copy(dockMagnify = value) }
     fun setAppPanels(value: Boolean) = updateSettings(soon = false) { it.copy(appPanels = value) }
     fun setHaptics(value: Boolean) = updateSettings(soon = false) { it.copy(haptics = value) }
+    fun setHapticSurface(surface: HapticSurface, on: Boolean) = updateSettings(soon = false) {
+        it.copy(hapticOff = if (on) it.hapticOff - surface else it.hapticOff + surface) }
     fun setLockCover(value: Boolean) = updateSettings(soon = false) { it.copy(lockCover = value) }
     fun setTweakOptions(tweakId: String, values: Map<String, String>) =
         updateSettings(soon = false) { it.copy(tweakOptions = TweakOptions.replace(it.tweakOptions, tweakId, values)) }
     fun setTweakOption(tweakId: String, optionId: String, value: String) =
         updateSettings(soon = false) { it.copy(tweakOptions = TweakOptions.set(it.tweakOptions, tweakId, optionId, value)) }
+    /** Several options of one tweak in one save, so an edit with a Done button is kept whole or not at all. */
+    fun changeTweakOptions(tweakId: String, changes: Map<String, String>) = updateSettings(soon = false) {
+        it.copy(tweakOptions = TweakOptions.change(it.tweakOptions, tweakId, changes))
+    }
     fun setFeatureScope(id: String, screen: FolioScreen, value: ScopeValue) =
         updateSettings(soon = false) { it.copy(featureScopes = FeatureScopes.set(it.featureScopes, id, screen, value)) }
     /** Tweak Library "Get": adds the tweak to Settings and turns it on. */
@@ -1467,9 +1508,17 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         updateSettings(soon = false) { it.copy(installedTweaks = it.installedTweaks - feature.id, featureScopes = it.featureScopes - feature.id, tweakOptions = it.tweakOptions - feature.id) }
     }
 
+    /** "Reset": every setting on the tweak's page goes back to how it came. Whether it is on stays. */
     internal fun resetTweak(feature: TweakFeature) {
-        feature.set(this, feature.default)
-        updateSettings(soon = false) { it.copy(featureScopes = it.featureScopes - feature.id, tweakOptions = it.tweakOptions - feature.id) }
+        updateSettings(soon = false) { it.withTweakReset(feature.id) }
+        // The rest of Duet's page keeps its settings beside the fold code, not in the saved Home.
+        if (feature.id == DUET_ID) {
+            CrackgateOwner.stop()
+            val prefs = FoldMotionOptions.prefs(getApplication())
+            FoldMotionOptions.write(prefs, FoldMotionOptions())
+            HingeDetentOptions.write(prefs, HingeDetentOptions())
+            DualFoldOptions.write(prefs, DualFoldOptions())
+        }
     }
     fun setNotificationAppRow(value: Boolean) = updateSettings(soon = false) { it.copy(notificationAppRow = value) }
     fun setPageScrub(value: Boolean) = updateSettings(soon = false) { it.copy(pageScrub = value) }
@@ -1477,8 +1526,11 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     fun setWallpaperMotion(value: Boolean) = updateSettings(soon = false) { it.copy(wallpaperMotion = value) }
     fun setLiveIcons(value: Boolean) = updateSettings(soon = false) { it.copy(liveIcons = value) }
     fun setLiveIconLook(value: String) = updateSettings(soon = false) { it.copy(liveIcons = true, liveIconLook = value) }
-    fun setTriggerAction(trigger: FolioTrigger, action: FolioAction) = updateSettings(soon = false) {
-        it.copy(triggerActions = if (action == FolioAction.NONE) it.triggerActions - trigger.name else it.triggerActions + (trigger.name to action.name))
+    fun setTriggerAction(trigger: FolioTrigger, action: FolioAction) {
+        updateSettings(soon = false) {
+            it.copy(triggerActions = if (action == FolioAction.NONE) it.triggerActions - trigger.name else it.triggerActions + (trigger.name to action.name))
+        }
+        if (trigger.fold != null) IslandEvents.foldActionsChanged(FolioTrigger.entries.any { it.fold != null && it.name in mutable.value.triggerActions })
     }
     fun addTodayWidget(id: Int, size: TodaySize): Boolean {
         if (statePayloadInvalid) return false
@@ -1530,7 +1582,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         mutable.value = old.copy(homeSlots = reconcileHomeSlots(before.slots, installed),
             pageStyles = side?.pageStyles ?: old.pageStyles, hiddenPages = side?.hiddenPages ?: old.hiddenPages, focusModes = side?.focusModes ?: old.focusModes,
             leadingSlots = before.leadingSlots.map { it?.takeIf(installed::contains) },
-            dock = trimmedDock(before.dock.map { it?.takeIf(installed::contains) }), widgetPlacements = before.widgetPlacements, folders = before.folders,
+            dock = trimmedDock(dockWithoutAll(before.dock) { it !in installed }), widgetPlacements = before.widgetPlacements, folders = before.folders,
             widgetStacks = WidgetStacks.prune(old.widgetStacks + stacksForUndo(), before.widgetPlacements.map { it.slot }.toSet()),
             bigClockStyles = old.bigClockStyles.filterKeys { slot -> slot in before.widgetPlacements.map { it.slot }.toSet() },
             widgetRestores = before.widgetRestores, compact = settings?.compact ?: old.compact,
@@ -1646,6 +1698,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     fun setStandBy(value: Boolean) = updateSettings(soon = false) { it.copy(standBy = value) }
     fun setStandByCharging(value: Boolean) = updateSettings(soon = false) { it.copy(standByCharging = value) }
     fun setStandByTent(value: Boolean) = updateSettings(soon = false) { it.copy(standByTent = value) }
+    fun setStandByStands(value: List<StandAngle>) = updateSettings(soon = false) { it.copy(standByStands = value.take(StandAngles.MAX)) }
     fun setStandBy2(value: Boolean) = updateSettings(soon = false) { it.copy(standBy2 = value) }
     fun setIconStyle(style: IconStyle, tint: Long) = updateSettings(soon = false) { it.copy(iconStyle = style, iconTint = tint) }
     fun setIconShape(shape: IconShape) = updateSettings(soon = false) { it.copy(iconShape = shape) }
@@ -1830,7 +1883,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val installed = (mutable.value.apps.map { it.id } + layout.folders.map { it.id }).toSet()
         mutable.update { it.copy(homeSlots = reconcileHomeSlots(layout.slots, installed),
             leadingSlots = layout.slotsForPage(-1).map { id -> id?.takeIf { it in installed || isFolderId(it) } },
-            dock = trimmedDock(layout.dock.map { id -> id?.takeIf { it in installed || isFolderId(it) } }), widgetPlacements = layout.widgetPlacements,
+            dock = trimmedDock(dockWithoutAll(layout.dock) { it !in installed && !isFolderId(it) }), widgetPlacements = layout.widgetPlacements,
             folders = layout.folders, widgetRestores = layout.widgetRestores, widgetStacks = emptyMap(),
             canUndoEdit = false, editRevision = it.editRevision + 1) }
         undoLayout = null
@@ -1856,9 +1909,12 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
 
     /** Writes a change that is still waiting out its delay, so leaving Home within that moment doesn't lose it. */
     fun flushPending() {
-        if (!persistPending) return
-        persistJob?.cancel()
-        persist()
+        if (persistPending) {
+            persistJob?.cancel()
+            persist()
+        }
+        // Also covers a save still waiting on the background thread: Home may be killed right after this returns.
+        saver.flush()
     }
 
     /** Whether the saved Home layout couldn't be read (it's kept untouched and editing is paused until the user decides). */
@@ -1902,12 +1958,23 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     private fun persist() {
         persistPending = false
         if (readOnly || needsMigration || statePayloadInvalid) return
-        traced("Folio.persist", ::writeState)
+        // The state is immutable, so the current value is a safe snapshot. Encoding and the disk write happen off the
+        // main thread (see LatestWinsSaver), so a drop or resize no longer waits for them.
+        saver.submit(mutable.value)
+        savedThisRun = true
     }
 
-    private fun writeState() {
-        val s = mutable.value
-        val data = encodeLauncherState(s)
+    /** Whether this run has handed a state to [saver]; see the dock check in refresh. */
+    @Volatile private var savedThisRun = false
+
+    /** What the background save needs, worked out from one snapshot: the JSON plus the few values saved beside it. */
+    private class EncodedState(val data: String, val schema: Int, val dockMirror: String?, val systemWallpaper: Boolean)
+
+    private fun encodeState(s: LauncherState) = traced("Folio.encodeState") {
+        EncodedState(encodeLauncherState(s).toString(), stateSchemaFor(s), dockMirrorJson(s.dock), s.systemWallpaper)
+    }
+
+    private fun writeState(e: EncodedState) = traced("Folio.persist") {
         val editor = prefs.edit()
         if (legacyRaw != null && sourceSchema == 2 && !prefs.contains("state_v2_backup"))
             editor.putString("state_v2_backup", legacyRaw)
@@ -1924,16 +1991,16 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         if (legacyRaw != null && sourceSchema < 9 && !prefs.contains("state_v8_backup"))
             editor.putString("state_v8_backup", legacyRaw)
         // The first save that writes schema 10 (one with icon actions) keeps the schema 9 file it replaces, like every step before it.
-        if (legacyRaw != null && v9BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v9_backup")))
+        if (legacyRaw != null && v9BackupNeeded(sourceSchema, e.schema, prefs.contains("state_v9_backup")))
             editor.putString("state_v9_backup", legacyRaw)
-        if (legacyRaw != null && v10BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v10_backup")))
+        if (legacyRaw != null && v10BackupNeeded(sourceSchema, e.schema, prefs.contains("state_v10_backup")))
             editor.putString("state_v10_backup", legacyRaw)
-        if (legacyRaw != null && v11BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v11_backup")))
+        if (legacyRaw != null && v11BackupNeeded(sourceSchema, e.schema, prefs.contains("state_v11_backup")))
             editor.putString("state_v11_backup", legacyRaw)
-        dockMirrorJson(s.dock).let { if (it != null) editor.putString(DOCK_MIRROR_KEY, it) else editor.remove(DOCK_MIRROR_KEY) }
-        editor.putString("state", data.toString()).putBoolean("initialized", true)
+        if (e.dockMirror != null) editor.putString(DOCK_MIRROR_KEY, e.dockMirror) else editor.remove(DOCK_MIRROR_KEY)
+        editor.putString("state", e.data).putBoolean("initialized", true)
             // Kept beside the state so a restore or theme import that changes it chooses the right window next time.
-            .putBoolean(SettingKeys.SYSTEM_WALLPAPER, s.systemWallpaper).apply()
+            .putBoolean(SettingKeys.SYSTEM_WALLPAPER, e.systemWallpaper).apply()
     }
 
     private fun load(): LauncherState = traced("Folio.decodeState") { runCatching {
@@ -2006,7 +2073,7 @@ internal fun encodeLauncherState(s: LauncherState): JSONObject {
         .put("statusStyle", s.statusStyle.toJson())
         .put("foldEffect", s.foldEffect).put("foldSnapshot", s.foldSnapshot).put("foldIntensity", s.foldIntensity.toDouble()).put("duet", s.duet.toJson()).put("stayAwakeOnFold", s.stayAwakeOnFold)
         .put("panelBlur", s.panelBlur.toDouble()).put("notificationClock", s.notificationClock).put("groupNotifications", s.groupNotifications).put("notificationSections", s.notificationSections)
-        .put("searchCustomUrl", s.searchCustomUrl).put("standBy", s.standBy).put("standByCharging", s.standByCharging).put("standByTent", s.standByTent).put("standBy2", s.standBy2).put("spotlightHidden", JSONArray(s.spotlightHidden.toList())).put("searchEngine", s.searchEngine)
+        .put("searchCustomUrl", s.searchCustomUrl).put("standBy", s.standBy).put("standByCharging", s.standByCharging).put("standByTent", s.standByTent).put("standBy2", s.standBy2).put("standByStands", StandAngles.toJson(s.standByStands)).put("spotlightHidden", JSONArray(s.spotlightHidden.toList())).put("searchEngine", s.searchEngine)
         .put(SettingKeys.ISLAND_EVENTS_OFF, JSONArray(s.islandEventsOff.toList())).put("libraryCategories", s.libraryCategories).put("libraryWork", s.libraryWork).put("iconStyle", s.iconStyle.name).put("iconTint", s.iconTint)
         .put("iconShape", s.iconShape.name).put("iconPack", s.iconPack ?: JSONObject.NULL).put("badgeStyle", s.badgeStyle.name).put("badgeColor", s.badgeColor.name).put("badgeLook", s.badgeLook.name).put("badgeSize", s.badgeSize.name).put("badgesWhenOpened", s.badgesWhenOpened)
         .put("badgesSeen", JSONObject().apply { s.badgesSeen.forEach { (pkg, count) -> put(pkg, count) } }).put("searchPill", s.searchPill).put("homeStrip", s.homeStrip.key).put("swipeDownHome", s.swipeDownHome).put("messagesApp", s.messagesApp ?: JSONObject.NULL).put(SettingKeys.MESSAGES_AVOID_DOUBLE, s.messagesAvoidDouble)
@@ -2025,10 +2092,10 @@ internal fun encodeLauncherState(s: LauncherState): JSONObject {
         .put("packagedEffectId", s.packagedEffectId ?: JSONObject.NULL)
         .put("widgetGlass", s.widgetGlass.toDouble()).put("glassOutline", s.glassOutline.toDouble())
         .put("focusModes", focusModesToJson(s.focusModes))
-        .put("activeFocus", s.activeFocus ?: "").put("leftPage", s.leftPage).put("todayUnfolded", s.todayUnfolded).put("unfoldedSeamlessGap", s.unfoldedSeamlessGap).put("todaySuggestions", s.todaySuggestions).put("systemWallpaper", s.systemWallpaper).put("homeInk", s.homeInk).put("tintedGlass", s.tintedGlass).put("glassTint", s.glassTint.toDouble()).put("reduceTransparency", s.reduceTransparency)
+        .put("activeFocus", s.activeFocus ?: "").put("leftPage", s.leftPage).put("todayUnfolded", s.todayUnfolded).put("unfoldedSeamlessGap", s.unfoldedSeamlessGap).put("todaySuggestions", s.todaySuggestions).put("systemWallpaper", s.systemWallpaper).put("homeInk", s.homeInk).put("tintedGlass", s.tintedGlass).put("glassTint", s.glassTint.toDouble()).put("reduceTransparency", s.reduceTransparency).put("strongerLabels", s.strongerLabels).put("followBatterySaver", s.followBatterySaver)
         .put("roundedCorners", s.roundedCorners).put("cornerRadius", s.cornerRadius.toDouble())
-        .put("dimWallpaperDark", s.dimWallpaperDark).put("homeScrim", s.homeScrim).put("iconTintFromWallpaper", s.iconTintFromWallpaper)
-        .put("tintNotifications", s.tintNotifications).put("tintMedia", s.tintMedia).put("dockMagnify", s.dockMagnify).put("appPanels", s.appPanels).put("haptics", s.haptics).put("lockCover", s.lockCover)
+        .put("dimWallpaperDark", s.dimWallpaperDark).put("homeScrim", s.homeScrim).put("liquidGlass", s.liquidGlass.toJson()).put("iconTintFromWallpaper", s.iconTintFromWallpaper)
+        .put("tintNotifications", s.tintNotifications).put("tintMedia", s.tintMedia).put("dockMagnify", s.dockMagnify).put("appPanels", s.appPanels).put("haptics", s.haptics).put(SettingKeys.HAPTIC_OFF, if (s.hapticOff.isEmpty()) null else hapticOffToJson(s.hapticOff)).put("lockCover", s.lockCover)
         .put("featureScopes", JSONObject().apply { s.featureScopes.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } })
         .put("tweakOptions", JSONObject().apply { s.tweakOptions.forEach { (id, m) -> put(id, JSONObject(m as Map<*, *>)) } }).put("notificationAppRow", s.notificationAppRow)
         .put("pageScrub", s.pageScrub).put("reduceMotion", s.reduceMotion).put("wallpaperMotion", s.wallpaperMotion).put("liveIcons", s.liveIcons).put("liveIconLook", s.liveIconLook)
@@ -2040,7 +2107,7 @@ internal fun encodeLauncherState(s: LauncherState): JSONObject {
             put(slot.toString(), JSONObject().put("mode", st.mode).put("customIndex", st.customIndex).put("weight", st.weight)
                 .put("size", st.size.toDouble()).put("face", st.face).put("shadow", st.shadow).put("date", st.date)
                 .put("showNext", st.showNext).put("align", st.align)
-                .put("stacked", st.stacked).put("hours", st.hours).put("ampm", st.ampm)) } })
+                .put("stacked", st.stacked).put("hours", st.hours).put("ampm", st.ampm).put("color", st.color)) } })
         .put("iconStacks", JSONObject().apply { s.iconStacks.forEach { (id, apps) -> put(id, JSONArray(apps)) } })
         .put("appNames", JSONObject().apply { s.appNames.forEach { (id, name) -> put(id, name) } })
         .put("appIconStyles", appIconStylesToJson(s.appIconStyles))
@@ -2219,6 +2286,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         standByCharging = j.optBoolean("standByCharging", true),
         standByTent = j.optBoolean("standByTent", false),
         standBy2 = j.optBoolean("standBy2", false),
+        standByStands = StandAngles.fromJson(j.optJSONArray("standByStands")),
         spotlightHidden = j.optJSONArray("spotlightHidden")?.let { a -> (0 until a.length()).map(a::getString).toSet() } ?: emptySet(),
         searchEngine = j.optString("searchEngine", "GOOGLE").takeIf { it == CUSTOM_SEARCH || runCatching { WebSearchTarget.valueOf(it) }.isSuccess } ?: "GOOGLE",
         searchCustomUrl = j.optString("searchCustomUrl", "").take(500),
@@ -2286,11 +2354,14 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         tintedGlass = j.optBoolean("tintedGlass", true),
         glassTint = j.optDouble("glassTint", .5).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: .5f,
         reduceTransparency = j.optBoolean("reduceTransparency", false),
+        strongerLabels = j.optBoolean("strongerLabels", false),
+        followBatterySaver = j.optBoolean("followBatterySaver", true),
         roundedCorners = j.optBoolean("roundedCorners", false), cornerRadius = j.optDouble("cornerRadius", 40.0).toFloat().coerceIn(16f, 72f), dimWallpaperDark = j.optBoolean("dimWallpaperDark", true),
         homeScrim = j.optBoolean("homeScrim", true),
+        liquidGlass = LiquidGlass.fromJson(j.optJSONObject("liquidGlass")),
         iconTintFromWallpaper = j.optBoolean("iconTintFromWallpaper", false),
         tintNotifications = j.optBoolean("tintNotifications", true), tintMedia = j.optBoolean("tintMedia", true),
-        dockMagnify = j.optBoolean("dockMagnify", false), appPanels = j.optBoolean("appPanels", true), haptics = j.optBoolean("haptics", true), lockCover = j.optBoolean("lockCover", true),
+        dockMagnify = j.optBoolean("dockMagnify", false), appPanels = j.optBoolean("appPanels", true), haptics = j.optBoolean("haptics", true), hapticOff = hapticOffFromJson(j.optJSONArray(SettingKeys.HAPTIC_OFF)), lockCover = j.optBoolean("lockCover", true),
         featureScopes = j.optJSONObject("featureScopes")?.let { o -> o.keys().asSequence().associateWith { id ->
             o.optJSONObject(id)?.let { inner -> inner.keys().asSequence().associateWith { inner.getString(it) } }.orEmpty()
         } } ?: emptyMap(),
@@ -2313,13 +2384,14 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         bigClockStyles = j.optJSONObject("bigClockStyles")?.let { o -> o.keys().asSequence().mapNotNull { key ->
             val slot = key.toIntOrNull() ?: return@mapNotNull null
             val st = o.optJSONObject(key) ?: return@mapNotNull null
-            val mode = st.optString("mode", "AUTO").takeIf { it in setOf("AUTO", "WALLPAPER", "WHITE", "CUSTOM") } ?: "AUTO"
+            val mode = st.optString("mode", "AUTO").takeIf { it in setOf("AUTO", "WALLPAPER", "WHITE", "CUSTOM", "COLOR") } ?: "AUTO"
             fun pick(key: String, allowed: Set<String>, fallback: String) = st.optString(key, fallback).takeIf { it in allowed } ?: fallback
             slot to BigClockStyle(mode, st.optInt("customIndex", 0).coerceIn(0, 4), st.optInt("weight", 600).coerceIn(100, 900),
                 st.optDouble("size", 1.0).toFloat().coerceIn(.7f, 1.3f), pick("face", setOf("SANS", "ROUNDED", "SERIF", "MONO"), "SANS"),
                 pick("shadow", setOf("OFF", "SOFT", "GLOW"), "SOFT"), pick("date", setOf("LONG", "SHORT", "OFF"), "LONG"),
                 st.optBoolean("showNext", true), pick("align", setOf("LEFT", "CENTER", "RIGHT"), "CENTER"),
-                st.optBoolean("stacked", false), pick("hours", setOf("SYSTEM", "12", "24"), "SYSTEM"), st.optBoolean("ampm", false))
+                st.optBoolean("stacked", false), pick("hours", setOf("SYSTEM", "12", "24"), "SYSTEM"), st.optBoolean("ampm", false),
+                LiquidGlass.opaque(st.optLong("color", FolioColors.Value.White)))
         }.toMap() } ?: emptyMap(),
         pageStyles = j.optJSONObject("pageStyles")?.let { o -> o.keys().asSequence().mapNotNull { key ->
             val page = key.toIntOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
@@ -2398,13 +2470,33 @@ internal fun LauncherState.withoutPackagedEffect(id: String): LauncherState =
 internal val LauncherState.activePackagedEffect: PackagedPageEffect?
     get() = if (pageEffect == PageEffect.NONE) null else packagedEffects.firstOrNull { it.id == packagedEffectId }
 
-/** What Home draws: nothing when effects are off, else the chosen packaged effect if it's still installed, else the built-in. */
+/** How much of an effect Flipbook shows, from its strength setting: 1 is the effect as it was made. */
+internal fun pageEffectStrength(options: Map<String, Map<String, String>>): Float = TweakOptions.value(options, "pageEffects", "strength").toFloat() / 100f
+
+/** What Home draws: nothing when effects are off, else the chosen packaged effect if it's still installed, else the built-in; at Flipbook's strength. */
 internal fun LauncherState.pageEffectSpec(): PageEffectSpec? =
-    if (pageEffect == PageEffect.NONE) null else activePackagedEffect?.spec ?: pageEffect.spec
+    if (pageEffect == PageEffect.NONE) null
+    else (activePackagedEffect?.spec ?: pageEffect.spec)?.atStrength(pageEffectStrength(tweakOptions))
 
 /** Flipbook's switch: on brings back the last effect chosen, off is the flat swipe. */
 internal fun LauncherState.withPageEffectOn(on: Boolean): LauncherState =
     copy(pageEffect = if (on) lastPageEffect else PageEffect.NONE)
+
+/** The tweak [id] with its own settings as they came: its options, the screens it runs on, and Duet's look or Flipbook's effect. On or off stays. */
+internal fun LauncherState.withTweakReset(id: String): LauncherState {
+    val reset = withTweakSettingsCleared(id)
+    return when (id) {
+        DUET_ID -> reset.withDuetLookReset()
+        "pageEffects" -> reset.withPageEffectChoiceReset().withPageEffectOn(pageEffect != PageEffect.NONE)
+        else -> reset
+    }
+}
+
+// One LauncherState copy each, kept out of line in app/proguard-rules.pro: together in one method they needed 325
+// registers (over 256, where R8 has written broken moves; tools/check-dex-registers.py).
+internal fun LauncherState.withTweakSettingsCleared(id: String): LauncherState = copy(featureScopes = featureScopes - id, tweakOptions = tweakOptions - id)
+internal fun LauncherState.withDuetLookReset(): LauncherState = copy(duet = com.mccal.folio.duet.DuetOptions(), foldIntensity = 1f, foldSnapshot = false)
+internal fun LauncherState.withPageEffectChoiceReset(): LauncherState = copy(lastPageEffect = PageEffect.CUBE, packagedEffectId = null)
 
 fun LauncherState.withSolidGlass(): LauncherState =
     copy(widgetGlass = maxOf(widgetGlass, .9f), glassOutline = maxOf(glassOutline, .45f), statusStyle = statusStyle.copy(railGlass = maxOf(statusStyle.railGlass, .9f)))

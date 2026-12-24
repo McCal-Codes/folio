@@ -41,7 +41,17 @@ internal object FolioColors {
         const val Teal = 0xFF30B0C7L
         const val Gray = 0xFF8E8E93L
         const val Warning = 0xFFFFB340L
+        /** The Home tint swatches after Warning and RedSoft. */
+        const val TintPink = 0xFFFF7EB6L
+        const val TintPurple = 0xFFBF8CFFL
+        const val TintBlue = 0xFF64B5FFL
+        const val TintTeal = 0xFF5EE0C4L
+        const val TintGreen = 0xFF9BE15DL
+        const val TintGray = 0xFFE8E8E8L
         const val SecondaryBackground = 0xFF1C1C1EL
+        /** Black and white as numbers. Black is also the alpha bits of any opaque color, and White keeps a color's 32 bits when it is held in a Long. */
+        const val Black = 0xFF000000L
+        const val White = 0xFFFFFFFFL
         const val SheetSurface = 0xFF2C2C2EL
         const val MenuSurface = 0xFF3A3A3CL
         const val LightBackground = 0xFFF2F2F7L
@@ -69,6 +79,8 @@ internal object FolioColors {
     /** StandBy's cards at night (Up Next, Now Playing). */
     val StandByNightCard = Color(Value.StandByNightCard)
     val StandByBg = Color(0xFF0C0C0E)
+    /** The metal edge of the phone drawn in settings ([PhoneView]). */
+    val PhoneEdge = Color(0xFFB9BAC0)
     val StandByCardDark = Color(0xFF1E1E22)
     val StandByNeonBlue = Color(0xFF00E5FF)
     val StandByNeonCyan = Color(0xFFE0F7FA)
@@ -124,7 +136,7 @@ internal object FolioColors {
     /** The container glass cards are built on ([FolioGlass.card]), and the sheet scheme's `surfaceContainer`. */
     val SurfaceCard = Color(0xFF242428)
     /** Caption and helper text in the sheet scheme (Material's `onSurfaceVariant`). */
-    val LabelVariant = Color(0xFFA1A1A6)
+    val LabelVariant = Color(0xFFA4A4A8)
     /** The sheet scheme's strong outline. */
     val Outline = Color(0xFF545458)
     /** Hairline dividers in the sheet scheme. */
@@ -143,11 +155,13 @@ internal object FolioColors {
     /** The bezel drawn around a phone in the Customization previews. */
     val PreviewBezel = Color(0xFF0B0B0C)
     /** Supporting text on [SecondaryBackground]-style cards in dark appearance (iOS secondaryLabel). */
-    val SecondaryLabelOnDark = Color(0xFF98989F)
+    val SecondaryLabelOnDark = Color(0xFFA4A4AA)
     /** Supporting text on [LightBackground]-style cards in light appearance (iOS secondaryLabel). */
     val SecondaryLabelOnLight = Color(0xFF6C6C70)
     /** Supporting text on dark glass and sheets. */
     val SecondaryLabel = Color.White.copy(alpha = .62f)
+    /** Hint text in an empty field: white at .55 is 4.67:1 or better on the sheet, menu and popover surfaces (WCAG 1.4.3). */
+    val PlaceholderLabel = Color.White.copy(alpha = .55f)
 }
 
 /**
@@ -243,6 +257,9 @@ internal object FolioType {
     /** The big title at the top of a Settings page, and its line height (a two-line title keeps air between its lines). */
     const val LARGE_TITLE = 32
     const val LARGE_TITLE_LINE = 38
+    /** The one big figure on a small Home card (the Date card's day, the Weather card's temperature), and its line height. */
+    const val CARD_FIGURE = 44
+    const val CARD_FIGURE_LINE = 46
 }
 
 /** The largest system font scale glanceable chrome follows (A11Y-13): Home's app labels, and the text on a built-in widget card. */
@@ -304,6 +321,8 @@ internal object FolioMotion {
     val Firm = 1f to 700f
     /** A panel, island or overlay appearing or resizing: a little overshoot, unhurried. */
     val Appear = .78f to 400f
+    /** The Dynamic Island swelling out of the camera and shrinking back into it, like a drop: soft and slow. Changes in between use [Appear]. */
+    val Emerge = .86f to 130f
     /** Small controls answering a finger (switch thumbs, segments, a pressed card, a released pull): quick and a touch bouncy. */
     val Control = .75f to 1500f
     /** A value following another with no overshoot (gauges, progress). */
@@ -364,6 +383,28 @@ internal object FolioMotion {
     /** Reduce Motion's stand-in for anything that would slide or grow in: a fade where it lands, this long. */
     const val FADE_MS = 150
 
+    /**
+     * How many times a name too long for its place slides by before it rests at its start. Forever, an island notice or a paused song's
+     * title kept Home redrawing 60 times a second for as long as it showed, and a loop is against Folio's motion rules.
+     */
+    const val MARQUEE_PASSES = 2
+
+    /** The shared fade: in 180 ms, out 120 ms. The outgoing side is shorter so two fades crossing never leave both half shown for long. */
+    const val FADE_IN_MS = 180
+    const val FADE_OUT_MS = 120
+
+    /**
+     * A fade's length with Animation Speed applied the way [MotionSpeed.spring] does, except that it only ever gets longer: Snappy keeps
+     * the standard length rather than shortening a fade (WCAG 2.3.1), and Relaxed stretches it.
+     */
+    fun fadeMs(ms: Int, speed: MotionSpeed = MotionSpeed.current): Int = (ms / minOf(speed.factor, 1f)).toInt()
+
+    /** One fade of [ms] (the shared in length by default) that snaps under Reduce Motion. Every plain fade in Folio goes through here. */
+    fun fade(reduce: Boolean, ms: Int = FADE_IN_MS, speed: MotionSpeed = MotionSpeed.current): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+        if (reduce) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(fadeMs(ms, speed))
+    fun fadeInSpec(reduce: Boolean) = fade(reduce, FADE_IN_MS)
+    fun fadeOutSpec(reduce: Boolean) = fade(reduce, FADE_OUT_MS)
+
     // Advanced island › Animation speed (docs/mockups/lab/island-adjust.html, 2d). Multipliers on the island's own springs and
     // fades, on top of Settings › Gestures › Animation Speed. Reduce Motion still wins; nothing loops at any step.
     /** Slower: the island's morph and fades take about two thirds longer. */
@@ -374,6 +415,10 @@ internal object FolioMotion {
     const val ISLAND_FASTER = 1.5f
     /** The most the island's step times Animation Speed may reach, so a change is never so quick it reads as a flicker (WCAG 2.3.1). */
     const val ISLAND_FASTEST = 2.2f
+    /** When the island goes away it shrinks for this long, in ms, before it starts to fade. */
+    const val ISLAND_EXIT_HOLD_MS = 220
+    /** How long the shrinking island then takes to fade into the camera, in ms. */
+    const val ISLAND_EXIT_FADE_MS = 380
     /** The shortest an island fade may be made, in ms. */
     const val ISLAND_MIN_FADE_MS = 60
 

@@ -40,6 +40,9 @@ import java.time.format.DateTimeFormatter
  * iOS Today View, the page left of Home: search, the date, app suggestions and a two-column grid of
  * widgets (small = one column, medium = full width, large = full width and double height).
  */
+/** The space between Today's cards, which a card's remove target may take beside and above it. */
+internal const val TODAY_CARD_GAP_DP = 14
+
 @Composable
 internal fun TodayView(state: LauncherState, widgets: WidgetController, modifier: Modifier = Modifier,
     onSearch: () -> Unit, onLaunch: (AppEntry) -> Unit, onAddWidget: () -> Unit,
@@ -63,7 +66,7 @@ internal fun TodayView(state: LauncherState, widgets: WidgetController, modifier
             val wide = maxWidth > TODAY_TWO_COLUMN_MIN_WIDTH_DP.dp
             // iPad-like column: small widgets stay about 180dp wide even on the unfolded screen.
             val columnsWidth = minOf(maxWidth - 32.dp, 390.dp)
-            val gap = 14.dp
+            val gap = TODAY_CARD_GAP_DP.dp
             val cell = (columnsWidth - gap) / 2
             val todayScroll = rememberScrollState()
             // Widgets scroll under Home's page controls, so the bottom edge fades toward them rather than running through the icons.
@@ -72,7 +75,8 @@ internal fun TodayView(state: LauncherState, widgets: WidgetController, modifier
                 Column(Modifier.width(columnsWidth), verticalArrangement = Arrangement.spacedBy(gap)) {
                     // Search capsule
                     val ink = LocalHomeInk.current
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.White.copy(alpha = if (ink.dark) .5f else .16f))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(liquidGlassFill(LiquidSurface.WIDGETS) ?: Color.White.copy(alpha = if (ink.dark) .5f else .16f))
+                        .liquidGlassRim(LiquidSurface.WIDGETS, FolioRadius.CARD * androidx.compose.ui.platform.LocalDensity.current.density)
                         .clickable(onClickLabel = stringResource(R.string.search), onClick = onSearch).padding(horizontal = FolioSpace.COMFY.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Search, null, tint = ink.secondary, modifier = Modifier.size(20.dp))
@@ -93,7 +97,7 @@ internal fun TodayView(state: LauncherState, widgets: WidgetController, modifier
                             row.forEach { widget ->
                                 val width = if (widget.size.columns == 2) columnsWidth else cell
                                 val height = if (widget.size.rows == 2) cell * 2 + gap else cell
-                                TodayWidgetTile(widget, widgets, width, height, edit,
+                                TodayWidgetTile(widget, widgets, width, height, gap, edit,
                                     canMoveUp = state.todayWidgets.first() != widget, canMoveDown = state.todayWidgets.last() != widget,
                                     onRemove = { onRemove(widget.id) }, onMove = { onMove(widget.id, it) })
                             }
@@ -131,7 +135,8 @@ internal fun todayRows(list: List<TodayWidget>): List<List<TodayWidget>> {
 @Composable
 private fun TodaySuggestions(apps: List<AppEntry>, columns: Int, onLaunch: (AppEntry) -> Unit) {
     val ink = LocalHomeInk.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = if (ink.dark) .45f else .14f))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(liquidGlassFill(LiquidSurface.WIDGETS) ?: Color.White.copy(alpha = if (ink.dark) .45f else .14f))
+        .liquidGlassRim(LiquidSurface.WIDGETS, 22f * androidx.compose.ui.platform.LocalDensity.current.density)
         .border(FolioGlass.edge, RoundedCornerShape(22.dp)).padding(horizontal = FolioSpace.COMPACT.dp, vertical = FolioSpace.MEDIUM.dp)) {
         Text(stringResource(R.string.suggestions), color = ink.secondary, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = FolioSpace.SNUG.dp, bottom = FolioSpace.SMALL.dp))
@@ -150,7 +155,9 @@ private fun TodaySuggestions(apps: List<AppEntry>, columns: Int, onLaunch: (AppE
 }
 
 @Composable
-private fun TodayWidgetTile(widget: TodayWidget, widgets: WidgetController, width: Dp, height: Dp, edit: HomeEditMode,
+private fun TodayWidgetTile(widget: TodayWidget, widgets: WidgetController, width: Dp, height: Dp,
+    /** The gap between cards, which the minus's target may take beside and above this one (see [JiggleRemoveButton]). */
+    gap: Dp, edit: HomeEditMode,
     canMoveUp: Boolean, canMoveDown: Boolean, onRemove: () -> Unit, onMove: (Int) -> Unit) {
     Box(Modifier.size(width, height).then(if (widget.id < 0) Modifier.jiggle("today-${widget.id}", .5f) else Modifier)) {
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.PANEL.dp))) {
@@ -174,7 +181,7 @@ private fun TodayWidgetTile(widget: TodayWidget, widgets: WidgetController, widt
             }
         }
         if (edit.active) {
-            JiggleRemoveButton(stringResource(R.string.remove_widget), inset = (-6).dp, onRemove = onRemove)
+            JiggleRemoveButton(stringResource(R.string.remove_widget), androidx.compose.ui.unit.DpSize(gap, gap), inset = WIDGET_REMOVE_INSET_DP.dp, onRemove = onRemove)
             Row(Modifier.align(Alignment.BottomEnd).padding(FolioSpace.SMALL.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))) {
                 if (canMoveUp) TodayArrow(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.move_up)) { onMove(-1) }
                 if (canMoveDown) TodayArrow(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.move_down)) { onMove(1) }

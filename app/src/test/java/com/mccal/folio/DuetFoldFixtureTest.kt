@@ -186,6 +186,142 @@ class DuetFoldFixtureTest {
         assertEquals("the same angle gives nearly the same strength", down, up, .12f)
     }
 
+    /** Opening from shut on a continuous angle, 100 degrees a second (or [fastFrom110], degrees a second, once past 110), with the open screen lit at 110 degrees. */
+    private fun openByHand(fold: FoldTimeline, stopAt: Float = 180f, until: Long = 2_000, fastFrom110: Float = 100f, at: (Long) -> Unit = {}): List<Float> {
+        val seen = mutableListOf<Float>()
+        val readings = if (fastFrom110 == 100f) sweep(0, 0f, stopAt, (stopAt * 10).toLong())
+            else sweep(0, 0f, 110f, 1_100) + sweep(1_120, 110f, stopAt, ((stopAt - 110f) / fastFrom110 * 1_000).toLong())
+        fold.play(readings, until = until) { t ->
+            if (t == 1_050L) { fold.expanded = true; fold.onDisplaySwitched(t) }
+            if (t == 1_100L) fold.onPanelLit(t)
+            if (t >= 1_100L) seen += fold.targetM(t)
+            at(t)
+        }
+        return seen
+    }
+
+    @Test fun `with a real hinge angle, opening plays the fold backward and follows the hand`() {
+        // The same angle on the way down, to compare with.
+        val down = timeline(expanded = true)
+        var down130 = -1f
+        down.play(sweep(0, 180f, 80f, 1_000), until = 1_000) { t -> if (t == 500L) down130 = down.targetM(t) }
+        val fold = timeline(expanded = false)
+        var up130 = -1f
+        val seen = openByHand(fold) { t -> if (t == 1_300L) up130 = fold.targetM(t) }
+        assertTrue("it starts where the fold was at that angle, not clear: ${seen.first()}", seen.first() > .2f)
+        assertTrue("it only ever clears: $seen", seen.zipWithNext().all { (a, b) -> b <= a + 1e-4f })
+        assertTrue("it is still clearing half a second after the panel lit, because the hand is still opening", seen[50] > 0f)
+        assertEquals("130 degrees looks as it did on the way down ($down130, $up130)", down130, up130, .12f)
+        assertEquals("clear once flat", 0f, seen.last(), 1e-4f)
+        assertTrue(fold.opening)
+    }
+
+    @Test fun `opening and stopping part way lets the open screen clear gently, never leaving Home blurred`() {
+        val fold = timeline(expanded = false)
+        val seen = openByHand(fold, stopAt = 130f, until = 3_000)
+        assertTrue("held at 130 degrees it keeps the fold's picture for a moment: ${seen[30]}", seen[30] > .05f)
+        assertEquals("then lets go", 0f, seen.last(), 1e-4f)
+        val letGo = seen.drop(110).zipWithNext().filter { (a, b) -> b < a }
+        assertTrue("over many frames, so it is a fade and not a snap: ${letGo.size}", letGo.size > 15)
+        assertTrue("with no step bigger than a few hundredths", seen.zipWithNext().all { (a, b) -> a - b < .03f })
+    }
+
+    @Test fun `a hand that opens faster than the fold can clear still shows it clearing`() {
+        val fold = timeline(expanded = false)
+        // 700 degrees a second from 110: flat a tenth of a second after the open screen lights.
+        val seen = openByHand(fold, fastFrom110 = 700f, until = 2_400)
+        assertTrue("the fold's picture is there when the screen lights: ${seen.first()}", seen.first() > .2f)
+        assertTrue("it is still clearing a quarter of a second later, with the hinge long flat: ${seen[25]}", seen[25] > .02f)
+        assertTrue("it only ever clears", seen.zipWithNext().all { (a, b) -> b <= a + 1e-4f })
+        assertTrue("with no step bigger than a few hundredths", seen.zipWithNext().all { (a, b) -> a - b < .03f })
+        assertEquals("and it is clear well within a second: ${seen.filterIndexed { i, _ -> i % 5 == 0 }}", 0f, seen[90], 1e-4f)
+    }
+
+    @Test fun `a held frame does not use up the opening`() {
+        val fold = timeline(expanded = false)
+        var before = -1f; var after = -1f
+        openByHand(fold, fastFrom110 = 700f, until = 2_400) { t ->
+            if (t == 1_300L) { before = fold.targetM(t); fold.absorbStall(350) }
+            if (t == 1_310L) after = fold.targetM(t)
+        }
+        assertTrue("clearing, with the hinge already flat ($before)", before > .02f)
+        assertTrue("a 350 ms hitch leaves it where it was, not gone ($before, $after)", after > before - .02f)
+    }
+
+    @Test fun `a fold from flat starts from nothing, with no jump on its first frames`() {
+        val fold = timeline(expanded = true)
+        val m = fold.play(sweep(0, 180f, 40f, 1_400), until = 1_400)
+        val first = m.indexOfFirst { it > 0f }
+        assertTrue("it does start", first > 0)
+        assertTrue("its first frame is almost nothing: ${m[first]}", m[first] < .004f)
+        assertTrue("and the next few follow the hand, no step up: ${m.subList(first, first + 8)}", m.subList(first, first + 8).zipWithNext().all { (a, b) -> b - a < .01f })
+        // 20 degrees from shut is where Duo Clip's open screen reaches its end picture, measured from where this fold began.
+        val near = timeline(expanded = true)
+        val held = near.play(sweep(0, 180f, 20f, 1_600), until = 2_000).last()
+        // The glide comes to rest on the last reading, so this is close.
+        assertEquals("20 degrees from shut is the end picture", 1f, com.mccal.folio.duet.DuetClip.progress(held) / near.clipDoneAt, .05f)
+        assertTrue("the share is a little under the whole fold: ${near.clipDoneAt}", near.clipDoneAt in .85f..(.95f))
+        val half = timeline(expanded = true)
+        val mid = half.play(sweep(0, 180f, 90f, 900), until = 1_300).last()
+        assertTrue("half way shut it is about half way there", com.mccal.folio.duet.DuetClip.progress(mid) / half.clipDoneAt in .4f..(.6f))
+    }
+
+    @Test fun `with Reduce Motion on, opening with a real hinge angle keeps its short timed fade`() {
+        val fold = timeline(expanded = false).also { it.reduceMotion = true }
+        val seen = openByHand(fold, stopAt = 130f, until = 1_800)
+        assertEquals("clear well within a second of the panel lighting, hand still or not", 0f, seen[65], 1e-4f)
+    }
+
+    /** Seen on a Fold8 with a real hinge angle (3 Dec 2026): two of eight quick reopens were read as a new fold, and the cover was asked to light while the phone was opening. */
+    @Test fun `opening again straight after shutting is not taken for a new fold`() {
+        val fold = timeline(expanded = true)
+        var folds = 0
+        fold.onClosingStarted = { folds++ }
+        // Shut in 0.9 s, shut for 0.3 s, then opened again at once: the hinge never rests long enough for the old reference to be dropped.
+        val readings = sweep(0, 180f, 0f, 900) + sweep(1_200, 0f, 180f, 1_800)
+        fold.play(readings, until = 3_100) { t ->
+            if (t == 1_000L) { fold.expanded = false; fold.onDisplaySwitched(t) }
+            if (t == 2_100L) { fold.expanded = true; fold.onDisplaySwitched(t) }   // Home reaches the open screen at 90 degrees
+            if (t == 2_400L) fold.onPanelLit(t)
+        }
+        assertEquals("one fold, the real one", 1, folds)
+        assertTrue(fold.opening)
+    }
+
+    /** A Fold8's angle sensor reports every 40 ms while it moves; its screen draws every 8. The fold must not move in the sensor's steps. */
+    @Test fun `between hinge readings the fold glides, it does not step with them`() {
+        val fold = timeline(expanded = true)
+        // 100 degrees a second with a reading every 40 ms, sampled every 10 ms as the screen would draw it.
+        val m = fold.play(sweep(0, 180f, 60f, 1_200, stepMs = 40), until = 1_200)
+        val progress = m.map { com.mccal.folio.duet.DuetClip.progress(it) }
+        // The steady middle of the fold, well clear of its start and of half way.
+        val steps = progress.subList(40, 100).zipWithNext { a, b -> b - a }
+        val usual = steps.sorted()[steps.size / 2]
+        assertTrue("it is moving: $usual", usual > .003f)
+        assertTrue("every frame moves it, none stalls: ${steps.min()}", steps.min() > usual * .5f)
+        assertTrue("and none rushes: ${steps.max()}", steps.max() < usual * 1.6f)
+        // When the hinge stops, the fold comes to rest on the last reading, not short of it.
+        val rest = timeline(expanded = true)
+        val held = rest.play(sweep(0, 180f, 100f, 800, stepMs = 40), until = 1_200).last()
+        val there = (HingeTracker.FLAT_ENTER_DEG - 100f) / (HingeTracker.FLAT_ENTER_DEG - HingeTracker.CLOSED_ENTER_DEG)
+        assertEquals("at rest on the hinge's own angle", there, com.mccal.folio.duet.DuetClip.progress(held), .06f)
+    }
+
+    @Test fun `the cover's preview is let down to dark before the phone shuts, so Android's dark gap is not a blink`() {
+        assertEquals(1f, previewLetDown(180f), 0f); assertEquals(1f, previewLetDown(PREVIEW_FALL_FROM_DEG), 0f)
+        assertEquals(0f, previewLetDown(PREVIEW_DARK_DEG), 0f); assertEquals(0f, previewLetDown(0f), 0f)
+        var last = 1f
+        for (a in 60 downTo 10) { val v = previewLetDown(a.toFloat()); assertTrue(v <= last + 1e-6f); last = v }
+        // A whole fold on a real hinge angle, 100 degrees a second: the cover lights, is brightest past half way, and is dark at the shut.
+        val fold = timeline(expanded = true)
+        val light = mutableListOf<Float>()
+        fold.play(sweep(0, 180f, 0f, 1_800), until = 1_800) { t -> light += fold.coverPreviewLight(t) ?: 0f }
+        assertTrue("it lights with the fold: ${light[60]}", light[60] > .3f)
+        assertTrue("brightest past half way: ${light.max()}", light.max() > .6f && light.indexOf(light.max()) in 90..135)
+        assertTrue("dark by the time the phone is nearly shut: ${light[168]}", light[168] <= .06f)
+        assertTrue("it goes down as a fade, never faster than the light's own cap", light.zipWithNext().all { (a, b) -> a - b <= .03f })
+    }
+
     @Test fun `closing again after reopening carries straight on`() {
         val fold = timeline(expanded = true)
         val readings = sweep(0, 180f, 90f, 800) + sweep(820, 90f, 150f, 600) + sweep(1_440, 150f, 40f, 900)
@@ -297,6 +433,73 @@ class DuetFoldFixtureTest {
         assertEquals(.14f, coverLightAlpha(.5f, reduceMotion = false), 1e-3f)
         assertTrue("never brighter than 14%", (0..100).all { coverLightAlpha(it / 100f, false) <= .1401f })
         assertEquals("none under Reduce Motion", 0f, coverLightAlpha(.5f, reduceMotion = true), 1e-6f)
+    }
+
+    @Test fun `fold times saved as zero or nonsense do not reach the shader as NaN`() {
+        ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("folio", 0).edit()
+            .putFloat("fold_close_ms", 0f).putFloat("fold_open_ms", Float.NaN).commit()
+        val fold = timeline(expanded = true)
+        val m = fold.play(listOf(0L to 180f, 200L to 90f, 400L to 90f, 600L to 0f), until = 800)
+        assertTrue("every strength is a number: $m", m.all { it.isFinite() })
+        assertTrue("and the fold still builds", m.max() > .5f)
+    }
+
+    @Test fun `a stepped fold that stalls lets go gently, not with the quick follow`() {
+        val fold = timeline(expanded = true)
+        fold.play(listOf(0L to 180f, 200L to 90f), until = 3_000)
+        assertEquals("the effect has let go", 0f, fold.targetM(3_000), 1e-4f)
+        assertTrue("with a soft release: ${fold.followMs}", fold.followMs > 100f)
+    }
+
+    @Test fun `a stepped fold closed for too long lets go gently`() {
+        val fold = timeline(expanded = true)
+        fold.play(listOf(0L to 180f, 200L to 90f, 400L to 0f), until = 400 + 1_900)
+        assertEquals("the effect has let go", 0f, fold.targetM(2_400), 1e-4f)
+        assertTrue("with a soft release: ${fold.followMs}", fold.followMs > 100f)
+    }
+
+    @Test fun `a stepped fold opened back up lets go gently`() {
+        val fold = timeline(expanded = true)
+        fold.play(listOf(0L to 180f, 200L to 90f, 400L to 180f), until = 600)
+        assertEquals("the effect has let go", 0f, fold.targetM(600), 1e-4f)
+        assertTrue("with a soft release: ${fold.followMs}", fold.followMs > 100f)
+    }
+
+    @Test fun `a stepped fold begun during the opening fade takes over at once and does not pop in later`() {
+        val fold = timeline(expanded = false)
+        val readings = listOf(0L to 0f, 200L to 90f, 650L to 180f, 700L to 90f)
+        val m = fold.play(readings, until = 1_800) { t ->
+            if (t == 300L) { fold.expanded = true; fold.onDisplaySwitched(t) }
+            if (t == 350L) fold.onPanelLit(t)
+        }
+        // Samples are every 10 ms from t = 0; the second 90 reads at 700 ms.
+        val after = m.drop(70 + 1)
+        assertTrue("the fold starts from near nothing, not the fade's value: ${after.first()}", after.first() < .05f)
+        assertTrue("it rises with the fold's own curve, never by more than .05 in 10 ms: $after", after.zipWithNext().all { (a, b) -> b - a <= .05f })
+        assertTrue("and the fold is well under way later on: ${after.last()}", after.last() > .5f)
+    }
+
+    @Test fun `the cover's preview light glides between hinge readings, it does not step with them`() {
+        val fold = timeline(expanded = true)
+        val light = mutableListOf<Float>()
+        fold.play(sweep(0, 180f, 60f, 1_200, stepMs = 40), until = 1_200) { t -> fold.coverPreviewLight(t)?.let { light += it } }
+        // The steady middle of the fold, clear of its start and of the rise limit's early catch-up.
+        val steps = light.subList(40, 100).zipWithNext { a, b -> b - a }
+        val usual = steps.sorted()[steps.size / 2]
+        assertTrue("it is moving: $usual", usual > 0f)
+        assertTrue("every frame moves it, none repeats: ${steps.min()}", steps.min() > 0f)
+        assertTrue("and none steps by more than twice the usual: ${steps.max()} against $usual", steps.max() <= usual * 2f)
+    }
+
+    @Test fun `a held frame freezes the fold that follows the hand instead of jumping it ahead`() {
+        val fold = timeline(expanded = true)
+        // A fast hand (300 degrees a second). The last reading is at 280 ms, so the glide is a quarter of the way to the next; an 80 ms frame must not carry it all the way.
+        val readings = sweep(0, 180f, 0f, 600, stepMs = 40).filter { it.first <= 280L }
+        fold.play(readings, until = 290)
+        val before = fold.targetM(290)
+        fold.absorbStall(80)
+        val after = fold.targetM(370)
+        assertTrue("it moved on at most a little, not by the 80 ms: $before to $after", kotlin.math.abs(after - before) <= .02f)
     }
 
     @Test fun `the light sits on the cover's hinge edge in every rotation`() {

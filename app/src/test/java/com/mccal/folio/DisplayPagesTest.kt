@@ -53,7 +53,9 @@ class DisplayPagesTest {
         assertFalse(place.work)
         assertNull(place.category)
         place.work = true; place.category = LibraryCategory.OTHER; place.index = 4; place.offset = 12; place.scrollKey = "k"
+        assertEquals(0, place.visitsEnded)
         place.clear()
+        assertEquals(1, place.visitsEnded) // what a library that is still built watches, to go back to the top
         assertFalse(place.work)
         assertNull(place.category)
         assertEquals(0, place.index); assertEquals(0, place.offset); assertNull(place.scrollKey)

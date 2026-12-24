@@ -323,6 +323,8 @@ internal object Diagnostics {
         appendLine()
         appendLine(hingeReport(context))
         appendLine()
+        appendLine(FoldLog.report())
+        appendLine()
         appendLine(cutoutReport(context))
         appendLine()
         appendLine(wallpaperReport(context))

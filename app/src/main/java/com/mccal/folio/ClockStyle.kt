@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -52,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -78,7 +80,7 @@ import kotlin.math.pow
  * clock drew before, so an untouched clock never changes.
  *
  * `mode`: AUTO (white or dark, whichever holds more contrast under the clock), WALLPAPER (a vivid tint of the
- * picture under it), WHITE, or CUSTOM (one of the picture's readable colors, [customIndex]). `face`: SANS, ROUNDED,
+ * picture under it), WHITE, or CUSTOM (one of the picture's readable colors, [customIndex]), or COLOR (exactly [color], any color picked with the shared picker). `face`: SANS, ROUNDED,
  * SERIF, MONO (Android's own fonts). `shadow`: OFF, SOFT, GLOW. `date`: LONG, SHORT, OFF. `align`: LEFT, CENTER, RIGHT.
  * `stacked`: hours over minutes. `hours`: SYSTEM (follow the phone), 12 or 24; `ampm`: show AM/PM in 12-hour (off unless asked for, so an untouched clock reads as it always did).
  */
@@ -87,9 +89,19 @@ data class BigClockStyle(
     val size: Float = 1f, val face: String = "SANS", val shadow: String = "SOFT",
     val date: String = "LONG", val showNext: Boolean = true, val align: String = "CENTER",
     val stacked: Boolean = false, val hours: String = "SYSTEM", val ampm: Boolean = false,
+    /** The color drawn in mode COLOR (opaque ARGB, the same Long form Liquid Glass keeps its tint in). Kept when another mode is chosen. */
+    val color: Long = FolioColors.Value.White,
 )
 
 internal fun BigClockStyle?.orDefault() = this ?: BigClockStyle()
+
+/**
+ * The style after choosing Custom. While the saved color is still the untouched default, it starts from the color the clock
+ * shows now ([shown], opaque), so the picker opens there and not at white; a color the person already picked is kept.
+ */
+internal fun BigClockStyle.withCustomColor(shown: Color): BigClockStyle =
+    if (color == FolioColors.Value.White && mode != "COLOR") copy(mode = "COLOR", color = colorLong(shown.copy(alpha = 1f).toArgb()))
+    else copy(mode = "COLOR")
 
 /** The real styles (by widget slot) and a setter, provided once where `model`/`state` are in scope (LauncherScreen).
  * A preview that provides no value (Settings' Home preview, Today View) reads an empty map and a no-op setter. */
@@ -204,10 +216,7 @@ internal fun HomeDarkening.alphaOver(box: Rect): Float {
 /** The same sample with [alpha] black over it: luminance falls with the square-ish law of light, color with the black itself. */
 internal fun ClockInkSample.darkenedBy(alpha: Float): ClockInkSample {
     if (alpha <= 0f) return this
-    val keep = (1f - alpha.coerceIn(0f, 1f))
-    val light = keep.toDouble().pow(2.2).toFloat()
-    fun RegionStats.dim() = RegionStats(mean * light, p15 * light, p85 * light, r * keep, g * keep, b * keep)
-    return copy(under = under.dim(), whole = whole.dim())
+    return copy(under = under.shaded(alpha), whole = whole.shaded(alpha))
 }
 
 internal data class ClockInkSample(val under: RegionStats, val whole: RegionStats, val suggestions: List<Int>,
@@ -236,7 +245,7 @@ internal fun sampleFromWallpaperColors(primary: Int, others: List<Int>): ClockIn
 }
 
 /** The worst case for an ink: a light ink fights the brightest 15% behind it, a dark one the darkest 15%. */
-private fun worstCase(inkLuminance: Float, region: RegionStats) =
+internal fun worstCase(inkLuminance: Float, region: RegionStats) =
     min(contrastRatio(inkLuminance, if (inkLuminance > .18f) region.p85 else region.p15), contrastRatio(inkLuminance, region.mean))
 
 /** White or dark, whichever holds more contrast against the sampled region: (dark?, its ratio). */
@@ -256,6 +265,21 @@ internal fun centerCropRect(width: Int, height: Int, windowAspect: Float): CropR
     if (sourceAspect > windowAspect) { h = height; w = (h * windowAspect).toInt().coerceIn(1, width) }
     else { w = width; h = (w / windowAspect).toInt().coerceIn(1, height) }
     return CropRect((width - w) / 2, (height - h) / 2, w, h)
+}
+
+/** Mean, 15th and 85th percentile luminance and mean color of the pixels in [x0, x1) by [y0, y1) of a picture [width] pixels wide. */
+internal fun pixelRegionStats(pixels: IntArray, width: Int, x0: Int, y0: Int, x1: Int, y1: Int): RegionStats {
+    var sumR = 0f; var sumG = 0f; var sumB = 0f; var n = 0
+    val lums = ArrayList<Float>((x1 - x0).coerceAtLeast(1) * (y1 - y0).coerceAtLeast(1))
+    for (y in y0 until y1) for (x in x0 until x1) {
+        val p = pixels[y * width + x]
+        val r = (p shr 16 and 0xFF).toFloat(); val g = (p shr 8 and 0xFF).toFloat(); val b = (p and 0xFF).toFloat()
+        sumR += r; sumG += g; sumB += b; n++
+        lums += luminance(r, g, b)
+    }
+    if (n == 0) return RegionStats(0f, 0f, 0f, 255f, 255f, 255f)
+    lums.sort()
+    return RegionStats(lums.sum() / n, lums[(n * .15f).toInt().coerceIn(0, n - 1)], lums[(n * .85f).toInt().coerceIn(0, n - 1)], sumR / n, sumG / n, sumB / n)
 }
 
 /**
@@ -278,19 +302,7 @@ internal fun sampleClockRegion(bitmap: Bitmap, box: Rect, windowAspect: Float = 
     if (small !== visible) small.recycle()
     if (visible !== bitmap) visible.recycle()
 
-    fun stats(x0: Int, y0: Int, x1: Int, y1: Int): RegionStats {
-        var sumR = 0f; var sumG = 0f; var sumB = 0f; var n = 0
-        val lums = ArrayList<Float>((x1 - x0).coerceAtLeast(1) * (y1 - y0).coerceAtLeast(1))
-        for (y in y0 until y1) for (x in x0 until x1) {
-            val p = pixels[y * cw + x]
-            val r = (p shr 16 and 0xFF).toFloat(); val g = (p shr 8 and 0xFF).toFloat(); val b = (p and 0xFF).toFloat()
-            sumR += r; sumG += g; sumB += b; n++
-            lums += luminance(r, g, b)
-        }
-        if (n == 0) return RegionStats(0f, 0f, 0f, 255f, 255f, 255f)
-        lums.sort()
-        return RegionStats(lums.sum() / n, lums[(n * .15f).toInt().coerceIn(0, n - 1)], lums[(n * .85f).toInt().coerceIn(0, n - 1)], sumR / n, sumG / n, sumB / n)
-    }
+    fun stats(x0: Int, y0: Int, x1: Int, y1: Int) = pixelRegionStats(pixels, cw, x0, y0, x1, y1)
     val bx0 = (box.left * cw).toInt().coerceIn(0, cw - 1); val bx1 = (box.right * cw).toInt().coerceIn(bx0 + 1, cw)
     val by0 = (box.top * ch).toInt().coerceIn(0, ch - 1); val by1 = (box.bottom * ch).toInt().coerceIn(by0 + 1, ch)
     val under = stats(bx0, by0, bx1, by1)
@@ -379,7 +391,44 @@ internal fun clockShade(p85: Float): ClockShade {
 
 private val DarkInk = FolioColors.SecondaryBackground
 
+/** A light ink holds more contrast on black than on white, so a dark halo can help it; a dark ink never wants one. */
+private fun isLightInk(inkLuminance: Float) = contrastRatio(inkLuminance, 0f) > contrastRatio(inkLuminance, 1f)
+
+/** A region as it looks with [alpha] black over it: the one dimming both [darkenedBy] and the clock's halo use. */
+internal fun RegionStats.shaded(alpha: Float): RegionStats {
+    val keep = 1f - alpha.coerceIn(0f, 1f)
+    val light = keep.toDouble().pow(2.2).toFloat()
+    return RegionStats(mean * light, p15 * light, p85 * light, r * keep, g * keep, b * keep)
+}
+
+/** The least contrast a color needs under the clock to be easy to read. */
+private const val CLOCK_READABLE = 4.5f
+
+/**
+ * Whether [argb] holds 4.5:1 under the clock (worst case, like the other colors here), or null when that can't be
+ * measured: Android's own wallpaper without Smart clock ink, whose pixels no app can read.
+ */
+internal fun ClockInkSample.readsWell(argb: Int): Boolean? =
+    if (estimated && measuredUnder == null) null else worstCase(luminance(argb), measuredUnder ?: under) >= CLOCK_READABLE
+
+/** Mode COLOR: the picked color is drawn as picked. The halo goes behind it only when it raises that color's contrast. */
+private fun resolveOwnColor(argb: Int, sample: ClockInkSample?): ClockInkResult {
+    val ink = Color(argb)
+    val lum = luminance(argb)
+    if (sample == null) return ClockInkResult(ink, false, 21f)
+    val light = isLightInk(lum)
+    // Contrast can't be measured: a light color gets the soft shade, as a picture color does on Android's wallpaper.
+    if (sample.estimated && sample.measuredUnder == null) return ClockInkResult(ink, light, worstCase(lum, sample.under))
+    val under = sample.measuredUnder ?: sample.under
+    val plain = worstCase(lum, under)
+    if (plain >= CLOCK_READABLE || !light) return ClockInkResult(ink, false, plain)
+    val shade = clockShade(under.p85)
+    val shaded = worstCase(lum, under.shaded(shade.alpha))
+    return if (shaded > plain) ClockInkResult(ink, true, shaded, shade.alpha) else ClockInkResult(ink, false, plain)
+}
+
 internal fun resolveClockInk(style: BigClockStyle, sample: ClockInkSample?, fallbackDark: Boolean): ClockInkResult {
+    if (style.mode == "COLOR") return resolveOwnColor(style.color.toInt(), sample)
     // No picture to read (still sampling), or Android's wallpaper with Automatic or White: the whole-wallpaper ink, or
     // White when asked for. A color from Android's wallpaper gets the soft shade, since its contrast can't be measured.
     if (sample == null || (sample.estimated && sample.measuredUnder == null && style.mode != "WALLPAPER" && style.mode != "CUSTOM"))
@@ -417,8 +466,18 @@ internal fun clockSampleFromTone(tone: WallpaperTone): ClockInkSample? = when (t
     WallpaperColorSource.NONE -> null
 }
 
-/** True while one of Folio's own sheets, pages, panels or Spotlight is over Home (or still fading off it). Set by MainActivity. */
-internal val LocalHomeCovered = androidx.compose.runtime.staticCompositionLocalOf { false }
+/**
+ * True while one of Folio's own sheets, pages, panels or Spotlight is over Home (or still fading off it). Set by MainActivity.
+ * Not a static local: it flips each time something opens or closes over Home, and a static local's change rebuilds everything
+ * under it (all of Home, about 40 ms on the inner screen) instead of only the clock ink samplers that read it.
+ */
+internal val LocalHomeCovered = androidx.compose.runtime.compositionLocalOf { false }
+
+/**
+ * True while StandBy hides Home completely, so nothing on it needs to move. Unlike [LocalHomeCovered], a sheet that Home still shows
+ * through doesn't count. Read it where a loop is started, not higher up, so that only the loop's own place composes again.
+ */
+internal val LocalHomeHidden = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { androidx.compose.runtime.mutableStateOf(false) }
 
 /** Smart clock ink looks at Home only while Folio is in front and nothing of Folio's own is drawn over it, and never in Safe Mode. */
 internal fun shouldSampleClockInk(foregroundVisible: Boolean, covered: Boolean, safeMode: Boolean): Boolean = foregroundVisible && !covered && !safeMode
@@ -492,6 +551,8 @@ internal val ClockLooks = listOf(
 internal fun ClockEditBar(
     slot: Int, style: BigClockStyle?, onStyle: (BigClockStyle?) -> Unit,
     onDone: () -> Unit, modifier: Modifier = Modifier, enterFromTop: Boolean = false,
+    /** Liquid Glass's saved and recent colors (one store, so a color saved here shows there), and how to save or remember one. */
+    saved: List<Int> = emptyList(), recent: List<Int> = emptyList(), onSave: (Int) -> Unit = {}, onRecent: (Int) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
@@ -512,6 +573,7 @@ internal fun ClockEditBar(
     var s by remember(slot) { mutableStateOf(style.orDefault()) }
     var fine by remember(slot) { mutableStateOf(false) }
     fun push(next: BigClockStyle) { s = next; onStyle(next) }
+    val homeDark = LocalHomeInk.current.dark
     val tint = sample?.wallpaperTint()
     val dots = remember(sample) { sample?.colorDots() ?: emptyList() }
     val maxHeight = with(density) { (window.height * .5f).toDp() }
@@ -557,6 +619,21 @@ internal fun ClockEditBar(
                     onClick = { push(s.copy(mode = "CUSTOM", customIndex = i)) })
             }
             ColorDot(selected = s.mode == "WHITE", label = stringResource(R.string.white), color = Color.White, onClick = { push(s.copy(mode = "WHITE")) })
+            val own = Color(s.color.toInt())
+            val onOwn = if (isLightInk(luminance(s.color.toInt()))) Color.Black else Color.White
+            ColorDot(selected = s.mode == "COLOR", label = stringResource(R.string.custom), color = if (s.mode == "COLOR") own else Color.White.copy(alpha = .18f),
+                onClick = { push(s.withCustomColor(resolveClockInk(s, sample, fallbackDark = homeDark).color)) }) {
+                Icon(Icons.Rounded.Palette, null, tint = if (s.mode == "COLOR") onOwn else Color.White, modifier = Modifier.size(16.dp))
+            }
+        }
+        AnimatedVisibility(s.mode == "COLOR", enter = fadeIn(clockMotion<Float>()) + expandVertically(clockMotion<androidx.compose.ui.unit.IntSize>()),
+            exit = fadeOut(clockMotion<Float>()) + shrinkVertically(clockMotion<androidx.compose.ui.unit.IntSize>())) {
+            val suggestions = remember(tint, dots) { listOfNotNull(tint) + dots.map { it.value } }
+            val readsWell = sample?.takeIf { it.readsWell(s.color.toInt()) != null }
+            FolioColorPicker(s.color.toInt(), onColor = { push(s.copy(mode = "COLOR", color = colorLong(it))) },
+                onSettled = { if (!isNear(it, suggestions)) onRecent(it) },
+                suggestions = suggestions, saved = saved, recent = recent, onSave = onSave, onDropper = null,
+                readable = readsWell?.let { measured -> { color: Int -> measured.readsWell(color) == true } })
         }
         // Android can share no colors for its wallpaper (some live wallpapers, or just after a restart): then there is
         // nothing to tint with, and the note says so rather than leaving two dots unexplained.

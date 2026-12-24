@@ -44,7 +44,9 @@ Limits:
 | `kind` | array of enum | One or more of the kinds below. |
 | `permissions` | array of enum | See [Permissions](#permissions). Empty means "appearance only". |
 | `screens` | array of enum | `cover`, `inner`. Both if omitted. |
-| `depends` | array of string | Package ids, optionally `id (>= 1.2)`. |
+| `devices` *(0.7.0 beta 10)* | array of enum | `foldable`, `phone`: what the page's "Works on" says. Leave it out and Folio works it out: a package that uses the fold (`tweaks.foldTransition`, `fold.state`) or only the inner screen is for foldables, anything else for both. It never blocks an install: a value this Folio doesn't know is skipped, and an older Folio skips the field. |
+| `systemAccess` *(0.7.0 beta 10)* | object | `{ "needs"?: […], "supports"?: […] }`, each a list of `shizuku` and `root`. `needs`: it doesn't work without one of these, and any one is enough. `supports`: it does more with one. The page says so, and Packages can show only the packages that use either. It grants nothing and never blocks an install: a value this Folio doesn't know is skipped, and an older Folio skips the field. |
+| `depends` | array of string | Package ids, optionally `id (>= 1.2)`. `com.mccal.folio` names Folio itself (0.7.0 beta 9): see [Folio as a package](#folio-as-a-package). |
 | `conflicts` | array of string | Same syntax. |
 | `icon` | path | `assets/icons/cabinet.png`, square, at least 180 px. Resolved against the **source**, not the package (see Pictures). |
 | `depiction` | path | Usually `depiction.json`. |
@@ -52,11 +54,11 @@ Limits:
 | `description` | text | One or two sentences, shown under the name. |
 | `aiAssisted` | object | Set when something helped make the package: `{ "tools": [1 to 5 tool names, 60 characters each], "note"?: text }`. The note says what it did. Folio 0.6.6 skips it; 0.6.7 shows it on the package page and the install sheet. |
 | `provides` *(later)* | array of enum | `iconPack`, `wallpapers`, `widgets`, `folioTheme`: what an external app brings. |
-| `via` *(later)* | array of object | Required with kind `externalApp`: `{ "store": "playStore"\|"fdroid", "id": … }` or `{ "store": "obtainium", "repoUrl": … }`. |
+| `via` *(0.6.6)* | array of object | Required with kind `externalApp`: `{ "store": "playStore"\|"fdroid", "id": … }` or `{ "store": "obtainium", "repoUrl": … }`. |
 | `requires` | object | `{ "features": [capability ids] }`: the Folio capabilities this package configures. See [Capabilities](#capabilities). |
 | `minSdk`, `maxSdk` *(0.7.0)* | integer | Android API levels it works on, 31 to 99. A hard limit. See [Limits and advice](#limits-and-advice). |
 | `maxFolio` *(0.7.0)* | string | The newest Folio release line its author tried, like `0.7`. Advice, never a block. |
-| `slot` *(0.7.0)* | capability id | One package at a time per slot. Must be one of its own `requires.features`. |
+| `slot` *(reserved)* | capability id | Reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it. `folio-pkg validate` reports it as an error. |
 | `breaks` *(0.7.0)* | array of string | Installed versions it doesn't work with, in the `depends` syntax: `com.mccal.folio.harborline (<< 1.1)`. |
 
 **Text values:** any *text* field is either a plain string, or an object of language tags with an `en` fallback:
@@ -80,14 +82,60 @@ the source speaks for what is found later.
   out of the list unless the person asks to see it, because nothing on the phone can change its Android version.
 - **`maxFolio`** is advice. On a newer Folio the page says "Not tried on Folio 0.8 yet" and Get stays: most packages keep
   working, and Package Safe Mode turns one off if it makes Folio close.
-- **`slot`** says "one at a time". Getting a package turns off the other one in the same slot, which stays installed
-  with its settings. `conflicts` keeps its meaning for the rarer "these two can never both be on".
+- **`slot`** is reserved for exclusive-slot switching; Folio 0.7.0 refuses packages that use it. Every way in says so,
+  in the same words: Get, an update, a file you open, a backup and Folio's own packages. A later Folio will read it as
+  "one at a time": getting a package turns off the other one in the same slot, which stays installed with its settings.
+  Until then, `conflicts` is the way to say "these two can never both be on".
 - **`breaks`** names installed versions this one doesn't work with. Those have to be updated first; Folio never turns a
   package off to make room for one that breaks it.
 - **A package that uses any of these needs `minFolio` 0.7.0 or later.** An older Folio skips a field it doesn't know
   (see [Versioning this format](#versioning-this-format)), so it would install the package while ignoring its limits.
   `folio-pkg validate` refuses one that doesn't.
 - **The access a package needs is never declared.** Folio works it out from `requires.features`.
+
+### Folio as a package
+
+From 0.7.0 beta 9. Folio itself is the package `com.mccal.folio`, so a manifest can name the Folio it needs, betas
+included, which `minFolio` (three numbers) can't:
+
+```json
+"depends": ["com.mccal.folio (>= 0.7.0~beta.9)"]
+```
+
+- **It is provided, not installed.** The running Folio declares it, the way dpkg declares `firmware`. It is never
+  downloaded, listed, stored or removed, and the dependency planner never looks for a listing of it.
+- **Its version is Folio's own in Debian order.** The first `-` becomes `~`, so a prerelease sorts below its release:
+  `0.7.0-beta.9` is `0.7.0~beta.9`, which is below `0.7.0`; `0.6.9-rollback.1` is `0.6.9~rollback.1`; a development
+  build `0.7.0-dev` is `0.7.0~dev`; a hotfix `0.6.9.2` stays as it is. Write betas as `~beta.N`; `folio-pkg` refuses
+  other spellings. Digits compare as numbers, so `~beta.10` is above `~beta.9`.
+- **The id is reserved.** A source that lists a package as `com.mccal.folio`, `com.mccal.folio.dev` or
+  `com.mccal.folio.profile` is claiming to be Folio: the Market refuses it, as it does a claim on a built-in package's id.
+- **What the person sees:** "Needs Folio 0.7.0 beta 9 or later", and Get is off. It is never "install it first".
+- **It works on every kind,** including `externalApp`: an app that hooks into Folio says which Folio it needs, and an older
+  Folio doesn't hand it to Android.
+- **Keep `minFolio`, and while Folio 0.7.0 beta 8 or older matters, also require a capability it doesn't know.** Before
+  beta 9 Folio reads `com.mccal.folio` as a package to install first: it refuses the package safely, but it would let a
+  copy from Folio's tweaks source stand in for a built-in tweak it then can't install. A capability that older Folio
+  doesn't know makes it read the whole manifest as needing a newer Folio instead. `folio-pkg validate` asks for one.
+
+An `externalApp` listing that reads Folio's Home picture link (the `link.homeSnapshot` capability) and needs beta 9:
+
+```json
+{
+  "format": 1,
+  "id": "dev.example.foldlive",
+  "name": "Example Fold Live",
+  "version": "1.0.0",
+  "author": { "name": "Example" },
+  "minFolio": "0.7.0",
+  "section": "apps",
+  "kind": ["externalApp"],
+  "permissions": [],
+  "via": [{ "store": "obtainium", "repoUrl": "https://github.com/example/foldlive" }],
+  "requires": { "features": ["link.homeSnapshot"] },
+  "depends": ["com.mccal.folio (>= 0.7.0~beta.9)"]
+}
+```
 
 **Kinds:**
 
@@ -100,7 +148,7 @@ the source speaks for what is found later.
 | `tweakBundle` | `tweaks.json`: built-in tweak ids and their options | `installTweak` and feature scopes |
 | `settingsSchema` *(reserved)* | `settings.json` (see its schema) | none yet: refused |
 | `script` *(reserved)* | `script.js` | none: refused (see Declarative first) |
-| `externalApp` *(later)* | a `via` list: `playStore`, `fdroid`, `obtainium` | Get opens the store, then Apply |
+| `externalApp` *(0.6.6)* | a `via` list: `playStore`, `fdroid`, `obtainium`, and optionally a downloadable APK in the index | Get opens the store, or with Installing apps on, Folio hands the checked APK to Android |
 | `pageEffect` *(0.6.8)* | `effect.json`: how Home's pages turn as you swipe (see Page effects) | Folio's page-effect engine |
 
 #### Page effects
@@ -177,8 +225,11 @@ on both sides.
 
 #### Tweak options
 
-A `tweaks.json` entry can carry an `options` object with that tweak's own settings. Only Duet (`duet`) takes options
-today:
+A `tweaks.json` entry can carry an `options` object with that tweak's own settings. An update can change them, and it
+keeps what the person chose: a setting they moved stays theirs, and one they left alone takes the new value. Removing the
+package puts back the options it replaced.
+
+Duet (`duet`):
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -193,12 +244,56 @@ today:
 ```
 
 A value outside its range, or a style Folio doesn't have, is refused when the package is read. Keys this Folio doesn't
-know are skipped and reported, so a newer package still installs; the schema is stricter and rejects them (and any
-`options` on a tweak that takes none), so a misspelled key is caught while you write the package. Only the keys a
-package sets change, and removing the package puts back the options it replaced. A package that sets `"enabled": false`
-turns the tweak off and sets no options.
+know are skipped and reported, so a newer package still installs; the schema is stricter and rejects them, so a
+misspelled key is caught while you write the package.
 
-Options configure a built-in tweak that is a setting (Duet's look). A tweak whose variants are things you add, such as
+The other tweaks (Folio 0.7.0 beta 10) take the settings on their own pages. A switch is `true` or `false`, and anything else is
+a string:
+
+| Tweak | Key | Values |
+|---|---|---|
+| `dockMagnify` | `amount` | `subtle`, `1.3`, `standard`, `1.5`, `strong`, `1.8`, `2`, from small to large |
+| | `reach` | `1`, `2`, `3`, `4`: how many apps on each side grow too |
+| | `name`, `tick`, `letGo` | switches |
+| `appPanels` | `order` | `media`, `notifications`, `shortcuts` and `screenTime`, each once, with commas between |
+| | `media`, `notifications`, `shortcuts`, `screenTime`, `flatHalf` | switches |
+| `tintMedia` | `look` | `album`, `soft` |
+| | `strength` | `40`, `60`, `80`, `100` |
+| | `card`, `island`, `cabinet`, `standby` | switches |
+| `pageEffects` | `strength` | `40`, `60`, `80`, `100`: how much of the chosen effect Home shows |
+| `tintNotifications` | `strength` | `subtle`, `balanced`, `rich` |
+| | `colors` | a color for single apps, `com.example.mail=#3366FF`, with commas between, up to 100 |
+| | `plain` | package names of apps to leave uncolored, with commas between, up to 100 |
+| | `cards`, `appMenu`, `island` | switches |
+| `standby2` | `clock` | `thin`, `bold`, `analog`, `numerals`, `flip`, `world`, `solar`, `words`, `stack`, `neon`, `nixie`, `minimal` |
+| | `clockColor` | `white`, `amber`, `cyan`, `coral`, `mint`, `purple`, or `#RRGGBB` |
+| | `player` | `card`, `compact`, `off` |
+| | `tentColor` | `clock`, `album`, `warm`, `white`, `amber`, `coral`, `mint`, `cyan`, `purple`, or `#RRGGBB` |
+| | `tentBrightness` | `20`, `40`, `60`, `80`, `100` |
+| | `tentOff` | minutes: `0` (never), `15`, `30`, `60`, `120` |
+| | `notif` | `colors`, `types`, `count`, `off` |
+| | `nightMode` | `schedule`, `room`, `never` |
+| | `nightStart`, `nightEnd` | times of day, `22:00` and `06:00` at first, for `nightMode` `schedule` |
+| | `cityOne`, `cityTwo` | the World clock's cities, as time zone names like `Asia/Seoul`. An empty `cityTwo` is the one Folio picks |
+| | `nightColor` | `red`, `amber`, `blue` |
+| | `nightBrightness` | `0`, `20`, `40`, `60`, `80`, `100` |
+| | `idle` | what StandBy does when nobody touches it: `bright`, `dim`, `dark` |
+| | `idleAfter` | minutes: `1`, `5`, `15`, `30` |
+| | `dotMessages`, `dotMail`, `dotCalls`, `dotSocial`, `dotCalendar`, `dotOther`, `dotShapes` | switches, for `notif` `types` |
+| | `dimBattery`, `dimAlarm`, `dimMusic` | switches, for `idle` `dim` |
+| | `ambientLamp`, `steady`, `tentLight`, `upNext`, `infoCards`, `timers`, `sunrise`, `offCharger`, `amPm`, `nightAlarm` | switches |
+
+```json
+{ "format": 1, "tweaks": [{ "id": "standby2", "enabled": true, "options": { "clock": "flip", "upNext": false } }] }
+```
+
+A name or value this Folio doesn't have is skipped, so a package can use one that only a newer Folio has. A Folio older
+than 0.7.0 beta 10 skips them all and turns the tweak on as it comes; add `"depends": ["com.mccal.folio (>= 0.7.0~beta.10)"]` if the
+package is nothing without them.
+
+Only the keys a package sets change. A package that sets `"enabled": false` turns the tweak off and sets no options.
+
+Options configure a built-in tweak that is a setting (Duet's look, StandBy 2's clock). A tweak whose variants are things you add, such as
 Flipbook's page effects, takes them as their own package kind instead (see Page effects above). Pick `options` when
 the choice is a number or a name from a fixed list, and a kind when it is a file. See
 [`examples/duet-deep/`](examples/duet-deep/).
@@ -235,7 +330,8 @@ This is the package page. It's a list of blocks, and Folio draws every block wit
   "tint": "#D85A30",
   "blocks": [
     { "type": "hero", "image": "assets/hero.webp" },
-    { "type": "screenshots", "images": ["assets/s1.webp", "assets/s2.webp"] },
+    { "type": "screenshots", "images": ["assets/s1.webp", "assets/s2.webp"],
+      "videos": [{ "video": "assets/demo.mp4", "poster": "assets/demo.webp", "seconds": 12 }] },
     { "type": "markdown", "text": "Warm, rounded icons for **2,400** apps." },
     { "type": "featureList", "items": ["Themed icon fallback", "Cover and inner screens"] },
     { "type": "changelog", "entries": [{ "version": "1.2.0", "date": "2026-09-14", "notes": "180 new icons." }] },
@@ -247,11 +343,40 @@ This is the package page. It's a list of blocks, and Folio draws every block wit
 
 Block types:
 - `hero`
-- `screenshots`
+- `screenshots`: the page's media row, `images` first and then, from 0.7.0 beta 10, up to 4 `videos`. A picture may be
+  an animated WebP or a GIF. Each video is `{ "video": "assets/demo.mp4", "poster": "assets/demo.webp", "seconds": 12 }`:
+  an H.264 `.mp4` of at most 8 MB, `seconds` between 1 and 30 and true to the file, and a `poster` picture that is
+  required, so nothing has to be downloaded to see what the clip is. Folio plays a video muted, and downloads nothing
+  of it until the person taps play. At least one image is still required, so a Folio from before beta 10, which reads
+  the block without `videos`, always has something to show.
+  - **Nothing from a source starts by itself.** A moving picture shows its first frame and a clip its poster, each with
+    a play button, and anything playing has a pause button. Only Folio's own packages, inside the app, may start on
+    their own, and never with Reduce Motion on. A moving picture over 1.5 MB is shown as a still.
+  - Tapping an item opens a full-screen viewer to swipe through the row.
 - `markdown`: a safe subset; no HTML or images. Blank lines separate paragraphs, lines starting `- ` are
-  bullets, `**bold**` and `*italic*` are emphasis, and `[words](https://…)` is a link. Anything else -
-  a heading, a table, an unclosed `*`, a link to anything but https - is drawn exactly as it was typed,
-  so a stray marker shows up as a marker instead of swallowing a sentence.
+  bullets, `**bold**` and `*italic*` are emphasis, and `[words](https://…)` is a link. From 0.7.0 beta 9 a page can
+  also use most of what a Reddit post can:
+
+  | You type | You get |
+  |---|---|
+  | `# Title` to `###### Title` | A heading |
+  | `1. First` | A numbered list |
+  | Two spaces before `- ` | A list inside a list, up to three levels in |
+  | `> Words` | A quote; `> > ` is a quote inside it |
+  | `---` on a line of its own | A dividing line |
+  | Three backticks on the lines above and below | A block of code, kept line by line |
+  | `` `words` `` | Code inside a sentence |
+  | `~~words~~` | Struck through |
+  | `^(words)` | Raised, small |
+  | `https://…` | A link, without the brackets |
+  | `\*` | A plain `*`; the same for the other markers |
+
+  A table is a header row, a row of dashes, then the rows, with `|` between cells (`\|` for a bar inside one).
+  `:--`, `:-:` and `--:` in the dashes line a column up left, center or right. No row may have more cells than the header.
+
+  Anything else - HTML, a picture, a Reddit spoiler, an unclosed `*`, a link to anything but https - is drawn as it was
+  typed, so a stray marker shows up as a marker instead of swallowing a sentence. Folio before 0.7.0 beta 9 draws the
+  newer markers as typed too, so a page that uses them looks rough there.
 - `featureList`
 - `compatibility`: `screens`, `notes`, and from 0.7.0 `testedOn` (at most 10 of
   `{ "device": text, "android": API level, "folio": "0.7.0", "date": "2026-10-03" }`, shown as written: Folio checks the
@@ -261,6 +386,10 @@ Block types:
 - `donation`: https only.
 
 Folio adds its own rows for privacy, source, "Built from" and Report.
+
+`tint` is the page's color, and `hero` its picture. In the Market's Sileo-style and Material looks (0.7.0), the page
+opens on the `hero`, wide, under a shade of `tint`, and the body leaves the hero out so it isn't shown twice; without a
+hero the header is the tint alone. In the Classic and iOS-style looks the page is drawn as before.
 
 ## Installing
 
@@ -374,8 +503,25 @@ base64 - the same as source signatures, and the same reader.
 | No signature, but signed copies were seen before | **Refused** - dropping the signature is how you'd get round it |
 
 So a mirror can carry Sunset Icons and Folio still says **published by maya**; the same mirror cannot change a byte
-of it, and cannot publish its own package under her name. Unsigned packages stay welcome - most first packages are -
-and the store says so plainly rather than implying a guarantee it doesn't have.
+of it, and cannot publish its own package under her name.
+
+#### Approved developers (0.7.0 beta 10)
+
+A release Folio installs only packages an **approved developer** signed. The list of approved author keys, and of
+signing certificates for app packages, ships inside Folio, so approving a developer takes a Folio release. A package
+with no signature, or one signed by a key not on the list, is refused, whichever way it arrives: from a source, as an
+update, in Update All or an automatic update, or as a shared `.foliopkg`. The store marks such a listing
+**Not from an approved developer** before anything is downloaded, and the installer checks the signature on the bytes
+either way.
+
+- **Folio Dev** has no list. Try unsigned work there: add a local source, or open your `.foliopkg`.
+- **Folio's own packages**, the ones inside the app, are part of the signed APK and aren't checked again.
+- **Already installed** packages from a developer who isn't approved keep working, but get no updates.
+- **A backup** carries no signatures, so a release Folio brings a package from another phone's backup back off. Get it
+  again from the Market to turn it on. Packages that were already on this phone come back as they were.
+
+To be approved, sign your packages (above, or `signature.json` below for files) and ask the Folio maintainer to add
+your key.
 
 #### A package shared as a file
 
@@ -410,8 +556,8 @@ never goes in a repo.
 
 ### Pictures
 
-Every picture a package names - its `icon`, and a depiction's `hero` and `screenshots` - is a **relative path on the
-source's own host**, resolved against the source's address. `assets/icons/cabinet.png` on
+Every picture a package names - its `icon`, and a depiction's `hero` and `screenshots` (and a video's `poster`) - and every banner in the
+index's `banners` is a **relative path on the source's own host**, resolved against the source's address. `assets/icons/cabinet.png` on
 `https://maya.example/folio/` is fetched from `https://maya.example/folio/assets/icons/cabinet.png`.
 
 Two reasons it works that way rather than reading them out of the `.foliopkg`:
@@ -424,6 +570,11 @@ Two reasons it works that way rather than reading them out of the `.foliopkg`:
 
 A publishing tool copies these files out of the package when it packs it, so an author keeps them in one place.
 Folio's own source is inside the app, so it reads them straight from its assets and makes no request at all.
+
+A **video** is a file in the source the same way, at a relative path ending `.mp4`, and is fetched the same way, but
+only after the person taps play. It never goes inside a `.foliopkg` (the zip's list of file kinds is unchanged), so
+`.mp4`, and `.gif` for a moving picture, are allowed in a source and not in a package. `folio-pkg validate` checks that
+the file is there, is H.264, is under 8 MB, and runs as long as `seconds` says.
 
 Folio's own source is in [`source/`](source/), with the app's real themes and tweaks; it's the worked example.
 
@@ -481,12 +632,46 @@ signature. Folio never calls a repository API, which is what keeps it clear of G
 - **`url`, `sha256` and `size` come together**, or not at all. A package built into Folio has none of them, because
   there's nothing to download; a hosted package needs all three, which `folio-pkg index` checks when it builds the list.
 - **Consistency:** the manifest copy must match the manifest inside the downloaded file, or the install fails.
+- **`banners`** *(0.7.0, optional)*: a carousel for the top of the source's page and Featured, as Sileo shows one. See
+  [Banners](#banners) below.
 - **An app's identity:** an `externalApp` listing that Folio may install itself names `signerSha256`, the SHA-256
   digests of the certificates its APK is signed with (lowercase hex, as `apksigner verify --print-certs` prints them),
   and may name `versionCode`, the lowest the APK may have. Before Android's install screen, Folio reads the downloaded
   APK and refuses it unless it is a package named in `via`, at least that versionCode, and signed by a listed key. An
   APK signed with a rotated key (APK Signature Scheme v3) is accepted when its current key is listed. Without
   `signerSha256` Folio doesn't install the app itself on first install, and offers the stores in `via` instead.
+
+### Banners
+
+```json
+"banners": {
+  "itemSize": { "width": 320, "height": 160 },
+  "cornerRadius": 14,
+  "items": [
+    { "image": "assets/banners/cabinet.webp", "title": "Cabinet: a panel on every icon", "package": "com.mccal.folio.cabinet" },
+    { "image": "assets/banners/guide.webp", "title": "How to write a tweak", "url": "https://example.com/guide" }
+  ]
+}
+```
+
+A field of `index.json` rather than a file of its own, so it is covered by the source's signature: `entry.json` pins the
+index by hash and size, and the banners are fetched, cached and kept fresh with it under the same rules (six hours at
+the least, `maxAge` at the most). Modeled on Sileo's `sileo-featured.json`, without its art or its other fields.
+
+- `items`: 1 to 12 banners, in order. Each has an `image` (a picture on the source's own host, see
+  [Pictures](#pictures)), a `title` (text or a localized object, read aloud by TalkBack and drawn on the picture), and
+  exactly one of `package` (a package **this source lists**) or `url` (an https page, opened in the browser).
+- `itemSize` *(optional)*: the banner's shape, `width` 100 to 1200 and `height` 50 to 800. Only the ratio is used, and
+  Folio keeps it between 3:2 and 12:5. Without it a banner is 16:9.
+- `cornerRadius` *(optional)*: 0 to 48 dp. Without it the look decides.
+
+Folio reads banners leniently, because they are decoration: a broken banner is left out and the rest still show, and a
+`banners` field Folio can't read at all shows no carousel. Neither ever turns the source away; both are noted with the
+index's other skipped fields. A banner for a package the source doesn't list is not shown, and `folio-pkg validate`
+reports it, with a missing picture.
+
+The carousel only shows in the Market's Sileo-style and Material looks; Classic and iOS-style keep the `featured` list.
+It never moves by itself: you swipe it.
 
 ### `revoked.json`
 
@@ -524,7 +709,7 @@ isn't turned off.
 |---|---|
 | `folio://source/<url-encoded https URL>` | the Add Source sheet, pre-filled |
 | `folio://package/<id>` | the package page, if a source the user added lists it |
-| a shared `.foliopkg` | the install sheet; unsigned files say "Unknown developer" |
+| a shared `.foliopkg` | the install sheet; unsigned files say "Unknown developer", and a release Folio installs only files an approved developer signed |
 
 ## Capabilities
 
@@ -553,6 +738,8 @@ A package never adds behavior Folio doesn't already have. When you remove a pack
 | `tweaks.pageEffects.channels` | Page effect channels: curves, drops, turns in the page's plane and outer-edge hinges in `effect.json` | 0.7.0 |
 | `tweaks.foldTransition` | Duet, the fold animation, and its `options` in `tweaks.json` | 0.6.8 |
 | `tweaks.standby2` | StandBy 2: clock looks, Now Playing, Up Next, notification glow and dots, and night mode on top of StandBy | 0.7.0 |
+| `tweaks.standby2.quietStart` | StandBy waits while a video plays beside Home, and opens already dim in a dark room. StandBy 2 1.1.0 requires it, so a Folio from before 0.7.0 beta 9 keeps 1.0.1 | 0.7.0 beta 9 |
+| `link.homeSnapshot` | The Home picture link: pictures of the settled Home and its wallpaper for an app signed with Folio's key (Fold Live), at `<app id>.homesnapshot` | 0.7.0 beta 9 |
 | `island.messages` | Messages in the Dynamic Island | 0.7.x |
 | `focus.modes` | Switching Home Modes / Focus | 0.7.x |
 | `settings.pages` | Settings pages drawn from `settings.json` | 0.7.x |
@@ -582,7 +769,8 @@ New permissions come with a new format version.
 ## Versioning this format
 
 - **Additive changes** (new optional fields, new kinds or block types) keep `format: 1`. Older Folio versions ignore what they don't know:
-  - An unknown **field** is skipped, and the rest of the file is used.
+  - An unknown **field** is skipped, and the rest of the file is used. This is how `videos` (beta 10) reaches a Folio
+    that predates it: its `screenshots` reader knows `images` only, lists `videos` as ignored and shows the pictures.
   - An unknown **block** in a page is skipped, so the rest of the page still shows.
   - An unknown **kind, permission, section, screen or capability**, or a higher `format`, means the package needs a newer
     Folio. Folio won't install it rather than guess: those values decide what a package may change.

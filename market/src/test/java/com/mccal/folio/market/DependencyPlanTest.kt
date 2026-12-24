@@ -19,10 +19,11 @@ class DependencyPlanTest {
         kind: String = "theme",
         requires: List<String> = listOf("theme"),
         minSdk: Int? = null,
+        slot: Boolean = false,
     ): PackageManifest {
         fun list(xs: List<String>) = xs.joinToString(",", "[", "]") { "\"$it\"" }
         val via = if (kind == "externalApp") ""","via":[{"store":"playStore","id":"com.example.app"}]""" else ""
-        val sdk = minSdk?.let { ""","minSdk":$it""" }.orEmpty()
+        val sdk = minSdk?.let { ""","minSdk":$it""" }.orEmpty() + (if (slot) ""","slot":"theme"""" else "")
         val json = """{"format":1,"id":"$id","name":"${id.substringAfterLast('.')}","version":"$version",
             "author":{"name":"Someone"},"minFolio":"0.6.6","section":"themes","kind":["$kind"],"permissions":[],
             "depends":${list(depends)},"conflicts":${list(conflicts)},"breaks":${list(breaks)},
@@ -79,6 +80,20 @@ class DependencyPlanTest {
         val target = listing(manifest("dev.a.target", depends = listOf("dev.a.base (>= 1.0)")))
         val plan = ready(DependencyPlan.resolve(target, listOf(base, target), context(listOf(installed("dev.a.base", "1.5")))))
         assertEquals(listOf("dev.a.target"), plan.steps.map { it.id })
+    }
+
+    // Cabinet 1.0.1 from Folio's tweaks source is on; the only listing a relation fits is the 1.0.0 built into Folio.
+    @Test fun `a dependency is never met by putting an older listing over the newer one on the phone`() {
+        val bundled = listing(manifest("dev.a.base", "1.0.0"), source = "folio://built-in/", kind = Source.Kind.BUILT_IN)
+        val target = listing(manifest("dev.a.target", depends = listOf("dev.a.base (<< 1.0.1)")))
+        val problems = blocked(DependencyPlan.resolve(target, listOf(bundled, target), context(listOf(installed("dev.a.base", "1.0.1")))))
+        assertEquals(listOf(PlanProblem.Older("base", DebVersion.parse("1.0.1")!!, DebVersion.parse("1.0.0")!!)), problems)
+    }
+
+    @Test fun `a queued Get of an older listing than the one installed stops with both versions named`() {
+        val bundled = listing(manifest("dev.a.base", "1.0.0"), source = "folio://built-in/", kind = Source.Kind.BUILT_IN)
+        val problems = blocked(DependencyPlan.resolveAll(listOf(bundled), listOf(bundled), context(listOf(installed("dev.a.base", "1.0.1")))))
+        assertTrue("$problems", problems.single() is PlanProblem.Older)
     }
 
     @Test fun `a dependency on at too old a version is updated in the plan`() {
@@ -188,6 +203,38 @@ class DependencyPlanTest {
         val rival = manifest("dev.a.rival", conflicts = listOf("dev.a.base"))
         val plan = DependencyPlan.resolve(target, listOf(base, target), context(listOf(installed("dev.a.rival")))) { if (it.id == rival.id) rival else null }
         assertEquals(PlanProblem.Conflict("base", "rival"), blocked(plan).single())
+    }
+
+    @Test fun `breaking an installed version names the update to get first, when a source has one`() {
+        val target = listing(manifest("dev.a.target", breaks = listOf("dev.a.base (<< 2.0)")))
+        val ctx = context(listOf(installed("dev.a.base", "1.0")))
+        assertEquals(PlanProblem.UpdateFirst("base", "target"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0")), target), ctx)).single())
+        // No update in a source, or only one the target still breaks, or one from another source: the plain conflict.
+        assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(target), ctx)).single())
+        assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "1.5")), target), ctx)).single())
+        assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0"), source = other), target), ctx)).single())
+        assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0"), unavailable = "pulled"), target), ctx)).single())
+    }
+
+    @Test fun `an update this phone couldn't take is never the one to get first`() {
+        val target = listing(manifest("dev.a.target", breaks = listOf("dev.a.base (<< 2.0)")))
+        val ctx = context(listOf(installed("dev.a.base", "1.0")), sdk = 30)
+        for (update in listOf(manifest("dev.a.base", "2.0", slot = true), manifest("dev.a.base", "2.0", minSdk = 99))) {
+            assertEquals(PlanProblem.Conflict("target", "base 1.0"), blocked(DependencyPlan.resolve(target, listOf(listing(update), target), ctx)).single())
+        }
+        assertEquals(PlanProblem.UpdateFirst("base", "target"), blocked(DependencyPlan.resolve(target, listOf(listing(manifest("dev.a.base", "2.0")), target), ctx)).single())
+    }
+
+    @Test fun `an installed package that breaks a planned one names itself as the update to get first`() {
+        val target = listing(manifest("dev.a.target"))
+        val ctx = context(listOf(installed("dev.a.old")))
+        val breaker = manifest("dev.a.old", breaks = listOf("dev.a.target (<< 2.0)"))
+        val known = { p: InstalledPackage -> if (p.id == breaker.id) breaker else null }
+        val fixed = listing(manifest("dev.a.old", "1.1"))
+        assertEquals(PlanProblem.UpdateFirst("old", "target"), blocked(DependencyPlan.resolve(target, listOf(fixed, target), ctx, known)).single())
+        val stillBreaks = listing(manifest("dev.a.old", "1.1", breaks = listOf("dev.a.target (<< 2.0)")))
+        assertEquals(PlanProblem.Conflict("target", "old"), blocked(DependencyPlan.resolve(target, listOf(stillBreaks, target), ctx, known)).single())
+        assertEquals(PlanProblem.Conflict("target", "old"), blocked(DependencyPlan.resolve(target, listOf(target), ctx, known)).single())
     }
 
     @Test fun `a dependency that can't run on this Android blocks the plan`() {

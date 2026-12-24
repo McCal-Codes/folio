@@ -82,7 +82,7 @@ class SchemaConformanceTest {
         files += Triple(revokedSchema, sourceDir.resolve("revoked.json").readText(), RevocationList::parse)
         files += Triple(manifestSchema, resource("manifest-all-fields.json"), PackageManifest::parse)
         files += Triple(depictionSchema, resource("depiction-all-blocks.json"), Depiction::parse)
-        assertEquals(30, files.size)
+        assertEquals(34, files.size)
         for ((schema, text, parse) in files) {
             assertEquals(emptyList<String>(), schemaErrors(schema, text))
             assertEquals(null, agree(schema, text, parse))
@@ -183,6 +183,11 @@ class SchemaConformanceTest {
         assertEquals(items("kind"), PackageKind.entries.map { it.id }.toSet())
         assertEquals(items("permissions"), PackagePermission.entries.map { it.id }.toSet())
         assertEquals(items("screens"), Screen.entries.map { it.id }.toSet())
+        assertEquals(items("devices"), Device.entries.map { it.id }.toSet())
+        val access = props.getJSONObject("systemAccess").getJSONObject("properties")
+        for (list in listOf("needs", "supports")) {
+            assertEquals(access.getJSONObject(list).getJSONObject("items").getJSONArray("enum").strings(), AccessTool.entries.map { it.id }.toSet())
+        }
         assertEquals(items("provides"), Provides.entries.map { it.id }.toSet())
         assertEquals(props.getJSONObject("section").getJSONArray("enum").strings(), Section.entries.map { it.id }.toSet())
         assertEquals(

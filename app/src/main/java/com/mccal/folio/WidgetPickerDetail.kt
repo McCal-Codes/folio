@@ -84,6 +84,9 @@ internal fun widgetSizeOptions(constraints: WidgetSpanConstraints?, fallback: Wi
 }
 
 /** The name a size goes by: the same three words the gallery cards use. */
+/** The map's hint: the corner only resizes a widget that has more than one size to take. */
+internal fun widgetMapHintRes(resizable: Boolean): Int = if (resizable) R.string.widget_map_hint else R.string.widget_map_hint_fixed
+
 internal fun widgetSizeNameRes(span: WidgetSpan): Int = when {
     span.width <= 2 && span.height <= 2 -> R.string.small
     span.height <= 2 -> R.string.medium
@@ -354,7 +357,7 @@ internal fun WidgetDetail(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(pageName, color = ink, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.widget_map_hint), color = secondary, fontSize = FolioType.GROUP_LABEL.sp)
+                        Text(stringResource(widgetMapHintRes(options.size > 1)), color = secondary, fontSize = FolioType.GROUP_LABEL.sp)
                     }
                     val move = { target: Int ->
                         val local = homeCellLocal(index)

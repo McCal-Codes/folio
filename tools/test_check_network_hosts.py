@@ -29,8 +29,8 @@ class Fixture(unittest.TestCase):
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
-        for name in ("KNOWN_CALL_SITES", "USER_SUPPLIED"):
-            patcher = mock.patch.object(cnh, name, {} if name == "KNOWN_CALL_SITES" else [])
+        for name in ("KNOWN_CALL_SITES", "USER_SUPPLIED", "NAMES_FOR_ANOTHER_FILE"):
+            patcher = mock.patch.object(cnh, name, [] if name == "USER_SUPPLIED" else {})
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -125,6 +125,39 @@ class KindsOfHost(Fixture):
         self.assertEqual({}, found.hosts)
         self.assertEqual(2, len(found.dynamic))
 
+    def test_a_host_held_in_a_constant_is_read_as_that_host(self):
+        self.write(LINKS, 'internal const val API_HOST = "api.mccal.test"\nfun u() = URL("https://$API_HOST/v1?q=1")\n'
+                          'fun v() = "https://${API_HOST}/v2"\n')
+        found = cnh.scan(self.dir)
+        self.assertEqual(["api.mccal.test"], list(found.hosts))
+        self.assertEqual([], found.dynamic)
+
+    def test_a_variable_that_is_not_a_host_constant_stays_dynamic(self):
+        self.write(LINKS, 'val API_HOST = computeHost()\nfun u() = URL("https://$API_HOST/v1")\n')
+        found = cnh.scan(self.dir)
+        self.assertEqual({}, found.hosts)
+        self.assertEqual(1, len(found.dynamic))
+
+    def test_a_file_that_names_a_host_for_another_file_is_contacting(self):
+        model = "app/src/main/java/com/x/Model.kt"
+        self.write(model, 'const val H = "api.mccal.test"\nfun url() = URL("https://$H/v1")\n')
+        with mock.patch.object(cnh, "NAMES_FOR_ANOTHER_FILE", {model: (r"fun url", "builds the address")}):
+            found = cnh.scan(self.dir)
+        self.assertEqual("contacted", found.kind("api.mccal.test"))
+        self.assertEqual([], found.stale)
+
+    def test_a_names_for_another_file_entry_that_no_longer_matches_fails(self):
+        model = "app/src/main/java/com/x/Model.kt"
+        self.write(model, 'const val H = "api.mccal.test"\n')
+        with mock.patch.object(cnh, "NAMES_FOR_ANOTHER_FILE", {model: (r"fun url", "builds the address")}):
+            self.assertEqual([(model, "fun url")], cnh.scan(self.dir).stale)
+
+    def test_a_file_that_asks_for_the_shared_client_is_a_call_site(self):
+        self.write(CLIENT, 'val http = FolioConnections.client(context)\nconst val S = "https://src.mccal.test/a/"\n')
+        found = cnh.scan(self.dir)
+        self.assertEqual("contacted", found.kind("src.mccal.test"))
+        self.assertIn(CLIENT, found.call_sites)
+
     def test_a_bare_scheme_check_is_not_a_host(self):
         self.write(CLIENT, 'if (u.startsWith("https://") || u.startsWith("http://")) ok()\n')
         self.assertEqual({}, cnh.scan(self.dir).hosts)
@@ -218,6 +251,8 @@ class TheRealRepository(unittest.TestCase):
         contacted = {h for h in found.hosts if found.kind(h) == "contacted"}
         self.assertEqual({"api.github.com", "raw.githubusercontent.com", "folio-supporter-codes.mccal.workers.dev",
                           "mccal-codes.github.io",
+                          # The Weather widget (Folio Dev only for now); the host is the WEATHER_HOST constant.
+                          "api.open-meteo.com",
                           # The Discover widget's three news sources (0.7.0 beta 7); only the one chosen is asked.
                           "news.google.com", "feeds.bbci.co.uk", "www.theguardian.com"}, contacted)
 

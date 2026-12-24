@@ -94,7 +94,7 @@ internal fun FoldAvoidingBox(modifier: Modifier = Modifier, contentAlignment: Al
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gap = 12.dp
-        val motion = FolioMotion.spring<androidx.compose.ui.unit.Dp>(.9f to 380f)
+        val motion = FolioMotion.spring<androidx.compose.ui.unit.Dp>(FolioMotion.Sheet)
         // Window coordinates: close enough for these full-window overlays. Book folds use the trailing panel; on a
         // table, controls take the bottom panel and information the top one. Any number of hinges (tri-folds).
         val extentPx = with(density) { (if (hinge?.vertical == true) maxWidth else maxHeight).roundToPx() }

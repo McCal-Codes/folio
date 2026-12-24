@@ -117,12 +117,14 @@ internal fun Modifier.widgetTap(onClick: () -> Unit): Modifier {
 @Composable
 internal fun GlassCard(modifier: Modifier = Modifier, onClick: () -> Unit, contentPadding: PaddingValues = PaddingValues(FolioSpace.LARGE.dp), content: @Composable ColumnScope.() -> Unit) {
     val look = LocalGlassLook.current
+    // With Liquid Glass on, the card is clear glass with a refracting rim instead of the frosted fill and outline.
+    val liquid = liquidGlassFill(LiquidSurface.WIDGETS)
     Surface(modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.PANEL.dp)).widgetTap(onClick),
-        color = Glass.copy(alpha = look.widget), shape = RoundedCornerShape(FolioRadius.PANEL.dp),
-        border = if (look.outline > 0f) androidx.compose.foundation.BorderStroke(1.dp, look.outlineColor) else null) {
+        color = liquid ?: Glass.copy(alpha = look.widget), shape = RoundedCornerShape(FolioRadius.PANEL.dp),
+        border = if (liquid == null && look.outline > 0f) androidx.compose.foundation.BorderStroke(1.dp, look.outlineColor) else null) {
         // Like iOS widgets, the whole card scales with its size, so a narrower column (the Today View beside
         // Home in portrait) shrinks the text instead of clipping it.
-        BoxWithConstraints {
+        BoxWithConstraints(Modifier.liquidGlassRim(LiquidSurface.WIDGETS, FolioRadius.PANEL * LocalDensity.current.density)) {
             val scale = (minOf(maxWidth, maxHeight) / 150.dp).coerceIn(.6f, 1f)
             val density = LocalDensity.current
             // A11Y-13: a card never grows, so its text follows the system font scale only to 130% (at 200% "LOCAL TIME" wrapped and the day line was squeezed away).
@@ -159,7 +161,7 @@ internal fun DateCard(onClick: () -> Unit) {
     GlassCard(onClick = onClick) {
         Text(date.format(DateTimeFormatter.ofPattern("EEEE")).uppercase(), color = LocalHomeInk.current.secondary, fontSize = FolioType.CAPTION.sp,
             fontWeight = FontWeight.Bold, letterSpacing = .6.sp, maxLines = 1)
-        Text(date.dayOfMonth.toString(), color = LocalHomeInk.current.primary, fontWeight = FontWeight.SemiBold, fontSize = 44.sp, lineHeight = 46.sp)
+        Text(date.dayOfMonth.toString(), color = LocalHomeInk.current.primary, fontWeight = FontWeight.SemiBold, fontSize = FolioType.CARD_FIGURE.sp, lineHeight = FolioType.CARD_FIGURE_LINE.sp)
         Text(date.format(DateTimeFormatter.ofPattern("MMMM")), color = LocalHomeInk.current.secondary, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.Medium)
     }
 }
@@ -224,7 +226,7 @@ internal fun WidgetSlot(id: Int, slot: Int, controller: WidgetController, modifi
         }
         else {
             key(id) {
-                AndroidView(factory = { context -> controller.host.createView(context, id, info) },
+                AndroidView(factory = { context -> FoldLog.timed("widget views") { controller.host.createView(context, id, info) } },
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.PANEL.dp)))
             }
         }
@@ -241,6 +243,7 @@ internal fun widgetLabel(context: android.content.Context, id: Int, controller: 
     PHOTO_WIDGET -> context.getString(R.string.photos_widget)
     SEARCH_WIDGET -> context.getString(R.string.search)
     DISCOVER_WIDGET -> context.getString(R.string.discover)
+    WEATHER_WIDGET -> context.getString(R.string.weather)
     INFO_WIDGET -> context.getString(R.string.widget_panel)
     EMPTY_WIDGET -> context.getString(R.string.add_widget)
     else -> controller.manager.getAppWidgetInfo(id)?.provider?.packageName?.let { swapped[it]?.label } ?: controller.label(id)
@@ -248,7 +251,9 @@ internal fun widgetLabel(context: android.content.Context, id: Int, controller: 
 
 @Composable
 internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, drag: HomeDragState,
-    target: DropTarget?, modifier: Modifier, page: Int, onAdd: () -> Unit) {
+    target: DropTarget?, modifier: Modifier, page: Int,
+    /** The free space left of and above the widget that the minus's target may take (see [JiggleRemoveButton]). */
+    removeRoom: androidx.compose.ui.unit.DpSize = androidx.compose.ui.unit.DpSize.Zero, onAdd: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val cell = DropTarget.Widget(slot)
     val edit = LocalHomeEdit.current
@@ -275,7 +280,7 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
             .semantics { onLongClick(context.getString(R.string.move_or_replace_widget)) { onAdd(); true } }
         if (cards.size > 1) SmartStack(cards, slot, controller, chrome, onAdd)
         else WidgetSlot(id, slot, controller, chrome, onAdd) { BuiltinWidgetCard(id, slot, opensApp = true, onAdd = onAdd) }
-    if (edit.active && id != EMPTY_WIDGET && id != INFO_WIDGET) JiggleRemoveButton(stringResource(R.string.remove_widget), inset = (-6).dp) { edit.onRemove(cell) }
+    if (edit.active && id != EMPTY_WIDGET && id != INFO_WIDGET) JiggleRemoveButton(stringResource(R.string.remove_widget), removeRoom, inset = WIDGET_REMOVE_INSET_DP.dp) { edit.onRemove(cell) }
     }
 }
 
@@ -286,6 +291,7 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
 internal fun builtinWidgetApp(id: Int): Intent? = when (id) {
     CLOCK_WIDGET, BIG_CLOCK_WIDGET -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
     DATE_WIDGET, UP_NEXT_WIDGET -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR)
+    WEATHER_WIDGET -> null  // no weather intent is invented: a tap does nothing special
     else -> null
 }
 
@@ -329,6 +335,7 @@ internal fun BuiltinWidgetCard(id: Int, slot: Int, opensApp: Boolean = false, on
                 })
             }
         }
+        WEATHER_WIDGET -> WeatherWidgetCard(live = opensApp && !edit.active, onTap = onTap)
         INFO_WIDGET -> if (slot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
             Icon(Icons.Rounded.Widgets, null, tint = Color.White, modifier = Modifier.size(28.dp))
             Text(stringResource(R.string.your_widgets), color = Color.White, fontSize = FolioType.SUBHEAD.sp, maxLines = 1)
@@ -612,14 +619,19 @@ internal fun ExpandedWidgetPreview(
                                 Column(Modifier.padding(FolioSpace.MEDIUM.dp)) {
                                     Text(stringResource(R.string.battery), color = Color.White.copy(alpha = 0.6f), fontSize = FolioType.CAPTION.sp)
                                     Text("${status.battery ?: 100}%", color = if (status.charging) FolioColors.Green else Color.White, fontSize = vitalsHeroSize, fontWeight = FontWeight.Bold)
-                                    Text(if (status.charging) stringResource(R.string.charging) else stringResource(R.string.battery_saver), color = Color.White.copy(alpha = 0.5f), fontSize = FolioType.GROUP_LABEL.sp)
+                                    // Battery saver only when the phone is really in power save mode; otherwise the line stays empty.
+                                    val powerSave = androidx.compose.ui.platform.LocalContext.current.let { c ->
+                                        remember(status.battery, status.charging) { runCatching { c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false) }
+                                    }
+                                    val batteryNote = if (status.charging) stringResource(R.string.charging) else if (powerSave) stringResource(R.string.battery_saver) else null
+                                    if (batteryNote != null) Text(batteryNote, color = Color.White.copy(alpha = 0.5f), fontSize = FolioType.GROUP_LABEL.sp)
                                 }
                             }
                             Surface(color = Color.White.copy(alpha = 0.08f), shape = RoundedCornerShape(FolioRadius.CONTROL.dp), modifier = Modifier.weight(1f)) {
                                 Column(Modifier.padding(FolioSpace.MEDIUM.dp)) {
                                     Text(stringResource(R.string.wi_fi), color = Color.White.copy(alpha = 0.6f), fontSize = FolioType.CAPTION.sp)
-                                    Text(if (status.wifiConnected) "Wi-Fi" else if (status.airplane) stringResource(R.string.status_airplane) else "Cellular", color = Color.White, fontSize = timeSize, fontWeight = FontWeight.Bold) // english-only
-                                    Text(if (status.wifiConnected) stringResource(R.string.connected) else stringResource(R.string.connected), color = Color.White.copy(alpha = 0.5f), fontSize = FolioType.GROUP_LABEL.sp)
+                                    Text(stringResource(if (status.wifiConnected) R.string.wi_fi else if (status.airplane) R.string.status_airplane else R.string.vitals_cellular), color = Color.White, fontSize = timeSize, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(if (status.wifiConnected || (!status.airplane && status.cellularLevel != null)) R.string.connected else R.string.vitals_not_connected), color = Color.White.copy(alpha = 0.5f), fontSize = FolioType.GROUP_LABEL.sp)
                                 }
                             }
                         }

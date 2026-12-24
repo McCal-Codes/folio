@@ -107,6 +107,10 @@ internal object MarketApkInstall {
             source.kind != Source.Kind.BUILT_IN && source.kind != Source.Kind.LOCAL_DEV
 
     /** The package names a listing says its APK is: the app ids in its `via`. */
+    /** Whether [archive]'s signing certificates are all approved ([MarketApprovedDevelopers]). Any app, with no list. */
+    internal fun approved(developers: com.mccal.folio.market.ApprovedDevelopers?, archive: ApkIdentity.Archive?): Boolean =
+        developers == null || (archive != null && developers.approvesApp(archive.signing.signers))
+
     fun appIds(entry: IndexPackage): Set<String> = entry.manifest?.via.orEmpty().mapNotNull { it.appId }.toSet()
 
     /**
@@ -129,6 +133,7 @@ internal object MarketApkInstall {
         update: MarketAppUpdate.OnPhone? = null,
         fetch: suspend (String, (Long, Long) -> Unit) -> ByteArray?,
     ): Boolean {
+        val developers = MarketApprovedDevelopers.forBuild(context.packageName)
         val url = entry.url ?: return fail(context, R.string.that_listing_has_no_app_to_download)
         val expected = entry.sha256 ?: return fail(context, R.string.that_listing_has_no_app_to_download)
         status.value = Status.Working(name)
@@ -142,6 +147,10 @@ internal object MarketApkInstall {
         }
         // The same bytes that go to Android, read by Android's own archive reader: what package, which build, whose key.
         val archive = withContext(Dispatchers.IO) { ApkIdentity.read(MarketAppUpdate.archive(context, bytes)) }
+        // A release Folio installs and updates only apps an approved developer signed, by the APK's own certificates.
+        if (!approved(developers, archive)) {
+            return fail(context, R.string.that_app_isn_t_from_an_approved_developer)
+        }
         val silent = if (update == null) {
             ApkIdentity.check(archive, appIds(entry), entry.versionCode, entry.signerSha256)?.let {
                 return fail(context, R.string.that_app_isn_t_the_one_its_source_listed)
@@ -224,7 +233,8 @@ internal object MarketApkInstall {
 /** Android's answer to an install Folio handed over: the confirm screen, then whether it worked. */
 class MarketInstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (installOutcome(intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE))) {
+        val reason = verificationReason(intent)
+        when (installOutcome(intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE), reason)) {
             InstallOutcome.NEEDS_CONFIRM -> {
                 @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 caught("Market: showing Android's install prompt") { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -239,6 +249,8 @@ class MarketInstallReceiver : BroadcastReceiver() {
             }
             // Cancel on Android's prompt is not a failure: nothing to report, so the banner goes quiet.
             InstallOutcome.CANCELLED -> MarketApkInstall.status.value = MarketApkInstall.Status.Idle
+            InstallOutcome.UNVERIFIED -> MarketApkInstall.status.value =
+                MarketApkInstall.Status.Failed(context.getString(verificationMessage(reason ?: VERIFICATION_REASON_UNKNOWN)))
             InstallOutcome.FAILED -> MarketApkInstall.status.value = MarketApkInstall.Status.Failed(
                 intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                     ?.let { context.getString(R.string.android_didn_t_install_it_1_s, it) }

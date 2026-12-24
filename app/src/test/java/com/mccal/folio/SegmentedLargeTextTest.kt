@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -51,6 +52,22 @@ class SegmentedLargeTextTest {
     }
 
     @Test fun `at the default size both labels sit inside the track`() = assertLabelsInsideTrack(1f)
+
+    @Test fun `the highlight is one option wide and sits behind the chosen one`() {
+        val four = listOf(0 to "Default", 1 to "Dark", 2 to "Tinted", 3 to "Clear")
+        val selected = androidx.compose.runtime.mutableIntStateOf(0)
+        compose.setContent { MaterialTheme { Column(Modifier.width(320.dp)) { IosSegmented(four, selected.intValue, { selected.intValue = it }, tag = "segmented") } } }
+        for (chosen in 0..3) {
+            selected.intValue = chosen
+            compose.waitForIdle()
+            val track = compose.onNodeWithTag("segmented").getBoundsInRoot()
+            val thumb = compose.onNodeWithTag(SEGMENT_THUMB_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val label = compose.onNodeWithText(four[chosen].second, useUnmergedTree = true).getBoundsInRoot()
+            val width = (thumb.right - thumb.left).value
+            assertTrue("option $chosen: the highlight is $width dp wide in a ${(track.right - track.left).value} dp track", width < (track.right - track.left).value / 4f + 1f && width > 60f)
+            assertTrue("option $chosen: its label ${label.left}..${label.right} is over the highlight ${thumb.left}..${thumb.right}", label.left >= thumb.left && label.right <= thumb.right)
+        }
+    }
 
     @Test fun `at 200 percent both labels still sit inside the track, which grew to hold them`() = assertLabelsInsideTrack(2f)
 }

@@ -158,6 +158,9 @@ private fun WidgetPlacement.valid() =
 private fun widgetCells(layout: HomeLayout, exceptSlot: Int? = null) = layout.widgetPlacements
     .filter { it.slot != exceptSlot }.flatMapTo(mutableSetOf()) { it.coveredIndices() }
 
+/** Whether two widgets share a cell (on the same page). */
+internal fun widgetsOverlap(a: WidgetPlacement, b: WidgetPlacement) = overlaps(a, b)
+
 private fun overlaps(a: WidgetPlacement, b: WidgetPlacement) = a.page == b.page &&
     a.column < b.column + b.spanX && b.column < a.column + a.spanX &&
     a.row < b.row + b.spanY && b.row < a.row + a.spanY
@@ -202,7 +205,7 @@ fun dropApp(layout: HomeLayout, id: String, target: DropTarget, appRows: Int = M
                         cells[targetLocal] = id
                         return layout.copy(leadingSlots = cells,
                             slots = layout.slots.map { it?.takeUnless(id::equals) }.dropLastWhile { it == null },
-                            dock = layout.dock.map { it?.takeUnless(id::equals) })
+                            dock = dockWithout(layout.dock, id))
                     }
                     val usable = (minOf(sourceLocal, targetLocal)..maxOf(sourceLocal, targetLocal)).filterNot { it in blockedLocal }
                     val from = usable.indexOf(sourceLocal); val to = usable.indexOf(targetLocal)
@@ -221,7 +224,7 @@ fun dropApp(layout: HomeLayout, id: String, target: DropTarget, appRows: Int = M
                 }
                 return layout.copy(leadingSlots = cells,
                     slots = layout.slots.map { it?.takeUnless(id::equals) }.dropLastWhile { it == null },
-                    dock = layout.dock.map { it?.takeUnless(id::equals) })
+                    dock = dockWithout(layout.dock, id))
             }
             val slots = layout.slots.toMutableList()
             val source = slots.indexOf(id)
@@ -254,7 +257,7 @@ fun dropApp(layout: HomeLayout, id: String, target: DropTarget, appRows: Int = M
                     }
                 }
             }
-            layout.copy(slots = slots.dropLastWhile { it == null }, dock = layout.dock.map { it?.takeUnless { dockId -> dockId == id } },
+            layout.copy(slots = slots.dropLastWhile { it == null }, dock = dockWithout(layout.dock, id),
                 leadingSlots = normalizedLeadingSlots(layout.leadingSlots).map { it?.takeUnless(id::equals) })
         }
         is DropTarget.Dock -> {
@@ -319,6 +322,25 @@ internal fun mergeDockMirror(head: List<String?>, mirror: String?, taken: Set<St
     val extra = list("extra").map { it?.takeIf { id -> id !in taken && id !in head } }
     padded(head) + extra
 }.getOrDefault(head)
+
+/**
+ * [dock] without every app that [gone] says has gone (uninstalled, or no longer here when an Undo or a saved layout brings it
+ * back), each place closing as [dockWithout] closes it: a grown dock is left with no empty place in its middle.
+ */
+fun dockWithoutAll(dock: List<String?>, gone: (String) -> Boolean): List<String?> =
+    dock.filterNotNull().filter(gone).fold(dock) { left, id -> dockWithout(left, id) }
+
+/**
+ * [dock] once [id] leaves it. A dock that grew past [MIN_DOCK_SLOTS] for its apps closes the place the app leaves (the apps after it
+ * move up), so a place it grew for never stays behind as an empty "+" in its middle; a dock of four keeps the place, empty, for the
+ * next app, as it always has.
+ */
+fun dockWithout(dock: List<String?>, id: String): List<String?> {
+    if (id !in dock) return dock
+    if (dock.size <= MIN_DOCK_SLOTS) return dock.map { it?.takeUnless(id::equals) }
+    val closed = dock.filterNot { it == id }
+    return if (closed.size >= MIN_DOCK_SLOTS) closed else closed + List(MIN_DOCK_SLOTS - closed.size) { null }
+}
 
 fun trimmedDock(dock: List<String?>): List<String?> {
     if (dock.size <= MIN_DOCK_SLOTS) return dock
@@ -481,7 +503,8 @@ fun homeOffer(layout: HomeLayout, id: String): HomeOffer {
 fun removePlacement(layout: HomeLayout, source: DropTarget): HomeLayout = when (source) {
     is DropTarget.Home -> layout.slotAt(source.index)?.takeIf(::isFolderId)?.let { removeFolder(layout, it) }
         ?: layout.withSlot(source.index, null)
-    is DropTarget.Dock -> layout.copy(dock = layout.dock.mapIndexed { i, id -> if (i == source.index) null else id })
+    is DropTarget.Dock -> layout.dock.getOrNull(source.index)?.let { layout.copy(dock = dockWithout(layout.dock, it)) }
+        ?: layout.copy(dock = layout.dock.mapIndexed { i, id -> if (i == source.index) null else id })
     is DropTarget.Widget -> layout.copy(widgetPlacements = layout.widgetPlacements.filterNot { it.slot == source.index },
         widgetRestores = layout.widgetRestores.filterNot { it.slot == source.index })
     else -> layout

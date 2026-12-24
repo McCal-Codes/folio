@@ -163,6 +163,105 @@ class WhatsNewTest {
         assertEquals("0.6.0", WhatsNew.sheetNotes(tagged, "0.6.0").release?.version)
     }
 
+    // Short notes in the app (REL-41 to REL-43): a line is its title and one short sentence, wherever the sheet shows it.
+
+    @Test fun `a line shows its first sentence when that is ninety characters or fewer`() {
+        val fits = "x".repeat(89) + "."
+        assertEquals(fits, WhatsNew.short(NoteItem("Title", "$fits Then the detail, as long as the changelog likes.")))
+        // One character more and the sheet shows the title alone, rather than cutting the sentence with an ellipsis.
+        assertEquals(null, WhatsNew.short(NoteItem("Title", "x".repeat(90) + ". More.")))
+        assertEquals(null, WhatsNew.short(NoteItem("Title", "")))
+    }
+
+    @Test fun `a link counts as its words and emphasis marks do not count`() {
+        val linked = "See [the guide](https://github.com/McCal-Codes/folio/blob/main/docs/user-guide.md) for **every** step of `setup`."
+        assertEquals("See the guide for every step of setup.", WhatsNew.plain(linked))
+        // What comes back still has its markers: the sheet draws them with MarketText.
+        assertEquals(linked, WhatsNew.short(NoteItem("Title", "$linked And more after it.")))
+    }
+
+    @Test fun `a line with no title keeps its first sentence however long`() {
+        val long = "A folder " + "that goes on ".repeat(12) + "can be moved again."
+        assertTrue(long.length > WhatsNew.SHORT_MAX)
+        assertEquals(long, WhatsNew.short(NoteItem(null, "$long Another sentence.")))
+    }
+
+    @Test fun `the check and the app find the same first sentence and count it the same`() {
+        val rows = java.io.File(root, "tools/first-sentence-examples.tsv").readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split("\t") }
+        assertTrue(rows.size >= 8)
+        rows.forEach { (detail, first, read) ->
+            assertEquals(first, WhatsNew.firstSentence(detail))
+            assertEquals(read, WhatsNew.plain(first))
+        }
+        val tool = java.io.File(root, "tools/changelog.py").readText()
+        assertEquals(WhatsNew.SHORT_MAX, Regex("""MAX_FIRST_SENTENCE = (\d+)""").find(tool)!!.groupValues[1].toInt())
+        assertEquals(FEATURES_SHOWN, Regex("""MAX_LEADS = (\d+)""").find(tool)!!.groupValues[1].toInt())
+    }
+
+    private val withTesters = WhatsNew.parse("""
+        ## [0.7.0] - Unreleased
+        ### Added
+        - **Backup:** keeps your setup. <!-- beta 8 -->
+        ### Fixed
+        - **A fix:** something works again. <!-- beta 8 -->
+        ### For testers
+        - **Build page:** lists the beta so far. <!-- beta 8 -->
+        - **Only testers:** the one line of beta 9. <!-- beta 9 -->
+        ## [0.6.0] - 2026-10-01
+        ### Added
+        - **Plain:** no tag at all.
+    """.trimIndent())
+
+    @Test fun `lines for testers are left out except on Folio Dev`() {
+        val whole = withTesters[0]
+        val user = WhatsNew.lists(WhatsNew.forReaders(whole, dev = false), dev = false)
+        assertEquals(listOf("Backup"), user.features.map { it.title })
+        assertEquals(listOf("A fix"), user.others.map { it.title })
+        assertTrue(user.testers.isEmpty())
+        // Version History reads the same sections, so the heading is gone there too.
+        assertEquals(listOf("Added", "Fixed"), WhatsNew.forReaders(whole, dev = false).sections.map { it.first })
+        val dev = WhatsNew.lists(WhatsNew.forReaders(whole, dev = true), dev = true)
+        assertEquals(listOf("A fix"), dev.others.map { it.title })
+        assertEquals(listOf("Build page", "Only testers"), dev.testers.map { it.title })
+    }
+
+    @Test fun `a beta with only testers' lines shows the release, not an empty sheet`() {
+        val user = WhatsNew.sheetNotes(withTesters.map { WhatsNew.forReaders(it, dev = false) }, "0.7.0-beta.9")
+        assertEquals("0.7.0", user.release?.version)
+        assertEquals(listOf("Backup"), WhatsNew.lists(user.release, dev = false).features.map { it.title })
+        // Beta 9 is gone for a reader, so it is not listed as a beta of its own anywhere.
+        assertEquals(listOf(8), WhatsNew.forReaders(withTesters[0], dev = false).betas)
+        val eight = WhatsNew.sheetNotes(withTesters.map { WhatsNew.forReaders(it, dev = false) }, "0.7.0-beta.8")
+        assertEquals("0.7.0-beta.8", eight.release?.version)
+        assertTrue(eight.older.all { it.sections.isNotEmpty() })
+        val dev = WhatsNew.sheetNotes(withTesters.map { WhatsNew.forReaders(it, dev = true) }, "0.7.0-beta.9")
+        assertEquals("0.7.0-beta.9", dev.release?.version)
+        assertEquals(listOf("Only testers"), WhatsNew.lists(dev.release, dev = true).testers.map { it.title })
+    }
+
+    @Test fun `the full changelog opens at the build's own tag`() {
+        assertEquals("https://github.com/McCal-Codes/folio/blob/v0.7.0-beta.8/CHANGELOG.md", WhatsNew.changelogUrl("0.7.0-beta.8", dev = false))
+        assertEquals("https://github.com/McCal-Codes/folio/blob/v0.7.0/CHANGELOG.md", WhatsNew.changelogUrl("0.7.0", dev = false))
+        assertEquals("https://github.com/McCal-Codes/folio/blob/v0.6.9.2/CHANGELOG.md", WhatsNew.changelogUrl("0.6.9.2", dev = false))
+        // Folio Dev is built between tags, and a name that is not a tag has no page of its own: both read main.
+        assertEquals("https://github.com/McCal-Codes/folio/blob/main/CHANGELOG.md", WhatsNew.changelogUrl("0.7.0-beta.8", dev = true))
+        assertEquals("https://github.com/McCal-Codes/folio/blob/main/CHANGELOG.md", WhatsNew.changelogUrl("", dev = false))
+        assertEquals("https://github.com/McCal-Codes/folio/blob/main/CHANGELOG.md", WhatsNew.changelogUrl("0.7.0-dev/../x", dev = false))
+    }
+
+    @Test fun `every line written since the rule has a short title and a short first sentence`() {
+        // The 240 lines of 0.7.0 betas 1 to 7 were written before the rule and stay as they are; What's New shows their
+        // title, and their first sentence where it already fits. Everything newer is held to it here, so a line added
+        // straight to CHANGELOG.md is checked as a note in changelog.d/ is by `python tools/changelog.py check`.
+        val newest = WhatsNew.parse(bundled()).first()
+        val ruled = newest.sections.flatMap { it.second }.filter { newest.version != "0.7.0" || (newest.betaOf[it] ?: 0) >= 8 }
+        ruled.map(WhatsNew::split).forEach { note ->
+            assertTrue("Needs a bold title of 40 characters or fewer: ${note.detail.take(60)}", note.title != null && note.title!!.length <= 40)
+            val first = WhatsNew.plain(WhatsNew.firstSentence(note.detail))
+            assertTrue("'${note.title}': the first sentence is ${first.length} characters, keep it to ${WhatsNew.SHORT_MAX} or fewer", first.isNotBlank() && first.length <= WhatsNew.SHORT_MAX)
+        }
+    }
+
     @Test fun `every line still unreleased carries a beta tag no newer than the next beta`() {
         val newest = WhatsNew.parse(bundled()).first()
         if (!newest.date.equals("Unreleased", true)) return

@@ -1,5 +1,6 @@
 package com.mccal.folio
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -70,10 +71,14 @@ internal fun WhatToTestPage(onOpenSetup: () -> Unit) {
     CardNote(stringResource(R.string.what_to_test_note, list.release), Modifier.padding(horizontal = FolioSpace.LARGE.dp))
     val done = WhatToTest.answered(list, answers)
     val progress = stringResource(R.string.what_to_test_progress, done, list.items.size)
+    // The bar moves up to the new count after an answer, unhurried and without overshoot, instead of jumping.
+    val reduce = LocalReduceMotion.current
+    val filled by androidx.compose.animation.core.animateFloatAsState(if (list.items.isEmpty()) 0f else done.toFloat() / list.items.size,
+        if (reduce) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Glide), label = "what-to-test-progress")
     Column(Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp).semantics { contentDescription = progress }) {
         Text(progress, color = Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold)
         Box(Modifier.padding(top = FolioSpace.SMALL.dp).fillMaxWidth().size(width = 0.dp, height = 8.dp).background(Color.White.copy(alpha = .2f), CircleShape)) {
-            Box(Modifier.fillMaxWidth(if (list.items.isEmpty()) 0f else done.toFloat() / list.items.size).size(width = 0.dp, height = 8.dp)
+            Box(Modifier.fillMaxWidth(filled).size(width = 0.dp, height = 8.dp)
                 .background(LocalAccent.current.fill, CircleShape))
         }
     }
@@ -89,12 +94,12 @@ internal fun WhatToTestPage(onOpenSetup: () -> Unit) {
             text = { Column { Text(stringResource(R.string.email_needs_no_account)); ReportAttach(attachments) { attachments = it } } },
             confirmButton = { TextButton(onClick = { reporting = null
                 val picked = attachments; attachments = emptyList()
-                reportScope.launch { runCatching { context.startActivity(Diagnostics.reportIntent(context, email = true, note = note, attachments = picked)) } } },
+                reportScope.launch { startOrExplain(context, Diagnostics.reportIntent(context, email = true, note = note, attachments = picked)) } },
                 modifier = Modifier.testTag("what-to-test-report-email")) { Text(stringResource(R.string.email_a_report)) } },
             dismissButton = { TextButton(onClick = { reporting = null
                 reportScope.launch {
                     Diagnostics.copy(context)
-                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(BugReport.urlWithDigest(context, note)))) }
+                    startOrExplain(context, android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(BugReport.urlWithDigest(context, note))))
                 } },
                 modifier = Modifier.testTag("what-to-test-report-github")) { Text(stringResource(R.string.use_github_instead)) } })
     }
@@ -106,7 +111,11 @@ private fun TestSection(label: String, items: List<TestItem>, answers: Map<Strin
     onToggle: (TestItem) -> Unit, onAnswer: (TestItem, WhatToTest.Result) -> Unit, onOpenSetup: () -> Unit) {
     if (items.isEmpty()) return
     SheetGroupLabel(label)
-    items.forEach { item -> TestEntry(item, answers[item.id], open == item.id, { onToggle(item) }, { onAnswer(item, it) }, onOpenSetup) }
+    // An answered entry moves to Done: the section it leaves closes up and the one it joins opens, instead of the page jumping.
+    val reduce = LocalReduceMotion.current
+    Column(if (reduce) Modifier else Modifier.animateContentSize(FolioMotion.spring(FolioMotion.Settle))) {
+        items.forEach { item -> androidx.compose.runtime.key(item.id) { TestEntry(item, answers[item.id], open == item.id, { onToggle(item) }, { onAnswer(item, it) }, onOpenSetup) } }
+    }
 }
 
 /** One entry the way Apple's What's New writes one: a colored tile, a bold title, a gray line, and how it went on the right. */
@@ -128,7 +137,8 @@ internal fun TestEntry(item: TestItem, result: WhatToTest.Result?, isOpen: Boole
             }
             TestStatus(result)
         }
-        if (isOpen) {
+        // The steps and answers slide open and shut instead of popping, and the rest of the list follows.
+        SettingsReveal(isOpen) { Column {
             Column(Modifier.padding(start = 38.dp + FolioSpace.LARGE.dp)) {
                 if (item.where.isNotBlank()) Text(item.where, color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp)
                 item.steps.drop(1).forEach { Text(it, color = Color.White.copy(alpha = .9f), fontSize = FolioType.SUBHEAD.sp, modifier = Modifier.padding(top = FolioSpace.TINY.dp)) }
@@ -139,7 +149,7 @@ internal fun TestEntry(item: TestItem, result: WhatToTest.Result?, isOpen: Boole
                 AnswerButton(stringResource(R.string.something_is_wrong), Color.White.copy(alpha = .14f), Color(0xFFFF9D94), "what-to-test-wrong", Modifier.weight(1f)) { onAnswer(WhatToTest.Result.BAD) }
                 AnswerButton(stringResource(R.string.skip), Color.White.copy(alpha = .14f), Color.White, "what-to-test-skip", Modifier.weight(1f)) { onAnswer(WhatToTest.Result.SKIP) }
             }
-        }
+        } }
     }
 }
 

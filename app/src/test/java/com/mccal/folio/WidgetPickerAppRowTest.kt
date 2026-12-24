@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import org.junit.Rule
@@ -95,6 +98,37 @@ class WidgetPickerAppRowTest {
     @Test fun `no destination line without a destination`() {
         show()
         compose.onAllNodes(hasTestTag("widget-picker-destination"), useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun `the search is the shared field and keeps its tag, and typing narrows the gallery`() {
+        show()
+        compose.onNodeWithTag("widget-catalog-search", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Search Widgets").assertIsDisplayed()
+        compose.onNodeWithTag("widget-catalog-search", useUnmergedTree = true).performTextInput("alarm")
+        packCards().assertCountEquals(0)
+        compose.onNodeWithText("Alarm").assertIsDisplayed()
+    }
+
+    @Test fun `a search matches words in any order`() {
+        assertTrue(matchesWidgetSearch("clock world", "World Clock", "Folio"))
+        assertTrue(matchesWidgetSearch("world  clock", "World Clock"))
+        assertTrue(matchesWidgetSearch("clock folio", "World Clock", "Folio"))
+        assertFalse(matchesWidgetSearch("clock moon", "World Clock", "Folio"))
+    }
+
+    @Test fun `a Chinese name is found by its pinyin`() {
+        assertTrue(matchesWidgetSearch("weixin", "微信"))
+        assertTrue(matchesWidgetSearch("wx", "微信"))
+        assertFalse(matchesWidgetSearch("zhifu", "微信"))
+    }
+
+    @Test fun `a size term matches the size label`() {
+        val size = widgetSizeLabel(WidgetSpan(2, 2))
+        assertTrue(matchesWidgetSearch("2x2", "Clock", size))
+        assertTrue(matchesWidgetSearch("2 x 2", "Clock", size))
+        assertTrue(matchesWidgetSearch("2×2 clock", "Clock", size))
+        assertFalse(matchesWidgetSearch("2x4", "Clock", size))
+        assertFalse(matchesWidgetSearch("4x2", "Clock", widgetSizeLabel(WidgetSpan(2, 4))))
     }
 
     @Test fun `on a phone the apps are a row above the gallery, not a list beside it`() {

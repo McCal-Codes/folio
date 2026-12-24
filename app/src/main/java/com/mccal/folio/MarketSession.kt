@@ -21,12 +21,13 @@ import com.mccal.folio.market.Source
 import com.mccal.folio.market.SourceKey
 import com.mccal.folio.market.SourceList
 import com.mccal.folio.market.SourceStore
-import com.mccal.folio.market.UrlHttpClient
 import com.mccal.folio.market.normalizeSourceUrl
+import com.mccal.folio.market.stopsGet
 import com.mccal.folio.market.AuthorTrust
 import com.mccal.folio.market.MarketPrefs
 import com.mccal.folio.market.PackageInstaller
 import com.mccal.folio.market.PackageSafeMode
+import com.mccal.folio.market.PackageVersions
 import com.mccal.folio.market.RepoIndex
 import java.io.File
 
@@ -43,6 +44,11 @@ internal class MarketSession(
     private val launcher: MarketLauncher,
     /** Where reading, unpacking and applying happen. A test replaces it so it doesn't have to wait on a thread. */
     internal val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * The developers this build installs from: a release Folio's list, none in Folio Dev ([MarketApprovedDevelopers]).
+     * Tests run as Folio Dev, so one that checks the release rule passes the list.
+     */
+    private val developers: com.mccal.folio.market.ApprovedDevelopers? = MarketApprovedDevelopers.forBuild(context.packageName),
 ) {
     private val appContext = context.applicationContext
 
@@ -62,9 +68,14 @@ internal class MarketSession(
     private val store = InstalledStore(files)
     private val safeMode = PackageSafeMode(files)
     /** What the installer asks about the launcher; the screen asks the same thing before Get. */
-    private val host = MarketHost(launcher)
+    private val host = MarketHost(launcher) { gate -> gate.isOpen(appContext) }
     private val folioVersion = FolioVersion.fromAppVersion(WhatsNew.currentVersion(context))
-    private val installer = PackageInstaller(store, host, safeMode, folioVersion = folioVersion, androidSdk = android.os.Build.VERSION.SDK_INT)
+    /** This build as the package `com.mccal.folio`, prerelease included, for a `depends` on Folio ([com.mccal.folio.market.FolioCore]). */
+    private val folioPackage = com.mccal.folio.market.FolioCore.version(WhatsNew.currentVersion(context))
+    private val installer = PackageInstaller(
+        store, host, safeMode, folioVersion = folioVersion, androidSdk = android.os.Build.VERSION.SDK_INT, folioPackage = folioPackage,
+        developers = developers,
+    )
 
     /** The screens this phone has: both on a foldable, and unknown otherwise, when a package says nothing about them. */
     private val deviceScreens: Set<com.mccal.folio.market.Screen>? =
@@ -79,9 +90,122 @@ internal class MarketSession(
         com.mccal.folio.market.PackageCompatibility.check(
             manifest, com.mccal.folio.market.CompatContext(
                 host.capabilities, folioVersion, store.installed(), host::hasTweak, deviceScreens, androidSdk = android.os.Build.VERSION.SDK_INT,
+                folioPackage = folioPackage,
             ),
             changes,
         )
+
+    /** What [loadInstalled] read about each installed version, for rows to ask without touching the disk. */
+    private val installedRead = com.mccal.folio.market.InstalledChecks()
+
+    /** The tweaks that were on when [followTweaks] last ran, so it only looks again once one is turned on or off. */
+    private var followed: Set<String>? = null
+
+    /**
+     * Tweaks turned on in Settings count as installed here, so they get updates like the ones that came from the Market
+     * ([PackageInstaller.followHome]). Not in Safe Mode, and it waits its turn while a package is going on: skipped, a tweak
+     * changed at that moment would look wrong until the next one changed. Returns whether it looked, so the list is worth reading again.
+     */
+    suspend fun followTweaks(): Boolean {
+        val on = launcher.state.installedTweaks
+        if (on == followed || SafeMode.isOn(appContext)) return false
+        // Forgotten until it is done: one cut off part way by the next change has to be looked at again.
+        followed = null
+        return caught("Market: tweaks turned on in Settings") {
+            val shipped = source.packages()
+            var changed: Boolean? = null
+            // The one-at-a-time slot is only taken when there is something to write down.
+            while (changed == null) {
+                changed = if (!synchronized(RESTORE) { installer.followHome(shipped, write = false) }) false
+                else MarketWork.exclusive("tweaks") { synchronized(RESTORE) { installer.followHome(shipped) } }
+                if (changed == null) kotlinx.coroutines.delay(FOLLOW_AGAIN_MS)
+            }
+            followed = on
+        }.isSuccess
+    }
+
+    /**
+     * The installed list for the screen, read off the main thread, with what [installedStatus] answers from: each
+     * package's manifest (kept at install, or else on a list Folio trusts) is read here, once per read of the list,
+     * rather than by every row as it scrolls.
+     */
+    fun loadInstalled(): List<InstalledPackage> {
+        val read = installedRead.begin()
+        // The source lists once for the whole list, not once per package.
+        val cached = sources.cached()
+        return store.installed().also { all ->
+            installedRead.commit(read, all.associate { record ->
+                // Every manifest known for this version, as the installer weighs them ([PackageInstaller.refusedOnPhone]).
+                // One whose lookup fails can't be checked, so it offers no Try Again, as the installer refuses one.
+                val known = runCatching { knownManifests(record, cached) }.getOrNull()
+                val manifests = listOfNotNull(store.manifestOf(record)) + known.orEmpty()
+                record.id to (record.version to com.mccal.folio.market.InstalledChecks.Status.Known(
+                    manifests.flatMap(com.mccal.folio.market.PackageCompatibility::installedRefusals).distinct(),
+                    checkable = manifests.isNotEmpty(), readFailed = known == null,
+                ))
+            })
+        }
+    }
+
+    /**
+     * What is known about the version of [installed] on the phone ([loadInstalled], in memory): pending until it has
+     * been read for exactly that id and version. Reads no files, so a row may ask it while it draws.
+     */
+    fun installedStatus(installed: InstalledPackage): com.mccal.folio.market.InstalledChecks.Status = installedRead.status(installed)
+
+    /**
+     * What this Folio refuses about the version of [installed] on the phone, though it stays installed: an exclusive
+     * `slot` a beta took before slots were refused. Empty while that is still being read, or when nothing is refused.
+     */
+    fun installedChecks(installed: InstalledPackage): List<com.mccal.folio.market.CompatCheck> =
+        (installedStatus(installed) as? com.mccal.folio.market.InstalledChecks.Status.Known)?.refused.orEmpty()
+
+    /**
+     * Whether [installed], turned off, may offer Try Again: only once it has been read, when nothing is refused, and for
+     * one a backup brought back unchecked, when a manifest to check it with has been found.
+     */
+    fun canTryAgain(installed: InstalledPackage): Boolean {
+        val status = installedStatus(installed) as? com.mccal.folio.market.InstalledChecks.Status.Known ?: return false
+        return !status.readFailed && status.refused.isEmpty() && (installed.offCause != InstalledPackage.OffCause.UNCHECKED || status.checkable)
+    }
+
+    /** Whether what Folio knows about [installed] couldn't be read, so it needs checking before it can go on. */
+    fun needsCheck(installed: InstalledPackage): Boolean =
+        (installedStatus(installed) as? com.mccal.folio.market.InstalledChecks.Status.Known)?.readFailed == true
+
+    /**
+     * Why [id] couldn't go back on, when it is a refusal Folio has words for, or null: a slot, or a package a backup
+     * brought back with nothing yet to check it against. Reads its manifest.
+     */
+    fun refusalText(id: String): String? {
+        val record = store.find(id) ?: return null
+        // What Folio knows couldn't be read: it stays off until it can be checked, and says so (not that it has a slot).
+        if (!installer.canCheck(record)) return appContext.getString(R.string.market_needs_check)
+        if (installer.refusedOnPhone(record).any { it is com.mccal.folio.market.CompatCheck.Slot }) return appContext.getString(R.string.compat_exclusive_slot)
+        if (record.offCause == InstalledPackage.OffCause.UNCHECKED && knownManifests(record).isEmpty()) return appContext.getString(R.string.market_needs_check)
+        return null
+    }
+
+    /**
+     * The manifests Folio itself knows for the version of [record] on the phone, besides the one kept with it: those
+     * the lists that speak for it carry ([sourcesFor]), and Folio's own shipped copy. The installer asks the same
+     * ([PackageInstaller.knownManifests]), so the store and Try Again weigh the same manifests.
+     */
+    private fun knownManifests(record: InstalledPackage, cached: List<SourceStatus> = sources.cached()): List<com.mccal.folio.market.PackageManifest> =
+        knownListings(record, cached).mapNotNull { it.first } + listOfNotNull(shippedManifest(record)?.first)
+
+    /** What the lists that speak for [record] carry for its version: each manifest, with the text the list wrote. */
+    private fun knownListings(record: InstalledPackage, cached: List<SourceStatus>): List<Pair<com.mccal.folio.market.PackageManifest?, String?>> =
+        sourcesFor(record, cached).flatMap { it.packages }
+            .filter { it.id == record.id && it.version == record.version && it.manifest != null }.map { it.manifest to it.manifestText }
+
+    /** Folio's own shipped copy of [record]'s version, when it ships that one, with its manifest's text. */
+    private fun shippedManifest(record: InstalledPackage): Pair<com.mccal.folio.market.PackageManifest, String?>? =
+        read(record.id)?.takeIf { it.version == record.version }?.let { it.manifest to it.files[com.mccal.folio.market.PackageArchive.MANIFEST]?.decodeToString() }
+
+    init {
+        installer.knownManifests = { record -> knownManifests(record) }
+    }
 
     /** Whether this build can read an unsigned source served from the phone: Folio Dev only. */
     val localDevAllowed = MarketFeature.isDevBuild(appContext.packageName)
@@ -90,14 +214,15 @@ internal class MarketSession(
     val sources = MarketSources(
         client = RepoClient(
             // Folio Dev, and only Folio Dev, may read a source served off this phone in the clear.
-            http = UrlHttpClient(allowLocalhost = localDevAllowed),
+            http = FolioConnections.client(appContext),
             store = SourceStore(files),
             allowLocalDev = localDevAllowed,
         ),
         list = SourceList(files),
-        http = UrlHttpClient(allowLocalhost = localDevAllowed),
+        http = FolioConnections.client(appContext),
         io = io,
         knownRevocations = { source.revocations() },
+        text = appContext::getString,
     )
 
     private companion object {
@@ -106,6 +231,10 @@ internal class MarketSession(
          * for the process, because Home's session prunes too.
          */
         @Volatile var artKept: Set<String> = emptySet()
+
+        /** Held while a backup's packages go back and while [followTweaks] reads the list. Both can run in two sessions at once. */
+        val RESTORE = Any()
+        const val FOLLOW_AGAIN_MS = 250L
     }
 
     /** The package list, or null when the bundled files are unreadable, which only a broken build can cause. */
@@ -132,7 +261,27 @@ internal class MarketSession(
         // The key the source is trusted with now AND the key that signed the copy Folio has: a snapshot accepted under
         // another key stays someone else's even after the source is re-pinned to Folio's key.
         isFirstParty = { source, snapshot -> isFirstParty(source.url, sourceKeys.state(source.url).pinnedKey, snapshot.entry.keyId) },
-    )
+        approved = { MarketApprovedDevelopers.listed(developers, it) },
+        // The whole compatibility answer, not only minFolio: a copy needing a capability, a Folio beta (`depends` on
+        // Folio) or anything else this phone lacks leaves the working built-in package listed.
+        worksHere = { manifest -> !com.mccal.folio.market.PackageCompatibility.verdict(compatibility(manifest)).stopsGet },
+        betaFor = prefs::betasFor,
+    ).let(::withInstalledCopies)
+
+    /**
+     * A listing this Folio can't read (it needs a newer Folio) of a package that is installed from that same listing's
+     * source shows the installed version's manifest instead of the bare id (beta 9 QA).
+     */
+    private fun withInstalledCopies(entries: List<MarketEntry>): List<MarketEntry> {
+        if (entries.none { it.entry.manifest == null }) return entries
+        val installed = store.installed().associateBy { it.id }
+        return entries.map { entry ->
+            val record = installed[entry.id]?.takeIf { entry.entry.manifest == null } ?: return@map entry
+            val from = record.sourceUrl
+            val same = if (from == null) entry.source.kind == Source.Kind.BUILT_IN else com.mccal.folio.market.sameSource(from, entry.source.url)
+            if (!same) entry else entry.copy(installedCopy = store.manifestOf(record) ?: installedManifest(record), installedName = record.name)
+        }
+    }
 
     /**
      * Downloads and installs a package. A package the source has pulled is refused here as well as in the store, so
@@ -147,6 +296,7 @@ internal class MarketSession(
                 appContext.getString(R.string.text_1_s_was_pulled_by_its_source_2_s, entry.name, entry.revokedReason),
             )
         entry.incompatibleReason != null -> incompatible(entry.name, entry.incompatibleReason)
+        entry.notApproved -> notApproved(entry.name)
         // A source claiming an id that belongs to a package inside Folio is claiming to be that package.
         entry.clash == MarketEntry.Impostor.BUILT_IN -> InstallResult.Failed(
             InstallResult.Reason.MISMATCH,
@@ -159,6 +309,12 @@ internal class MarketSession(
             onApplying = { MarketWork.applying() },
         )
     }
+
+    /** The refusal for a listing no approved developer signed ([MarketApprovedDevelopers]), worded the same everywhere. */
+    private fun notApproved(name: String) = InstallResult.Failed(
+        InstallResult.Reason.UNAPPROVED,
+        appContext.getString(R.string.text_1_s_isn_t_from_an_approved_developer, name),
+    )
 
     /** The refusal for a version its source says doesn't work with this Folio (ADR 0013), worded the same everywhere. */
     private fun incompatible(name: String, reason: String) = InstallResult.Failed(
@@ -183,6 +339,7 @@ internal class MarketSession(
     suspend fun installStaged(entry: MarketEntry, bytes: ByteArray): InstallResult = withContext(io) {
         if (entry.revokedReason != null || entry.clash != null) return@withContext InstallResult.Failed(InstallResult.Reason.REVOKED, "that listing can't be installed")
         entry.incompatibleReason?.let { return@withContext incompatible(entry.name, it) }
+        if (entry.notApproved) return@withContext notApproved(entry.name)
         if (sources.isStale(entry.source)) return@withContext InstallResult.Failed(InstallResult.Reason.ARCHIVE, "that source's list is too old to install from, so refresh it first")
         installer.updateKeepingSettings(bytes, expected = entry.entry, origin = InstalledPackage.Origin.FOLIO_SOURCE, sourceUrl = entry.source.url)
     }
@@ -221,6 +378,17 @@ internal class MarketSession(
 
     /** Who signed a package that arrived as a file, for the confirm sheet. Checks nothing else. */
     fun authorOf(pkg: FolioPackage): EarlyAuthor = AuthorTrust(files).checkFiles(pkg.id, pkg.version, pkg.files)
+
+    /**
+     * Whether this build would take [pkg] as far as who signed it goes, for the sheet to say so before Get rather than
+     * after: always in Folio Dev, and otherwise only when an approved developer's signature over these files verifies.
+     * The install checks again on the bytes it applies; this only decides what the sheet offers.
+     */
+    fun approvedFile(pkg: FolioPackage): Boolean {
+        val developers = developers ?: return true
+        val signature = com.mccal.folio.market.AuthorSignature.fromFiles(pkg.files) ?: return false
+        return signature.verifiesFiles(pkg.id, pkg.version, pkg.files) && developers.approvesKey(signature.keyBase64)
+    }
 
     /**
      * Adds tweak [id] the way Settings' Tweak Library does, for an add-on whose host is missing while the host's own
@@ -264,7 +432,41 @@ internal class MarketSession(
     fun remove(id: String): Boolean = installer.remove(id).also {
         Diagnostics.marketRemoved(id, it)
         if (it) pruneArt()
+        forgetRemovedHolds()
     }
+
+    /** A removed package's Ignore Updates goes with it: got again, it starts without one. */
+    private fun forgetRemovedHolds() {
+        val ids = installed().map { it.id }.toSet()
+        prefs.dropHoldsExcept(ids)
+        prefs.dropBetasExcept(ids)
+    }
+
+    /**
+     * Remove that Undo can take back: the record and what it changed are kept, and a removed wallpaper keeps its
+     * picture until the Undo is used or gone ([releaseKeptArt]). Null when nothing was removed. A record whose changes
+     * Folio no longer has can't be put back, so it is removed the plain way and offers no Undo.
+     */
+    fun removeKeeping(id: String): com.mccal.folio.market.PackageInstaller.Removed? {
+        val removed = installer.removeKeeping(id)
+        if (removed == null) {
+            remove(id)
+            return null
+        }
+        Diagnostics.marketRemoved(id, true)
+        artKept = artKept + id
+        pruneArt()
+        forgetRemovedHolds()
+        return removed
+    }
+
+    /** Undo of [removeKeeping]: the package back as it was, on again if it was on. */
+    fun undoRemove(removed: com.mccal.folio.market.PackageInstaller.Removed): Boolean =
+        installer.restoreRemoved(removed).also {
+            Diagnostics.marketUndone(removed.record.id, it)
+            artKept = artKept - removed.record.id
+            pruneArt()
+        }
 
     /**
      * Clears wallpaper art whose package has gone.
@@ -334,8 +536,14 @@ internal class MarketSession(
      * one stays off until it's removed, or a later version that isn't pulled replaces it.
      */
     fun enable(id: String): Boolean {
-        val pulled = store.find(id)?.let { pulledReason(it, source.revocations(), sources.cached()) } != null
-        return (!pulled && installer.enable(id)).also { Diagnostics.marketTurnedOn(id, it) }
+        val record = store.find(id)
+        val pulled = record?.let { pulledReason(it, source.revocations(), sources.cached()) } != null
+        // One a backup brought back unchecked goes on only with a manifest Folio trusts, checked as an install is, and
+        // then keeps that manifest.
+        val found = record?.takeIf { it.offCause == InstalledPackage.OffCause.UNCHECKED }?.let { r ->
+            shippedManifest(r) ?: knownListings(r, sources.cached()).firstOrNull()?.let { (m, text) -> m?.let { it to text } }
+        }
+        return (!pulled && installer.enable(id, found?.first, found?.second)).also { Diagnostics.marketTurnedOn(id, it) }
     }
 
     /** Why the version of [installed] on the phone was pulled, by Folio's list or its own source's, or null. */
@@ -396,7 +604,14 @@ internal class MarketSession(
         }
         // The restore removes this phone's packages through the installer itself, past remove() above, so it prunes
         // for itself too: a wallpaper the backup doesn't carry would otherwise stay in the Installed grid.
-        return installer.restoreBackup(text, offReason, restoreChecks, fromThisPhone, putLayoutBack).also(Diagnostics::marketRestored).also { pruneArt() }
+        // The tweaks come back with the layout, before their packages do: [followTweaks] waits until both are there.
+        return synchronized(RESTORE) {
+            installer.restoreBackup(
+                text, offReason, restoreChecks, fromThisPhone = fromThisPhone,
+                uncheckedReason = appContext.getString(R.string.market_needs_check),
+                unapprovedReason = appContext.getString(R.string.not_approved_after_restore), putLayoutBack = putLayoutBack,
+            )
+        }.also(Diagnostics::marketRestored).also { pruneArt() }
     }
 
     /** What a restore asks instead of taking the backup's word: Folio's own packages and the lists its sources signed. */
@@ -404,8 +619,7 @@ internal class MarketSession(
         override fun builtIn(id: String): FolioPackage? = read(id)
 
         // Only the sources that speak for the record, as for its lists: another source listing the same version can't hold it off.
-        override fun listed(record: InstalledPackage) = sourcesFor(record, sources.cached()).flatMap { it.packages }
-            .filter { it.id == record.id && it.version == record.version }.mapNotNull { it.manifest }
+        override fun listed(record: InstalledPackage) = knownListings(record, sources.cached()).mapNotNull { it.first }
 
         override fun pulled(record: InstalledPackage) =
             pulledReason(record)?.let { appContext.getString(R.string.its_source_pulled_it_1_s, it) }
@@ -429,6 +643,7 @@ internal class MarketSession(
             sourceLabel = entry.source.label,
             sourceKind = entry.source.kind,
             unavailable = entry.revokedReason ?: entry.incompatibleReason
+                ?: appContext.getString(R.string.not_from_an_approved_developer).takeIf { entry.notApproved }
                 ?: appContext.getString(R.string.text_1_s_offers_this_under_a_name, entry.source.label).takeIf { entry.clash == MarketEntry.Impostor.BUILT_IN }
                 ?: appContext.getString(R.string.market_list_too_old).takeIf { sources.isStale(entry.source) },
         )
@@ -436,6 +651,7 @@ internal class MarketSession(
 
     private fun planContext() = com.mccal.folio.market.CompatContext(
         host.capabilities, folioVersion, store.installed(), host::hasTweak, deviceScreens, androidSdk = android.os.Build.VERSION.SDK_INT,
+        folioPackage = folioPackage,
     )
 
     /** The manifest of an installed version, from a list Folio trusts, so what is already on can say what it conflicts with. */
@@ -493,6 +709,107 @@ internal class MarketSession(
         return checks.map { if (it === needs) needs.copy(missing = emptyList()) else it }
     }
 
+    /**
+     * Whether [entry] can be offered as an update to [installed]: the one answer the Installed tab, the package page,
+     * the update notice and automatic updates all read ([UpdateOffer]). A listing this Folio can't read at all is a
+     * newer Folio's to install.
+     */
+    fun updateOffer(entry: MarketEntry, installed: InstalledPackage?): UpdateOffer {
+        if (installed == null || entry.entry.version <= installed.version) return UpdateOffer.NONE
+        // Betas only for a package the person turned them on for, and never a version they went back from ([PackageVersions.offered]).
+        if (!PackageVersions.offered(entry.entry.version, installed.version, prefs.betasFor(entry.id), prefs.wentBackFrom(entry.id))) return UpdateOffer.NONE
+        val manifest = entry.entry.manifest ?: return UpdateOffer.NEEDS_NEWER_FOLIO
+        return updateOffer(installed.version, entry.entry.version, listingCompatibility(manifest))
+    }
+
+    /**
+     * Every version [entry]'s own source lists of the package, each as a listing with what stops it worked out the way
+     * the list works it out. Only what the signed list really holds: nothing is made up for a source with one version.
+     */
+    fun listingsOf(entry: MarketEntry): List<MarketEntry> {
+        val snapshot = if (entry.source.kind == Source.Kind.BUILT_IN) null
+            else sources.cached().firstOrNull { com.mccal.folio.market.sameSource(it.source.url, entry.source.url) }?.snapshot
+        val listed = if (entry.source.kind == Source.Kind.BUILT_IN) index()?.packages.orEmpty() else snapshot?.index?.packages.orEmpty()
+        val folioList = source.revocations()
+        return listed.filter { it.id == entry.id }.map { listing ->
+            entry.copy(
+                entry = listing,
+                revokedReason = snapshot?.revokedReason(listing) ?: folioList?.reasonFor(listing.id, listing.version),
+                incompatibleReason = folioVersion?.let { (snapshot?.revocation ?: folioList)?.incompatibleReason(listing.id, listing.version, it) },
+                notApproved = !MarketApprovedDevelopers.listed(developers, listing),
+                installedCopy = null,
+            )
+        }
+    }
+
+    /** Whether [listing] can't be got here now: pulled, known broken, unapproved, unreadable, not downloadable, or refused by the phone. */
+    private fun stoppedFor(listing: MarketEntry): Boolean {
+        val manifest = listing.entry.manifest ?: return true
+        return listing.unavailable || listing.entry.needs.isNotEmpty() || !listing.entry.installable ||
+            com.mccal.folio.market.PackageCompatibility.verdict(listingCompatibility(manifest)).stopsGet
+    }
+
+    /**
+     * The package page's Versions list for [entry] ([PackageVersions.rows]), each row with the listing "Go back" would
+     * install. A built-in listing holds one version, so it never has more than one row.
+     */
+    fun versionRows(entry: MarketEntry, installed: InstalledPackage?): List<Pair<PackageVersions.Row, MarketEntry>> {
+        val listings = listingsOf(entry)
+        val rows = PackageVersions.rows(listings.map { PackageVersions.Listed(it.entry.version, !stoppedFor(it)) }, installed?.version, prefs.betasFor(entry.id))
+        return rows.mapNotNull { row -> listings.firstOrNull { it.entry.version == row.version }?.let { row to it } }
+    }
+
+    /**
+     * Goes back to the older listing [entry] of an installed package: the download, checks and install of any Get (the
+     * same refusals first), the person's settings kept, and the Undo an update has. The version that was replaced is
+     * not offered, or installed by itself, again until a newer one exists.
+     */
+    suspend fun goBack(entry: MarketEntry): InstallResult {
+        val from = store.find(entry.id)
+        val stop = when {
+            from == null || entry.entry.version >= from.version || entry.source.kind == Source.Kind.BUILT_IN ->
+                InstallResult.Failed(InstallResult.Reason.CONFLICT, appContext.getString(R.string.market_cannot_go_back, entry.name))
+            entry.revokedReason != null -> InstallResult.Failed(InstallResult.Reason.REVOKED,
+                appContext.getString(R.string.text_1_s_was_pulled_by_its_source_2_s, entry.name, entry.revokedReason))
+            entry.incompatibleReason != null -> incompatible(entry.name, entry.incompatibleReason)
+            entry.notApproved -> notApproved(entry.name)
+            else -> null
+        }
+        if (stop != null) return stop
+        val result = sources.download(
+            entry.entry, entry.source, installer,
+            onProgress = { bytes, total -> MarketWork.downloaded(bytes, total) },
+            onApplying = { MarketWork.applying() },
+            goingBack = true,
+        )
+        if (result is InstallResult.Installed) {
+            val left = result.replaced?.version ?: from!!.version
+            prefs.setWentBackFrom(entry.id, left)
+            // The same note as an undone automatic update, so nothing installs it by itself either.
+            prefs.skippedUpdates = prefs.skippedUpdates + "${entry.id}@$left"
+        }
+        return result
+    }
+
+    /**
+     * The page [pageEntry] names, read as words and pictures only: Folio's own bundled page, or the source's, from its
+     * cache or the network. Null when it names none or can't be read. Off the main thread.
+     */
+    suspend fun pageOf(source: Source, pageEntry: IndexPackage): com.mccal.folio.market.Depiction? = withContext(io) {
+        val path = pageEntry.manifest?.depiction ?: return@withContext null
+        if (source.kind == Source.Kind.BUILT_IN) depictionOf(pageEntry.id)
+        else sources.fetch(source, path, com.mccal.folio.market.Depiction.MAX_CHARS) { _, _ -> }
+            ?.decodeToString()
+            ?.let { (com.mccal.folio.market.Depiction.parse(it) as? com.mccal.folio.market.ParseResult.Ok)?.value }
+    }
+
+    /** Whether [entry] is an update to [installed] the person can put on ([isUpdate]): the Updates list and the notice both ask this. */
+    fun isUpdate(entry: MarketEntry, installed: InstalledPackage?): Boolean = isUpdate(entry, updateOffer(entry, installed))
+
+    /** The updates on offer ([offeredUpdates]): the Updates list, Update All and the notice, less the ignored packages. */
+    fun offeredUpdates(entries: List<MarketEntry>, installed: Map<String, InstalledPackage>): List<MarketEntry> =
+        offeredUpdates(entries, installed, prefs.heldUpdates, index()?.packages.orEmpty().map { it.id }.toSet()) { updateOffer(it, installed[it.id]) }
+
     /** How a batch ended, in words ready for the banner. */
     sealed interface BatchEnd {
         /** Everything went on. [undo] takes all of it back. */
@@ -543,7 +860,7 @@ internal class MarketSession(
                 else -> {
                     val why = reasonOf((result as? com.mccal.folio.market.PackageInstaller.StageResult.Stop)?.result)
                     val said = appContext.getString(R.string.market_batch_not_staged, step.name, why)
-                    put(console.line(why, MarketConsole.Kind.ERROR))
+                    put(console.line(MarketText.standalone(why), MarketConsole.Kind.ERROR))
                     nothingChanged(said)
                     return@withContext BatchEnd.NotDone(said)
                 }
@@ -556,6 +873,7 @@ internal class MarketSession(
         val steps = plan.removing.map { com.mccal.folio.market.PackageBatch.Step.Remove(it.id, it.name) } +
             staged.map { com.mccal.folio.market.PackageBatch.Step.Install(it) }
         val outcome = com.mccal.folio.market.PackageBatch(installer).run(steps) { event -> put(logged(console, event)) }
+        if (plan.removing.isNotEmpty()) forgetRemovedHolds()
         // A finished batch offers Undo, and putting a removed wallpaper back needs its picture: keep those until the
         // Undo is used or gone ([releaseKeptArt]). A batch that was put back has nothing to keep.
         artKept = if (outcome is com.mccal.folio.market.PackageBatch.Outcome.Finished) plan.removing.map { it.id }.toSet() else emptySet()
@@ -618,7 +936,7 @@ internal class MarketSession(
             }
             is com.mccal.folio.market.PackageBatch.Done.Removed -> console.line(appContext.getString(R.string.market_console_removed), MarketConsole.Kind.OK)
         }
-        is com.mccal.folio.market.PackageBatch.Event.Stopped -> console.line(reasonOf(event.why), MarketConsole.Kind.ERROR)
+        is com.mccal.folio.market.PackageBatch.Event.Stopped -> console.line(MarketText.standalone(reasonOf(event.why)), MarketConsole.Kind.ERROR)
         com.mccal.folio.market.PackageBatch.Event.PuttingBack -> console.line(appContext.getString(R.string.market_console_putting_back))
         is com.mccal.folio.market.PackageBatch.Event.PutBack -> {
             val done = event.done
@@ -644,7 +962,7 @@ internal class MarketSession(
     private fun notBack(names: List<String>) = appContext.getString(R.string.market_batch_not_back, names.joinToString())
 
     private fun reasonOf(result: InstallResult?): String = when (result) {
-        is InstallResult.Failed -> result.message
+        is InstallResult.Failed -> failureReason(appContext, result)
         is InstallResult.NeedsNewerFolio -> appContext.getString(R.string.needs_a_newer_folio)
         is InstallResult.NeedsHost -> appContext.getString(R.string.market_needs_a_tweak, result.tweaks.joinToString())
         is InstallResult.Installed, null -> appContext.getString(R.string.market_download_failed)
@@ -658,6 +976,7 @@ internal class MarketSession(
         val stop = { result: InstallResult -> com.mccal.folio.market.PackageInstaller.StageResult.Stop(result) }
         entry.revokedReason?.let { return stop(InstallResult.Failed(InstallResult.Reason.REVOKED, it)) }
         entry.incompatibleReason?.let { return stop(incompatible(entry.name, it)) }
+        if (entry.notApproved) return stop(notApproved(entry.name))
         if (entry.clash == MarketEntry.Impostor.BUILT_IN) {
             return stop(InstallResult.Failed(InstallResult.Reason.MISMATCH, appContext.getString(R.string.text_1_s_offers_this_under_a_name, entry.source.label)))
         }
@@ -709,7 +1028,8 @@ internal const val SUPPORTER_SOURCE_KEY =
  * same id from any other source, is still an impostor. The key ships in the app for that reason, as
  * [SUPPORTER_SOURCE_KEY] does, so a new key for this source needs a Folio release.
  *
- * Nothing adds this source by itself yet; it counts as Folio's own once someone has added it.
+ * Added for everyone once, when the Market is open ([MarketAccess.offerFirstPartySource], owner decision D2, 4 Dec
+ * 2026), so the tweaks Folio ships built in get their updates between releases without anyone pasting an address.
  */
 internal const val FIRST_PARTY_SOURCE = "https://mccal-codes.github.io/folio-tweaks/"
 
@@ -782,6 +1102,34 @@ internal object MarketAccess {
         if (added) sources.trust(SUPPORTER_SOURCE, key, Source.Kind.RECOMMENDED)
         prefs.keydSourceOffered = true
         return added
+    }
+
+    /**
+     * Adds Folio's own tweaks source ([FIRST_PARTY_SOURCE]) for everyone with the Market open, once (owner decision D2).
+     * It is pinned to [FIRST_PARTY_SOURCE_KEY], which ships in the app, so there is no fingerprint to confirm, and a host
+     * answering with another key fails the signature: nothing from it is listed, and it can never stand in for a
+     * built-in package ([isFirstParty]).
+     *
+     * The same one-time rule as [offerKeydSource]: [MarketPrefs.firstPartySourceOffered] is set whether or not it was
+     * added here, so a person who removes it from Sources does not see it come back, and a copy they added themselves is
+     * left exactly as it is. With no network it still goes into the list and the bundled tweaks keep working; the list
+     * is read the next time the Market refreshes.
+     *
+     * Returns true when it added the source.
+     */
+    suspend fun offerFirstPartySource(sources: MarketSources, prefs: MarketPrefs): Boolean {
+        if (prefs.firstPartySourceOffered) return false
+        val key = SourceKey.parse(FIRST_PARTY_SOURCE_KEY) ?: return false
+        val added = !sources.has(FIRST_PARTY_SOURCE)
+        if (added) sources.trust(FIRST_PARTY_SOURCE, key, Source.Kind.RECOMMENDED)
+        prefs.firstPartySourceOffered = true
+        return added
+    }
+
+    /** The sources Folio adds for everyone with the Market open, each once: Keyd's and Folio's own tweaks. */
+    suspend fun offerDefaultSources(sources: MarketSources, prefs: MarketPrefs) {
+        offerKeydSource(sources, prefs)
+        offerFirstPartySource(sources, prefs)
     }
 
     /**

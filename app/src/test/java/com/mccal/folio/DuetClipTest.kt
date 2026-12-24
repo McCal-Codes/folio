@@ -77,6 +77,111 @@ class DuetClipTest {
         assertTrue("the hinge strip is still lit", DuetClip.shade(start, .05f) < .4f)
     }
 
+    @Test fun `the cover keeps the first curves, and they are what a call without a tune gives`() {
+        for (p in listOf(0f, .05f, .2f, .5f, 1f)) for (edge in listOf(0f, .3f, 1f)) {
+            assertEquals(DuetClip.shade(p, edge), DuetClip.shade(p, edge, DuetClip.COVER), 0f)
+            assertEquals(DuetClip.reflect(p, edge), DuetClip.reflect(p, edge, DuetClip.COVER), 0f)
+        }
+        assertEquals(DuetClip.blur(.05f), DuetClip.blur(.05f, DuetClip.COVER), 0f)
+        assertEquals("closed, the cover is black", DuetClip.SHADE_PEAK, DuetClip.shade(1f, .5f, DuetClip.COVER), 1e-6f)
+    }
+
+    /** Light the open screen's folding half keeps in one tenth of the screen, [band] 0 at the outer edge, as a screen recording would show it. */
+    private fun openLight(progress: Float, band: Int, doneAt: Float = DuetClip.DONE_AT_ANGLE): Float {
+        var sum = 0.0
+        for (i in 0 until 24) {
+            val edge = 1f - (band + (i + .5f) / 24f) / 5f
+            sum += Math.pow(1.0 - DuetClip.shade(progress, edge, DuetClip.OPEN, doneAt), 2.2)
+        }
+        return (100.0 * sum / 24).toFloat()
+    }
+
+    /** How far the fold has gone at [degrees] of hinge, as FoldTransition reads a real angle. */
+    private fun progressAt(degrees: Float) = ((HingeTracker.FLAT_ENTER_DEG - degrees) / (HingeTracker.FLAT_ENTER_DEG - HingeTracker.CLOSED_ENTER_DEG)).coerceIn(0f, 1f)
+
+    @Test fun `the open screen dims at the pace of the Duo recording`() {
+        // McCal's Duo screen recording, second fold: light kept % in the folding half's four outer tenths of the screen, every 0.1 s from
+        // 0.12 s in, the last row being the picture it is held at. A steady hand is assumed, flat to 20 degrees in 0.9 s. The first row
+        // (0.02 s) is left out: Folio reads the first 5 degrees as flat. So is the fifth tenth: the layer fades out across the hinge
+        // there, which only the shader draws.
+        val duo = listOf(listOf(60f, 73f, 80f, 84f), listOf(44f, 61f, 70f, 75f), listOf(34f, 51f, 61f, 68f), listOf(26f, 40f, 50f, 59f),
+            listOf(19f, 29f, 39f, 49f), listOf(10f, 21f, 29f, 39f), listOf(6f, 16f, 23f, 33f), listOf(3f, 11f, 17f, 26f), listOf(1f, 7f, 12f, 20f))
+        for ((row, bands) in duo.withIndex()) {
+            val ms = 120f + 100f * row
+            val degrees = 180f - 160f * ms / DuetClip.DUO_FOLD_MS
+            for ((band, want) in bands.withIndex()) assertEquals("$ms ms, band $band", want, openLight(progressAt(degrees), band), 7f)
+        }
+    }
+
+    @Test fun `the open screen levels off near the shut and holds that picture`() {
+        assertEquals("20 degrees from shut, as a share of the fold a real angle gives", DuetClip.DONE_AT_ANGLE, progressAt(CLIP_DONE_DEG), .001f)
+        for (edge in listOf(0f, .1f, .3f, .5f, .7f, .9f, 1f)) {
+            val end = DuetClip.endShade(edge)
+            assertEquals(end, DuetClip.shade(DuetClip.DONE_AT_ANGLE, edge, DuetClip.OPEN), 1e-6f)
+            assertEquals(end, DuetClip.shade(.96f, edge, DuetClip.OPEN), 1e-6f)
+            assertEquals(end, DuetClip.shade(1f, edge, DuetClip.OPEN), 1e-6f)
+            assertTrue("still on its way half way shut", DuetClip.shade(.5f, edge, DuetClip.OPEN) < end * .8f)
+            assertTrue("and a little before the end", DuetClip.shade(.85f, edge, DuetClip.OPEN) < end)
+        }
+        for ((edge, shade) in DuetClip.END) assertEquals(shade, DuetClip.endShade(edge), 1e-6f)
+        assertEquals("out of range, the ends", DuetClip.endShade(0f), DuetClip.endShade(-2f), 0f)
+        assertEquals(DuetClip.endShade(1f), DuetClip.endShade(7f), 0f)
+        // The held picture, as the recording shows it: 1% of the light at the outer edge, 7, 12 and 20 further in.
+        for ((band, want) in listOf(1f, 7f, 12f, 20f).withIndex()) assertEquals(want, openLight(1f, band), 2f)
+        assertTrue("the strip beside the hinge keeps most of its light", Math.pow(1.0 - DuetClip.endShade(0f), 2.2) > .4)
+        assertEquals("flat, nothing", 0f, DuetClip.shade(0f, 1f, DuetClip.OPEN), 0f)
+        assertTrue("nothing waits beside the hinge", DuetClip.shade(.25f, 0f, DuetClip.OPEN) > .05f)
+        assertEquals("no reflection", 0f, DuetClip.reflect(.15f, 0f, DuetClip.OPEN), 0f)
+        assertEquals("half the blur at once", DuetClip.BLUR_JUMP, DuetClip.blur(DuetClip.HELD_JUMP_BY * DuetClip.DONE_AT_ANGLE, DuetClip.OPEN), 1e-6f)
+        assertEquals("all of it before the dark is done", 1f, DuetClip.blur(.5f, DuetClip.OPEN), 0f)
+        assertEquals(1f, DuetClip.blur(1f, DuetClip.OPEN), 0f)
+        assertTrue("the layer reaches further across the hinge", DuetClip.OPEN.soft > DuetClip.COVER.soft)
+        for (edge in listOf(0f, .12f, .4f, .8f, 1f)) {
+            var shade = 0f; var blur = 0f
+            for (i in 0..200) {
+                val s = DuetClip.shade(i / 200f, edge, DuetClip.OPEN); assertTrue(s >= shade - 1e-6f); shade = s
+                val b = DuetClip.blur(i / 200f, DuetClip.OPEN); assertTrue(b >= blur - 1e-6f); blur = b
+            }
+        }
+    }
+
+    @Test fun `a hinge that reports steps has the end picture up by half the learned time to shut, sooner for a slow hand`() {
+        assertEquals(DuetClip.DONE_AT_ANGLE, DuetClip.doneAt(continuous = true, closeMs = 650f), 0f)
+        assertEquals(DuetClip.DONE_AT_ANGLE, DuetClip.doneAt(continuous = true, closeMs = 1800f), 0f)
+        // The Fold8's own folds, 0.8 to 1.0 s from the halfway step to the shut one: the Duo's 0.9 s would be cut off, so half the time.
+        for (ms in listOf(0f, 650f, 800f, 968f, 1300f, 1800f)) assertEquals("$ms ms", DuetClip.STEPPED_DONE_SHARE, DuetClip.doneAt(continuous = false, closeMs = ms), 1e-6f)
+        assertEquals("a very slow hand gets the Duo's own length, then the hold", .3f, DuetClip.doneAt(continuous = false, closeMs = 3000f), 1e-6f)
+        // Reached at that share of the fold, and the same picture whichever hinge got there.
+        val done = DuetClip.doneAt(continuous = false, closeMs = 3000f)
+        assertEquals(DuetClip.endShade(.5f), DuetClip.shade(done, .5f, DuetClip.OPEN, done), 1e-6f)
+        assertTrue(DuetClip.shade(done - .05f, .5f, DuetClip.OPEN, done) < DuetClip.endShade(.5f))
+        assertEquals(1f, DuetClip.blur(done, DuetClip.OPEN, done), 0f)
+    }
+
+    @Test fun `the open screen's first frame at the Fold8's panel is part of the way to the end picture`() {
+        val start = DuetClip.progress(DuetStyles.CLIP.startAt)
+        // With a real angle the panel lights a third of the way to the end picture: most of the blur, under half the outer edge's shade.
+        assertEquals(.84f, DuetClip.blur(start, DuetClip.OPEN), .04f)
+        assertEquals(.44f, DuetClip.shade(start, 1f, DuetClip.OPEN), .04f)
+        // With steps the timed fold gets there in half its time, so the panel lights 60% of the way: fully blurred, two thirds of the shade.
+        val stepped = DuetClip.doneAt(continuous = false, closeMs = 968f)
+        assertEquals(1f, DuetClip.blur(start, DuetClip.OPEN, stepped), 0f)
+        assertEquals(.64f, DuetClip.shade(start, 1f, DuetClip.OPEN, stepped), .04f)
+    }
+
+    @Test fun `the shader's end picture is the sum Kotlin works out`() {
+        // The shader cannot run in a unit test, so its generated expression is read back: a first shade, then rise * clamp((e - from) / width, 0, 1) terms.
+        val source = com.mccal.folio.duet.DuetShader.END_SHADE
+        val terms = Regex("""([0-9.Ee-]+) \* clamp\(\(e - ([0-9.Ee-]+)\) / ([0-9.Ee-]+), 0\.0, 1\.0\)""").findAll(source).toList()
+        assertEquals(DuetClip.END.size - 1, terms.size)
+        for (i in 0..40) {
+            val e = i / 40f
+            var sum = source.substringBefore(" + ").toFloat()
+            for (term in terms) { val (rise, from, width) = term.destructured; sum += rise.toFloat() * ((e - from.toFloat()) / width.toFloat()).coerceIn(0f, 1f) }
+            assertEquals(DuetClip.endShade(e), sum, 1e-5f)
+        }
+    }
+
     @Test fun `on the cover, Duo Clip's hinge is the screen's edge and the whole screen moves away from it`() {
         // Natural orientation: the cover's hinge edge is on the left, so the half moves after a hinge at 0.
         assertEquals(com.mccal.folio.FoldGeometry(false, 0f, true), com.mccal.folio.duet.clipCoverPanel(400f, 800f, com.mccal.folio.FoldGeometry(false, 123f, false)))

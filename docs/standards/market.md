@@ -37,8 +37,8 @@ A bridge lets Folio show packages from a repository that isn't a Folio source (a
 
 A depiction is text and pictures an author wrote. Folio draws it; it never executes it.
 
-- **MKT-9 MUST** keep depiction markdown to the subset `format-v1.md` promises authors: paragraphs, bold, italic,
-  lists and links. **MUST NOT** render raw HTML, and **MUST NOT** load a remote image: every picture is a
+- **MKT-9 MUST** keep depiction markdown to the subset `format-v1.md` promises authors: paragraphs, headings,
+  lists, quotes, code, tables, dividing lines, emphasis and links. **MUST NOT** render raw HTML, and **MUST NOT** load a remote image: every picture is a
   package-relative path, which `depiction.schema.json` already enforces by pattern (no leading slash, no `..`).
 - **MKT-10 MUST** hold the caps the format states: 4,000 characters per markdown block, 400 for other text, 40 for a
   name, 256 KB for a depiction and 64 KB for a manifest.

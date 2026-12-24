@@ -26,11 +26,27 @@ data class PackageManifest(
     val maxSdk: Int? = null,
     /** The newest Folio its author tried. Advice only: past it the page says so, and Get stays. */
     val maxFolio: FolioMinor? = null,
-    /** One package at a time per slot, named after one of its own [requiredFeatures]. */
+    /**
+     * One package at a time per slot, named after one of its own [requiredFeatures]. Reserved: Folio 0.7.0 reads it and
+     * refuses the package everywhere ([CompatCheck.Slot]) until switching between packages in a slot is built.
+     */
     val slot: Capability? = null,
     /** Installed versions this package doesn't work with, in the [depends] syntax: those have to be updated first. */
     val breaks: List<PackageRelation> = emptyList(),
+    /** The kinds of phone its author says it is for, or empty when the manifest doesn't say. Read [devices] instead. */
+    val declaredDevices: Set<Device> = emptySet(),
+    /** Shizuku or root, when its author says it uses either. For the page and the Packages list to say; it grants nothing. */
+    val systemAccess: SystemAccess = SystemAccess(),
 ) {
+    /**
+     * The kinds of phone this works on, for its page to say. What the author declared, or else what the package itself
+     * shows: one that uses the fold, or only the inner screen, needs a foldable. It never blocks an install.
+     */
+    val devices: Set<Device> get() = declaredDevices.ifEmpty {
+        val needsFold = Capability.FOLD_TRANSITION in requiredFeatures || PackagePermission.FOLD_STATE in permissions || screens == setOf(Screen.INNER)
+        if (needsFold) setOf(Device.FOLDABLE) else Device.entries.toSet()
+    }
+
     data class Author(val name: LocalizedText, val url: String?)
 
     /** `aiAssisted`: the AI tools that helped make the package, and an optional note on what they did. */
@@ -56,7 +72,7 @@ data class PackageManifest(
         private val KNOWN = setOf(
             "\$schema", "format", "id", "name", "version", "author", "minFolio", "section", "kind", "permissions",
             "screens", "depends", "conflicts", "icon", "depiction", "license", "description", "aiAssisted", "via", "provides", "requires",
-            "minSdk", "maxSdk", "maxFolio", "slot", "breaks",
+            "minSdk", "maxSdk", "maxFolio", "slot", "breaks", "devices", "systemAccess",
         )
 
         fun parse(text: String): ParseResult<PackageManifest> {
@@ -110,6 +126,11 @@ data class PackageManifest(
             if (slot != null && features != null && slot !in features) p.errors += "slot must be one of requires.features"
             if (slot != null && features == null) p.errors += "slot must be one of requires.features"
             val breaks = readRelations(f, "breaks")
+            val devices = f.ids("devices", false, Device::from, minItems = 1, unknownIsIgnored = true)
+            val systemAccess = f.obj("systemAccess", false, setOf("needs", "supports"))?.let { a ->
+                val needs = a.ids("needs", false, AccessTool::from, minItems = 1, unknownIsIgnored = true).orEmpty().toSet()
+                SystemAccess(needs, a.ids("supports", false, AccessTool::from, minItems = 1, unknownIsIgnored = true).orEmpty().toSet() - needs)
+            }
             return p.result {
                 PackageManifest(
                     id = id!!, name = name!!, version = version!!, author = author!!, minFolio = minFolio!!, section = section!!,
@@ -119,6 +140,8 @@ data class PackageManifest(
                     license = license, description = description, aiAssisted = aiAssisted, via = via.orEmpty(),
                     provides = provides.orEmpty().toSet(), requiredFeatures = features.orEmpty().toSet(),
                     minSdk = minSdk, maxSdk = maxSdk, maxFolio = maxFolio, slot = slot, breaks = breaks.orEmpty(),
+                    declaredDevices = devices.orEmpty().toSet(),
+                    systemAccess = systemAccess ?: SystemAccess(),
                 )
             }
         }
@@ -293,6 +316,29 @@ enum class Screen(val id: String) {
     }
 }
 
+/** A kind of phone a package is for (`devices`, 0.7.0 beta 10). */
+enum class Device(val id: String) {
+    FOLDABLE("foldable"), PHONE("phone");
+
+    companion object {
+        fun from(id: String) = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** What gives an app more reach than Android allows it alone, set up by the person and not by Folio. */
+enum class AccessTool(val id: String) {
+    SHIZUKU("shizuku"), ROOT("root");
+
+    companion object {
+        fun from(id: String) = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** `systemAccess` (0.7.0 beta 10): any one of [needs] has to be there for it to work; [supports] adds to it when it is. */
+data class SystemAccess(val needs: Set<AccessTool> = emptySet(), val supports: Set<AccessTool> = emptySet()) {
+    val all: Set<AccessTool> get() = needs + supports
+}
+
 enum class Provides(val id: String) {
     ICON_PACK("iconPack"), WALLPAPERS("wallpapers"), WIDGETS("widgets"), FOLIO_THEME("folioTheme");
 
@@ -338,6 +384,18 @@ enum class Capability(val id: String, val needs: PackageAccess, val betterWith: 
     FOLD_TRANSITION("tweaks.foldTransition", PackageAccess.STANDARD),
     /** StandBy 2: the clock, views and night mode work as they are; Now Playing and the notification glow and dots need notification access (StandBy.kt). */
     STANDBY_2("tweaks.standby2", PackageAccess.STANDARD, betterWith = PackageAccess.NOTIFICATIONS),
+    /**
+     * StandBy's quiet start (0.7.0 beta 9): it waits while a video plays beside Home, and opens already dim in a dark
+     * room. Its own id so StandBy 2 1.1.0 can require it, and a Folio from before beta 9 says "Needs a newer Folio" and
+     * keeps 1.0.1 instead of offering an update whose behavior it doesn't have (`minFolio` can't name a beta).
+     */
+    STANDBY_2_QUIET_START("tweaks.standby2.quietStart", PackageAccess.STANDARD),
+    /**
+     * The Home picture link (0.7.0 beta 9): HomeSnapshotProvider at `<app id>.homesnapshot`, which hands an app signed
+     * with Folio's key pictures of the settled Home and its wallpaper (Fold Live). An `externalApp` listing that hooks in
+     * there requires it, so an older Folio says "Needs a newer Folio" instead of installing an app with nothing to read.
+     */
+    LINK_HOME_SNAPSHOT("link.homeSnapshot", PackageAccess.STANDARD),
     /** On Home without accessibility, over other apps with it. Nothing consumes it yet, so this is the plan, not a fact. */
     ISLAND_MESSAGES("island.messages", PackageAccess.STANDARD, betterWith = PackageAccess.ACCESSIBILITY),
     /** Silencing needs Do Not Disturb access, a Folio permission prompt rather than a tier, so it isn't counted here. */

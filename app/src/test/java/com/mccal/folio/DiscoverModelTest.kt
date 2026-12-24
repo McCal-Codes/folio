@@ -48,6 +48,7 @@ class DiscoverModelTest {
         FolioSettingsBridge.set(context, SettingKeys.ISLAND_EVERYWHERE, true) { model, value -> model.setIslandEverywhere(value) }
         home.setDockEverywhere(true)
 
+        home.flushPending()
         assertTrue(saved().getBoolean(SettingKeys.ISLAND_EVERYWHERE))
         assertTrue(saved().getBoolean(SettingKeys.DOCK_EVERYWHERE))
         assertSame("Home stays the model tiles and Focus go through", home, FolioSettingsBridge.liveModel?.get())

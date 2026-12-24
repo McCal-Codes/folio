@@ -9,7 +9,7 @@
     },
     {
       "type": "markdown",
-      "text": "The Now Playing card takes the album art's color, and the sound bars in the island take a lighter version of it, so whatever is playing colors both of the places Folio shows it.\n\nFolio reads the strongest color out of the artwork and mixes it into the card's glass, fading from one track's color to the next rather than snapping. Artwork with no real color in it - a grey cover, a black-and-white photograph - leaves the card and the bars as they are.\n\nLike every tweak it has its own page in Settings › Tweaks, with a switch for the cover screen and a switch for the inner one, so it can be on where it helps and off where it doesn't.\n\nInspired by ColorFlow by David Goldman. Re-created from scratch for Folio; no tweak code is included."
+      "text": "The Now Playing card takes the album art's color, and the sound bars in the island take a lighter version of it, so whatever is playing colors both of the places Folio shows it.\n\nFolio reads the strongest color out of the artwork and mixes it into the card's glass, fading from one track's color to the next rather than snapping. Artwork with no real color in it - a gray cover, a black-and-white photograph - leaves the card and the bars as they are.\n\nLike every tweak it has its own page in Settings › Tweaks, with a switch for the cover screen and a switch for the inner one, so it can be on where it helps and off where it doesn't.\n\nInspired by ColorFlow by David Goldman. Re-created from scratch for Folio; no tweak code is included."
     },
     {
       "type": "featureList",
@@ -17,7 +17,7 @@
         "Now Playing takes the album art's color",
         "The island's sound bars follow, a shade lighter",
         "It fades from one track's color to the next",
-        "Grey artwork is left alone"
+        "Gray artwork is left alone"
       ]
     },
     {
@@ -32,9 +32,14 @@
       "type": "changelog",
       "entries": [
         {
+          "version": "1.0.1",
+          "date": "2026-12-04",
+          "notes": "The page, its pictures and its wording are now kept in one place. The tweak itself is unchanged."
+        },
+        {
           "version": "1.0.0",
           "date": "2026-09-17",
-          "notes": "Colored Albums becomes a package in the Folio Market. The tweak itself has shipped with Folio since 0.6.0. Called Colored Albums until 0.6.8, when it was renamed Afterglow."
+          "notes": "Colored Albums, now called Afterglow, becomes a package in the Folio Market. The tweak itself has shipped with Folio since 0.6.0."
         }
       ]
     },

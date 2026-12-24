@@ -93,6 +93,19 @@ class WidgetSizingTest {
         assertFalse(result.minimumFitsGrid)
     }
 
+    // A widget pinned from an app: the gallery's footprint, 2 x 2 with no sizing, refused when it can't fit.
+    @Test fun pinnedWidgetTooBigForTheGridIsRefusedNotShrunkToTwoByTwo() {
+        val oversized = widgetSpanConstraints(WidgetProviderSizing(minWidthDp = 311f, minHeightDp = 72f), grid)
+        assertNull(pinnedWidgetSpan(oversized))
+    }
+
+    @Test fun pinnedWidgetStartsAtTheGalleryFootprintOrTwoByTwoWithoutSizing() {
+        val fits = widgetSpanConstraints(WidgetProviderSizing(minWidthDp = 180f, minHeightDp = 72f), grid)!!
+        assertTrue(fits.minimumFitsGrid)
+        assertEquals(fits.preferred, pinnedWidgetSpan(fits))
+        assertEquals(WidgetSpan(2, 2), pinnedWidgetSpan(null))
+    }
+
     @Test fun resizeMinimumAboveDefaultIsIgnoredPerProviderContract() {
         val result = widgetSpanConstraints(WidgetProviderSizing(
             minWidthDp = 150f,

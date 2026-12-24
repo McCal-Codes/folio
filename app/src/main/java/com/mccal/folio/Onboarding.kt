@@ -212,6 +212,7 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                         val tips = listOf(
                             Icons.Rounded.TouchApp to context.getString(R.string.onboarding_tip_hold_app),
                             Icons.Rounded.Search to context.getString(R.string.swipe_down_on_home_for_spotlight),
+                            Icons.Rounded.Storefront to context.getString(R.string.onboarding_tip_market),
                             Icons.Rounded.Settings to context.getString(R.string.onboarding_tip_settings),
                             Icons.Rounded.SwipeUp to context.getString(
                                 if (NavigationTip.of(remember(tick) { gestureNavigation(context) }) == NavigationTip.GESTURES) R.string.onboarding_tip_nav_gestures
@@ -233,7 +234,7 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                     if (p.key == SimpleSetupPages.STYLE && state != null) SimpleSetupStyle(state, simpleChoices)
                     if (p.key == SimpleSetupPages.APPS && state != null) SimpleSetupApps(state, simpleChoices)
                     if (p.key == SimpleSetupPages.READY && state != null) SimpleSetupReady(state, simpleChoices, tick)
-                    if (p.key == "apps") HomeAppsPage(homeApps, picked) { id -> pickedIds = (if (id in picked) picked - id else picked + id).toList() }
+                    if (p.key == "apps") HomeAppsPage(homeApps, picked, state?.dock.orEmpty().filterNotNull().toSet()) { id -> pickedIds = (if (id in picked) picked - id else picked + id).toList() }
                     if (p.key == "nav") NavigationPage(navChoice, { navChoice = it }, tick)
                     if (p.key == "adv") AdvancedStep(optionalAccess, onOpenBridge = { finish(); onOpenBridge() })
                     if (p.key == "done") FinishSettingUp(tick, systemWallpaper, onWallpaper, onShadeSetup, ::open)

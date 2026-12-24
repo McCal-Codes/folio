@@ -60,7 +60,7 @@ ALLOWED = {
 DEV_ONLY_HOSTS = {"localhost", "127.0.0.1"}
 
 # A file that opens connections. A host written in one is contacted; a host written anywhere else is only a link.
-CONTACTING = re.compile(r"openConnection\(|UrlHttpClient\(|HttpsURLConnection|okhttp3|\bSocket\(|DownloadManager|NewsHttp\.get\(")
+CONTACTING = re.compile(r"openConnection\(|UrlHttpClient\(|HttpsURLConnection|okhttp3|\bSocket\(|DownloadManager|NewsHttp\.get\(|FolioConnections\.client\(")
 # Code that can reach the network, or show a page, in a way the host list would not see.
 BROWSING = re.compile(r"\bWebView\b|CustomTabs|loadUrl\(")
 
@@ -72,15 +72,27 @@ KNOWN_CALL_SITES = {
     "app/src/main/java/com/mccal/folio/SoftwareUpdate.kt": "Software Update and the Beta Updates teaser: GitHub's API, "
         "the supporter worker, and the release download address the API (or the worker's redirect) returns",
     "app/src/main/java/com/mccal/folio/SupporterRenewal.kt": "Renew automatically: one request to the supporter worker",
-    "app/src/main/java/com/mccal/folio/MarketSession.kt": "builds the Market's HTTP client; names Folio's own two sources",
+    "app/src/main/java/com/mccal/folio/FolioConnections.kt": "how the Market opens a connection (Android 14's network engine, "
+        "else HttpURLConnection); it names no host, the Market sources it serves do",
+    "app/src/main/java/com/mccal/folio/MarketSession.kt": "hands the Market its HTTP client (FolioConnections.client) and "
+        "names Folio's own two sources, the supporter source and Folio Community Tweaks",
     "app/src/main/java/com/mccal/folio/MarketImages.kt": "pictures a Market package names, through the same client and "
         "only from the source's own host",
+    "app/src/main/java/com/mccal/folio/WeatherRepository.kt": "the Weather widget: one GET of the forecast through NewsHttp, "
+        "only to the one weather host, with the place rounded to two decimals",
     "market/src/main/java/com/mccal/folio/market/Http.kt": "UrlHttpClient, the one HTTPS client the Market uses "
         "(HTTPS only, no cookies, User-Agent: Folio)",
     "app/src/main/java/com/mccal/folio/NewsFeed.kt": "the Discover widget: one GET of the chosen news source's feed, "
         "through NewsHttp and only on that source's own host",
     "app/src/main/java/com/mccal/folio/NewsPictures.kt": "NewsHttp, the one client the Discover widget uses (HTTPS only, "
         "no cookies, User-Agent: Folio), and the pictures a feed names when Feed pictures is on",
+}
+
+# Files that name a host but hand the request to another file, so the connection call is not in the file that names the
+# host. Each is (file, pattern that must still be in it, what it is); a pattern that no longer matches fails the check.
+NAMES_FOR_ANOTHER_FILE = {
+    "app/src/main/java/com/mccal/folio/WeatherModel.kt": (r"fun weatherUrl",
+        "builds the forecast address from WEATHER_HOST; WeatherRepository fetches it through NewsHttp, limited to that host"),
 }
 
 # Code paths whose host is chosen by the person or by data fetched at run time, so it cannot be listed by name. Each is
@@ -262,13 +274,30 @@ def source_files(root: Path):
             yield root / name, True
 
 
+HOST_CONSTANT = re.compile(r'\bconst\s+val\s+(\w+)\s*=\s*"([a-z0-9][a-z0-9.-]*[a-z0-9])"')
+HOST_REFERENCE = re.compile(r"^\$\{?(\w+)\}?$")
+
+
+def host_constants(root: Path) -> dict[str, str]:
+    """Kotlin `const val NAME = "host.name"` in shipped code, so `https://$NAME/...` can be read as the host it holds."""
+    found: dict[str, str] = {}
+    for path, shipped in source_files(root):
+        if shipped and path.suffix == ".kt":
+            code = strip_kotlin_comments(path.read_text(encoding="utf-8", errors="replace"))
+            for name, host in HOST_CONSTANT.findall(code):
+                if "." in host:
+                    found.setdefault(name, host)
+    return found
+
+
 def scan(root: Path = ROOT) -> Scan:
     result = Scan()
+    constants = host_constants(root)
     for path, shipped in source_files(root):
         rel = path.relative_to(root).as_posix()
         text = path.read_text(encoding="utf-8", errors="replace")
         code = strip_xml_comments(text) if path.suffix == ".xml" else strip_kotlin_comments(text)
-        contacting = bool(CONTACTING.search(code))
+        contacting = bool(CONTACTING.search(code)) or rel in NAMES_FOR_ANOTHER_FILE
         for match in re.finditer(CONTACTING.pattern + "|" + BROWSING.pattern, code):
             result.call_sites.setdefault(rel, []).append(code.count("\n", 0, match.start()) + 1)
         for match in URL.finditer(code):
@@ -277,6 +306,9 @@ def scan(root: Path = ROOT) -> Scan:
             host = re.sub(r":[^:]*$", "", authority).lower() if not authority.startswith("[") else authority.lower()
             if not host:
                 continue  # a bare "https://" prefix check
+            reference = HOST_REFERENCE.match(authority)
+            if reference and reference.group(1) in constants:
+                host = constants[reference.group(1)]
             if "$" in host or "{" in host:
                 result.dynamic.append((rel, line, match.group(0)))
                 continue
@@ -287,6 +319,10 @@ def scan(root: Path = ROOT) -> Scan:
             for lib in LIBRARY.findall(code):
                 if NETWORK_LIBS.search(lib):
                     result.libraries.append((rel, lib))
+    for rel, (pattern, _what) in NAMES_FOR_ANOTHER_FILE.items():
+        path = root / rel
+        if not (path.is_file() and re.search(pattern, path.read_text(encoding="utf-8", errors="replace"))):
+            result.stale.append((rel, pattern))
     for rel, pattern, what in USER_SUPPLIED:
         path = root / rel
         text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
@@ -380,7 +416,7 @@ def compare(found: Scan, tables: dict[str, dict[str, int]]) -> list[str]:
         problems.append(f"{rel} depends on {lib}, a library with its own network or analytics code; read what it contacts "
                         f"and list it in PRIVACY.md before it ships")
     for rel, pattern in found.stale:
-        problems.append(f"USER_SUPPLIED in tools/check-network-hosts.py points at {rel} ({pattern}), which no longer "
+        problems.append(f"NAMES_FOR_ANOTHER_FILE or USER_SUPPLIED in tools/check-network-hosts.py points at {rel} ({pattern}), which no longer "
                         f"matches; update the entry")
     return problems
 

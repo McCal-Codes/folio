@@ -171,11 +171,21 @@ internal enum class FeatureGate(
     SEARCH_WIDGET("searchWidget", closedSince = "2026-11-15", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
 
     /**
-     * The Discover widget (a card on Home that opens Google's Discover feed, which Google draws in its own window) in the widget
+     * The Discover widget (a card on Home that lists news headlines from a feed chosen on the card, Google News by default, and opens Discover, the page
+     * beside Home or full screen, when tapped) in the widget
      * gallery. It adds a new widget to every Home, so supporters and Folio Dev try it first; everyone gets it in 0.7.0: flip
      * [OPEN_IN_0_7_0] to open it. One already on Home (from a layout backup) keeps drawing either way.
      */
     DISCOVER_WIDGET("discoverWidget", closedSince = "2026-11-24", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+
+    /**
+     * The Weather widget (today's forecast and the next three days, from Open-Meteo, for the phone's approximate location) in the
+     * widget gallery. Weather is free and open source: it is never behind a supporter code. It is [devOnly] only until the owner has
+     * tried it on his phones in Folio Dev; then everyone gets it in 0.7.0: flip [OPEN_WEATHER] to open it (that opens it for
+     * everyone, supporters included, since an open gate needs no code). One already on Home (from a layout backup) keeps drawing either way.
+     * It has its own flag because the rest of 0.7.0 opened in beta 10 before the owner had tried it.
+     */
+    WEATHER_WIDGET("weatherWidget", closedSince = "2026-12-07", opensIn = "0.7.0", { OPEN_WEATHER }, devOnly = true),
 
     /**
      * Adjust island: pull a handle to make the island wider, nudge it, or fit it to the camera Android reports. A supporter on a
@@ -240,11 +250,11 @@ internal enum class FeatureGate(
 
     /**
      * The App Library revamp (McCal, 29 Nov 2026): categories you can change (Change Category in the app menu), a Recently Added
-     * tile, small categories folded into Other, and holding a tile's icon for the app menu. Supporters and Folio Dev try it in the
-     * 0.7.0 betas and everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut the App Library is drawn exactly as
-     * before and any saved arrangement ([LibraryOrganization]) is ignored, though kept.
+     * tile, small categories folded into Other, and holding a tile's icon for the app menu. Supporters and Folio Dev tried it in the
+     * 0.7.0 betas; it opened to everyone on the beta early, in 0.7.0-beta.8 ([OPEN_IN_0_7_0_BETA_8]). While shut the App Library
+     * is drawn exactly as before and any saved arrangement ([LibraryOrganization]) is ignored, though kept.
      */
-    LIBRARY_REVAMP("libraryRevamp", closedSince = "2026-11-29", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+    LIBRARY_REVAMP("libraryRevamp", closedSince = "2026-11-29", opensIn = "0.7.0", { OPEN_IN_0_7_0_BETA_8 }),
 
     /**
      * The Widgets page as a sheet over a dimmed Home (the Lab's widget-picker-resize option A, McCal, 30 Nov 2026): a grab handle, a half and a
@@ -306,20 +316,21 @@ internal enum class FeatureGate(
 
     /**
      * StandBy 2: posture-aware layouts (book, tabletop, tent, landscape, portrait) and the StandBy 2 tweak options
-     * (clock look, player card, Up Next, timers, notification colors, night mode). Supporters and Folio Dev try it in
-     * the betas and everyone gets it in 0.7.0: flip [OPEN_IN_0_7_0] to open it. While shut the tweak is hidden from
-     * the Tweak Library and [resolveStandByConfig] returns 0.6.9's exact defaults.
+     * (clock look, player card, Up Next, timers, notification colors, night mode). Supporters and Folio Dev tried it in
+     * the betas; it opened to everyone on the beta early, in 0.7.0-beta.8 ([OPEN_IN_0_7_0_BETA_8]). While shut the tweak is
+     * hidden from the Tweak Library and [resolveStandByConfig] returns 0.6.9's exact defaults.
      */
-    STANDBY_2("standby2", closedSince = "2026-11-02", opensIn = "0.7.0", { OPEN_IN_0_7_0 }),
+    STANDBY_2("standby2", closedSince = "2026-11-02", opensIn = "0.7.0", { OPEN_IN_0_7_0_BETA_8 }),
 
     /**
-     * Dual-screen fold (DualScreenFold.kt): an experiment on the Duet page, off until switched on, that lights the cover while the open
-     * screen is still folding and hands Home over without a second blur. A Fold8 grants the cover (measured 1 Dec 2026), but Android ends
-     * the preview at close and the cover is black for 0.3 to 0.4 s before Home arrives, and the preview draws at 25 to 40 frames a second.
-     * That is a bright, black, bright sequence, so it is Folio Dev only ([devOnly]) until it is seamless, and waits a release longer than
-     * the rest: flip [OPEN_IN_0_7_1] to open it. While shut, or with its switch off, nothing asks for the cover and the fold plays as before.
+     * Dual-screen fold (DualScreenFold.kt): an experiment on the Duet page, off until switched on. Its first form lit the cover with a
+     * preview while the open screen folded; on a Fold8 Android ended that preview at close and left the cover black for 0.3 to 0.4 s
+     * (measured 1 Dec 2026), so it was held to Folio Dev. From 2 Dec 2026 it moves Home itself onto the cover as the fold begins, the
+     * state a real close leaves untouched, and supporters on the beta can turn it on (McCal, 2 Dec 2026), with each fold's timings in
+     * their bug reports ([FoldLog]). It waits a release longer than the rest: flip [OPEN_IN_0_7_1] to open it to everyone. While
+     * shut, or with its switch off, nothing asks for the cover and the fold plays as before.
      */
-    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 }, devOnly = true);
+    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 });
 
     /** True once the feature ships to everyone and the gate stops mattering. */
     val open: Boolean get() = openToEveryone()
@@ -347,8 +358,20 @@ internal enum class FeatureGate(
         /** The features built during 0.6.9 for supporters to try first, which open together in the 0.6.9 release. They are open for the last beta and the stable. */
         private const val OPEN_IN_0_6_9 = true
 
-        /** The features built during 0.7.0 for supporters to try first, which open together in the 0.7.0 release. */
-        private const val OPEN_IN_0_7_0 = false
+        /**
+         * The features built during 0.7.0 for supporters to try first. They open together in 0.7.0-beta.10, the release
+         * candidate (McCal, 14 Dec 2026), so the candidate is the stable in everything but its version number (REL-4b).
+         */
+        private const val OPEN_IN_0_7_0 = true
+
+        /** The Weather widget, Folio Dev only until the owner has tried it; see [WEATHER_WIDGET]. */
+        private const val OPEN_WEATHER = false
+
+        /**
+         * The 0.7.0 features opened to everyone one beta early, in 0.7.0-beta.8 (McCal, 4 Dec 2026): StandBy 2, so its Market
+         * package can be installed without a supporter code, and the App Library revamp. The rest still wait on [OPEN_IN_0_7_0].
+         */
+        private const val OPEN_IN_0_7_0_BETA_8 = true
 
         /** The features previewed for supporters ahead of 0.7.2, which open together in the 0.7.2 release. */
         private const val OPEN_IN_0_7_2 = false

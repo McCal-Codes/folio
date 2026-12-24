@@ -19,7 +19,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,14 +45,20 @@ class MarketScreenRenderTest {
      * Installing reads and writes files, so it happens off the main thread: the banner arrives a moment later. If it
      * never does, the failure says what the screen showed instead, so a CI run explains itself.
      */
-    private fun awaitText(text: String) = try {
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun awaitText(text: String, millis: Long = 5_000) = try {
+        compose.waitUntil(millis) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
         val shown = compose.onAllNodesWithText("", substring = true).fetchSemanticsNodes().flatMap { node ->
             node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text }
         }
         throw AssertionError("\"$text\" never showed (Market work: ${MarketWork.busyId ?: "idle"}); the screen showed $shown", timeout)
     }
+
+    /**
+     * Cabinet is Featured's second banner, so it shows once the carousel moves on by itself: one [FEATURED_ADVANCE_MS]
+     * and the turn after it. Waiting a flat 5 seconds only passed while the carousel moved sooner than that.
+     */
+    private fun awaitCabinet() = awaitText("Cabinet", FEATURED_ADVANCE_MS + 3_000)
 
     private fun session(): MarketSession {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
@@ -113,6 +121,51 @@ class MarketScreenRenderTest {
 
     /** The SDK's Tilt example as a .foliopkg. The example says 0.6.9; this build may be older, and the version check
      *  isn't what these tests are about. */
+    // The Settings tab and the Market are one window, so the list has to notice a tweak turned on there while it is open.
+    @Test fun `a tweak turned on in Settings shows as installed, and one turned off again doesn't`() {
+        val launcher = NoopLauncher()
+        val session = MarketSession(ApplicationProvider.getApplicationContext(), launcher, kotlinx.coroutines.Dispatchers.Unconfined)
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.installed().forEach { session.remove(it.id) }
+        val on = androidx.compose.runtime.mutableStateOf(emptySet<String>())
+        fun settings(tweaks: Set<String>) { launcher.state = LauncherState(installedTweaks = tweaks); on.value = tweaks }
+        compose.setContent { MarketScreen(session, on.value, onClose = {}) }
+        compose.onNodeWithTag("market-tab-packages").performClick()
+        compose.onNodeWithContentDescription("Get Harborline").assertExists()
+
+        compose.runOnIdle { settings(setOf("dockMagnify")) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Get Harborline").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("com.mccal.folio.harborline"), session.installed().map { it.id })
+
+        compose.runOnIdle { settings(emptySet()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Get Harborline").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(emptyList<String>(), session.installed().map { it.id })
+    }
+
+    // Skipped while other package work held the one-at-a-time slot, the change would have stayed unseen until the next one.
+    @Test fun `a tweak turned on while a package is going on shows once that is done`() {
+        val launcher = NoopLauncher()
+        val session = MarketSession(ApplicationProvider.getApplicationContext(), launcher, kotlinx.coroutines.Dispatchers.Unconfined)
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.installed().forEach { session.remove(it.id) }
+        val on = androidx.compose.runtime.mutableStateOf(emptySet<String>())
+        compose.setContent { MarketScreen(session, on.value, onClose = {}) }
+        compose.onNodeWithTag("market-tab-packages").performClick()
+        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { MarketWork.exclusive("another") { done.await() } }
+        compose.waitUntil(5_000) { MarketWork.busy }
+
+        compose.runOnIdle { launcher.state = LauncherState(installedTweaks = setOf("dockMagnify")); on.value = setOf("dockMagnify") }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), session.installed().map { it.id })
+
+        done.complete(Unit)
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Get Harborline").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("com.mccal.folio.harborline"), session.installed().map { it.id })
+    }
+
     private fun tiltPackage(): ByteArray {
         val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
         val example = java.io.File(root, "docs/sdk/examples/page-effect-tilt")
@@ -245,10 +298,11 @@ class MarketScreenRenderTest {
         session.prefs.introductionSeen = false
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithText("What's a package?").assertIsDisplayed()
-        compose.onNodeWithText("1 OF 4").assertIsDisplayed()
+        // The first open has five steps (four cards and the Featured choice), so the count says 5, as the dots do.
+        compose.onNodeWithText("1 OF 5").assertIsDisplayed()
         // "I know this, skip" is a 48 dp button, and skipping is remembered like finishing.
         compose.onNodeWithTag("market-guide-skip").assertHeightIsAtLeast(48.dp).performClick()
-        awaitText("Cabinet")
+        awaitCabinet()
         compose.onNodeWithText("Cabinet").assertIsDisplayed()
         assertEquals(true, session.prefs.introductionSeen && session.prefs.packageGuideSeen)
     }
@@ -259,6 +313,7 @@ class MarketScreenRenderTest {
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         repeat(4) { compose.onNodeWithTag("market-introduction-next").performClick() }
         compose.onNodeWithText("Choose how Featured looks").assertIsDisplayed()
+        compose.onNodeWithText("5 OF 5").assertIsDisplayed()
         compose.onAllNodesWithTag("market-guide-skip").assertCountEquals(0)
         // Back steps to the iOS card, which says plainly what Folio does not need.
         compose.onNodeWithTag("market-guide-back").performClick()
@@ -266,7 +321,7 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("No jailbreak needed").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("market-introduction-next").performClick()
         compose.onNodeWithText("Open the Market").performClick()
-        awaitText("Cabinet")
+        awaitCabinet()
         compose.onNodeWithText("Cabinet").assertIsDisplayed()
         assertEquals(true, session.prefs.packageGuideSeen)
     }
@@ -279,7 +334,7 @@ class MarketScreenRenderTest {
         repeat(3) { compose.onNodeWithTag("market-introduction-next").performClick() }
         compose.onNodeWithText("4 OF 4").assertIsDisplayed()
         compose.onNodeWithText("Done").performClick()
-        awaitText("Cabinet")
+        awaitCabinet()
         compose.onNodeWithText("Cabinet").assertIsDisplayed()
         assertEquals(true, session.prefs.packageGuideSeen)
     }
@@ -309,7 +364,48 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("Undo").assertHeightIsAtLeast(48.dp)
     }
 
-    @Test fun `a message with Undo stays, and a plain one goes away by itself`() {
+    @Test fun `Back closes the Get sheet first, then the page behind it`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.installed().forEach { session.remove(it.id) }
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.setContent {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            MarketScreen(session, emptySet(), onClose = {})
+        }
+        compose.onNodeWithTag("market-tab-packages").performClick()
+        compose.onNodeWithText("Cabinet").performClick()
+        compose.onNodeWithContentDescription("Get Cabinet").performClick()
+        compose.onNodeWithTag("market-install-confirm").assertExists()
+
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("market-install-confirm").assertDoesNotExist()
+        compose.onNodeWithText("INFORMATION").assertExists()
+        assertTrue("Back never installs", session.installed().none { it.id == "com.mccal.folio.cabinet" })
+
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("INFORMATION").assertDoesNotExist()
+    }
+
+    @Test fun `a shared link puts the Get sheet away and opens its own page`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.installed().forEach { session.remove(it.id) }
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-tab-packages").performClick()
+        compose.onNodeWithContentDescription("Get Cabinet").performClick()
+        compose.onNodeWithTag("market-install-confirm").assertExists()
+        compose.runOnUiThread { MarketLink.pending = MarketLink.Package("com.mccal.folio.duet") }
+        compose.waitForIdle()
+        compose.onNodeWithTag("market-install-confirm").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Get Duet").assertExists()
+    }
+
+    @Test fun `a message with Undo stays, after Get and after Remove, and a plain one goes away by itself`() {
         val session = session()
         session.prefs.introductionSeen = true
         session.prefs.packageGuideSeen = true
@@ -322,11 +418,17 @@ class MarketScreenRenderTest {
         // Dismissing Undo is what ends the chance to undo, so it waits for that rather than a clock.
         compose.mainClock.advanceTimeBy(10_000)
         compose.onNodeWithText("Undo").assertExists()
-        // Removing says so with a plain message, which leaves on its own.
+        // Removing offers Undo too, so it stays until it is used or replaced.
         compose.onNodeWithContentDescription("Remove Cabinet").performClick()
         awaitText("Cabinet removed")
         compose.mainClock.advanceTimeBy(10_000)
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Cabinet removed").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Cabinet removed").assertExists()
+        // Its Undo puts Cabinet back, and that plain message leaves on its own.
+        compose.onNodeWithText("Undo").performClick()
+        awaitText("Cabinet is back on")
+        assertTrue("Cabinet is installed again", session.installed().any { it.id == "com.mccal.folio.cabinet" && it.enabled })
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Cabinet is back on").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun `a package Safe Mode turned off says so, and Try Again puts it back`() {
@@ -379,6 +481,23 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("Add a source").performClick()
         // Adding one starts by asking for the address; nothing is trusted yet.
         compose.onNodeWithTag("market-add-source", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun `a link to a new source fills in Add a source, and the updates question waits for it`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        session.prefs.updatesQuestionSeen = false
+        MarketLink.pending = MarketLink.Source("https://maya.example/folio/")
+        try {
+            compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("market-add-source", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithText("Keep your packages up to date?").assertCountEquals(0)
+        } finally {
+            MarketLink.pending = null
+        }
     }
 
     @Test fun `the Settings tab shows Folio's own settings when the launcher gives them`() {
@@ -462,6 +581,46 @@ class MarketScreenRenderTest {
         compose.onNodeWithContentDescription("Get Sunset Icons").assertIsNotEnabled()
     }
 
+    /** Sunset Icons as it would be after a Get of [version] from Maya's source. */
+    private fun sunsetInstalled(version: String) {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        com.mccal.folio.market.InstalledStore(com.mccal.folio.market.FileStore(java.io.File(context.filesDir, "market"))).put(
+            com.mccal.folio.market.InstalledPackage("dev.maya.sunset-icons", requireNotNull(com.mccal.folio.market.DebVersion.parse(version)), "Sunset Icons",
+                com.mccal.folio.market.InstalledPackage.Origin.FOLIO_SOURCE, "https://maya.example/folio/", 1, emptyList()), emptyList())
+    }
+
+    @Test fun `an update that needs a later Folio waits under its own heading, with no Update`() {
+        sunsetInstalled("1.0.0")
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        addCachedSource("https://maya.example/folio/", "Maya", mayaIndex(minFolio = "9.0.0"))
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-tab-installed").performClick()
+        awaitText("Waiting for Folio")
+        compose.onNodeWithText("1.0.0 → 1.2.0", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Needs Folio 9.0.0. Yours keeps working as it is.", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Update Sunset Icons").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Details Sunset Icons").assertExists()
+    }
+
+    @Test fun `a package's page lists the versions its source has, with Go back on older ones and betas when asked for`() {
+        sunsetInstalled("1.2.0")
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        addCachedSource("https://maya.example/folio/", "Maya", mayaIndex(versions = listOf("1.2.0", "1.1.0", "1.3.0~beta1")))
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-tab-installed").performClick()
+        awaitText("Sunset Icons")
+        compose.onNodeWithText("Sunset Icons").performClick()
+        awaitText("VERSIONS")
+        compose.onNodeWithContentDescription("Go back, Sunset Icons 1.1.0").assertExists()
+        compose.onNodeWithText("1.3.0~beta1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("package-get-betas").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Update, Sunset Icons 1.3.0~beta1").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun `a listing this Folio cannot read says it needs a newer Folio on its row and its page, and cannot be got`() {
         val session = session()
         session.prefs.introductionSeen = true
@@ -509,6 +668,22 @@ class MarketScreenRenderTest {
         compose.onNodeWithText("https://maya.example/folio/").assertExists()
     }
 
+    @Test fun `two sources list one package, and each row opens its own source's page`() {
+        val session = session()
+        session.prefs.introductionSeen = true
+        session.prefs.packageGuideSeen = true
+        addCachedSource("https://first.example/folio/", "First", mayaIndex())
+        addCachedSource("https://second.example/folio/", "Second", mayaIndex())
+        compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
+        compose.onNodeWithTag("market-tab-sources").performClick()
+        compose.onNodeWithText("Second").performClick()
+        compose.onNodeWithText("Sunset Icons").performClick()
+        // The page is the second source's: its Show source row leads back there, not to the first.
+        compose.onNodeWithTag("package-show-source", useUnmergedTree = true).performScrollTo().performClick()
+        compose.onNodeWithText("https://second.example/folio/").assertExists()
+        compose.onNodeWithText("https://first.example/folio/").assertDoesNotExist()
+    }
+
     @Test fun `an app with a newer listing than the copy on the phone says Update, with both versions`() {
         val session = session()
         session.prefs.introductionSeen = true
@@ -534,6 +709,9 @@ class MarketScreenRenderTest {
         compose.onNodeWithTag("market-tab-packages").performClick()
         compose.onNodeWithContentDescription("Open Keyd").assertExists()
         assertEquals(0, compose.onAllNodesWithText("0.2.0 → 0.3.0").fetchSemanticsNodes().size)
+        // Installed lists it too, though Android has it rather than Folio.
+        compose.onNodeWithTag("market-tab-installed").performClick()
+        compose.onNodeWithContentDescription("Open Keyd").assertExists()
     }
 
     private fun keydOnThePhone(versionName: String) {
@@ -588,13 +766,16 @@ class MarketScreenRenderTest {
     }
 
     /** A one-package index from another source, as its cached list. Its minFolio is low enough for this build to take, now that a row says when it isn't. */
-    private fun mayaIndex(minFolio: String = "0.6.6", kind: String = "theme"): String {
-        val manifest = """
-            {"format":1,"id":"dev.maya.sunset-icons","name":"Sunset Icons","version":"1.2.0",
+    private fun mayaIndex(minFolio: String = "0.6.6", kind: String = "theme", versions: List<String> = listOf("1.2.0")): String {
+        fun manifest(version: String) = """
+            {"format":1,"id":"dev.maya.sunset-icons","name":"Sunset Icons","version":"$version",
              "author":{"name":"Example"},"minFolio":"$minFolio","section":"themes","kind":["$kind"],
              "permissions":["home.appearance"]}
         """.trimIndent()
-        return """{"format":1,"name":"Maya","packages":[{"id":"dev.maya.sunset-icons","version":"1.2.0",
-            "url":"packages/sunset.foliopkg","sha256":"${"a".repeat(64)}","size":1024,"manifest":$manifest}]}"""
+        val listed = versions.joinToString(",") { version ->
+            """{"id":"dev.maya.sunset-icons","version":"$version",
+            "url":"packages/sunset.foliopkg","sha256":"${"a".repeat(64)}","size":1024,"manifest":${manifest(version)}}"""
+        }
+        return """{"format":1,"name":"Maya","packages":[$listed]}"""
     }
 }

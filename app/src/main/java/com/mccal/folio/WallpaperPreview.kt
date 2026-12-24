@@ -420,7 +420,7 @@ private fun PhotoAdjustPanel(blur: Float, onBlur: (Float) -> Unit, dim: Float, o
 private fun AdjustSlider(label: String, value: Float, onValue: (Float) -> Unit, tag: String) {
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Color.White.copy(alpha = .85f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 1, modifier = Modifier.width(72.dp))
-        IosSlider(value, onValue, 0f..1f, Modifier.weight(1f).testTag(tag).semantics { contentDescription = label })
+        IosSlider(value, onValue, 0f..1f, label, Modifier.weight(1f).testTag(tag))
     }
 }
 

@@ -211,7 +211,8 @@ internal fun SimpleHoldDialog(onCancel: () -> Unit, onOpen: () -> Unit) {
 internal fun SimpleDialog(title: String, body: String, onCancel: () -> Unit, action: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
-        LaunchedEffect(view) { (view.parent as? DialogWindowProvider)?.window?.let { it.setDimAmount(0f); it.setWindowAnimations(0) } }
+        // Before the window's first frame, so Android's own dim never shows (see NoSystemDim).
+        androidx.compose.runtime.DisposableEffect(view) { dialogWindowDim(view); onDispose { } }
         val colors = simpleTheme
         val fade = remember { Animatable(0f) }
         LaunchedEffect(Unit) { fade.animateTo(1f, tween(FolioMotion.FADE_MS)) }

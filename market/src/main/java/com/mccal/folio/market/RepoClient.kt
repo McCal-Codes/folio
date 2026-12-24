@@ -90,6 +90,9 @@ class RepoClient(
 
     fun forget(url: String) = store.forget(normalizeSourceUrl(url))
 
+    /** Whether a key is pinned for this source. One restored from a backup has none until the person confirms it. */
+    fun isPinned(url: String): Boolean = store.state(normalizeSourceUrl(url)).pinnedKey != null
+
     /**
      * Checks the source for a newer index. [force] skips the every-six-hours limit (pull to refresh), and
      * [knownRevocations] is the revocation list from a source the user already trusts, which can disown this one.
@@ -299,7 +302,7 @@ class RepoClient(
         private const val MIN_LOCAL_MAX_AGE = 3600L
 
         /** Only the phone itself. `adb reverse` puts the desktop's server here. */
-        internal fun isLocal(url: String): Boolean =
+        fun isLocal(url: String): Boolean =
             url.startsWith("http://localhost:") || url.startsWith("http://127.0.0.1:") || url.startsWith("https://localhost:")
     }
 }

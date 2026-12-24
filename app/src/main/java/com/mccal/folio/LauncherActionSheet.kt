@@ -136,7 +136,7 @@ internal fun HomeEditMenu(anchor: androidx.compose.ui.unit.IntRect?, onDismiss: 
             MenuDivider()
             Box(Modifier.testTag("empty-space-photo")) { MenuRow(stringResource(R.string.wallpaper_photo_menu), Icons.Rounded.AddPhotoAlternate, onClick = act(onPhoto)) }
             MenuDivider()
-            Box(Modifier.testTag("empty-space-wallpaper")) { MenuRow(stringResource(R.string.wallpaper_appearance_2), Icons.Rounded.Wallpaper, onClick = act(onWallpaper)) }
+            Box(Modifier.testTag("empty-space-wallpaper")) { MenuRow(stringResource(R.string.wallpaper_appearance), Icons.Rounded.Wallpaper, onClick = act(onWallpaper)) }
             // A thicker gap between groups, like iOS menus.
             Box(Modifier.fillMaxWidth().height(8.dp).background(Color.Black.copy(alpha = .25f)))
             Box(Modifier.testTag("empty-space-page-overview")) { MenuRow(stringResource(R.string.page_overview), Icons.Rounded.ViewModule, onClick = act(onPageOverview)) }

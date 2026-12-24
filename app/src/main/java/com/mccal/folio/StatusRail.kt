@@ -18,9 +18,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -73,6 +71,10 @@ data class StatusStyle(
     val spacing: Float = STANDARD_SPACING,
     /** Thicker rings with a clearer track (also on while Android's Bold text is on, see [RingLook]). */
     val strongRings: Boolean = false,
+    /** The status circle's size as a multiple of its usual one; 1 is the size before there was a slider. */
+    val glyphScale: Float = 1f,
+    /** The network type (5G, LTE) under the cellular signal. Off until asked for, and nothing listens for it while off. */
+    val showNetworkType: Boolean = false,
 ) {
     /** At or near Compact, text lines pack tight too, as the old Compact choice did. */
     val tight get() = spacing < (COMPACT_SPACING + STANDARD_SPACING) / 2f
@@ -80,6 +82,7 @@ data class StatusStyle(
         .put("showBatteryPercent", showBatteryPercent).put("glyph", glyph.name).put("colorfulBattery", colorfulBattery).put("chargingBolt", chargingBolt)
         .put("railGlass", railGlass.toDouble()).put("showSilent", showSilent)
         .put("background", background).put("spacing", spacing.toDouble()).put("strongRings", strongRings)
+        .put("glyphScale", glyphScale.toDouble()).put("showNetworkType", showNetworkType)
 
     companion object {
         const val STANDARD_SPACING = 4f
@@ -94,6 +97,8 @@ data class StatusStyle(
             showSilent = j.optBoolean("showSilent", true),
             background = j.optBoolean("background", true),
             strongRings = j.optBoolean("strongRings", false),
+            glyphScale = j.optDouble("glyphScale", 1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(STATUS_GLYPH_SCALE_MIN, STATUS_GLYPH_SCALE_MAX) ?: 1f,
+            showNetworkType = j.optBoolean("showNetworkType", false),
             // Before the slider, spacing was Standard or Compact.
             spacing = if (j.has("spacing")) j.optDouble("spacing", STANDARD_SPACING.toDouble()).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 16f) ?: STANDARD_SPACING
                 else if (j.optBoolean("compactSpacing", false)) COMPACT_SPACING else STANDARD_SPACING)
@@ -218,6 +223,7 @@ fun StatusRail(
     val dateFormatter = remember(shortDate) { DateTimeFormatter.ofPattern(shortDate) }
     val longDate = stringResource(R.string.eeee_mmmm_d)
     val longDateFormatter = remember(longDate) { DateTimeFormatter.ofPattern(longDate) }
+    val networkLabel = status.network?.takeIf { style.showNetworkType && !status.airplane && style.glyph != StatusGlyph.NONE }?.let { stringResource(it.label) }
     val description = listOfNotNull(
         if (locationInUse) stringResource(R.string.location_in_use) else null,
         focus?.let { stringResource(R.string.text_1_s_is_on, it.name) },
@@ -229,6 +235,7 @@ fun StatusRail(
         else status.wifiLevel?.let { stringResource(R.string.wi_fi_connected_signal_1_d_of_4, it) } ?: stringResource(R.string.wi_fi_connected),
         if (status.airplane) stringResource(R.string.airplane_mode)
         else status.cellularLevel?.let { stringResource(R.string.cellular_signal_1_d_of_4, it) } ?: stringResource(R.string.cellular_signal_unavailable),
+        networkLabel?.let { stringResource(R.string.network_type_named, it) },
     ).joinToString(". ")
     val fontScale = LocalDensity.current.fontScale
     val wifiVisual = wifiSignalVisual(status.wifiConnected, status.wifiLevel)
@@ -245,7 +252,7 @@ fun StatusRail(
     // and the ripple lit that as a faint second pill behind it.
     val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val pressShade by animateFloatAsState(if (pressed && onOpen != null) .14f else 0f, androidx.compose.animation.core.tween(120), label = "rail press") // english-only
+    val pressShade by animateFloatAsState(if (pressed && onOpen != null) .14f else 0f, FolioMotion.fade(LocalReduceMotion.current, 120), label = "rail press") // english-only
     val still = LocalReduceMotion.current
     val chargingSurge = remember { Animatable(0f) }
     LaunchedEffect(status.charging) {
@@ -292,7 +299,8 @@ fun StatusRail(
         val availableWidth = (maxWidth - 16.dp).coerceAtLeast(28.dp)
         // The gauge is a glanceable readout (battery number, signal rings, dots inside it), so it follows the rail's width and keeps a floor
         // of its own instead of shrinking with a small Home icon: a flip's cover had a 26 dp gauge with a reading too small to read.
-        val visualSize = minOf(maxOf(iconSize * .9f, if (compact) STATUS_GLYPH_MIN_COMPACT else STATUS_GLYPH_MIN), availableWidth, if (compact) STATUS_GLYPH_MAX_COMPACT else 44.dp)
+        val visualSize = statusGlyphSize(minOf(maxOf(iconSize * .9f, if (compact) STATUS_GLYPH_MIN_COMPACT else STATUS_GLYPH_MIN), if (compact) STATUS_GLYPH_MAX_COMPACT else 44.dp),
+            style.glyphScale, availableWidth)
         val timeSize = minOf(17f, availableWidth.value / (2.5f * fontScale)).sp
         val detailSize = minOf(11f, availableWidth.value / (3.3f * fontScale)).sp
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
@@ -308,7 +316,8 @@ fun StatusRail(
             // Same frosted capsule as the dock so status and dock read as one side rail.
             val tight = style.tight
             if (hasContent) Column(Modifier.fillMaxWidth()
-                .then(if (style.background) Modifier.background(Glass.copy(alpha = style.railGlass), capsule)
+                .then(if (style.background) Modifier.background(liquidGlassFill(LiquidSurface.DOCK) ?: Glass.copy(alpha = style.railGlass), capsule)
+                    .liquidGlassRim(LiquidSurface.DOCK, FolioRadius.RAIL * androidx.compose.ui.platform.LocalDensity.current.density)
                     .border(1.dp, LocalGlassLook.current.outlineColor, capsule) else Modifier)
                 .then(if (pressShade > 0f) Modifier.background(ink.copy(alpha = pressShade), capsule) else Modifier)
                 // Standard (4) and Compact (0) keep their old padding; the slider moves between and past them.
@@ -425,8 +434,7 @@ fun StatusRail(
                         // an airplane in Airplane Mode, or a slowly sweeping fan while there's no connection at all.
                         val offline = !status.wifiConnected && cellularVisual !is CellularSignalVisual.Available && !status.airplane
                         // With Reduce Motion, a still fan with a slash instead.
-                        val sweep = if (offline && style.glyph == StatusGlyph.RING && !LocalReduceMotion.current) rememberInfiniteTransition(label = "no connection")
-                            .animateFloat(0f, 1f, infiniteRepeatable(tween(2_400, easing = LinearEasing)), label = "sweep") else null
+                        val sweep = rememberSearchSweep(offline && style.glyph == StatusGlyph.RING && !LocalReduceMotion.current && !LocalHomeHidden.current.value)
                         Canvas(Modifier.fillMaxSize()) {
                             val w = size.width
                             val center = Offset(w / 2, w / 2)
@@ -482,8 +490,7 @@ fun StatusRail(
                         val arcColor by animateColorAsState(batteryColor,
                             if (still) snap() else tween(FolioMotion.GAUGE_MS), label = "gauge color") // english-only
                         val searching = !status.wifiConnected && cellularVisual !is CellularSignalVisual.Available && !status.airplane
-                        val sweep = if (searching && !still) rememberInfiniteTransition(label = "no connection") // english-only
-                            .animateFloat(0f, 1f, infiniteRepeatable(tween(2_400, easing = LinearEasing)), label = "sweep") else null // english-only
+                        val sweep = rememberSearchSweep(searching && !still && !LocalHomeHidden.current.value)
                         Canvas(Modifier.fillMaxSize()) {
                             val w = size.width
                             val center = Offset(w / 2, w * ringCenter)
@@ -605,6 +612,8 @@ fun StatusRail(
                     }
                     StatusGlyph.NONE -> Unit
                 }
+                if (networkLabel != null) Text(networkLabel, color = ink.copy(alpha = if (onLight) .85f else .7f), fontSize = detailSize, fontWeight = FontWeight.Medium,
+                    maxLines = 1, softWrap = false, modifier = Modifier.testTag("status-network"))
                 // The percentage is already inside the ring in that style.
                 // Glyphs that carry the number themselves don't need it repeated underneath.
                 if (!compact && style.showBatteryPercent && style.glyph != StatusGlyph.PERCENT && style.glyph != StatusGlyph.STACK && style.glyph != StatusGlyph.GAUGE) {
@@ -751,17 +760,64 @@ private fun setFrameRate(view: android.view.View, rate: Float?) {
 }
 
 /**
- * The ring's two slow loops, as states to be read while drawing (so nothing recomposes each frame): a breath under 10% unplugged, one slow
- * fade about three seconds a cycle, and a drift while charging, one turn every five seconds. Either is null when it isn't running or motion is reduced.
+ * The ring's two slow motions, as states to be read while drawing (so nothing recomposes each frame): a few slow breaths when the battery
+ * drops under 10% unplugged, and a comet that runs a couple of turns when charging starts. Either is null while it isn't playing or motion
+ * is reduced. They play once and stop: left running, they redrew the whole screen 60 times a second for as long as the phone was plugged in
+ * (all night on a charger, even at 100%) or low, which is when the battery can least spare it. Each ends where it starts, the comet faded
+ * out and the breath at full, so stopping shows no jump.
  */
 private class RingMotion(val breath: State<Float>?, val drift: State<Float>?)
 
+private const val RING_DRIFT_TURNS = 2
+private const val RING_DRIFT_TURN_MS = 5_000
+private const val RING_BREATHS = 3
+private const val RING_BREATH_MS = 1_600
+
+private const val SEARCH_SWEEPS = 3
+private const val SEARCH_SWEEP_MS = 2_400
+
+/**
+ * The fan's sweep while there's no connection: three slow passes when the connection goes, then the still fan with a slash that Reduce
+ * Motion shows. Forever, it redrew the screen 60 times a second for as long as the phone was offline. Null while it isn't sweeping.
+ */
 @Composable
-private fun rememberRingMotion(charging: Boolean, level: Int?, still: Boolean): RingMotion {
-    val breath = if (!charging && (level ?: 100) < 10 && !still) rememberInfiniteTransition(label = "low breath")
-        .animateFloat(.5f, 1f, infiniteRepeatable(tween(1_600, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "breath") else null // english-only
-    val drift = if (charging && !still) rememberInfiniteTransition(label = "charge drift")
-        .animateFloat(0f, 1f, infiniteRepeatable(tween(5_000, easing = LinearEasing)), label = "drift") else null // english-only
-    return RingMotion(breath, drift)
+private fun rememberSearchSweep(active: Boolean): State<Float>? {
+    val sweep = remember { androidx.compose.animation.core.Animatable(0f) }
+    var on by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        on = active
+        if (!active) return@LaunchedEffect
+        repeat(SEARCH_SWEEPS) { sweep.snapTo(0f); sweep.animateTo(1f, tween(SEARCH_SWEEP_MS, easing = LinearEasing)) }
+        on = false
+    }
+    return if (on) sweep.asState() else null
+}
+
+@Composable
+private fun rememberRingMotion(charging: Boolean, level: Int?, reduced: Boolean): RingMotion {
+    // Behind StandBy nobody sees the ring, so nothing plays there either.
+    val still = reduced || LocalHomeHidden.current.value
+    val low = !charging && (level ?: 100) < 10 && !still
+    val drifting = charging && (level ?: 0) < 100 && !still
+    val breath = remember { androidx.compose.animation.core.Animatable(1f) }
+    val comet = remember { androidx.compose.animation.core.Animatable(0f) }
+    var breathing by remember { mutableStateOf(false) }
+    var cometOn by remember { mutableStateOf(false) }
+    LaunchedEffect(low) {
+        breathing = low
+        if (!low) return@LaunchedEffect
+        repeat(RING_BREATHS) {
+            breath.animateTo(.5f, tween(RING_BREATH_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            breath.animateTo(1f, tween(RING_BREATH_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+        breathing = false
+    }
+    LaunchedEffect(drifting) {
+        cometOn = drifting
+        if (!drifting) return@LaunchedEffect
+        repeat(RING_DRIFT_TURNS) { comet.snapTo(0f); comet.animateTo(1f, tween(RING_DRIFT_TURN_MS, easing = LinearEasing)) }
+        cometOn = false
+    }
+    return RingMotion(if (breathing) breath.asState() else null, if (cometOn) comet.asState() else null)
 }
 

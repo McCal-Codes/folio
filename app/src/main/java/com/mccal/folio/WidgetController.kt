@@ -184,21 +184,9 @@ class WidgetController(
         return true
     }
 
-    fun sizing(provider: AppWidgetProviderInfo, grid: WidgetGridSizing): WidgetSpanConstraints? {
-        // Home's grid is measured in Folio's scaled dp on big screens (uiScale), so provider sizes use the same unit.
-        val config = activity.resources.configuration
-        val density = activity.resources.displayMetrics.density * uiScale(config.screenWidthDp.toFloat(), config.screenHeightDp.toFloat())
-        fun dp(pixels: Int) = pixels / density
-        return widgetSpanConstraints(WidgetProviderSizing(
-            minWidthDp = dp(provider.minWidth), minHeightDp = dp(provider.minHeight),
-            minResizeWidthDp = dp(provider.minResizeWidth), minResizeHeightDp = dp(provider.minResizeHeight),
-            maxResizeWidthDp = dp(provider.maxResizeWidth), maxResizeHeightDp = dp(provider.maxResizeHeight),
-            targetCellWidth = provider.targetCellWidth, targetCellHeight = provider.targetCellHeight,
-            horizontalPaddingDp = 0f,
-            verticalPaddingDp = 0f,
-            resizeMode = provider.resizeMode,
-        ), grid)
-    }
+    fun sizing(provider: AppWidgetProviderInfo, grid: WidgetGridSizing): WidgetSpanConstraints? =
+        widgetSpanConstraints(providerSizing(provider, activity.resources), grid)
+
 
     fun setBuiltin(placement: WidgetPlacement) {
         failureMessage = null
@@ -512,4 +500,21 @@ class WidgetController(
         private const val NO_ROOM = "There isn't room for this widget here."
         private const val CHANGED = "Home changed while the widget was being configured. Choose a space again."
     }
+}
+
+/**
+ * What [provider] asks for, in the dp Home's grid is measured in: Folio's scaled dp on big screens ([uiScale]). The gallery and
+ * Android's Add to Home Screen card both read providers through this, so one widget gets one size wherever it is added from.
+ */
+internal fun providerSizing(provider: AppWidgetProviderInfo, resources: android.content.res.Resources): WidgetProviderSizing {
+    val config = resources.configuration
+    val density = resources.displayMetrics.density * uiScale(config.screenWidthDp.toFloat(), config.screenHeightDp.toFloat())
+    fun dp(pixels: Int) = pixels / density
+    return WidgetProviderSizing(
+        minWidthDp = dp(provider.minWidth), minHeightDp = dp(provider.minHeight),
+        minResizeWidthDp = dp(provider.minResizeWidth), minResizeHeightDp = dp(provider.minResizeHeight),
+        maxResizeWidthDp = dp(provider.maxResizeWidth), maxResizeHeightDp = dp(provider.maxResizeHeight),
+        targetCellWidth = provider.targetCellWidth, targetCellHeight = provider.targetCellHeight,
+        horizontalPaddingDp = 0f, verticalPaddingDp = 0f, resizeMode = provider.resizeMode,
+    )
 }

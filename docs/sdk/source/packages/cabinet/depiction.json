@@ -38,6 +38,16 @@
       "type": "changelog",
       "entries": [
         {
+          "version": "1.0.2",
+          "date": "2026-12-04",
+          "notes": "The page, its pictures and its wording are now kept in one place. The tweak itself is unchanged."
+        },
+        {
+          "version": "1.0.1",
+          "date": "2026-10-12",
+          "notes": "This page shows Cabinet's panel in a screenshot, the same one Folio's own copy has."
+        },
+        {
           "version": "1.0.0",
           "date": "2026-09-17",
           "notes": "Cabinet becomes a package in the Folio Market. The tweak itself has shipped with Folio since 0.6.0."

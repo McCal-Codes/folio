@@ -1,0 +1,75 @@
+package com.mccal.folio
+
+import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The adb commands reach the Island tester, and a kind that does not exist does nothing. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class DevCommandsTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val dev: Context = object : ContextWrapper(app) { override fun getPackageName() = "com.mccal.folio.dev" }
+
+    @Before fun fresh() { IslandTester.clear(dev); StandByPause.pauseFor(0) }
+    @After fun done() { IslandTester.clear(dev); StandByPause.pauseFor(0) }
+
+    private fun send(action: String, kind: String? = null) =
+        DevCommands().onReceive(dev, Intent(DevCommands.action(dev, action)).apply { kind?.let { putExtra("kind", it) } })
+
+    @Test fun `every kind reaches the tester`() {
+        for (kind in DevCommands.kinds.keys) assertTrue(kind, DevCommands.run(dev, kind))
+    }
+
+    @Test fun `a command through the receiver shows the state, and clear removes it`() {
+        send(DevCommands.ISLAND, "countdown")
+        assertNotNull(IslandTester.fake.value)
+        send(DevCommands.ISLAND, "clear")
+        assertNull(IslandTester.fake.value)
+    }
+
+    @Test fun `an unknown kind does nothing`() {
+        assertFalse(DevCommands.run(dev, "nope"))
+        send(DevCommands.ISLAND, "nope")
+        send(DevCommands.ISLAND)
+        assertNull(IslandTester.fake.value)
+    }
+
+    @Test fun `the StandBy pause command holds StandBy off, and 0 lets it back`() {
+        DevCommands().onReceive(dev, Intent(DevCommands.action(dev, DevCommands.STANDBY_PAUSE)).putExtra("minutes", 5))
+        assertTrue(StandByPause.paused())
+        DevCommands().onReceive(dev, Intent(DevCommands.action(dev, DevCommands.STANDBY_PAUSE)).putExtra("minutes", 0))
+        assertFalse(StandByPause.paused())
+    }
+
+    @Test fun `the StandBy pause command without minutes holds it off for ten`() {
+        val before = android.os.SystemClock.elapsedRealtime()
+        send(DevCommands.STANDBY_PAUSE)
+        assertTrue(StandByPause.until.longValue >= before + 10 * 60_000L)
+    }
+
+    @Test fun `the export command copies every saved report where adb can pull it, replacing an older copy`() {
+        CrashLog.reports(dev).forEach { it.delete() }
+        CrashLog.save(dev, "crash", "one")
+        CrashLog.save(dev, "exit", "two")
+        val out = dev.getExternalFilesDir(DevCommands.EXPORT_DIR)!!
+        java.io.File(out, "crash-0.txt").writeText("stale")
+        send(DevCommands.EXPORT_CRASHES)
+        assertEquals(CrashLog.reports(dev).map { it.name }.sorted(), out.listFiles()!!.map { it.name }.sorted())
+        assertEquals(setOf("one", "two"), out.listFiles()!!.map { it.readText() }.toSet())
+        CrashLog.reports(dev).forEach { it.delete() }
+    }
+}

@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.ui.res.stringResource
 import android.appwidget.AppWidgetProviderInfo
@@ -337,6 +338,8 @@ internal fun VisualWidgetPicker(
     val searchWidgetOpen = rememberGateOpen(FeatureGate.SEARCH_WIDGET)
     val discoverLabel = stringResource(R.string.discover)
     val discoverWidgetOpen = rememberGateOpen(FeatureGate.DISCOVER_WIDGET)
+    val weatherLabel = stringResource(R.string.weather)
+    val weatherWidgetOpen = rememberGateOpen(FeatureGate.WEATHER_WIDGET)
     val upNextLabel = stringResource(R.string.up_next)
     val dateLabel = stringResource(R.string.date)
     val clockLabel = stringResource(R.string.clock)
@@ -376,19 +379,21 @@ internal fun VisualWidgetPicker(
     }
     val filtered = remember(entries, words, selectedApp) { entries.orEmpty().filter { entry ->
         (selectedApp == null || (selectedApp != FOLIO_WIDGETS && entry.appLabel == selectedApp)) &&
-        matchesWidgetSearch(words, entry.appLabel, entry.providerLabel, entry.description, entry.provider.provider.packageName)
+        matchesWidgetSearch(words, entry.appLabel, entry.providerLabel, entry.description, entry.provider.provider.packageName,
+            footprint(entry.provider)?.let(::widgetSizeLabel).orEmpty())
     } }
     val allBuiltins = listOf(Triple(CLOCK_WIDGET, clockLabel, Icons.Rounded.Schedule), Triple(DATE_WIDGET, dateLabel, Icons.Rounded.CalendarToday),
         Triple(UP_NEXT_WIDGET, upNextLabel, androidx.compose.material.icons.Icons.AutoMirrored.Rounded.EventNote), Triple(BIG_CLOCK_WIDGET, bigClockLabel, Icons.Rounded.LockClock), Triple(SUGGESTIONS_WIDGET, suggestionsLabel, androidx.compose.material.icons.Icons.Rounded.AutoAwesome),
-        Triple(MUSIC_WIDGET, musicWidgetLabel, Icons.Rounded.MusicNote), Triple(PHOTO_WIDGET, photosLabel, Icons.Rounded.PhotoLibrary), Triple(SEARCH_WIDGET, searchLabel, Icons.Rounded.Search), Triple(DISCOVER_WIDGET, discoverLabel, Icons.Rounded.Explore),
+        Triple(MUSIC_WIDGET, musicWidgetLabel, Icons.Rounded.MusicNote), Triple(PHOTO_WIDGET, photosLabel, Icons.Rounded.PhotoLibrary), Triple(SEARCH_WIDGET, searchLabel, Icons.Rounded.Search), Triple(DISCOVER_WIDGET, discoverLabel, Icons.Rounded.Explore), Triple(WEATHER_WIDGET, weatherLabel, Icons.Rounded.WbSunny),
         Triple(INFO_WIDGET, widgetPanelLabel, Icons.Rounded.Widgets))
         .filter { it.first != MUSIC_WIDGET || musicWidgetOpen }
         .filter { it.first != PHOTO_WIDGET || photoWidgetOpen }
         .filter { it.first != SEARCH_WIDGET || searchWidgetOpen }
         .filter { it.first != DISCOVER_WIDGET || discoverWidgetOpen }
+        .filter { it.first != WEATHER_WIDGET || weatherWidgetOpen }
     // Folio's own widgets are searchable like any app's, and shown with the Folio chip or while browsing.
     val builtins = if ((selectedApp == null || selectedApp == FOLIO_WIDGETS) && selectedProfile.isPersonal)
-        allBuiltins.filter { matchesWidgetSearch(words, it.second, folioLabel) } else emptyList()
+        allBuiltins.filter { matchesWidgetSearch(words, it.second, folioLabel, widgetSizeLabel(builtinDefaultSpan(it.first))) } else emptyList()
     // iOS widget gallery: dark glass, large title, search capsule, grid of preview cards grouped by app.
     val ink = Color.White
     val secondary = FolioColors.SecondaryLabel
@@ -525,18 +530,8 @@ internal fun VisualWidgetPicker(
                     modifier = Modifier.padding(top = FolioSpace.SMALL.dp).clip(CircleShape).background(LocalAccent.current.fill.copy(alpha = .18f))
                         .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SMALL.dp).testTag("widget-picker-destination"))
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = FolioSpace.MEDIUM.dp).clip(RoundedCornerShape(FolioRadius.ROW.dp)).background(Color.White.copy(alpha = .12f))
-                .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.COMPACT.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Search, null, tint = secondary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(stringResource(R.string.search_widgets), color = secondary, fontSize = FolioType.BODY.sp)
-                    androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused && sheetMode) setFull(true, remembered = false) }.testTag("widget-catalog-search"),
-                        singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = ink, fontSize = FolioType.BODY.sp),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(ink))
-                }
-            }
+            IosSearchField(query, { query = it }, stringResource(R.string.search_widgets), Modifier.padding(vertical = FolioSpace.MEDIUM.dp),
+                fieldModifier = Modifier.onFocusChanged { if (it.isFocused && sheetMode) setFull(true, remembered = false) }.testTag("widget-catalog-search"))
             if (apps.size > 1 && !wide) WidgetAppRow(apps.map { (key, icon) -> key to icon }, selectedApp, labelOf = { if (it == FOLIO_WIDGETS) folioLabel else it }) { app ->
                 selectedApp = if (selectedApp == app) null else app
                 focusManager.clearFocus(); keyboard?.hide()
@@ -807,9 +802,22 @@ private fun WidgetAppList(apps: List<Pair<String, Bitmap?>>, selected: String?, 
     }
 }
 
-/** True when [words] (already lowercase and trimmed) is empty or appears in any of [texts]. */
-internal fun matchesWidgetSearch(words: String, vararg texts: String): Boolean =
-    words.isEmpty() || texts.any { it.lowercase().contains(words) }
+/**
+ * True when every word of [words] appears in some one of [texts], in any order ("clock world" finds "World Clock"). A word also
+ * matches a Chinese text by its pinyin, as an app's name does, and "2x2" matches a size label like "2 × 2".
+ */
+internal fun matchesWidgetSearch(words: String, vararg texts: String): Boolean {
+    val terms = searchKey(words).split(' ').filter { it.isNotEmpty() }
+    if (terms.isEmpty()) return true
+    val keys = texts.map(::searchKey)
+    return terms.all { term -> keys.indices.any { keys[it].contains(term) || Pinyin.matches(texts[it], term) } }
+}
+
+/** Lowercase, with the isolate marks gone and "2 × 2" written "2x2" so a typed size meets a size label. */
+private fun searchKey(text: String): String = text.lowercase().replace(LEFT_TO_RIGHT_ISOLATE, "").replace(POP_DIRECTIONAL_ISOLATE, "")
+    .replace(SIZE_JOINER, "x").trim()
+
+private val SIZE_JOINER = Regex("""(?<=\d)\s*[x×]\s*(?=\d)""")
 
 /** The "No Widgets Found" message belongs only to a loaded gallery with nothing to show, Folio's own widgets included. */
 internal fun galleryIsEmpty(loaded: Boolean, systemWidgets: Int, folioWidgets: Int): Boolean =

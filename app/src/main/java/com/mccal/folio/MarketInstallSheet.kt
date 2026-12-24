@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import com.mccal.folio.market.stopsGet
 import com.mccal.folio.market.PackageSafety
 import com.mccal.folio.market.PlanStep
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 
 /**
@@ -55,8 +57,14 @@ internal fun MarketInstallSheet(
     entry: IndexPackage, builtIn: Boolean, onGet: () -> Unit, onCancel: () -> Unit,
     host: HostTweak? = null, onGetHost: () -> Unit = {}, checks: List<CompatCheck> = emptyList(),
     alsoInstalls: List<PlanStep> = emptyList(), blocked: List<String> = emptyList(), onQueue: (() -> Unit)? = null,
+    /** The version on the phone when this is an update to it, so the sheet says Update and from what to what. */
+    updatingFrom: String? = null,
 ) {
     val manifest = entry.manifest ?: return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Everything Get fetches counts, the packages it also installs included; what is built in downloads nothing.
+    val onMobile by rememberMeteredNetwork()
+    val download = planDownload(entry.size, builtIn, alsoInstalls)
     MarketInstallSheet(
         manifest = manifest,
         origin = InstallOrigin(
@@ -72,6 +80,10 @@ internal fun MarketInstallSheet(
         alsoInstalls = alsoInstalls,
         blocked = blocked,
         onQueue = onQueue,
+        updatingFrom = updatingFrom,
+        downloadBytes = download?.bytes,
+        downloadSizeComplete = download?.complete ?: true,
+        onMobileData = download != null && onMobile,
     )
 }
 
@@ -140,6 +152,13 @@ internal fun MarketInstallSheet(
     blocked: List<String> = emptyList(),
     /** Adds it to the queue instead of getting it now. Null where there is no queue (a file someone opened). */
     onQueue: (() -> Unit)? = null,
+    /** The version on the phone when this is an update to it: the sheet says Update, and "1.0.0 → 1.0.1". */
+    updatingFrom: String? = null,
+    /** What Get downloads, when that is known; with [onMobileData] the sheet says so before anything is fetched. */
+    downloadBytes: Long? = null,
+    /** False when something in the plan lists no size: [downloadBytes] is then the least it downloads. */
+    downloadSizeComplete: Boolean = true,
+    onMobileData: Boolean = false,
 ) {
     val safety = PackageSafety.of(manifest)
     val name = manifest.name.english
@@ -148,9 +167,11 @@ internal fun MarketInstallSheet(
     // Off while something is in the way, whatever it is; a missing host tweak is off too, and has its own note.
     val getOff = hostMissing || verdict.stopsGet || blocked.isNotEmpty()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = FolioSpace.XL.dp).testTag("market-install-sheet")) {
-        Text(stringResource(R.string.get_1_s, name), color = Color.White, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = FolioSpace.TINY.dp))
+        // An update says so: what changes on the phone is the version, from what is on now to this one.
+        Text(stringResource(if (updatingFrom != null) R.string.update_1_s else R.string.get_1_s, name), color = Color.White, fontSize = FolioType.TITLE3.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = FolioSpace.TINY.dp).testTag("market-install-title"))
         Text(
-            stringResource(R.string.text_1_s_version_2_s, manifest.author.name.english, manifest.version.toString()),
+            if (updatingFrom != null) "${manifest.author.name.english} · $updatingFrom → ${manifest.version}"
+            else stringResource(R.string.text_1_s_version_2_s, manifest.author.name.english, manifest.version.toString()),
             color = Color.White.copy(alpha = .55f), fontSize = FolioType.COMPACT.sp, modifier = Modifier.padding(bottom = FolioSpace.MEDIUM.dp),
         )
         host?.let { WorksWithChip(it, Modifier.padding(bottom = FolioSpace.SMALL.dp)) }
@@ -238,9 +259,24 @@ internal fun MarketInstallSheet(
             }
         }
 
+        // The sheet is the one step before the download starts, so the warning sits here: Get goes ahead, Cancel waits for Wi-Fi.
+        val size = meteredSizeText(androidx.compose.ui.platform.LocalContext.current, downloadBytes)
+        when {
+            !onMobileData -> null
+            downloadSizeComplete -> size?.let { stringResource(R.string.market_mobile_data_warning, it) }
+            size != null -> stringResource(R.string.market_mobile_data_warning_at_least, size)
+            else -> stringResource(R.string.market_mobile_data_warning_unsized)
+        }?.let {
+            Text(it, color = FolioColors.Warning, fontSize = FolioType.COMPACT.sp,
+                modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("market-metered"))
+        }
         Spacer(Modifier.height(16.dp))
         val extras = alsoInstalls.size.takeIf { blocked.isEmpty() } ?: 0
-        val getName = if (extras > 0) pluralStringResource(R.plurals.market_get_1_s_and_n_it_needs, extras, name, extras) else stringResource(R.string.get_1_s, name)
+        val getName = when {
+            extras > 0 -> pluralStringResource(R.plurals.market_get_1_s_and_n_it_needs, extras, name, extras)
+            updatingFrom != null -> stringResource(R.string.update_1_s, name)
+            else -> stringResource(R.string.get_1_s, name)
+        }
         // Three buttons can't always share a line on a cover screen or at a large text size: Get drops below rather than clipping.
         androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -261,7 +297,11 @@ internal fun MarketInstallSheet(
             }
             // Off while the tweak it adds to is missing: the note above says why, and offers the tweak.
             Text(
-                if (extras > 0) stringResource(R.string.market_get_n, extras + 1) else stringResource(R.string.get),
+                when {
+                    extras > 0 -> stringResource(R.string.market_get_n, extras + 1)
+                    updatingFrom != null -> stringResource(R.string.update)
+                    else -> stringResource(R.string.get)
+                },
                 color = Color.White.copy(alpha = if (getOff) .4f else 1f), fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
                     .background(if (getOff) Color.White.copy(alpha = .12f) else LocalAccent.current.fill)

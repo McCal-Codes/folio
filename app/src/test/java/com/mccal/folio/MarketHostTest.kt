@@ -193,6 +193,8 @@ class MarketHostTest {
                 Capability.THEME, Capability.WALLPAPER, Capability.APP_PANELS, Capability.DOCK_MAGNIFY,
                 Capability.NOTIFICATION_APP_ROW, Capability.TINT_NOTIFICATIONS, Capability.TINT_MEDIA,
                 Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS, Capability.FOLD_TRANSITION, Capability.STANDBY_2,
+                Capability.STANDBY_2_QUIET_START,
+                Capability.LINK_HOME_SNAPSHOT,
             ),
             host.capabilities,
         )
@@ -298,7 +300,11 @@ class MarketHostTest {
         val launcher = FakeLauncher()
         val store = com.mccal.folio.market.InstalledStore(com.mccal.folio.market.MemoryStore())
         val installer = com.mccal.folio.market.PackageInstaller(store, MarketHost(launcher))
-        val files = requireNotNull(builtInSourceForTests().filesFor(harborlineId))
+        // The bundled package moves on with folio-tweaks; this starts from 1.0.0 whatever it says.
+        val bundled = requireNotNull(builtInSourceForTests().filesFor(harborlineId))
+        val first = requireNotNull(bundled["manifest.json"]).decodeToString()
+            .replace(Regex(""""version": "[0-9.]+""""), """"version": "1.0.0"""")
+        val files = bundled + ("manifest.json" to first.toByteArray())
         assertTrue(installer.installBuiltIn(files) is com.mccal.folio.market.InstallResult.Installed)
         launcher.setFeatureScope("dockMagnify", FolioScreen.INNER, ScopeValue.OFF)
         launcher.setTweakOptions("dockMagnify", mapOf("amount" to "strong", "tick" to "off"))

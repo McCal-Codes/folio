@@ -9,12 +9,12 @@
     },
     {
       "type": "markdown",
-      "text": "Open or close the phone and the screen folds with it: frosted glass on the half that is moving, and your cover screen waiting on the inner one, following the hinge as it turns.\n\nPick a Style on Duet's page in Settings › Tweaks: iPhone Duo, Duo, Classic Glass, Deep, Subtle or Minimal. Plays When chooses opening, closing or both, and Frost, Shade and Tilt tune the glass beside Intensity and the live preview. A package can also set Duet's look, and an update only changes what its new version changes, never what you already set yourself.\n\nIt stays calm when it should: Reduce Motion turns it off, and nothing in it flashes.\n\nStyles use code from Duo Fold Live by joeconsorti and contributors, hingewave by Ant-lib and FoldFX by Gary Keeler, all MIT, credited under Settings › Credits. Inspired by Duo Open."
+      "text": "Open or close the phone and the screen folds with it: frosted glass on the half that is moving, and your cover screen waiting on the inner one, following the hinge as it turns.\n\nPick a Style on Duet's page in Settings › Tweaks: Duo Clip (the default), iPhone Duo, Duo, Classic Glass, Deep, Subtle or Minimal. Plays When chooses opening, closing or both, and Frost, Shade and Tilt tune the glass beside Intensity and the live preview. A package can also set Duet's look. An update leaves alone whatever both versions set the same way.\n\nIt stays calm when it should: Reduce Motion turns it off, and nothing in it flashes.\n\nStyles use code from Duo Fold Live by joeconsorti and contributors, hingewave by Ant-lib and FoldFX by Gary Keeler, all MIT, credited under Settings › Credits. Inspired by Duo Open."
     },
     {
       "type": "featureList",
       "items": [
-        "Six styles, from iPhone Duo to Minimal",
+        "Seven styles, with Duo Clip as the default",
         "Plays when opening, closing or both",
         "Frost, Shade and Tilt sliders, with a live preview",
         "Off with Reduce Motion"
@@ -30,6 +30,11 @@
     {
       "type": "changelog",
       "entries": [
+        {
+          "version": "1.0.1",
+          "date": "2026-12-04",
+          "notes": "The page lists all seven styles, with Duo Clip as the default. Needs Folio 0.7.0. The package still sets no style of its own, so the one you picked stays."
+        },
         {
           "version": "1.0.0",
           "date": "2026-11-16",

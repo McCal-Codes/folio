@@ -58,6 +58,12 @@ Not readers, checked: `tools/announce-release.mjs` reads the GitHub release body
    (the Unreleased section as it will read), `collect`, and `count`. `check-release-rules.sh` and
    `check-release-notes.py` call it instead of parsing lines themselves.
 
+Added 4 Dec 2026 (McCal: notes in the app are short and to the point, the full changelog keeps the detail). `check` also
+holds a note's first sentence to 90 characters, because What's New shows a line as its title and that sentence (REL-41),
+and `lead` moves up to four named Added lines to the top after `collect`, because the sheet leads with the first four in
+file order (REL-42). A separate short-summary field was not added: one text is written once, and any new hidden comment
+would be posted as typed by Mr Folio, which strips only the beta tag.
+
 The folding rule, the same in `tools/changelog.py` and in the Gradle task: notes are read in file-name order; each
 heading's lines go straight under that heading in the Unreleased section, so they read newest first like a line added
 by hand; a heading the section lacks is added at its end, Added, Changed and Fixed first.

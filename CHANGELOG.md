@@ -8,6 +8,40 @@ Folio shows the newest section on the phone after an update, and every version u
 ## [0.7.0] - Unreleased
 
 ### Added
+- **Market looks:** Settings › Market › Look restyles the store as Sileo, iOS or Material. Classic stays the default. The Sileo-style and Material looks show a source's banners in a carousel you swipe, and open a package on its picture in its own color. Nothing moves by itself, and under Reduce Motion nothing animates. <!-- beta 9 -->
+- **Fold Live shows your Home:** Choose Fold Live for the fold and it now works with Folio's releases. Folio checks the app's signing key before sharing Home's picture and background with it. <!-- beta 9 -->
+- **Timers and alarms in Spotlight:** Type "timer 10 min" or "alarm 7:30" and tap the row to set it in your clock app. <!-- beta 9 -->
+- **Readable names on any photo:** App and folder names pick the ink and shadow that read best over your photo. <!-- beta 9 -->
+- **Packages can name the Folio they need:** A package that needs a newer Folio beta now says "Needs Folio 0.7.0 beta 9 or later". <!-- beta 9 -->
+- **Follow Battery Saver:** While Battery Saver is on, Home turns glass solid and stops blur and looping motion. <!-- beta 9 -->
+- **Stronger label contrast:** A new Accessibility switch puts a soft pill and Medium weight behind Home's names. <!-- beta 9 -->
+- **Full-screen pages in the Market:** On the inner screen, a package or source can fill the whole Market. Back returns to the list. Turn it on in Settings › Market. <!-- beta 9 -->
+- **Banners for sources:** A source can list banners in its index; Folio shows them in the Sileo and Material looks. <!-- beta 9 -->
+- **Richer package pages in the Market:** A package's description can have headings, lists, quotes, tables and code. <!-- beta 9 -->
+- **Settings pages slide:** Opening a Settings page slides it in from the side, and Back slides it away again. It only fades beside the list on a wide screen, and stays still with Reduce Motion. <!-- beta 9 -->
+- **Switches open their rows:** The rows a Settings switch turns on now grow open and fade in. The list no longer jumps. <!-- beta 9 -->
+- **Haptics by area:** Home, the dock, Control Center, Settings and Spotlight can each stop buzzing. <!-- beta 9 -->
+- **Unit conversions in Spotlight:** Type "5 km in mi" or "70f to c" and Spotlight answers on the spot. <!-- beta 9 -->
+- **A next step when nothing is found:** Spotlight now points you to web search, or suggests checking the spelling. <!-- beta 9 -->
+- **Status circle size:** A new slider in Settings › Status makes the battery and signal circle larger or smaller. <!-- beta 9 -->
+- **Network type in the status:** A new switch in Settings › Status shows 5G, LTE or 3G under the signal. <!-- beta 9 -->
+- **Pick who animates the fold:** Choose Off, Duet or Fold Live in the Fold animation settings. Fold Live is a separate app that uses more battery; Folio shows whether the two are connected. <!-- beta 9 -->
+- **Works with Fold Live:** Folio steps aside while Fold Live, once Duo Fold Live, folds. Fold Live reads Home's picture, its background and its corner radius through a read-only provider that only apps signed with Folio's own key can open. <!-- beta 9 -->
+- **Update All:** The Updates list has an Update All button that puts every update in the queue to review. <!-- beta 9 -->
+- **What changed, on each update:** An update shows both versions, plus the first line of its notes if you opened its page. <!-- beta 9 -->
+- **Ignore updates:** A package's page can ignore its updates. It leaves Updates, Update All and the notice until you turn it off. <!-- beta 9 -->
+- **Weather on Home, in Folio Dev:** A Weather widget with today's forecast and the next three days. <!-- beta 9 -->
+- **Any color for the Big Clock:** Pick the clock's color with the same color picker as Liquid Glass. <!-- beta 8 -->
+- **A photo for each screen:** Choose a different photo for the cover screen and the unfolded screen. Turn on Separate photo for the cover screen in Settings › Wallpaper & Appearance, under Your Photo. It is off until you turn it on, and the cover uses your unfolded photo until you give it its own. Backups carry both photos. <!-- beta 8 -->
+- **Folio's tweaks source for everyone:** The Market adds Folio Community Tweaks once, so built-in tweaks update between releases. Remove it from Sources and it stays removed. <!-- beta 8 -->
+- **Widget resize shows what you get:** The outline while you resize is exactly where the widget lands. That holds across the widget and app rows and down to the last row, and the handle stays under your finger. <!-- beta 8 -->
+- **Liquid Glass:** A new look for Home's glass: clear, with an edge that bends the picture behind it. Turn it on in Settings › Wallpaper & Appearance. It covers the dock, the status capsule, widgets, Today View, the App Library and Home's buttons. It is off until you turn it on, and it needs Android 13 or later and one of Folio's own backgrounds behind Home. <!-- beta 8 -->
+- **Edit Liquid Glass on Home:** Customize opens a short sheet over Home, and every change shows as you make it. Choose Clear, Tinted or your own Color, set how strong the edge is, and pick which parts of Home use it. On the unfolded screen it is a small panel you can drag to the left, the middle or the right. Hold Before to see Home as it was. <!-- beta 8 -->
+- **A color picker of Folio's own:** Pick a tint with Hue, Saturation and Lightness, each showing where it leads. It starts from colors in your own background, a dropper takes a color from Home, you can type a hex, and it tells you when text on the glass would be hard to read, with a one-tap Fix. <!-- beta 8 -->
+- **Duo Fold Live handles folds:** Folio pauses its fold animation and Stay Awake while Duo Fold Live is on. The two no longer run at the same time. A note in the fold settings says why. Your settings aren't changed, and they work again as soon as Duo Fold Live is turned off. <!-- beta 8 -->
+- **A search with no apps offers a way on:** The App Library offers Clear search, and Search Work apps when your Work profile is on. Search Work apps uses the same words, and the keyboard stays up. <!-- beta 8 -->
+- **Dual-screen fold:** an experiment on the Duet page (Settings › Fold & Displays › Duet), off until you turn it on. When you close the phone from Home, the open screen dims to black as it folds, then Folio moves Home onto the cover screen, so the cover is showing Home as the phone shuts. If you stop and open the phone again, Home comes back to the open screen. It needs a phone that lets an app use both screens at once; where it cannot, the fold plays as before. Supporters on the beta see it first. <!-- beta 7 -->
+- **Fold timings in bug reports:** a bug report now lists your last eight folds, one line each: which way the phone went, how long the effect ran, how many frames it drew and how late the slowest one was, and when each step happened. It holds timings and Folio's own fold settings only, stays on the phone, and goes only with a report you choose to send. <!-- beta 7 -->
 - **A backup brings back your whole setup:** Save Backup now also keeps your settings (tweaks and their options, theme, Control Center, island, dock and button bar, Focus modes, StandBy, the fold effect and the rest), which wallpaper you use, the photo behind Home framed as you set it, and the Market sources you added. Restoring puts all of it back in one step with the layout, and Undo on the message puts everything back as it was, Market packages included. The review lists what will change, and a backup with a photo can be up to 8 MB. A backup never holds supporter codes, passwords, Hidden Apps, your location or anyone's phone number, and a restored Market source shows its key for you to check before it is used. Backups made before keep restoring as they did. <!-- beta 7 -->
 - **Import from Nova Launcher:** Settings › Backup › Import from Nova Launcher reads a `.novabackup` file and brings its Home pages, folders and dock across, with its widgets as spaces to tap and place again. Apps that aren't on this phone are listed, and the review says how many shortcuts and other items had no place. Nova's own settings stay in Nova, and nothing changes until you choose Restore, which Undo takes back. <!-- beta 7 -->
 - **Folio Dev lists the beta so far:** the This build page in Folio Dev now has an "In beta 7 so far" group with a short line for each change in the beta being built, after What to try. Folio Dev only, and nothing in it moves. <!-- beta 7 -->
@@ -141,6 +175,28 @@ Folio shows the newest section on the phone after an update, and every version u
 - **Keyd is listed for everyone:** once the Market is open to everyone, Keyd's source is already in Sources, added once with its key built into Folio, so the keyboard can be tried without a supporter code. Forgetting it is final, and a code coming off no longer takes it away. <!-- beta 6 -->
 
 ### Changed
+- **Featured waits longer on a banner:** The Featured carousel now waits 5 seconds before it moves on by itself. <!-- beta 9 -->
+- **Calmer fades:** Menus, panels and the Home strip now fade the same way, a little slower. <!-- beta 9 -->
+- **Reduce Motion in more places:** The status rail, Standby and the widget menu now snap with it on. <!-- beta 9 -->
+- **Smoother Undo and Market review:** The News Undo bar and the Market review sheet now fade. <!-- beta 9 -->
+- **StandBy leaves your video alone:** StandBy no longer comes on by itself while a video plays beside Home. It waits for the video to stop; music still lets it come on. <!-- beta 9 -->
+- **StandBy starts dim in a dark room:** With night mode on room light, StandBy opens already dim instead of dimming after. <!-- beta 9 -->
+- **Smarter widget search:** Search widgets in any word order, by pinyin, or by size such as 2x2. <!-- beta 9 -->
+- **Market pictures:** Folio's own tweaks show real, full-size screenshots. Their banners are real captures too, titled with just the tweak's name. <!-- beta 9 -->
+- **Updates say Update:** The sheet for a newer version says Update and shows the versions it goes from and to. The message after says which version it is now. <!-- beta 8 -->
+- **Newer, but not for this Folio:** A newer version that needs a later Folio is no longer listed or announced as an update. The package page says it needs a newer Folio and keeps the version you have. <!-- beta 8 -->
+- **Remove has Undo:** removing a package from its row or page offers Undo, which puts it back as it was. <!-- beta 8 -->
+- **The Market log stays where you read:** Scroll back in the log while a batch runs and new lines no longer pull you down. Latest takes you back to the newest line. <!-- beta 8 -->
+- **StandBy 2 for everyone on the beta:** StandBy 2 no longer needs a supporter code. Its layouts for each way the phone is held, the clock looks, player card, Up Next, timers and night mode are on unless you turn the tweak off in Settings › Fold & Displays › StandBy 2. <!-- beta 8 -->
+- **The new App Library on the beta:** Its categories, Recently Added and the Hidden tile no longer need a supporter code. Hold an app in the App Library and choose Change Category to move it. <!-- beta 8 -->
+- **Tweak pages match Folio Community Tweaks:** The tweaks built into the Market carry the same pages and versions as Folio's own source. Duet's page lists all seven styles, and StandBy 2's counts six clock colors. <!-- beta 8 -->
+- **Resize says why a size won't fit:** The size you are asking for shows beside the handle, with a short reason if it won't fit. The reason names the widget, another widget or the page's edge. <!-- beta 8 -->
+- **Undo names what it undoes:** after a resize or a new folder, the Undo pill reads "Widget resized" or "Folder created". <!-- beta 8 -->
+- **What's New is short and to the point:** Every change is now a title and one short sentence, in every group. Fixes and Improvements and Version History used to print each line in full, which ran to about ten screens in beta 7. A change written before this shows its title alone when its first sentence runs long. <!-- beta 8 -->
+- **Full Changelog from What's New:** A new row opens the full release notes in your browser. It sits under Fixes and Improvements and at the end of each version in Version History. <!-- beta 8 -->
+- **Dual-screen fold lights the cover again:** with Dual-screen fold on, the cover screen lights and comes into focus while the open screen is still folding, then dims again just before the phone shuts, so the moment Android takes to bring Home up on the cover is not a blink. The other order, where the open screen dims to black and Home then moves onto the cover, is now its own switch under it: Move Home to the cover first. That one shows the cover only at the end of the fold, and the cover does not go black as the phone shuts. <!-- beta 7 -->
+- **Duo Clip folds like the Duo recording:** on the open screen, the folding half now dims gradually through the whole fold to a held picture instead of going black half way: nearly dark at the outer edge, with the strip by the hinge still lit. With a hinge that reports its angle, the fold starts from nothing, glides between the hinge's readings, and opening the phone plays the same thing backward as you open it. The reflection on the dark half is gone. It is fitted to a screen recording of the Duo. <!-- beta 7 -->
+- **Dev builds show their own notes:** a Folio Dev build made from a branch lists that branch's new lines in What's New before they reach the changelog, so what a test build holds is on the phone. <!-- beta 7 -->
 - **Wallpaper Customize keeps Home in view:** in the full-screen wallpaper preview, Customize on the open Fold now opens the color panel in a column at the side, so Home stays nearly full size beside it instead of shrinking to a corner with the panel over the hills. On the cover screen the panel is shorter, so Home keeps more room, and its part buttons and color dots are easier to tap. Opening and closing Customize glides Home and the panel into place (a fade with Reduce Motion), and the picture follows a moving slider closely instead of trailing it. <!-- beta 7 -->
 - **Toggles carry the way pages turn:** in Control Center edit mode, holding a toggle at the bottom of a page now carries it to the next page, and holding it at the top carries it back to the one before. It was the other way round, against the swipe that turns pages. <!-- beta 7 -->
 - **The Home Edit menu closes as it opened:** with New motion on, the menu under Edit now shrinks back into the button as it fades, after Back, a tap outside or a choice, instead of vanishing in one frame. The choice still happens at once. Tapping Edit again while it closes opens it from where it is. With Reduce Motion it only fades. <!-- beta 7 -->
@@ -175,6 +231,94 @@ Folio shows the newest section on the phone after an update, and every version u
 - **Control Center connectivity, as on the iPhone Duo:** holding the Wi-Fi block now opens two columns of glass tiles (Airplane Mode and Cellular Data over Wi-Fi and Bluetooth), each with its icon above its name and state, instead of a four-row list. Where there is room the top row is two slim pills, as on the Duo. It is about 60 dp shorter, so on a flip's cover screen the last row's state is no longer cut off. <!-- beta 5 -->
 
 ### Fixed
+- **Afterglow colors the player:** Control Center's Now Playing card takes the album's color in the Clear look. Before, it showed only a faint hint of it. On light artwork the color is deepened so the words stay readable. <!-- beta 9 -->
+- **Music color follows the song:** The card and the island change color with the album when the next song starts. Before, they kept the first album's color. <!-- beta 9 -->
+- **Vitals tells the truth:** The Vitals widget's expanded view now says Not connected when offline. <!-- beta 9 -->
+- **Battery saver only when on:** The Vitals battery tile no longer says Battery saver when it is off. <!-- beta 9 -->
+- **Clearer for TalkBack:** The wallpaper sliders, tint colors and StandBy charging state are now spoken. <!-- beta 9 -->
+- **Easier night text:** Dates and day names in StandBy at night are brighter and easier to read. <!-- beta 9 -->
+- **Gentler full-dock shake:** A full dock now shakes with two slow swings instead of quick jitters. <!-- beta 9 -->
+- **Dock full only when it is:** An app carried out of a folder grows the dock, with a gap, instead of saying Dock full. <!-- beta 9 -->
+- **No empty place left in the dock:** Taking an app out of a dock that grew closes its place instead of leaving a +. <!-- beta 9 -->
+- **The dock shows + only while editing:** An empty place in a dock of four shows its + in edit mode, not on the everyday Home. <!-- beta 9 -->
+- **The icon stays under your finger:** An app carried out of a folder is drawn where it will land, on any screen. <!-- beta 9 -->
+- **Folders keep their look while emptied:** A folder shows the apps that stay while one is carried out of it. <!-- beta 9 -->
+- **A tap on an icon never removes it:** In edit mode, on Home and in the dock, only the minus badge and the space past it remove. <!-- beta 9 -->
+- **Settings opens without a flash:** Opening Settings from the Edit menu no longer dims Home and brightens it first. <!-- beta 9 -->
+- **Panels open without a flash:** Folders, app panels and menus no longer dim Home and brighten it before they open. <!-- beta 9 -->
+- **Apps make room from folders too:** Carry an app out of a folder and the others move aside before you let go. <!-- beta 9 -->
+- **Privacy page covers Fold Live:** It now says what Folio shares with Fold Live, and when. <!-- beta 9 -->
+- **The Market checks for updates on open:** Opening the Market refreshes your sources, at most every six hours. A source that can't be reached keeps the list it had, and nothing is checked while Battery Saver is on. <!-- beta 9 -->
+- **Built-in tweaks update by themselves:** With automatic updates on, the tweaks that come with Folio now update too. Before, only packages from an added source did. <!-- beta 9 -->
+- **Updates and the notice agree:** The Updates list no longer shows a pulled version the notice leaves out. <!-- beta 9 -->
+- **Removing a tweak turns it off:** A tweak package from two sources no longer stays on after both are removed. <!-- beta 9 -->
+- **Sources need https:** Adding an http source keeps the sheet open and says the address needs https. <!-- beta 9 -->
+- **Installed packages keep their names:** A package whose newer version Folio can't read keeps its name and icon. <!-- beta 9 -->
+- **No tick on a failed update:** The Update button shows its check only when the update went on. <!-- beta 9 -->
+- **Spotlight points the right way:** With no results, Spotlight says the web search is above, where it is. <!-- beta 9 -->
+- **A steady night face:** A charger going in no longer brightens StandBy's night face or sweeps a color behind it. <!-- beta 9 -->
+- **Packages with a slot are refused:** Folio now refuses a package that says only one of its kind can be on at a time. That needs exclusive-slot support, which Folio doesn't have yet. Getting, updating, opening a file and restoring a backup all refuse it in the same words. One already on your phone stays with its settings and says it's refused. <!-- beta 9 -->
+- **Try Again checks the package first:** Try Again, Undo and a restore no longer turn on a package Folio refuses. A restored package Folio can't check yet stays off with its settings until its source lists it or you install it again. <!-- beta 9 -->
+- **A conflict says what to update:** The Market now names the package to update first when one you have is too old for another. It only says so when one of your sources has that update. <!-- beta 9 -->
+- **Big text fits better:** Clock, StandBy, island and edit bar stay readable at large text. <!-- beta 9 -->
+- **Allow opens settings:** After "Don't ask again", Allow opens Folio's Android settings. <!-- beta 9 -->
+- **Clearer when apps or sources fail:** App Library and Market say when nothing loaded. Each has a Retry. <!-- beta 9 -->
+- **Links that cannot open:** If no app can open a link, Folio now says so instead of doing nothing. <!-- beta 9 -->
+- **Install messages in your language:** Market install problems now show in Korean and Chinese too. <!-- beta 9 -->
+- **Small text is easier to read:** Field hints, the cover's swipe line and menu captions are brighter. They now meet the 4.5:1 contrast small text needs. <!-- beta 9 -->
+- **Backups keep their settings:** A backup with a rearranged App Library restores its settings on older Folio too. Before, only its layout came back. <!-- beta 9 -->
+- **Refreshing a source says so:** The source shows Refreshing until its new list is in, then the result. <!-- beta 9 -->
+- **One package count per source:** A source's page counts what Sources does and says what Folio lists itself. <!-- beta 9 -->
+- **Smoother drops and resizes:** Home now saves its layout in the background, so nothing waits on the disk. <!-- beta 9 -->
+- **Smoother icon dragging:** Home does less work on each finger move while you drag an icon or widget. <!-- beta 9 -->
+- **Lighter music island:** The music bars on the island redraw without rebuilding the whole island. <!-- beta 9 -->
+- **Wallpaper stays loaded:** Returning Home from another app no longer reloads the wallpaper first. <!-- beta 9 -->
+- **Today beside Home stays put:** Unfolded with Today beside Home, a swipe down on Today no longer opens Spotlight. <!-- beta 9 -->
+- **Market guide count:** The first open's guide now counts all five steps, so "1 of 5" matches its dots. <!-- beta 9 -->
+- **Shared source links:** A link to a source you already have opens that source, not Add a source. <!-- beta 9 -->
+- **Market look in search:** Searching Settings for "Look", "Sileo" or "Featured style" finds the Market page. <!-- beta 9 -->
+- **Easier Up Next prompt:** Allow calendar access on the Up Next card is brighter and easier to tap. <!-- beta 9 -->
+- **Big Clock Custom starts where you are:** Choosing Custom opens the picker at the color the clock shows now, not white. <!-- beta 9 -->
+- **Saving a color feels it:** Tapping + in the color picker gives a light tap, in Liquid Glass and Big Clock. <!-- beta 9 -->
+- **Honest widget map hint:** A widget that has one size now says only to drag to move. <!-- beta 9 -->
+- **Your Photo shows the photo you chose:** The Your Photo tile kept the old picture after you chose a different photo. <!-- beta 8 -->
+- **No going backwards:** The copy of a tweak built into Folio can't replace a newer version you already have. That holds through Get, a dependency or a queue, and the queue says which version is on and why it stays. <!-- beta 8 -->
+- **Updates keep your choices:** Updating a page effect you picked keeps it picked. A Duet update that sets something you already changed keeps your setting. <!-- beta 8 -->
+- **Older backups restore their tweaks:** A backup holding an older built-in tweak puts Folio's current copy on. Your on or off choice comes with it, instead of the tweak coming back turned off. <!-- beta 8 -->
+- **Home edits land where they were shown:** Apps pushed by a widget or a drop stay in the rows you saw, not on a new page. This happened on a foldable with more rows open than on the cover. <!-- beta 8 -->
+- **Resize shows a folder leaving the page:** A folder a bigger widget pushes to the next page leaves the preview too. Before, it stayed inside the widget until you tapped Apply. <!-- beta 8 -->
+- **Resize says why up front:** A one-size widget, or one whose app gives no sizes, says why under Resize on Home. Before, the row looked open. <!-- beta 8 -->
+- **Resize note stays on screen:** The size and reason beside the handle stay on screen for a narrow widget on the left. Before, they ran off the edge. <!-- beta 8 -->
+- **Edit bar waits for the drop:** Carrying an app from Home no longer puts Edit, Undo and Redo over the top widget. They appear when you let go. <!-- beta 8 -->
+- **Apps' widgets start at the right size:** A widget added from inside an app gets the size Folio's own Widgets page would give it. That goes for large screens too. <!-- beta 8 -->
+- **Folder gestures with any motion setting:** Holding an app over another's middle makes a folder, and over its edge makes room. It works with the motion pass off or Reduce Motion on as well. <!-- beta 8 -->
+- **New Home keeps Dock apps off it:** First setup no longer adds Phone, Messages and Chrome to Home when the Dock has them. Other apps take their places, so Home starts full. <!-- beta 8 -->
+- **The A to Z index shows where you are:** the current letter is marked, and a large letter appears beside your thumb while you drag. With large text, a dot reaches the letters it stands for. <!-- beta 8 -->
+- **Readable with Reduce Transparency:** The App Library's text now stays clear on dark and light glass. <!-- beta 8 -->
+- **Readable notes in the restore review:** Its smaller notes no longer show as black text on the dark card. <!-- beta 8 -->
+- **Readable alerts:** Text in Folio's alerts is now light on the dark card, not black. The restore review was the worst case. <!-- beta 8 -->
+- **Readable search fields:** The hint and magnifier in search fields are brighter and easier to read. They were faint on the App Library. <!-- beta 8 -->
+- **Easier color swatches:** Folder and icon color swatches are now big enough to tap. The colored dots look the same. <!-- beta 8 -->
+- **App Library opens at the top:** The App Library no longer opens part-way down after you scrolled it on your last visit. It stayed where it was scrolled when you went to Home and came back. <!-- beta 8 -->
+- **StandBy screen saver closes cleanly:** Folio no longer crashes when Android closes the StandBy screen saver. Android can take the screen saver's window away before it says the screen saver has stopped, and the late stop closed Folio (reported on Android 12 and 13, 0.6.9 and 0.6.9.2). <!-- beta 8 -->
+- **Market search keeps its results:** with the keyboard up, the Market's tab bar stays at the bottom, under the keyboard, as on iOS. It used to ride up on top of the keyboard and leave room for two results. What you typed also stays when you open a result and come back. <!-- beta 7 -->
+- **Back from the Market:** opened from Settings, the Market now goes back to its page in Settings. One Back used to leave Settings altogether. <!-- beta 7 -->
+- **Market and Tweaks tidy-ups:** packages on a source's page sit inside their card, a long line under a setting no longer runs up to its switch, and the Tweak Library row no longer says "0 available" once every tweak is added. <!-- beta 7 -->
+- **Blur behind the panels:** Home no longer shows faintly through the blur behind Notification Center and Control Center, so text on a widget behind a panel cannot be read through it. The same goes for an app behind them. <!-- beta 7 -->
+- **App Library, A to Z:** tapping the search field on the cover screen now opens the A to Z list at its top, however far the categories were scrolled, and Cancel brings the categories back where they were. With the keyboard up, the list and its letter index end at the keyboard instead of running under it. <!-- beta 7 -->
+- **Segmented controls show what is chosen:** in Settings, the highlight in a row of options (Default, Dark, Tinted, Clear and the like) now sits behind the chosen option alone, as on iOS. It ran from the chosen option to the end of the row, so with the first option chosen nothing looked selected. <!-- beta 7 -->
+- **App Library opens sharp:** the first row of categories, and the first letter of the A to Z list, are no longer blurred before anything has been scrolled. The top edge blurs rows only as they scroll away. <!-- beta 7 -->
+- **Tips and Market text:** a file name or setting written between backticks in a note or a package description is now shown as plain words, not with the backticks. <!-- beta 7 -->
+- **Privacy & Permissions:** the note about banking apps sits under the list with room at its sides, and a long "Used by" line no longer runs into the Allowed label. <!-- beta 7 -->
+- **Black strip during a fold:** the strip along the bottom of the screen no longer turns black while the phone is folding. <!-- beta 7 -->
+- **Fold wallpaper matches:** the wallpaper behind the folding half is now the open screen's own picture, dimmed as the phone dims it in Dark mode, so the background no longer changes, or shows a line at the hinge, when a fold starts. <!-- beta 7 -->
+- **Reopening is not a new fold:** opening the phone again right after shutting it is no longer taken for another fold. <!-- beta 7 -->
+- **Swipe a notification away:** a quick flick now clears it, the card no longer overshoots, and one the phone does not remove slides back instead of staying off screen. <!-- beta 7 -->
+- **Notification Center with Reduce Motion:** it no longer slides down from the top, and the Clear all button changes with a plain fade. The panel also settles back after a short swipe up without bouncing below its place. <!-- beta 7 -->
+- **Reply in the notification preview:** while you type a reply beside the list, a new notification from another app no longer swaps the open one and throws your draft away. <!-- beta 7 -->
+- **Clear icons in search:** with the Clear icon style, a search result no longer shows another app's symbol while its own loads. <!-- beta 7 -->
+- **Fold preview pages:** the open-screen preview in Customize now shows two different Home pages side by side, like the open Fold, instead of the same page twice. <!-- beta 7 -->
+- **Headline card fills its room:** on a large Discover card in the Headline style, the first story is now as tall as its own words and the stories under it share the rest, instead of leaving an empty band under it. The card also counts the room it really has, so it can show one more story at the same size, and the first story keeps to four lines. With Feed pictures on, the first story's picture fills the room under its words. <!-- beta 7 -->
 - **Hold menu blur arrives on time:** holding an app icon blurred Home a few frames after the menu's dim had started, all at once, and Home stayed blurred for a moment after the menu had closed before snapping sharp. The blur now fades in and out with the menu itself, the way it does behind a folder. <!-- beta 7 -->
 - **Home keeps its apps on the cover screen:** with live Discover on (Android 17), folding the phone while Home was out of sight, such as with an app open or the screen off, could leave the cover screen showing only the wallpaper, with no icons and no dock, until you unfolded it. Discover's hidden helper screen was still sized for the inner screen, so it spread over the whole cover screen and Android stopped drawing Home under it. It is now sized for the screen in use, and if it ever comes up over Home it steps aside so Home shows. <!-- beta 7 -->
 - **Discover no longer runs under controls:** with Google Discover as the page left of Home, the feed's card reached down under Folio's Discover button, page dots and page list, so they were drawn over the feed's text, and with the dock as a bottom bar it also ran under the dock and covered the Back to Home and Search buttons at the side. The feed now ends above the controls and the dock bar (taller when the text is larger or the Preview bar shows) and stops short of the side buttons, on the open Fold and the cover screen, left-handed and right to left. Nothing moves or animates differently. <!-- beta 7 -->
@@ -231,6 +375,15 @@ Folio shows the newest section on the phone after an update, and every version u
 
 ### Fixed
 - **Simple Mode keeps a picked person:** adding a person to call opened the contact picker, and Helper Settings locked itself when Folio stopped for it, so you landed on Home and the person was never saved. Helper Settings now stays open for the pick, and its 5-minute idle lock waits while the picker is open, for up to 3 minutes. Turning the screen off while it is open locks it at once. <!-- beta 6 -->
+
+### For testers
+- **Folio as a package:** A manifest can depend on com.mccal.folio, betas included, and no source can list that id. Format docs and folio-pkg cover it, plus the link.homeSnapshot capability for Fold Live. <!-- beta 9 -->
+- **Haptics area switches:** They sit under Haptic feedback and dim while it is off. The island and slider ticks keep their own settings. <!-- beta 9 -->
+- **Clock hand-off:** Spotlight opens your clock app to confirm. Folio now declares SET_ALARM, which has no prompt. <!-- beta 9 -->
+- **StandBy 2 1.1.0 needs beta 9:** An older Folio keeps StandBy 2 1.0.1 and says 1.1.0 needs a newer Folio. <!-- beta 9 -->
+- **folio-pkg refuses a slot:** `folio-pkg validate` reports `slot` as an error. The field is reserved until switching is built. <!-- beta 9 -->
+- **What to Test shows its whole list:** The page lists every item again. It used to stop at 40 and hide the newest ones. <!-- beta 8 -->
+- **Notes for testers stay on Folio Dev:** What's New lists changes that only matter to testers on Folio Dev alone. They are still in the full changelog. <!-- beta 8 -->
 
 ## [0.6.9.2] - 2026-11-17
 

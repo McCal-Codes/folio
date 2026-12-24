@@ -74,7 +74,9 @@ data class NotificationItem(val key: String, val packageName: String, val appLab
     /** For badge numbers (see [UnreadCount]): a count Folio can trust for this notification alone, 0 when it cannot tell. Never message text. */
     val unread: Int = 0,
     /** Its group, and the count its group summary gives (a summary is never listed here), 0 when the summary has none. */
-    val group: String? = null, val groupUnread: Int = 0)
+    val group: String? = null, val groupUnread: Int = 0,
+    /** What the app says the notification is ([Notification.category]), for StandBy 2's marks by type of app. */
+    val category: String? = null)
 
 /** A messaging app's notification channel and whether Android pops it up itself (importance HIGH or above). */
 data class MessageChannel(val packageName: String, val appLabel: String, val channelId: String, val channelName: String?, val importance: Int,
@@ -93,7 +95,7 @@ sealed interface IslandActivity {
     val icon: Bitmap?
 
     data class Media(override val packageName: String, override val title: String, val subtitle: String?,
-        override val icon: Bitmap?, val playing: Boolean, val token: android.media.session.MediaSession.Token,
+        override val icon: Bitmap?, val playing: Boolean, val token: android.media.session.MediaSession.Token?,
         /** Album art (scaled down), when the app provides it. */
         val art: Bitmap? = null,
         val canSkipPrevious: Boolean = true,
@@ -194,8 +196,10 @@ class IslandListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = publish()
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) {
         publish()
-        if (Messaging.isMessage(sbn.notification)) workerHandler.post { runCatching { announceMessage(sbn, rankingMap) } }
-        else if (isAlert(sbn)) workerHandler.post { runCatching { announceAlert(sbn, rankingMap) } }
+        // An alarm doesn't wait for the next pass: StandBy should be over Android's pop-up before it has slid in.
+        if (AlarmControls.isRinging(sbn.packageName, sbn.notification)) workerHandler.post { ringingMutable.value = runCatching { currentRinging() }.getOrNull() }
+        if (Messaging.isMessage(sbn.notification)) workerHandler.post { traced("message") { runCatching { announceMessage(sbn, rankingMap) } } }
+        else if (isAlert(sbn)) workerHandler.post { traced("alert") { runCatching { announceAlert(sbn, rankingMap) } } }
     }
 
     /** Last alerting post time per notification key, so updates that don't alert don't pop up again. */
@@ -247,8 +251,8 @@ class IslandListenerService : NotificationListenerService() {
         val person = last?.person?.name?.toString() ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
         val sender = if (group != null && group != person) "$person · $group" else person
         val text = (last?.text ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()
-        val avatar = runCatching { last?.person?.icon?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
-            ?: runCatching { n.getLargeIcon()?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
+        val avatar = pictureOf(last?.person?.icon?.let { runCatching { it.toIcon(this) }.getOrNull() })
+            ?: pictureOf(n.getLargeIcon())
         IslandEvents.post(IslandEvent.Message(sbn.key, sbn.packageName, appLabel(sbn.packageName), sender, text, avatar,
             appIcon(sbn.packageName), Messaging.replyAction(n) != null))
     }
@@ -266,7 +270,7 @@ class IslandListenerService : NotificationListenerService() {
         if (title == null && text == null) return
         // `when` is the app's own idea of when this was posted; postTime is Android's, and stands in when an app leaves it unset.
         if (isRepeat(sbn.key, title, text, n.`when`.takeIf { it > 0L } ?: sbn.postTime)) return
-        val picture = runCatching { n.getLargeIcon()?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
+        val picture = pictureOf(n.getLargeIcon())
         IslandEvents.post(IslandEvent.Message(sbn.key, sbn.packageName, label, title ?: label, text, picture,
             appIcon(sbn.packageName), Messaging.replyAction(n) != null, alert = true))
     }
@@ -296,17 +300,24 @@ class IslandListenerService : NotificationListenerService() {
 
     private fun publishNow() {
         if (destroyed || !connected.value) return
-        val controllers = runCatching { sessions?.getActiveSessions(component(this)) }.getOrNull().orEmpty()
-        watch(controllers) // every pass, so ended sessions are unregistered even during a call
+        // Each step is named in a system trace (atrace view), so a pass that costs too much shows which part did.
+        val controllers = traced("sessions") { runCatching { sessions?.getActiveSessions(component(this)) }.getOrNull().orEmpty() }
+        traced("watch") { watch(controllers) } // every pass, so ended sessions are unregistered even during a call
         // The island shows one thing at a time (a call or timer comes before the music), but the Music widget shows the track
         // whatever else is going on, so the media is read on its own as well.
-        val media = runCatching { currentMedia(controllers) }.getOrNull()
+        val media = traced("media") { runCatching { currentMedia(controllers) }.getOrNull() }
         mediaMutable.value = media
-        val ongoing = runCatching { currentOngoing() }.getOrNull()
-        timerMutable.value = (ongoing as? IslandActivity.Timer) ?: runCatching { currentTimer() }.getOrNull()
-        mutable.value = ongoing ?: media ?: runCatching { currentProgress() }.getOrNull()
-        notificationsMutable.value = runCatching { currentNotifications() }.getOrDefault(emptyList())
-        runCatching { rememberMessageChannels() }
+        val ongoing = traced("ongoing") { runCatching { currentOngoing() }.getOrNull() }
+        timerMutable.value = (ongoing as? IslandActivity.Timer) ?: traced("timer") { runCatching { currentTimer() }.getOrNull() }
+        mutable.value = ongoing ?: media ?: traced("progress") { runCatching { currentProgress() }.getOrNull() }
+        ringingMutable.value = traced("ringing") { runCatching { currentRinging() }.getOrNull() }
+        notificationsMutable.value = traced("notifications") { runCatching { currentNotifications() }.getOrDefault(emptyList()) }
+        traced("channels") { runCatching { rememberMessageChannels() } }
+    }
+
+    private inline fun <T> traced(step: String, block: () -> T): T {
+        androidx.tracing.Trace.beginSection("Island:$step") // english-only
+        try { return block() } finally { androidx.tracing.Trace.endSection() }
     }
 
     private data class PopUpSettings(val avoidDouble: Boolean, val alerts: Boolean, val alertAppsOff: Set<String>)
@@ -361,7 +372,7 @@ class IslandListenerService : NotificationListenerService() {
                     android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_AMBIENT
                 )) != 0
             val silenced = ranked && (!ranking.matchesInterruptionFilter() || ranking.isSuspended || suppressedVisual)
-            NotificationItem(sbn.key, sbn.packageName, appLabel(sbn.packageName), appIcon(sbn.packageName),
+            NotificationItem(sbn.key, sbn.packageName, appLabel(sbn.packageName, sbn.user), appIcon(sbn.packageName, sbn.user),
                 extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
                 (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString(),
                 sbn.postTime, sbn.isClearable, n.contentIntent,
@@ -375,7 +386,8 @@ class IslandListenerService : NotificationListenerService() {
                 canShowBadge = !ranked || ranking.canShowBadge(),
                 silenced = silenced, user = sbn.user,
                 unread = UnreadCount.of(n),
-                group = sbn.groupKey.takeIf { sbn.isGroup }, groupUnread = summaryCounts[sbn.groupKey] ?: 0)
+                group = sbn.groupKey.takeIf { sbn.isGroup }, groupUnread = summaryCounts[sbn.groupKey] ?: 0,
+                category = n.category)
         }
     }
 
@@ -403,8 +415,8 @@ class IslandListenerService : NotificationListenerService() {
             val incoming = CallControls.isIncoming(n)
             val since = n.`when`.takeIf { !incoming && (n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) || it > 0) }
             val person = runCatching { androidx.core.os.BundleCompat.getParcelable(n.extras, Notification.EXTRA_CALL_PERSON, android.app.Person::class.java) }.getOrNull()
-            val avatar = runCatching { person?.icon?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
-                ?: runCatching { n.getLargeIcon()?.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
+            val avatar = pictureOf(person?.icon)
+                ?: pictureOf(n.getLargeIcon())
             return IslandActivity.Call(sbn.packageName, person?.name?.toString() ?: title(sbn) ?: getString(R.string.island_call), appIcon(sbn.packageName), since, sbn.key,
                 incoming = incoming, avatar = avatar,
                 canAnswer = CallControls.intent(n, CallControls.Kind.ANSWER) != null,
@@ -424,6 +436,16 @@ class IslandListenerService : NotificationListenerService() {
                 n.`when`, n.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN), sbn.key)
         }
         return null
+    }
+
+    /** The alarm, or the timer that ran out, that started ringing last. */
+    private fun currentRinging(): RingingAlarm? {
+        val sbn = runCatching { activeNotifications }.getOrNull().orEmpty()
+            .filter { it.packageName != packageName && AlarmControls.isRinging(it.packageName, it.notification) }.maxByOrNull { it.postTime } ?: return null
+        val n = sbn.notification
+        return RingingAlarm(sbn.key, sbn.packageName, n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+            AlarmControls.ringing(sbn.packageName, n, getString(R.string.alarm_snooze), getString(R.string.alarm_stop)),
+            shownLocked = n.visibility == Notification.VISIBILITY_PUBLIC)
     }
 
     private fun currentTimer(): IslandActivity.Timer? {
@@ -535,6 +557,23 @@ class IslandListenerService : NotificationListenerService() {
         controllerCallbacks.clear()
     }
 
+    /**
+     * A notification's picture (a sender, a large icon) at the island's size. One an app names by resource or address is kept, so an app
+     * that updates its notification every second (a timer, a download) doesn't have the same picture decoded again every second.
+     */
+    private fun pictureOf(icon: android.graphics.drawable.Icon?): Bitmap? {
+        icon ?: return null
+        val key = runCatching {
+            when (icon.type) {
+                android.graphics.drawable.Icon.TYPE_RESOURCE -> "res:${icon.resPackage}:${icon.resId}"
+                android.graphics.drawable.Icon.TYPE_URI, android.graphics.drawable.Icon.TYPE_URI_ADAPTIVE_BITMAP -> "uri:${icon.uri}"
+                else -> null
+            }
+        }.getOrNull()
+        key?.let(pictureCache::get)?.let { return it }
+        return runCatching { icon.loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()?.also { picture -> key?.let { pictureCache.put(it, picture) } }
+    }
+
     private fun appIcon(pkg: String): Bitmap? = iconCache.get(pkg) ?: loadIcon(pkg)?.also { iconCache.put(pkg, it) }
     private fun loadIcon(pkg: String): Bitmap? = run {
         runCatching { packageManager.getApplicationIcon(pkg).toBitmap(96, 96) }.getOrNull()
@@ -543,6 +582,28 @@ class IslandListenerService : NotificationListenerService() {
     private fun appLabel(pkg: String): String = labelCache.get(pkg) ?: runCatching {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg).also { labelCache.put(pkg, it) }
+
+    /** The icon of [user]'s copy of the app. Android marks one in another profile, as on Home, so the two can be told apart. */
+    private fun appIcon(pkg: String, user: android.os.UserHandle): Bitmap? {
+        val key = BadgeKey.of(pkg, user)
+        if (key == pkg) return appIcon(pkg)
+        return iconCache.get(key) ?: runCatching {
+            packageManager.getUserBadgedIcon(otherCopy(pkg, user)?.loadIcon(packageManager) ?: packageManager.getApplicationIcon(pkg), user).toBitmap(96, 96)
+        }.getOrNull()?.also { iconCache.put(key, it) }
+    }
+
+    /** The name of [user]'s copy of the app, in Android's own words for the profile ("Work Messages"). */
+    private fun appLabel(pkg: String, user: android.os.UserHandle): String {
+        val key = BadgeKey.of(pkg, user)
+        if (key == pkg) return appLabel(pkg)
+        return labelCache.get(key) ?: runCatching {
+            packageManager.getUserBadgedLabel(otherCopy(pkg, user)?.loadLabel(packageManager) ?: appLabel(pkg), user).toString()
+        }.getOrDefault(pkg).also { labelCache.put(key, it) }
+    }
+
+    /** An app that may be installed only in another profile, where the package manager doesn't look. */
+    private fun otherCopy(pkg: String, user: android.os.UserHandle) =
+        runCatching { getSystemService(android.content.pm.LauncherApps::class.java).getApplicationInfo(pkg, 0, user) }.getOrNull()
 
     companion object {
         /** An unchanged notification re-posted within this time stays in Notification Center without popping up again. */
@@ -562,6 +623,16 @@ class IslandListenerService : NotificationListenerService() {
             val intent = find(key)?.notification?.let { CallControls.intent(it, kind) } ?: return false
             // Answering usually opens the in-call screen, so allow it to start from here.
             return sendAllowingLaunch(context, intent)
+        }
+        /** Presses one of a ringing alarm's own buttons; false if the alarm or that button is gone. */
+        internal fun alarmAction(context: Context, alarm: RingingAlarm, button: AlarmButton): Boolean {
+            if (alarm.key == IslandTester.ALARM_KEY) { IslandTester.clear(context); return true }
+            if (alarm.key == IslandTester.DEAF_KEY) return false
+            val n = find(alarm.key)?.notification ?: return false
+            if (button.index >= 0) return sendAllowingLaunch(context, AlarmControls.intent(n, button))
+            // Asked for only while that same alarm or timer still rings, so nothing else is snoozed or stopped.
+            val request = AlarmControls.samsungRequest(alarm.packageName, n, button) ?: return false
+            return runCatching { context.startActivity(request) }.isSuccess
         }
         /** Quick reply through the app's own reply action; false if the notification or action is gone. */
         fun reply(context: Context, key: String, text: String): Boolean =
@@ -597,17 +668,23 @@ class IslandListenerService : NotificationListenerService() {
         val timer: StateFlow<IslandActivity.Timer?> = PrivateRecording.redact(ScreenshotMode.hide(timerMutable.asStateFlow(), null)) { current, swapped ->
             current?.let { redactActivity(it, swapped[it.packageName], PrivateRecording.neutral(it.packageName, swapped)) as? IslandActivity.Timer }
         }
+        private val ringingMutable = MutableStateFlow<RingingAlarm?>(null)
+        /** The alarm ringing now, for StandBy 2's own Snooze and Stop. */
+        internal val ringing: StateFlow<RingingAlarm?> = PrivateRecording.redact(ScreenshotMode.hide(
+            IslandTester.overlayAlarm(ringingMutable.asStateFlow()), null)) { current, _ -> current?.copy(title = "") }
         val connected = MutableStateFlow(false)
         /** Don't keep other apps' content (the island, the Music widget's track, notifications) once access is gone or the service ends. */
         internal fun clearPublished() {
             mutable.value = null
             mediaMutable.value = null
             timerMutable.value = null
+            ringingMutable.value = null
             notificationsMutable.value = emptyList()
         }
         private const val PUBLISH_COALESCE_MS = 120L
         private val iconCache = android.util.LruCache<String, Bitmap>(64)
         private val artCache = android.util.LruCache<String, Bitmap>(8)
+        private val pictureCache = android.util.LruCache<String, Bitmap>(32)
         /** When each app's playback was first seen paused, so a forgotten session doesn't sit in the island forever. */
         private val pausedSince = mutableMapOf<String, Long>()
         /** How long a paused track stays in the island: long enough to come back to, short enough not to be clutter. */

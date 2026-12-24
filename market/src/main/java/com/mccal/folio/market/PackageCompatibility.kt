@@ -35,6 +35,15 @@ sealed interface CompatCheck {
         override val state get() = if (installed == null) CompatState.OK else CompatState.BLOCKED
     }
 
+    /**
+     * `depends` on Folio itself ([FolioCore.ID]): the relations, the ones this build doesn't meet, and this build's
+     * version ([have], null when it couldn't be read, which meets nothing). Not a package to install first but a newer
+     * Folio, so it is said as that.
+     */
+    data class FolioNeeds(val required: List<PackageRelation>, val missing: List<PackageRelation>, val have: DebVersion?) : CompatCheck {
+        override val state get() = if (missing.isEmpty()) CompatState.OK else CompatState.BLOCKED
+    }
+
     /** Packages this one needs first, and the ones that are not yet installed and on. */
     data class Needs(val required: List<PackageRelation>, val missing: List<PackageRelation>) : CompatCheck {
         override val state get() = if (missing.isEmpty()) CompatState.OK else CompatState.BLOCKED
@@ -67,6 +76,14 @@ sealed interface CompatCheck {
     data class Breaks(val relations: List<PackageRelation>, val broken: List<InstalledPackage>) : CompatCheck {
         override val state get() = if (broken.isEmpty()) CompatState.OK else CompatState.BLOCKED
     }
+
+    /**
+     * `slot`: one package at a time per slot (ADR 0013). Folio 0.7.0 can't switch between packages in a slot yet, so a
+     * package that declares one always blocks rather than installing as if it had said nothing.
+     */
+    data class Slot(val slot: Capability) : CompatCheck {
+        override val state get() = CompatState.BLOCKED
+    }
 }
 
 /** Android's own name for an API level, for the words around `minSdk` and `maxSdk`. */
@@ -96,6 +113,8 @@ class CompatContext(
     val screens: Set<Screen>? = null,
     /** This phone's Android API level. Null skips `minSdk`/`maxSdk`, which only a test does. */
     val androidSdk: Int? = null,
+    /** This build as a package ([FolioCore.version]); null meets no `depends` on Folio. */
+    val folioPackage: DebVersion? = null,
 )
 
 /**
@@ -104,6 +123,9 @@ class CompatContext(
  * back [CompatState.BLOCKED], in this order, so a page can never say "works" while the installer says no.
  */
 object PackageCompatibility {
+    /** The installer's words for [CompatCheck.Slot], in English like its other refusals. The app shows its own string, translated. */
+    const val SLOT_REFUSED = "This package requires exclusive-slot support, which this version of Folio doesn't support yet."
+
     /**
      * [changes] are what the package would apply; empty for a listing, where the manifest's kinds stand in for them.
      * [builtIn] packages ship inside Folio, so their `minFolio` is not checked against the build they are part of.
@@ -116,6 +138,8 @@ object PackageCompatibility {
     ): List<CompatCheck> = buildList {
         // First, because nothing the person could do here would change it.
         if (manifest.minSdk != null || manifest.maxSdk != null) add(CompatCheck.Android(manifest.minSdk, manifest.maxSdk, context.androidSdk))
+        // Nothing on the phone changes this either: only a Folio that can switch between packages in a slot.
+        addAll(installedRefusals(manifest))
 
         val unsupported = manifest.kinds.filter { it.reserved }
         if (unsupported.isNotEmpty()) add(CompatCheck.Kinds(unsupported))
@@ -140,13 +164,26 @@ object PackageCompatibility {
                 other.id != manifest.id && manifest.breaks.any { it.id == other.id && it.matches(other.version) }
             }))
         }
-        if (manifest.depends.isNotEmpty()) {
-            add(CompatCheck.Needs(manifest.depends, manifest.depends.filterNot { needed ->
+        // Folio itself is provided, never installed: a `depends` on it is met by this build's version or not at all.
+        // A package built into Folio ships with the build it runs on, as for minFolio.
+        val (onFolio, onPackages) = manifest.depends.partition { it.id == FolioCore.ID }
+        if (onFolio.isNotEmpty() && !builtIn) {
+            add(CompatCheck.FolioNeeds(onFolio, onFolio.filterNot { needed -> context.folioPackage?.let(needed::matches) == true }, context.folioPackage))
+        }
+        if (onPackages.isNotEmpty()) {
+            add(CompatCheck.Needs(onPackages, onPackages.filterNot { needed ->
                 context.installed.any { it.id == needed.id && it.enabled && needed.matches(it.version) }
             }))
         }
         context.screens?.let { add(CompatCheck.Screens(manifest.screens, it)) }
     }
+
+    /**
+     * What [manifest] declares that this Folio refuses whatever is on the phone: an exclusive `slot`. For a version that is
+     * already installed (a beta took it before slots were refused), so its row and page can say why without turning it
+     * off: it stays installed with its settings, and no update that still declares a slot is offered.
+     */
+    fun installedRefusals(manifest: PackageManifest?): List<CompatCheck> = listOfNotNull(manifest?.slot?.let { CompatCheck.Slot(it) })
 
     /** The first check that stops an install, or null when none does. */
     fun blocking(checks: List<CompatCheck>): CompatCheck? = checks.firstOrNull { it.state == CompatState.BLOCKED }
@@ -173,6 +210,7 @@ object PackageCompatibility {
 /** Why a package cannot be installed here. [key] is stable, so a string table can be keyed on it. */
 enum class CompatReason(val key: String, val offersFix: Boolean = false) {
     ANDROID_VERSION("android_version"),
+    EXCLUSIVE_SLOT("exclusive_slot"),
     BREAKS_INSTALLED("breaks_installed"),
     UNSUPPORTED_KIND("unsupported_kind"),
     MISSING_CAPABILITY("missing_capability"),
@@ -204,10 +242,11 @@ val CompatVerdict.stopsGet: Boolean get() = this is CompatVerdict.CannotInstall 
 
 private fun CompatCheck.reason(): CompatReason = when (this) {
     is CompatCheck.Android -> CompatReason.ANDROID_VERSION
+    is CompatCheck.Slot -> CompatReason.EXCLUSIVE_SLOT
     is CompatCheck.Breaks -> CompatReason.BREAKS_INSTALLED
     is CompatCheck.Kinds -> CompatReason.UNSUPPORTED_KIND
     is CompatCheck.Features -> CompatReason.MISSING_CAPABILITY
-    is CompatCheck.Release -> CompatReason.NEEDS_NEWER_FOLIO
+    is CompatCheck.Release, is CompatCheck.FolioNeeds -> CompatReason.NEEDS_NEWER_FOLIO
     is CompatCheck.Hosts -> CompatReason.NEEDS_HOST_TWEAK
     is CompatCheck.Replaces -> CompatReason.REPLACES_INSTALLED
     is CompatCheck.Needs -> CompatReason.NEEDS_PACKAGE

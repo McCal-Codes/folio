@@ -1,5 +1,7 @@
 package com.mccal.folio
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.togetherWith
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.withContext
@@ -60,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
@@ -67,11 +72,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -86,21 +93,22 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import com.mccal.folio.market.Capability
 import com.mccal.folio.market.DepictionBlock
 import com.mccal.folio.market.IndexPackage
 import com.mccal.folio.market.InstallResult
 import com.mccal.folio.market.stopsGet
 import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.FeaturedStyle
+import com.mccal.folio.market.MarketLook
 import com.mccal.folio.market.PackageManifest
 import com.mccal.folio.market.PackagePermission
 import com.mccal.folio.market.PackageSafety
@@ -148,26 +156,43 @@ internal fun MarketScreen(
 
     // Saveable, so folding, rotating or leaving and coming back keeps the tab and the package that was open.
     var tab by rememberSaveable { mutableStateOf(MarketTab.FEATURED) }
+    // The open package: a listing's key for a row that was tapped, or a plain id where only that is known ([listingFor]).
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     /** The source whose page is open, by address. Folio's own uses [BUILT_IN_SOURCE_URL]. */
     var openSourceUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    // The Packages search. Kept here, not in the list: the list is not drawn while a package covers it, so text kept there was
+    // gone on the way back, and a search had to be typed again after every result opened.
+    var packageQuery by rememberSaveable { mutableStateOf("") }
     // The guide: the whole welcome on a first open, the four cards once for someone who saw the older welcome, or nothing.
     var guide by rememberSaveable { mutableStateOf(MarketGuide.onOpen(session.prefs)) }
     var style by rememberSaveable { mutableStateOf(session.prefs.featuredStyle) }
+    // The Look. Folio's Settings can change it while the Market is open (the Settings tab is Folio's own Settings), so it
+    // is read again whenever the tab changes, before that frame is drawn, and after a pick in the Market's own settings.
+    var lookPicked by remember { mutableIntStateOf(0) }
+    val look = remember(tab, lookPicked) { MarketLookStyle.of(session.prefs.look) }
+    // Read again with the look, for the same reason: Folio's own Settings can change it while the Market is open.
+    val fullPages = remember(tab, lookPicked) { session.prefs.fullScreenPages }
     // The one question about keeping packages up to date, asked once after the welcome (see MarketPrefs.updatesQuestionSeen).
     var askingUpdates by rememberSaveable { mutableStateOf(!session.prefs.updatesQuestionSeen) }
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
     var addingSource by rememberSaveable { mutableStateOf(false) }
     var sourceUrl by rememberSaveable { mutableStateOf("") }
+    // Shown in the add-source sheet, which stays open for an address Folio can't use (beta 9 QA).
+    var sourceUrlRefused by rememberSaveable { mutableStateOf(false) }
     var trusting by remember { mutableStateOf<RefreshResult.NeedsTrust?>(null) }
     var statuses by remember { mutableStateOf(emptyList<SourceStatus>()) }
     val scope = rememberCoroutineScope()
     var undo by remember { mutableStateOf<InstallResult.Installed?>(null) }
     /** A batch that went on as one (a package with what it needs, or a confirmed queue): one Undo takes all of it back. */
     var batchUndo by remember { mutableStateOf<com.mccal.folio.market.PackageBatch.Outcome.Finished?>(null) }
+    /** A single Remove: its Undo puts the package back as it was, until another message replaces it. */
+    var removalUndo by remember { mutableStateOf<com.mccal.folio.market.PackageInstaller.Removed?>(null) }
     /** Whether the queue's Review sheet is open. The queue itself lives in [MarketQueueHolder], past this screen. */
     var reviewing by rememberSaveable { mutableStateOf(false) }
+    // Packages whose updates the person ignores (the switch on a package's page), held here so the lists follow at once.
+    var held by remember { mutableStateOf(session.prefs.heldUpdates) }
     SaveMarketQueue()
+    val marketStill = LocalReduceMotion.current
     var message by remember { mutableStateOf<String?>(null) }
     /** An action the message offers other than Undo, such as getting the tweak an add-on needs. */
     var offer by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -183,7 +208,7 @@ internal fun MarketScreen(
         value = withContext(session.io) { session.entries() }.also { session.known = it }
     }
     val installed by produceState(emptyMap<String, InstalledPackage>(), revision) {
-        value = withContext(session.io) { session.installed().associateBy { it.id } }
+        value = withContext(session.io) { session.loadInstalled().associateBy { it.id } }
     }
     /**
      * The listing that adds tweak [id]: a tweak bundle needing that tweak's capability, such as Flipbook's. Folio's own
@@ -200,19 +225,21 @@ internal fun MarketScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
 
     fun refresh() { revision++ }
+    // A tweak turned on or off in Settings, which can be open in this same window, changes what is installed here too.
+    LaunchedEffect(session, installedTweaks) { if (withContext(session.io) { session.followTweaks() }) refresh() }
 
     /** A batch's Undo went away unused: the wallpaper pictures it kept for that can go. */
     fun releaseKeptArt() = MarketWork.background { session.releaseKeptArt() }
     // Leaving the Market loses a batch's Undo, as it does a single install's.
-    DisposableEffect(Unit) { onDispose { if (batchUndo != null) releaseKeptArt() } }
+    DisposableEffect(Unit) { onDispose { if (batchUndo != null || removalUndo != null) releaseKeptArt() } }
 
     /**
      * Says something in the banner. Undo belongs to the install it came from, so any other message takes it away:
      * an Undo left over from an earlier install would remove a package the user is happy with.
      */
     fun say(text: String?) {
-        if (batchUndo != null) releaseKeptArt()
-        message = text; undo = null; batchUndo = null; offer = null; said++
+        if (batchUndo != null || removalUndo != null) releaseKeptArt()
+        message = text; undo = null; batchUndo = null; removalUndo = null; offer = null; said++
     }
 
     /** The tweak [manifest]'s package is an add-on to, by the name Settings shows, and whether it's on the phone. */
@@ -238,7 +265,15 @@ internal fun MarketScreen(
     /** What the banner says about a finished install, and whether it can still be undone. */
     fun announce(name: String, result: InstallResult) {
         when (result) {
-            is InstallResult.Installed -> { message = context.getString(R.string.text_1_s_is_on, result.installed.name); undo = result; said++ }
+            is InstallResult.Installed -> {
+                // An update says it was updated, to which version; Undo puts the version before it back.
+                val updated = result.replaced?.takeIf { it.version != result.installed.version }
+                message = if (updated != null && result.installed.version < updated.version)
+                    context.getString(R.string.market_went_back_to, result.installed.name, result.installed.version.text)
+                else if (updated != null) context.getString(R.string.market_updated_to, result.installed.name, result.installed.version.text)
+                    else context.getString(R.string.text_1_s_is_on, result.installed.name)
+                undo = result; said++
+            }
             is InstallResult.NeedsNewerFolio -> say(context.getString(
                 if (com.mccal.folio.market.PackageKind.SCRIPT.id in result.missing) R.string.text_1_s_is_a_script else R.string.text_1_s_needs_a_newer_folio, name))
             is InstallResult.NeedsHost -> {
@@ -249,7 +284,7 @@ internal fun MarketScreen(
                 val tweakId = result.tweaks.first()
                 offer = context.getString(R.string.get_tweak, hostName) to { getHost(tweakId, hostName) }
             }
-            is InstallResult.Failed -> say(result.message)
+            is InstallResult.Failed -> say(MarketText.standalone(failureReason(context, result)))
         }
         refresh()
     }
@@ -289,7 +324,18 @@ internal fun MarketScreen(
         }
         // One at a time. Two installs at once would each write the list of what's installed from a copy read before
         // the other started, so one package would be applied to Home and forgotten, with no way left to remove it.
-        val started = MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install)) { session.get(entry) }
+        val started = MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install),
+            connects = entry.source.kind != Source.Kind.BUILT_IN) { session.get(entry) }
+        if (!started) say(context.getString(R.string.market_busy_try_again))
+    }
+
+    /**
+     * Go back to the older listing [entry] of an installed package, on the same one-at-a-time slot as an install. The
+     * banner says it and offers Undo, which puts the newer version back.
+     */
+    fun goBack(entry: MarketEntry) {
+        confirming = null
+        val started = MarketWork.install(entry.id, entry.name, context.getString(R.string.folio_couldn_t_finish_that_install)) { session.goBack(entry) }
         if (!started) say(context.getString(R.string.market_busy_try_again))
     }
 
@@ -301,6 +347,25 @@ internal fun MarketScreen(
         val after = before.add(com.mccal.folio.market.MarketQueue.QueuedChange(op, entry.id, entry.name, entry.listingKey))
         MarketQueueHolder.queue = after
         say(context.getString(if (after === before) R.string.market_queue_full else R.string.market_1_s_queued, entry.name))
+    }
+
+    /**
+     * Update All: every offered update into the Review queue at once, then Review, as Sileo's Upgrade All does. It is
+     * the queue's own batch from there (checked first, one Undo for all), so there is no second way to install.
+     */
+    fun updateAll(changes: List<com.mccal.folio.market.MarketQueue.QueuedChange>) {
+        confirming = null
+        val before = MarketQueueHolder.queue
+        val after = queueUpdateAll(before, changes)
+        MarketQueueHolder.queue = after
+        changes.firstOrNull { after.forId(it.id) != it }?.let { say(context.getString(R.string.market_queue_full, it.name)) }
+        if (!after.isEmpty()) reviewing = true
+    }
+
+    /** The Ignore Updates switch: kept with the Market's settings, and read again so every list follows. */
+    fun setHeld(id: String, on: Boolean) {
+        session.prefs.setHeld(id, on)
+        held = session.prefs.heldUpdates
     }
 
     /** Lines up removing [id], or takes it back out of the queue when it is already there. */
@@ -364,6 +429,13 @@ internal fun MarketScreen(
     fun onExternalOrConfirm(entry: MarketEntry) {
         val manifest = entry.entry.manifest
         if (!MarketExternalApp.isExternal(manifest)) { confirming = entry.listingKey; return }
+        // An app of its own is checked like any package before Folio installs or updates it: one that needs a newer
+        // Folio (a capability, a `depends` on Folio) is not handed to Android. If it is already on the phone, it opens.
+        if (manifest != null && com.mccal.folio.market.PackageCompatibility.verdict(session.listingCompatibility(manifest)).stopsGet) {
+            MarketExternalApp.installedAppId(appContext, manifest)?.let { MarketExternalApp.open(context, it, returns) }
+                ?: say(context.getString(R.string.text_1_s_needs_a_newer_folio, entry.name))
+            return
+        }
         // A newer version than the one on the phone: Folio installs it over the old one when it may, and otherwise
         // the sheet offers the places it installs from, the same as Get.
         MarketAppUpdate.offered(appContext, entry)?.let { onPhone ->
@@ -398,9 +470,24 @@ internal fun MarketScreen(
         }
     }
 
+    // Opening the Market checks the sources, as Sileo does on launch, so an update shows up without a trip to Sources
+    // and a list doesn't quietly age past its maxAge. Quietly: each source is still asked at most every six hours
+    // (RepoClient), one that can't be reached keeps the list it had, nothing is said, and nothing waits on it. Not while
+    // Battery Saver is on; Refresh on a source still works then.
+    LaunchedEffect(Unit) {
+        if (batterySaverOn(context)) return@LaunchedEffect
+        val results = withContext(session.io) { runCatching { session.sources.refreshDue() }.getOrDefault(emptyMap()) }
+        if (results.values.any { it is RefreshResult.Updated }) refresh()
+    }
+
     /** Reads a source again now, whatever its refresh schedule says. A key change comes back as a sheet. */
     fun refreshSource(source: Source) {
+        // Says Refreshing on the source's row and its page until the answer is in: a slow network made a tap look
+        // ignored, with the old list and signing date still showing. A second tap while it runs does nothing.
+        if (statuses.any { it.source.url == source.url && it.refreshing }) return
+        statuses = statuses.map { if (it.source.url == source.url) it.copy(refreshing = true) else it }
         scope.launch {
+            // Failures come back as a result, and the statuses read back below have refreshing off again.
             val result = session.sources.refresh(source.url, force = true)
             if (result is RefreshResult.NeedsTrust) trusting = result
             statuses = withContext(session.io) { session.sources.cached() }
@@ -410,6 +497,9 @@ internal fun MarketScreen(
             refresh()
         }
     }
+
+    /** Reads every source again by hand, for the Retry shown when none could be reached. */
+    fun retrySources() { statuses.forEach { refreshSource(it.source) } }
 
     /** Forgets a source: its list, its cache and its pinned key. What it installed stays. */
     fun forgetSource(source: Source) {
@@ -434,7 +524,9 @@ internal fun MarketScreen(
                 return@launch
             }
             val back = withContext(session.io) { session.enable(id) }
-            say(context.getString(if (back) R.string.text_1_s_is_back_on else R.string.folio_couldn_t_put_1_s_back_on, name))
+            // A version Folio refuses now (a slot) says so in the same words as everywhere else.
+            val refused = if (back) null else withContext(session.io) { session.refusalText(id) }
+            say(refused ?: context.getString(if (back) R.string.text_1_s_is_back_on else R.string.folio_couldn_t_put_1_s_back_on, name))
             refresh()
         }
     }
@@ -442,8 +534,28 @@ internal fun MarketScreen(
     fun remove(id: String, name: String) {
         if (MarketWork.busy) return
         scope.launch {
-            val removed = withContext(session.io) { session.remove(id) }
-            if (removed) say(context.getString(R.string.text_1_s_removed, name))
+            // One tap takes it off, so one tap puts it back: the banner offers Undo, as it does after Get. An earlier
+            // Undo ends here, and its kept pictures go first, in order, so they can't take this removal's with them.
+            val hadUndo = batchUndo != null || removalUndo != null
+            batchUndo = null; removalUndo = null
+            val removed = withContext(session.io) {
+                if (hadUndo) session.releaseKeptArt()
+                session.removeKeeping(id)
+            }
+            val gone = removed != null || withContext(session.io) { session.installed(id) == null }
+            if (gone) say(context.getString(R.string.text_1_s_removed, name))
+            removalUndo = removed
+            refresh()
+        }
+    }
+
+    fun undoRemove(removed: com.mccal.folio.market.PackageInstaller.Removed) {
+        removalUndo = null
+        message = null
+        scope.launch {
+            val back = withContext(session.io) { session.undoRemove(removed) }
+            val refused = if (back) null else withContext(session.io) { session.refusalText(removed.record.id) }
+            say(refused ?: context.getString(if (back) R.string.text_1_s_is_back_on else R.string.folio_couldn_t_put_1_s_back_on, removed.record.name))
             refresh()
         }
     }
@@ -453,7 +565,10 @@ internal fun MarketScreen(
     // With the motion pass (MO7), the open page follows the back swipe: it eases right and shrinks a little over the list it goes
     // back to, slides away when let go, and springs back if not (see pagePreview below). Otherwise the plain handler.
     val backOnePage = { if (openId != null) openId = null else openSourceUrl = null }
-    val pageBackPass = FolioMotion.v2 && !LocalReduceMotion.current
+    // A look other than Classic carries the package's icon from its row to its page and back (a shared element), in place
+    // of the back swipe's preview; Classic keeps the preview. Neither runs under Reduce Motion or Remove animations.
+    val sharedNav = !look.classic && !LocalReduceMotion.current
+    val pageBackPass = FolioMotion.v2 && !LocalReduceMotion.current && !sharedNav
     val pageSwipe = remember { androidx.compose.animation.core.Animatable(0f) }
     val pageGone = remember { androidx.compose.animation.core.Animatable(0f) }
     var listBeside by remember { mutableStateOf(false) }
@@ -491,18 +606,41 @@ internal fun MarketScreen(
         }
     }
 
+    // Back puts away the sheet on top, the way its Cancel does, before it goes up a page: without this it changed the
+    // page behind the sheet and the sheet stayed (found on the Fold, 15 Dec 2026). Added after the page's own Back, so
+    // it is asked first; the order is the order the sheets are drawn in, last on top.
+    BackHandler(enabled = reviewing || confirming != null || choosing != null || trusting != null || addingSource || importing != null) {
+        when {
+            reviewing -> reviewing = false
+            confirming != null -> confirming = null
+            choosing != null -> choosing = null
+            trusting != null -> trusting = null
+            addingSource -> { addingSource = false; sourceUrlRefused = false }
+            else -> MarketImport.pending = null
+        }
+    }
+
     // A shared folio:// link opens straight on that package, once.
     LaunchedEffect(MarketLink.pending) {
+        // What the link opens would otherwise be behind whichever sheet is open.
+        if (MarketLink.pending != null) { reviewing = false; confirming = null; choosing = null; trusting = null }
         when (val link = MarketLink.pending) {
             is MarketLink.Package -> { tab = MarketTab.PACKAGES; openId = link.id }
             MarketLink.Updates -> tab = MarketTab.INSTALLED
             MarketLink.Settings -> tab = MarketTab.SETTINGS
             is MarketLink.Source -> {
-                // What the format says a source link does: the Add Source sheet, filled in. The fingerprint still
-                // has to be confirmed, so a link can't add a source by itself.
                 tab = MarketTab.SOURCES
-                sourceUrl = link.url
-                addingSource = true
+                // A source that is already added opens on its own page: asking to add it again would only lead to
+                // "already added". Otherwise, what the format says a source link does: the Add Source sheet, filled in.
+                // The fingerprint still has to be confirmed, so a link can't add a source by itself.
+                val added = addedSourceFor(link.url, withContext(session.io) { session.sources.cached() }.map { it.source.url })
+                if (added != null) {
+                    openId = null
+                    openSourceUrl = added
+                } else {
+                    sourceUrl = link.url
+                    addingSource = true
+                }
             }
             // A code is redeemed by the activity that received it; by the time the Market opens it's already done.
             null -> Unit
@@ -519,10 +657,12 @@ internal fun MarketScreen(
         )
         return
     }
-    if (askingUpdates) {
-        val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-            if (!granted) session.prefs.notifyUpdates = false
-        }
+    // Outside the question: Turn On closes it before Android answers, and an asker that left with it never heard the answer.
+    val notifyPermission = rememberPermissionAsker(android.Manifest.permission.POST_NOTIFICATIONS) { granted ->
+        if (!granted) session.prefs.notifyUpdates = false
+    }
+    // Not over the Add Source sheet a shared link opened: the question waits until the sheet is closed.
+    if (askingUpdates && !addingSource) {
         AlertDialog(onDismissRequest = { session.prefs.updatesQuestionSeen = true; askingUpdates = false },
             title = { Text(stringResource(R.string.updates_question_title)) },
             text = { Text(stringResource(R.string.updates_question_body)) },
@@ -534,7 +674,7 @@ internal fun MarketScreen(
                     MarketRefreshJob.schedule(context)
                     session.prefs.updatesQuestionSeen = true
                     askingUpdates = false
-                    if (!SoftwareUpdate.canPostNotifications(context)) notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    if (!SoftwareUpdate.canPostNotifications(context)) notifyPermission()
                 }) { Text(stringResource(R.string.turn_on)) }
             })
     }
@@ -554,7 +694,7 @@ internal fun MarketScreen(
 
     // Every row and page asks the same question about an external app, and re-asks it when Folio
     // comes back to the front.
-    CompositionLocalProvider(LocalAppsChanged provides returns) {
+    CompositionLocalProvider(LocalAppsChanged provides returns, LocalMarketLook provides look) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val classScale = LocalConfiguration.current.classScale
         // The keyboard covers the Market; it doesn't make the window smaller (ADP-18a). Measured out here, so
@@ -566,21 +706,23 @@ internal fun MarketScreen(
         val tabs = marketTabs(maxWidth.value, maxHeight.value, classScale, keyboardDp)
         // The list stays beside what it opened only when both still get a readable width; otherwise the package or
         // source pushes over the list with Back, as the App Store does on an iPad. Nothing open, the list has it all.
-        val beside = split && marketListBeside(maxWidth.value, sidebar = tabs == TabPlacement.SIDEBAR)
+        // Full-screen pages (a Market setting) always push, whatever the width.
+        val beside = split && !fullPages && marketListBeside(maxWidth.value, sidebar = tabs == TabPlacement.SIDEBAR)
         // The sidebar is already one of the window's panes, so the Settings tab gets what's left of them.
         val settingsMost = if (tabs == TabPlacement.SIDEBAR) settingsColumnsBesideSidebar(maxWidth.value) else 3
         val packages = entries.map { it.entry }
-        val open = openId?.let { id -> entries.firstOrNull { it.id == id } }
+        val open = openId?.let(entries::listingFor)
         val folioBeta = remember(returns) { SoftwareUpdate.betaSourceReady(context) }
         val betaOpen = folioBeta && tab == MarketTab.SOURCES && open == null && openSourceUrl == FOLIO_BETA_SOURCE_URL
         // A source's page, when one is open and no package is open in front of it. Only on the Sources tab: the
         // same source seen from a package's "Show source" row lands here too, by way of that tab.
-        val openSource = openSourceUrl
-            ?.takeIf { tab == MarketTab.SOURCES && open == null }
+        fun sourcePageFor(pkg: MarketEntry?) = openSourceUrl
+            ?.takeIf { tab == MarketTab.SOURCES && pkg == null }
             ?.let { url ->
                 if (url == BUILT_IN_SOURCE_URL) session.builtIn to null
                 else statuses.firstOrNull { it.source.url == url }?.let { it.source to it }
             }
+        val openSource = sourcePageFor(open)
 
         // Kept here rather than in the list, so coming Back from a package lands where the list was, per tab.
         val listState = rememberSaveable(tab, saver = LazyListState.Saver) { LazyListState() }
@@ -614,17 +756,26 @@ internal fun MarketScreen(
                             },
                             entries = entries,
                             installed = installed,
-                            openId = openId,
+                            openKey = open?.listingKey,
                             busyId = busyId,
                             style = style,
                             onStyle = { chosen -> style = chosen; session.prefs.featuredStyle = chosen },
                             onIntroduce = { session.prefs.introductionSeen = false; guide = MarketGuideMode.FULL },
                             onGuide = { guide = MarketGuideMode.REOPENED },
+                            onRetrySources = ::retrySources,
                             onOpen = { openId = it },
                             onGet = { onExternalOrConfirm(it) },
                             onRemove = { id, name -> remove(id, name) },
                             onTryAgain = { id, name -> tryAgain(id, name) },
                             onChanged = { refresh() },
+                            query = packageQuery,
+                            onQuery = { packageQuery = it },
+                            held = held,
+                            onUpdateAll = ::updateAll,
+                            look = look.look,
+                            onLook = { chosen -> session.prefs.look = chosen; lookPicked++ },
+                            fullPages = fullPages,
+                            onFullPages = { on -> session.prefs.fullScreenPages = on; lookPicked++ },
                         )
             }
         }
@@ -642,41 +793,69 @@ internal fun MarketScreen(
         Column(Modifier.weight(1f)) {
             Box(Modifier.weight(1f)) {
             if (peeking) listPane(Modifier.fillMaxSize(), false)
-            Row(Modifier.fillMaxSize()) {
-                if (tab == MarketTab.SETTINGS && settingsContent != null) {
-                    Box(Modifier.fillMaxSize()) {
-                        CompositionLocalProvider(LocalSettingsMaxColumns provides settingsMost) { settingsContent() }
+            // The panes for one package (or none), so a look can animate from the list to a page and back: the outgoing
+            // side has to keep drawing what it showed. Classic calls it straight, with what is open now.
+            val panes: @Composable (String?) -> Unit = { shownId ->
+                val shown = shownId?.let(entries::listingFor)
+                val shownBeta = folioBeta && tab == MarketTab.SOURCES && shown == null && openSourceUrl == FOLIO_BETA_SOURCE_URL
+                val shownSource = sourcePageFor(shown)
+                Row(Modifier.fillMaxSize()) {
+                    if (tab == MarketTab.SETTINGS && settingsContent != null) {
+                        Box(Modifier.fillMaxSize()) {
+                            CompositionLocalProvider(LocalSettingsMaxColumns provides settingsMost) { settingsContent() }
+                        }
+                    } else if (beside || (shown == null && shownSource == null && !shownBeta)) {
+                        val narrow = beside && (shown != null || shownSource != null || shownBeta)
+                        listPane(if (narrow) Modifier.width(360.dp).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight(), narrow)
                     }
-                } else if (beside || (open == null && openSource == null && !betaOpen)) {
-                    val narrow = beside && (open != null || openSource != null || betaOpen)
-                    listPane(if (narrow) Modifier.width(360.dp).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight(), narrow)
-                }
-                if (betaOpen) {
-                    Box(Modifier.weight(1f).fillMaxHeight().then(pagePreview)) {
-                        MarketFolioBetaPage(showBack = !beside, backTitle = stringResource(tab.label), onBack = { openSourceUrl = null })
+                    if (shownBeta) {
+                        Box(Modifier.weight(1f).fillMaxHeight().then(pagePreview)) {
+                            MarketFolioBetaPage(showBack = !beside, backTitle = stringResource(tab.label), onBack = { openSourceUrl = null })
+                        }
                     }
-                }
-                if (openSource != null) {
-                    val (sourceOpen, statusOpen) = openSource
-                    val fromSource = entries.filter { it.source.url == sourceOpen.url }
-                    Box(Modifier.weight(1f).fillMaxHeight().then(pagePreview)) {
-                        MarketSourcePage(
-                            name = if (sourceOpen.kind == Source.Kind.BUILT_IN) {
-                                index?.name?.english ?: stringResource(R.string.folio)
-                            } else {
-                                statusOpen?.source?.label ?: sourceOpen.label
-                            },
-                            source = sourceOpen,
-                            status = statusOpen,
-                            packageCount = fromSource.size,
-                            showBack = !beside,
-                            backTitle = stringResource(tab.label),
-                            onBack = { openSourceUrl = null },
-                            onRefresh = { refreshSource(sourceOpen) },
-                            onForget = { forgetSource(sourceOpen) },
-                        ) {
-                            SheetGroup {
-                                for (entry in fromSource) {
+                    if (shownSource != null) {
+                        val (sourceOpen, statusOpen) = shownSource
+                        val fromSource = entries.filter { it.source.url == sourceOpen.url }
+                        // Folio's own source offers copies of the packages built into Folio; one that isn't newer is listed
+                        // under Folio instead (see mergeEntries). The Sources row counts the whole list, so the page does too.
+                        val shownIds = fromSource.map { it.id }.toSet()
+                        val listedUnderFolio = statusOpen?.packages.orEmpty().count { it.id !in shownIds }
+                        Box(Modifier.weight(1f).fillMaxHeight().then(pagePreview)) {
+                            MarketSourcePage(
+                                name = if (sourceOpen.kind == Source.Kind.BUILT_IN) {
+                                    index?.name?.english ?: stringResource(R.string.folio)
+                                } else {
+                                    statusOpen?.source?.label ?: sourceOpen.label
+                                },
+                                source = sourceOpen,
+                                status = statusOpen,
+                                packageCount = fromSource.size,
+                                listedUnderFolio = listedUnderFolio,
+                                showBack = !beside,
+                                backTitle = stringResource(tab.label),
+                                onBack = { openSourceUrl = null },
+                                onRefresh = { refreshSource(sourceOpen) },
+                                onForget = { forgetSource(sourceOpen) },
+                                // A look with a carousel shows the source's own banners at the top of its page, as Sileo does.
+                                banners = run {
+                                    val builtInPage = sourceOpen.kind == Source.Kind.BUILT_IN
+                                    val sourceIndex = if (builtInPage) index else statusOpen?.snapshot?.index
+                                    val sourceBanners = sourceIndex?.banners?.takeIf { look.bannerCarousel }
+                                    if (sourceBanners == null) null else { ->
+                                        MarketBanners(
+                                            banners = sourceBanners,
+                                            // What this source lists, and only that: a banner can't open another source's package.
+                                            packages = if (builtInPage) sourceIndex.packages else statusOpen?.snapshot?.usablePackages.orEmpty(),
+                                            style = look,
+                                            onOpenPackage = { id -> openId = listingKey(sourceOpen.url, id) },
+                                            onOpenLink = { openMarketLink(context, it) },
+                                            picture = { path, modifier -> MarketImage(session, sourceOpen, path, modifier, framed = false) },
+                                            modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp),
+                                        )
+                                    }
+                                },
+                            ) {
+                                if (!look.classic) MarketLookGroup(look, fromSource, 1) { entry, inset, divider ->
                                     MarketRow(
                                         session = session,
                                         entry = entry,
@@ -684,50 +863,82 @@ internal fun MarketScreen(
                                         installedAll = installed,
                                         busy = entry.id == busyId,
                                         selected = false,
-                                        onOpen = { openId = entry.id },
+                                        onOpen = { openId = entry.listingKey },
                                         onGet = { onExternalOrConfirm(entry) },
                                         onRemove = { remove(entry.id, entry.name) },
+                                        inset = inset,
+                                        divider = divider,
                                     )
+                                } else SheetGroup {
+                                    fromSource.forEachIndexed { at, entry ->
+                                        MarketRow(
+                                            session = session,
+                                            entry = entry,
+                                            installed = installed[entry.id],
+                                            installedAll = installed,
+                                            busy = entry.id == busyId,
+                                            selected = false,
+                                            onOpen = { openId = entry.listingKey },
+                                            onGet = { onExternalOrConfirm(entry) },
+                                            onRemove = { remove(entry.id, entry.name) },
+                                            inset = FolioSpace.COMFY.dp,
+                                            divider = at < fromSource.lastIndex,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if (open != null) {
-                    Box(Modifier.weight(1f).fillMaxHeight().then(pagePreview)) {
-                        val openHost = hostFor(open.entry.manifest)
-                        MarketPackagePage(
-                            entry = open.entry,
-                            session = session,
-                            host = openHost,
-                            onGetHost = { openHost?.let { getHost(it.id, it.name) } },
-                            installed = installed[open.id],
-                            installedAll = installed,
-                            appUpdate = appUpdateFor(open),
-                            revoked = open.revokedReason,
-                            incompatible = open.incompatibleReason,
-                            source = open.source,
-                            showBack = !beside,
-                            // Back from a package opened on a source's page goes to that page, so it says its name.
-                            backTitle = openSourceUrl?.takeIf { tab == MarketTab.SOURCES }?.let { url ->
-                                if (url == BUILT_IN_SOURCE_URL) index?.name?.english
-                                else statuses.firstOrNull { it.source.url == url }?.source?.label
-                            } ?: stringResource(tab.label),
-                            onBack = { openId = null },
-                            onGet = { onExternalOrConfirm(open) },
-                            onRemove = { remove(open.id, open.name) },
-                            onQueueRemove = { toggleQueuedRemoval(open.id, installed[open.id]?.name ?: open.name) },
-                            onTryAgain = { tryAgain(open.id, open.name) },
-                            onShare = { share(context, it) },
-                            onReport = { report(context, index?.issuesUrl, it) },
-                            onShowSource = {
-                                openId = null
-                                openSourceUrl = if (open.source.kind == Source.Kind.BUILT_IN) BUILT_IN_SOURCE_URL else open.source.url
-                                tab = MarketTab.SOURCES
-                            },
-                        )
+                    if (shown != null) {
+                        Box(Modifier.weight(1f).fillMaxHeight().then(pagePreview)) {
+                            val openHost = hostFor(shown.entry.manifest)
+                            MarketPackagePage(
+                                entry = shown.entry,
+                                installedCopy = shown.installedCopy,
+                                session = session,
+                                host = openHost,
+                                onGetHost = { openHost?.let { getHost(it.id, it.name) } },
+                                installed = installed[shown.id],
+                                installedAll = installed,
+                                appUpdate = appUpdateFor(shown),
+                                revoked = shown.revokedReason,
+                                incompatible = shown.incompatibleReason,
+                                notApproved = shown.notApproved,
+                                source = shown.source,
+                                showBack = !beside,
+                                // Back from a package opened on a source's page goes to that page, so it says its name.
+                                backTitle = openSourceUrl?.takeIf { tab == MarketTab.SOURCES }?.let { url ->
+                                    if (url == BUILT_IN_SOURCE_URL) index?.name?.english
+                                    else statuses.firstOrNull { it.source.url == url }?.source?.label
+                                } ?: stringResource(tab.label),
+                                onBack = { openId = null },
+                                onGet = { onExternalOrConfirm(shown) },
+                                onRemove = { remove(shown.id, shown.name) },
+                                onQueueRemove = { toggleQueuedRemoval(shown.id, installed[shown.id]?.name ?: shown.name) },
+                                held = shown.id in held,
+                                onHeld = { on -> setHeld(shown.id, on) },
+                                betas = session.prefs.betasFor(shown.id),
+                                onBetas = { on -> session.prefs.setBetasFor(shown.id, on); refresh() },
+                                onGoBack = { goBack(it) },
+                                onGetVersion = { onExternalOrConfirm(it) },
+                                onTryAgain = { tryAgain(shown.id, shown.name) },
+                                onShare = { share(context, it) },
+                                onReport = { report(context, index?.issuesUrl, it) },
+                                onShowSource = {
+                                    openId = null
+                                    openSourceUrl = if (shown.source.kind == Source.Kind.BUILT_IN) BUILT_IN_SOURCE_URL else shown.source.url
+                                    tab = MarketTab.SOURCES
+                                },
+                                sharedKey = shown.listingKey,
+                            )
+                        }
                     }
                 }
+            }
+            if (sharedNav && !beside && tab != MarketTab.SETTINGS) {
+                MarketSharedPanes(openId, panes)
+            } else {
+                panes(openId)
             }
             }
             // A plain message goes away by itself, as an iOS banner does; it used to stay until tapped or replaced,
@@ -737,8 +948,8 @@ internal fun MarketScreen(
             val a11y = remember { context.getSystemService(android.view.accessibility.AccessibilityManager::class.java) }
             // A batch log hidden before it finished keeps its banner, with Show, until it is dismissed.
             val hiddenLog = MarketWork.hiddenLog
-            LaunchedEffect(message, undo, said, hiddenLog) {
-                if (message != null && undo == null && batchUndo == null && offer == null && hiddenLog == null) {
+            LaunchedEffect(message, undo, removalUndo, said, hiddenLog) {
+                if (message != null && undo == null && batchUndo == null && removalUndo == null && offer == null && hiddenLog == null) {
                     val wait = a11y?.getRecommendedTimeoutMillis(
                         MESSAGE_MILLIS, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT,
                     ) ?: MESSAGE_MILLIS
@@ -757,6 +968,8 @@ internal fun MarketScreen(
                     text = batchWords,
                     action = stringResource(R.string.market_console_show) to { MarketWork.consoleShown = true },
                     onDismiss = {},
+                    // A look shows how far the batch has got under its words; Classic keeps the words alone.
+                    progress = MarketWork.console?.progress?.takeIf { !look.classic },
                 )
             } else message?.let { text ->
                 val undoAction: (() -> Unit)? = undo?.let { result ->
@@ -773,22 +986,33 @@ internal fun MarketScreen(
                 // A log hidden before it finished opens again from here, and carries the batch's Undo itself.
                 val showLog: Pair<String, () -> Unit>? = hiddenLog?.let { stringResource(R.string.market_console_show) to { MarketWork.consoleShown = true } }
                 val batchUndoAction: (() -> Unit)? = batchUndo?.let { done -> { undoWholeBatch(done) } }
+                val removalUndoAction: (() -> Unit)? = removalUndo?.let { removed -> { undoRemove(removed) } }
                 MarketMessage(
                     text = text,
                     action = undoAction?.let { stringResource(R.string.undo) to it }
                         ?: showLog
                         ?: batchUndoAction?.let { stringResource(R.string.undo) to it }
+                        ?: removalUndoAction?.let { stringResource(R.string.undo) to it }
                         ?: offer,
                     onDismiss = {
                         // Dismissing a batch's message ends its Undo, and closes a log nobody closed.
-                        if (batchUndo != null) { batchUndo = null; releaseKeptArt() }
+                        if (batchUndo != null || removalUndo != null) { batchUndo = null; removalUndo = null; releaseKeptArt() }
                         message = null; offer = null
                         if (hiddenLog != null) MarketWork.closeConsole()
                     },
                 )
             }
             MarketQueueBar(if (MarketWork.busy || reviewing) 0 else MarketQueueHolder.queue.size, onReview = { reviewing = true })
-            if (tabs == TabPlacement.BOTTOM) MarketTabs(tab, selectTab)
+            if (tabs == TabPlacement.BOTTOM) {
+                // The sheet lifts this column by the keyboard, which used to carry the bar up with it and leave a search two and
+                // a half rows of results. The bar keeps its place at the bottom of the window instead and the keyboard covers
+                // it, as on iOS: its slot gives back the height the keyboard has taken.
+                val keyboardPx = with(LocalDensity.current) { keyboardDp.dp.roundToPx() }
+                Box(Modifier.clipToBounds().layout { measurable, constraints ->
+                    val bar = measurable.measure(constraints)
+                    layout(bar.width, tabBarSlotPx(bar.height, keyboardPx)) { bar.place(0, 0) }
+                }) { MarketTabs(tab, selectTab) }
+            }
         }
         if (tabs == TabPlacement.RAIL) MarketRail(tab, selectTab)
         }
@@ -805,6 +1029,11 @@ internal fun MarketScreen(
                     // as much as 20 MB.
                     val signing by produceState<com.mccal.folio.market.AuthorTrust.Result?>(null, pkg.id, pkg.version) {
                         value = withContext(session.io) { session.authorOf(pkg) }
+                    }
+                    // A release Folio takes a file only from an approved developer: said here, with Get off, rather
+                    // than after Get. Read off the main thread for the same reason as the signature above.
+                    val approvedFile by produceState<Boolean?>(null, pkg.id, pkg.version) {
+                        value = withContext(session.io) { session.approvedFile(pkg) }
                     }
                     val importHost = hostFor(pkg.manifest)
                     MarketInstallSheet(
@@ -835,12 +1064,15 @@ internal fun MarketScreen(
                         host = importHost,
                         onGetHost = { MarketImport.pending = null; importHost?.let { getHost(it.id, it.name) } },
                         checks = session.compatibility(pkg.manifest, pkg.changes),
+                        blocked = if (approvedFile == false) {
+                            listOf(stringResource(R.string.text_1_s_isn_t_from_an_approved_developer, pkg.manifest.name.english))
+                        } else emptyList(),
                     )
                 }
             }
         }
         if (addingSource) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable { addingSource = false }) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable { addingSource = false; sourceUrlRefused = false }) {
                 Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(FolioColors.SecondaryBackground)
@@ -848,14 +1080,19 @@ internal fun MarketScreen(
                 ) {
                     MarketAddSourceSheet(
                         url = sourceUrl,
-                        onUrl = { sourceUrl = it },
-                        onNext = {
+                        onUrl = { sourceUrl = it; sourceUrlRefused = false },
+                        error = stringResource(R.string.a_source_address_has_to_be_https).takeIf { sourceUrlRefused },
+                        onNext = next@{
                             val typed = sourceUrl
+                            if (!sourceAddressUsable(typed)) {
+                                sourceUrlRefused = true
+                                return@next
+                            }
                             addingSource = false
                             scope.launch {
                                 when (val result = session.sources.inspect(typed)) {
                                     is RefreshResult.NeedsTrust -> trusting = result
-                                    is RefreshResult.Failed -> say(result.message)
+                                    is RefreshResult.Failed -> say(MarketText.standalone(result.message))
                                     else -> {
                                         statuses = withContext(session.io) { session.sources.cached() }
                                         say(context.getString(R.string.that_source_is_already_set_up))
@@ -863,7 +1100,7 @@ internal fun MarketScreen(
                                 }
                             }
                         },
-                        onCancel = { addingSource = false },
+                        onCancel = { addingSource = false; sourceUrlRefused = false },
                     )
                 }
             }
@@ -953,12 +1190,17 @@ internal fun MarketScreen(
                             alsoInstalls = (sheetPlan as? com.mccal.folio.market.DependencyPlan.Ready)?.alsoInstalls.orEmpty(),
                             blocked = planProblems(sheetPlan, nameOf),
                             onQueue = { enqueue(entry) },
+                            updatingFrom = installed[entry.id]?.version?.takeIf { entry.entry.version > it }?.text,
                         )
                     }
                 }
             }
         }
-        if (reviewing) {
+        androidx.compose.animation.AnimatedContent(reviewing, Modifier.fillMaxSize(), label = "market review",
+            transitionSpec = {
+                androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(marketStill)).togetherWith(androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(marketStill)))
+            }) { reviewShown ->
+        if (reviewShown) {
             val queue = MarketQueueHolder.queue
             // Taking the last change out closes Review: there is nothing left to confirm.
             LaunchedEffect(queue.isEmpty()) { if (queue.isEmpty()) reviewing = false }
@@ -986,6 +1228,7 @@ internal fun MarketScreen(
                     )
                 }
             }
+        }
         }
         val console = MarketWork.console
         if (MarketWork.consoleShown && console != null) {
@@ -1057,7 +1300,7 @@ private fun MarketTabs(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
  * content keeps the height it has, which is the scarce direction there.
  */
 @Composable
-private fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
+internal fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
     val glide = rememberGlide(selected.ordinal)
     var itemHeight by remember { mutableIntStateOf(0) }
     BoxWithConstraints(Modifier.width(76.dp).fillMaxHeight().background(FolioColors.SecondaryBackground)) {
@@ -1066,13 +1309,33 @@ private fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
     // What is left of the rail after five icons, one line of label each (it grows with the font scale) and the rail's own padding,
     // shared by the ten paddings above and below the tabs, never more than the usual.
     val fontScale = LocalDensity.current.fontScale
-    val itemPad = ((maxHeight.value - 16f - 5f * (26f + 18f * fontScale)) / 10f).coerceIn(0f, FolioSpace.COMPACT.toFloat()).dp
+    // Shorter still (the keyboard up on a cover lying on its side), the names don't fit even then and were cut in half: the tabs are
+    // icons alone, each still named for TalkBack, and the names come back with the room.
+    val label = 26f + 18f * fontScale
+    val named = maxHeight.value >= 16f + 5f * label
+    val itemPad = ((maxHeight.value - 16f - 5f * (if (named) label else 26f)) / 10f).coerceIn(0f, FolioSpace.COMPACT.toFloat()).dp
+    // Shortest of all, five icons can't each keep a finger's 48 dp: they keep it anyway and the rail scrolls, following the tab that's open.
+    // Each tab's tap is inside 2 dp of space above and below.
+    val tabMin = FolioTouch.MIN + 4
+    val crowded = !named && maxHeight.value < 16f + 5f * tabMin
+    val scroll = rememberScrollState()
+    val reduceMotion = LocalReduceMotion.current
+    LaunchedEffect(selected, crowded, itemHeight) {
+        if (!crowded || itemHeight == 0) return@LaunchedEffect
+        val top = itemHeight * selected.ordinal
+        val target = when {
+            top < scroll.value -> top
+            top + itemHeight > scroll.value + scroll.viewportSize -> top + itemHeight - scroll.viewportSize
+            else -> return@LaunchedEffect
+        }.coerceIn(0, scroll.maxValue)
+        if (reduceMotion) scroll.scrollTo(target) else scroll.animateScrollTo(target, FolioMotion.spring(FolioMotion.Glide))
+    }
     Column(
         Modifier.fillMaxSize().padding(vertical = FolioSpace.SMALL.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        Box(Modifier.fillMaxWidth().weight(1f, fill = false).then(if (crowded) Modifier.verticalScroll(scroll) else Modifier)) {
             if (FolioMotion.v2 && itemHeight > 0) Box(
                 Modifier.fillMaxWidth().height(with(LocalDensity.current) { itemHeight.toDp() })
                     .graphicsLayer { translationY = glide.value * itemHeight }
@@ -1082,12 +1345,21 @@ private fun MarketRail(selected: MarketTab, onSelect: (MarketTab) -> Unit) {
             Column(Modifier.fillMaxWidth()) {
                 for ((index, tab) in MarketTab.entries.withIndex()) {
                     Column(
-                        Modifier.fillMaxWidth().weight(1f, fill = false).then(if (index == 0) Modifier.onSizeChanged { itemHeight = it.height } else Modifier)
+                        Modifier.fillMaxWidth().then(if (crowded) Modifier.height(tabMin.dp) else Modifier.weight(1f, fill = false))
+                            .then(if (named) Modifier else Modifier.heightIn(min = tabMin.dp))
+                            .then(if (index == 0) Modifier.onSizeChanged { itemHeight = it.height } else Modifier)
                             .padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp))
                             .marketTab(tab, onSelect).padding(vertical = itemPad),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
-                    ) { MarketTabIcon(tab, tab == selected); MarketTabLabel(tab, tab == selected) }
+                    ) {
+                        if (named) { MarketTabIcon(tab, tab == selected); MarketTabLabel(tab, tab == selected) }
+                        else {
+                            val name = stringResource(tab.label)
+                            val on = tab == selected
+                            Box(Modifier.semantics { contentDescription = name; this.selected = on }) { MarketTabIcon(tab, on) }
+                        }
+                    }
                 }
             }
         }
@@ -1175,6 +1447,8 @@ private fun MarketTabLabel(tab: MarketTab, on: Boolean) = Text(
  */
 @Composable
 private fun MarketSectionLabel(text: String) {
+    val look = LocalMarketLook.current
+    if (!look.classic) { MarketLookSectionLabel(text, look); return }
     Text(text, color = Color.White.copy(alpha = .55f), fontSize = FolioType.SUBHEAD.sp,
         modifier = Modifier.padding(top = FolioSpace.COMPACT.dp, bottom = FolioSpace.TINY.dp))
 }
@@ -1185,48 +1459,9 @@ private fun MarketFlatGroup(modifier: Modifier = Modifier, content: @Composable 
     Column(modifier.fillMaxWidth(), content = content)
 }
 
-/**
- * Version, where it is listed and which screens it works on, as three cells between two hairlines, as in Sileo's
- * package header. Each value can wrap to two lines, so large text and a long source name never cut one off.
- */
-@Composable
-private fun MarketStats(
-    version: String, source: String, screens: Set<com.mccal.folio.market.Screen>, modifier: Modifier = Modifier,
-    /** An app of its own has no version of ours to show: its first cell says where to get it instead. */
-    versionLabel: String = stringResource(R.string.market_stat_version),
-) {
-    val line = Color.White.copy(alpha = .12f)
-    val works = when {
-        screens.size > 1 -> stringResource(R.string.market_cover_and_inner)
-        com.mccal.folio.market.Screen.COVER in screens -> stringResource(R.string.cover)
-        else -> stringResource(R.string.inner)
-    }
-    Row(
-        modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).drawBehind {
-            drawLine(line, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
-            drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx())
-        },
-    ) {
-        val cells = listOf(
-            versionLabel to version,
-            stringResource(R.string.market_stat_source) to source,
-            stringResource(R.string.market_stat_works_on) to works,
-        )
-        cells.forEachIndexed { i, (label, value) ->
-            if (i > 0) Box(Modifier.fillMaxHeight().padding(vertical = FolioSpace.COMPACT.dp).width(1.dp).background(line))
-            // One node per cell, so TalkBack reads "Version, 1.0.0" together.
-            Column(
-                Modifier.weight(1f).padding(horizontal = FolioSpace.SMALL.dp, vertical = FolioSpace.COMFY.dp).semantics(mergeDescendants = true) {},
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(label, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
-                Text(value, color = Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
+/** One item of the Market's list: with [motion] it glides to its new place and fades in and out ([settle]); without, it stays put. */
+private fun androidx.compose.foundation.lazy.LazyListScope.marketItem(key: String, motion: Boolean, content: @Composable () -> Unit) =
+    item(key = key) { Box(if (motion) settle() else Modifier) { content() } }
 
 /** The hairline under a row, starting where its text does ([inset]) so the icon column reads as one. */
 private fun Modifier.marketRowDivider(inset: androidx.compose.ui.unit.Dp) = drawBehind {
@@ -1253,7 +1488,7 @@ private fun MarketList(
     folioBeta: Boolean,
     entries: List<MarketEntry>,
     installed: Map<String, InstalledPackage>,
-    openId: String?,
+    openKey: String?,
     busyId: String?,
     style: FeaturedStyle,
     onStyle: (FeaturedStyle) -> Unit,
@@ -1264,6 +1499,21 @@ private fun MarketList(
     onRemove: (String, String) -> Unit,
     onTryAgain: (String, String) -> Unit,
     onChanged: () -> Unit = {},
+    /** Reads every source again, for the Retry when none of them could be reached. */
+    onRetrySources: () -> Unit = {},
+    /** What is typed in the Packages search. Held by the screen: this list leaves the composition while a package is open. */
+    query: String = "",
+    onQuery: (String) -> Unit = {},
+    /** Packages whose updates the person ignores: left out of Updates and Update All, and labeled on Installed. */
+    held: Set<String> = emptySet(),
+    /** Update All: the updates to put in the Review queue. */
+    onUpdateAll: (List<com.mccal.folio.market.MarketQueue.QueuedChange>) -> Unit = {},
+    /** The Look, for the Market's own settings when the launcher's aren't there. */
+    look: MarketLook = MarketLook.CLASSIC,
+    onLook: (MarketLook) -> Unit = {},
+    /** Full-screen pages, for the same settings. */
+    fullPages: Boolean = false,
+    onFullPages: (Boolean) -> Unit = {},
 ) {
     // A package is an update when a source offers a higher version than the one installed. An app of its own is
     // never in [installed] - Android has it, not Folio - so its version is asked of Android, and only for the
@@ -1274,30 +1524,96 @@ private fun MarketList(
     var autoUpdated by remember { mutableStateOf(session.autoUpdates.recent().filter { !it.undone }) }
     val appsChanged = LocalAppsChanged.current
     val appUpdates = remember(entries, appsChanged) { entries.filter { MarketAppUpdate.offered(context, it) != null } }
-    val updates = entries.filter { entry ->
-        installed[entry.id]?.let { entry.entry.version > it.version } == true
-    } + appUpdates
+    // Apps of their own that are on the phone are installed too, so Installed lists them, with Open.
+    val appsOnPhone = remember(entries, appsChanged) {
+        entries.filter { MarketExternalApp.isExternal(it.entry.manifest) && MarketExternalApp.installedAppId(context, it.entry.manifest, appsChanged) != null }.toSet()
+    }
+    // Only what this Folio can put on is an update. A newer version that needs a later Folio stays with the installed
+    // rows, saying so, rather than offering Update and then refusing it.
+    val offers = remember(entries, installed) { entries.associateWith { session.updateOffer(it, installed[it.id]) } }
+    // The same list the update notice reads and Update All queues ([offeredUpdates]): a pulled or impostor listing is
+    // never shown as an Update, and neither is one whose updates the person ignores.
+    val builtInIds = remember(index) { index?.packages.orEmpty().map { it.id }.toSet() }
+    val packageUpdates = offeredUpdates(entries, installed, held, builtInIds) { offers[it] }
+    val updates = packageUpdates + appUpdates
+    // An app of its own opens its store instead, so Update All counts and queues the packages.
+    val updateAll = remember(packageUpdates) { updateAllChanges(packageUpdates) }
+    val waiting = entries.filter { offers[it] == UpdateOffer.NEEDS_NEWER_FOLIO || offers[it] == UpdateOffer.CANNOT }.toSet()
+    // Updates that need a newer Folio are listed apart, under "Waiting for Folio": no Update button, and Update All skips them.
+    val waitingRows = waitingForFolio(entries, installed, held, builtInIds) { offers[it] }
+    // What changed in each, from the package's own page. A page nobody opened is read here, once, so a row can say it
+    // (nothing is shown when a package has no notes). [pagesRead] makes the rows read again when one arrives.
+    var pagesRead by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(packageUpdates, waitingRows) {
+        var got = false
+        for (e in packageUpdates + waitingRows) {
+            if (MarketPagesRead.get(e.source.url, e.id, e.entry.version) != null) continue
+            session.pageOf(e.source, e.entry)?.let { MarketPagesRead.put(e.source.url, e.id, e.entry.version, it); got = true }
+        }
+        if (got) pagesRead++
+    }
+    fun noteFor(e: MarketEntry): String? = pagesRead.let { MarketPagesRead.get(e.source.url, e.id, e.entry.version)?.let { page -> updateChangelogLine(page, e.entry.version) } }
+    // What the chips under the search offer: only tools that something listed here uses.
+    val accessNames = com.mccal.folio.market.AccessTool.entries.associateWith { stringResource(accessLabel(it)) }
+    val accessUsed = remember(entries) { entries.flatMap { it.entry.manifest?.systemAccess?.all.orEmpty() }.toSortedSet().toList() }
     // Browse (Packages) can be searched; the other tabs show what they always did.
-    var query by rememberSaveable { mutableStateOf("") }
     val shown = when (tab) {
         MarketTab.FEATURED -> entries
-        MarketTab.PACKAGES -> entries.filter { marketMatches(it.name, it.id, it.entry.manifest?.author?.name?.english, it.entry.manifest?.section?.id, query) }
-        MarketTab.INSTALLED -> entries.filter { it.id in installed } - updates.toSet()
+        MarketTab.PACKAGES -> entries.filter { found ->
+            val manifest = found.entry.manifest
+            marketMatches(found.name, found.id, manifest?.author?.name?.english, manifest?.section?.id, query,
+                access = manifest?.systemAccess?.all.orEmpty().flatMap { listOf(it.id, accessNames.getValue(it)) })
+        }
+        MarketTab.INSTALLED -> entries.filter { it.id in installed || it in appsOnPhone } - updates.toSet() - waitingRows.toSet()
         MarketTab.SOURCES, MarketTab.SETTINGS -> emptyList()
     }
     // Installed from a .foliopkg someone opened, and listed by no source: without these the package was on the phone
     // with no row to see or remove it by (found on the Fold8, 29 Sep 2026). No listing is made up for them.
     val fromFiles = if (tab != MarketTab.INSTALLED) emptyList()
         else installed.values.filter { pkg -> entries.none { it.id == pkg.id } }.sortedBy { it.name.lowercase() }
+    val lookStyle = LocalMarketLook.current
+    /** One package's row, for a look's groups and cards ([MarketLookGroup]); Classic draws its rows as it always has. */
+    val lookRow: MarketLookRow<MarketEntry> = { entry, inset, divider ->
+        MarketRow(
+            session = session,
+            entry = entry,
+            installed = installed[entry.id],
+            installedAll = installed,
+            busy = entry.id == busyId,
+            update = entry in waiting,
+            held = tab == MarketTab.INSTALLED && entry.id in held && installed[entry.id] != null,
+            selected = entry.listingKey == openKey,
+            onOpen = { onOpen(entry.listingKey) },
+            onGet = { onGet(entry) },
+            onRemove = { onRemove(entry.id, entry.name) },
+            inset = inset,
+            divider = divider,
+        )
+    }
+    // The Installed tab glides when a package is updated, removed or moves to another group, instead of jumping. Not in the
+    // first frame of a tab, so changing tabs doesn't fade the whole list in.
+    var tabShown by remember(tab) { mutableStateOf(false) }
+    LaunchedEffect(tab) { androidx.compose.runtime.withFrameNanos { }; tabShown = true }
+    val motion = tab == MarketTab.INSTALLED && tabShown
+    val groupMotion = if (motion && !LocalReduceMotion.current) Modifier.animateContentSize(FolioMotion.spring(FolioMotion.Settle)) else Modifier
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = FolioSpace.LARGE.dp), state = state, verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp)) {
         item {
-            Column(Modifier.padding(top = FolioSpace.MEDIUM.dp, bottom = FolioSpace.TINY.dp)) {
+            if (lookStyle.classic) Column(Modifier.padding(top = FolioSpace.MEDIUM.dp, bottom = FolioSpace.TINY.dp)) {
                 if (tab == MarketTab.FEATURED) Text(stringResource(R.string.welcome_to_folio), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
                 Text(stringResource(tab.label), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            } else {
+                MarketLookTitle(stringResource(tab.label), lookStyle, eyebrow = if (tab == MarketTab.FEATURED) stringResource(R.string.welcome_to_folio) else null)
             }
         }
         if (tab == MarketTab.PACKAGES) item(key = "search") {
-            MarketSearchField(query, { query = it }, Modifier.padding(bottom = FolioSpace.COMPACT.dp))
+            Column(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+                MarketSearchField(query, onQuery)
+                if (accessUsed.isNotEmpty()) MarketAccessChips(accessUsed.map(accessNames::getValue), query, onQuery)
+            }
+        }
+        if (marketAllUnreachable(statuses) && tab != MarketTab.SOURCES && tab != MarketTab.SETTINGS) item(key = "all-unreachable") {
+            FolioEmptyState(stringResource(R.string.market_sources_unreachable), Modifier.padding(vertical = FolioSpace.LARGE.dp), primary = Color.White, secondary = FolioGlass.secondary,
+                action = { FolioButton(stringResource(R.string.retry), onRetrySources, tag = "market-retry") })
         }
         if (tab == MarketTab.PACKAGES && shown.isEmpty() && entries.isNotEmpty()) item(key = "no-match") {
             Text(stringResource(R.string.market_no_packages_match), color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp,
@@ -1305,7 +1621,20 @@ private fun MarketList(
         }
         if (tab == MarketTab.FEATURED && index != null) {
             item(key = "featured") {
-                MarketFeatured(
+                // A look with a carousel shows the index's banners, when it has them and Featured isn't set to Calm.
+                val banners = index.banners
+                if (lookStyle.bannerCarousel && banners != null && style != FeaturedStyle.CALM) {
+                    MarketBanners(
+                        banners = banners,
+                        // Folio's own packages only, for the same reason as below.
+                        packages = index.packages,
+                        style = lookStyle,
+                        onOpenPackage = onOpen,
+                        onOpenLink = { openMarketLink(context, it) },
+                        picture = { path, modifier -> MarketImage(session, session.builtIn, path, modifier, framed = false) },
+                        modifier = Modifier.padding(bottom = FolioSpace.SMALL.dp),
+                    )
+                } else MarketFeatured(
                     featured = index.featured,
                     // Folio's own packages only. The banners come from Folio's index, so what they point at has to
                     // come from there too, or a source could put itself in Folio's window by reusing an id.
@@ -1334,22 +1663,52 @@ private fun MarketList(
             }
         }
         if (tab == MarketTab.SETTINGS) {
-            item(key = "settings") { MarketOwnSettings(style = style, onStyle = onStyle, onIntroduce = onIntroduce) }
+            item(key = "settings") { MarketOwnSettings(style = style, onStyle = onStyle, onIntroduce = onIntroduce, look = look, onLook = onLook, fullPages = fullPages, onFullPages = onFullPages) }
         }
         if (tab == MarketTab.INSTALLED && updates.isNotEmpty()) {
-            item(key = "updates-label") { MarketSectionLabel("Updates") }
-            item(key = "updates") {
-                MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+            marketItem("updates-label", motion) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { MarketSectionLabel(stringResource(R.string.updates)) }
+                    if (updateAll.isNotEmpty()) {
+                        val label = stringResource(R.string.update_all_n, updateAll.size)
+                        val said = androidx.compose.ui.res.pluralStringResource(R.plurals.update_all_description, updateAll.size, updateAll.size)
+                        androidx.compose.material3.TextButton(
+                            onClick = { onUpdateAll(updateAll) },
+                            modifier = Modifier.heightIn(min = FolioTouch.MIN.dp).testTag("update-all")
+                                .semantics { contentDescription = said },
+                        ) { ContentSwap(label, "update-all") { Text(it, fontSize = FolioType.SUBHEAD.sp) } }
+                    }
+                }
+            }
+            marketItem("updates", motion) {
+                if (!lookStyle.classic) MarketLookGroup(lookStyle, updates, 1, groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) { entry, inset, divider ->
+                    MarketRow(
+                        changelog = noteFor(entry),
+                        session = session,
+                        entry = entry,
+                        installed = installed[entry.id],
+                        installedAll = installed,
+                        busy = entry.id == busyId,
+                        update = true,
+                        selected = entry.listingKey == openKey,
+                        onOpen = { onOpen(entry.listingKey) },
+                        onGet = { onGet(entry) },
+                        onRemove = { onRemove(entry.id, entry.name) },
+                        inset = inset,
+                        divider = divider,
+                    )
+                } else MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
                     for (entry in updates) {
                         MarketRow(
+                            changelog = noteFor(entry),
                             session = session,
                             entry = entry,
                             installed = installed[entry.id],
                             installedAll = installed,
                             busy = entry.id == busyId,
                             update = true,
-                            selected = entry.id == openId,
-                            onOpen = { onOpen(entry.id) },
+                            selected = entry.listingKey == openKey,
+                            onOpen = { onOpen(entry.listingKey) },
                             onGet = { onGet(entry) },
                             onRemove = { onRemove(entry.id, entry.name) },
                         )
@@ -1357,10 +1716,39 @@ private fun MarketList(
                 }
             }
         }
+        if (tab == MarketTab.INSTALLED && waitingRows.isNotEmpty()) {
+            marketItem("waiting-label", motion) { MarketSectionLabel(stringResource(R.string.market_waiting_for_folio)) }
+            marketItem("waiting", motion) {
+                val waitingRow: MarketLookRow<MarketEntry> = { entry, inset, divider ->
+                    val needs = folioNeeded(entry.entry.manifest?.let { session.listingCompatibility(it) }.orEmpty())
+                    MarketRow(
+                        changelog = noteFor(entry),
+                        session = session,
+                        entry = entry,
+                        installed = installed[entry.id],
+                        installedAll = installed,
+                        busy = false,
+                        update = true,
+                        waitingForFolio = true,
+                        needsLine = if (needs != null) stringResource(R.string.market_waiting_needs_folio, needs) else stringResource(R.string.market_waiting_needs_newer_folio),
+                        selected = entry.listingKey == openKey,
+                        onOpen = { onOpen(entry.listingKey) },
+                        onGet = {},
+                        onRemove = {},
+                        inset = inset,
+                        divider = divider,
+                    )
+                }
+                if (!lookStyle.classic) MarketLookGroup(lookStyle, waitingRows, 1, groupMotion.padding(bottom = FolioSpace.COMPACT.dp), waitingRow)
+                else MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
+                    for (entry in waitingRows) waitingRow(entry, 0.dp, true)
+                }
+            }
+        }
         if (tab == MarketTab.INSTALLED && autoUpdated.isNotEmpty()) {
-            item(key = "recent-label") { MarketSectionLabel(stringResource(R.string.updated_recently)) }
-            item(key = "recent") {
-                MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+            marketItem("recent-label", motion) { MarketSectionLabel(stringResource(R.string.updated_recently)) }
+            marketItem("recent", motion) {
+                MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
                     autoUpdated.forEach { u ->
                         // Undo only on a package's newest update, and only while the version it made is still the one installed.
                         val canUndo = autoUpdated.first { it.id == u.id } == u && installed[u.id]?.let { it.version == u.to && it.enabled } == true
@@ -1383,8 +1771,8 @@ private fun MarketList(
                 }
             }
         }
-        if (shown.isEmpty() && tab == MarketTab.INSTALLED && updates.isEmpty() && fromFiles.isEmpty()) {
-            item {
+        if (shown.isEmpty() && tab == MarketTab.INSTALLED && updates.isEmpty() && waitingRows.isEmpty() && fromFiles.isEmpty()) {
+            marketItem("installed-empty", motion) {
                 Text(
                     stringResource(R.string.nothing_yet_themes_and_tweaks_you_get),
                     color = Color.White.copy(alpha = .55f), modifier = Modifier.padding(vertical = FolioSpace.XXL.dp),
@@ -1394,9 +1782,10 @@ private fun MarketList(
         for (section in Section.entries) {
             val inSection = shown.filter { it.entry.manifest?.section == section }
             if (inSection.isEmpty()) continue
-            item(key = "label-${section.id}") { MarketSectionLabel(section.id.replaceFirstChar(Char::uppercase)) }
-            item(key = "group-${section.id}") {
-                MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+            marketItem("label-${section.id}", motion) { MarketSectionLabel(section.id.replaceFirstChar(Char::uppercase)) }
+            marketItem("group-${section.id}", motion) {
+                if (!lookStyle.classic) MarketLookGroup(lookStyle, inSection, columns, groupMotion.padding(bottom = FolioSpace.COMPACT.dp), lookRow)
+                else MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
                     // Row by row, left to right, so reading order and TalkBack's order stay the list's order.
                     for (pair in inSection.chunked(columns)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1408,8 +1797,10 @@ private fun MarketList(
                                         installed = installed[entry.id],
                                         installedAll = installed,
                                         busy = entry.id == busyId,
-                                        selected = entry.id == openId,
-                                        onOpen = { onOpen(entry.id) },
+                                        update = entry in waiting,
+                                        held = tab == MarketTab.INSTALLED && entry.id in held && installed[entry.id] != null,
+                                        selected = entry.listingKey == openKey,
+                                        onOpen = { onOpen(entry.listingKey) },
                                         onGet = { onGet(entry) },
                                         onRemove = { onRemove(entry.id, entry.name) },
                                     )
@@ -1423,9 +1814,9 @@ private fun MarketList(
             }
         }
         if (fromFiles.isNotEmpty()) {
-            item(key = "label-files") { MarketSectionLabel(stringResource(R.string.opened_from_files)) }
-            item(key = "group-files") {
-                MarketFlatGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+            marketItem("label-files", motion) { MarketSectionLabel(stringResource(R.string.opened_from_files)) }
+            marketItem("group-files", motion) {
+                MarketFlatGroup(groupMotion.padding(bottom = FolioSpace.COMPACT.dp)) {
                     for (pkg in fromFiles) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.COMPACT.dp),
@@ -1433,19 +1824,33 @@ private fun MarketList(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(pkg.name, color = Color.White, fontSize = FolioType.CALLOUT.sp)
+                                // Taken by a beta before slots were refused: it stays, with its settings, and says why it's refused now.
+                                val refused = remember(pkg) { compatSummary(compatLines(session.installedChecks(pkg))) }
                                 if (!pkg.enabled) {
                                     // A listed package is put back on its page; one from a file has no page, so its
                                     // row says what happened and offers the same Try Again.
-                                    if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED) {
+                                    if (refused != null) {
+                                        // Off and refused: the line below says why, and Try Again would only be refused.
+                                        Text(stringResource(R.string.off), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
+                                    } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED) {
                                         Text(stringResource(R.string.pulled_by_its_source), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
+                                    } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNAPPROVED) {
+                                        // Try Again can't help: only a signed copy, got again, goes back on.
+                                        Text(stringResource(R.string.not_from_an_approved_developer), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
+                                    } else if (pkg.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED || session.needsCheck(pkg)) {
+                                        Text(stringResource(R.string.market_needs_check), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
+                                        // A file names no source, so no list will have it: opening it again is what checks it.
+                                        if (session.canTryAgain(pkg)) TryAgainButton(pkg.name, onClick = { onTryAgain(pkg.id, pkg.name) })
                                     } else {
                                         Text(stringResource(R.string.turned_off_after_a_crash), color = FolioColors.Warning, fontSize = FolioType.FOOTNOTE.sp)
-                                        TryAgainButton(pkg.name, onClick = { onTryAgain(pkg.id, pkg.name) })
+                                        // Not until its check has been read: a row never offers to turn on what may be refused.
+                                        if (session.canTryAgain(pkg)) TryAgainButton(pkg.name, onClick = { onTryAgain(pkg.id, pkg.name) })
                                     }
                                 } else {
                                     Text("${pkg.version} · ${stringResource(R.string.from_a_file_you_opened).trimEnd('.', '。')}",
                                         color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
                                 }
+                                refused?.let { Text(it.rowText(), color = it.rowColor(), fontSize = FolioType.FOOTNOTE.sp) }
                             }
                             MarketActionButton(R.string.remove, pkg.name, onClick = { onRemove(pkg.id, pkg.name) })
                         }
@@ -1469,62 +1874,107 @@ private fun MarketRow(
     onGet: () -> Unit,
     onRemove: () -> Unit,
     update: Boolean = false,
+    /** The space to keep at both ends when the row sits in a card; none on the flat lists, where the page pads it. */
+    inset: androidx.compose.ui.unit.Dp = 0.dp,
+    /** Off for a card's last row, whose hairline would run into the rounded corner. */
+    divider: Boolean = true,
+    /** The person ignores this package's updates: the row says so. */
+    held: Boolean = false,
+    /** On an Updates row: the first line of what changed in the offered version, from a page already read. */
+    changelog: String? = null,
+    /**
+     * An update that needs a newer Folio ("Waiting for Folio"): no Update button, and the row says what it needs and that
+     * the version on the phone keeps working. [needsLine] is those words.
+     */
+    waitingForFolio: Boolean = false,
+    needsLine: String? = null,
 ) {
     val name = entry.name
-    val author = entry.entry.manifest?.author?.name?.english.orEmpty()
+    val author = entry.shown?.author?.name?.english.orEmpty()
     val openLabel = stringResource(R.string.open_1_s, name)
     val external = MarketExternalApp.isExternal(entry.entry.manifest)
     val appUpdate = if (external) appUpdateFor(entry) else null
     // Whether it can be had here, before the person taps. A package already on the phone has been through that, unless
-    // this row offers a newer version of it: that version can need more than the one installed did.
+    // this row offers a newer version of it: that version can need more than the one installed did. One a beta took
+    // before slots were refused still says so, and keeps its Remove.
     val checks = remember(entry, installed, installedAll, update, MarketWork.busyId) {
-        if (installed == null || update) entry.entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else emptyList()
+        if (installed == null || update) entry.entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else session.installedChecks(installed)
     }
     val compat = remember(checks) { compatLines(checks) }
     // The same verdict the installer refuses on, and the install sheet and package page read.
     val verdict = remember(checks) { com.mccal.folio.market.PackageCompatibility.verdict(checks) }
+    // 44 dp in Classic; a look may draw it larger. In a look the icon also travels to the package page ([marketSharedIcon]).
+    val iconSize = LocalMarketLook.current.iconSize.dp
     Row(
         Modifier.fillMaxWidth()
             .background(if (selected) Color.White.copy(alpha = .06f) else Color.Transparent)
             .clickable(onClickLabel = openLabel, onClick = onOpen)
             // The icon lines up with the page title, and the hairline starts under the text (icon 44 dp plus its 12 dp gap).
-            .marketRowDivider(44.dp + 12.dp)
-            .padding(vertical = FolioSpace.COMPACT.dp),
+            .then(if (divider) Modifier.marketRowDivider(inset + iconSize + 12.dp) else Modifier)
+            .padding(horizontal = inset, vertical = FolioSpace.COMPACT.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box {
-            PackageIcon(session, entry, 44.dp)
+        Box(marketSharedIcon(entry.listingKey)) {
+            PackageIcon(session, entry, iconSize)
             // Sileo's trick: what you have of this shows on its icon, so the row reads at a glance.
             val badge = when {
-                update || appUpdate != null -> MarketBadge.UPDATE
+                (update && !verdict.stopsGet) || appUpdate != null -> MarketBadge.UPDATE
                 installed != null && !entry.unavailable && !external -> MarketBadge.INSTALLED
                 else -> null
             }
             if (badge != null) MarketStateBadge(badge, Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp))
         }
         Spacer(Modifier.width(12.dp))
+        // An Updates row is read as one line: its name, from which version to which, and what changed.
+        val offered = update && !verdict.stopsGet && appUpdate == null && installed != null
+        val rowSaid = if (waitingForFolio && installed != null) listOfNotNull(
+            stringResource(R.string.update_row_description, name, installed.version.text, entry.entry.version.text), changelog, needsLine,
+        ).joinToString(". ")
+        else if (!offered || installed == null) null else if (changelog != null)
+            stringResource(R.string.update_row_description_changes, name, installed.version.text, entry.entry.version.text, changelog)
+            else stringResource(R.string.update_row_description, name, installed.version.text, entry.entry.version.text)
         Column(Modifier.weight(1f)) {
-            Text(name, color = Color.White, fontSize = FolioType.CALLOUT.sp)
-            Text(
-                when {
-                    installed?.enabled == false && installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> stringResource(R.string.pulled_by_its_source)
-                    installed?.enabled == false -> stringResource(R.string.turned_off_after_a_crash)
-                    entry.revokedReason != null -> entry.revokedReason
-                    entry.incompatibleReason != null -> stringResource(R.string.doesn_t_work_with_this_folio_1_s, entry.incompatibleReason)
-                    appUpdate != null -> "${appUpdate.versionName} → ${entry.entry.version}"
-                    update -> "${installed?.version} → ${entry.entry.version}"
-                    // A package from somewhere other than Folio says where it came from.
-                    entry.source.kind != Source.Kind.BUILT_IN -> "$author · ${entry.source.label}"
-                    // Who made it and what kind of thing it is, as Sileo's rows read ("Folio · Themes").
-                    else -> listOfNotNull(author.takeIf { it.isNotEmpty() }, entry.entry.manifest?.section?.id?.replaceFirstChar(Char::uppercase)).joinToString(" · ")
-                },
-                color = when {
-                    installed?.enabled == false || entry.unavailable -> FolioColors.Warning
-                    else -> Color.White.copy(alpha = .55f)
-                },
-                fontSize = FolioType.FOOTNOTE.sp,
-            )
-            compatSummary(compat)?.let { Text(it.rowText(), color = it.rowColor(), fontSize = FolioType.FOOTNOTE.sp) }
+            Column(if (rowSaid != null) Modifier.clearAndSetSemantics { contentDescription = rowSaid } else Modifier) {
+                Text(name, color = Color.White, fontSize = FolioType.CALLOUT.sp)
+                Text(
+                    when {
+                        // Off: pulled, needing a check, refused now (a slot, whose reason is the line below unless a
+                        // newer version's is shown there), or after a crash.
+                        installed?.enabled == false -> stringResource(offTitle(
+                            installed, refused = session.installedChecks(installed).any { it is com.mccal.folio.market.CompatCheck.Slot }, explained = !update,
+                            needsCheck = session.needsCheck(installed),
+                        ))
+                        entry.revokedReason != null -> entry.revokedReason
+                        entry.incompatibleReason != null -> stringResource(R.string.doesn_t_work_with_this_folio_1_s, entry.incompatibleReason)
+                        entry.notApproved -> stringResource(R.string.not_from_an_approved_developer)
+                        appUpdate != null -> "${appUpdate.versionName} → ${entry.entry.version}"
+                        // A newer version this Folio can't put on: what is on the phone, and the line below says what the newer one needs.
+                        waitingForFolio -> "${installed?.version} → ${entry.entry.version}"
+                        update && verdict.stopsGet -> stringResource(R.string.version_1, installed?.version?.text.orEmpty())
+                        update -> "${installed?.version} → ${entry.entry.version}"
+                        // A package from somewhere other than Folio says where it came from.
+                        entry.source.kind != Source.Kind.BUILT_IN -> "$author · ${entry.source.label}"
+                        // Who made it and what kind of thing it is, as Sileo's rows read ("Folio · Themes").
+                        else -> listOfNotNull(author.takeIf { it.isNotEmpty() }, entry.shown?.section?.id?.replaceFirstChar(Char::uppercase)).joinToString(" · ")
+                    },
+                    color = when {
+                        installed?.enabled == false || entry.unavailable -> FolioColors.Warning
+                        else -> Color.White.copy(alpha = .55f)
+                    },
+                    fontSize = FolioType.FOOTNOTE.sp,
+                )
+                // What the author says changed, when that version's page has been read; two lines at most.
+                if ((offered || waitingForFolio) && changelog != null) {
+                    Text(changelog, color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp,
+                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+            if (held) {
+                Text(stringResource(R.string.updates_ignored), color = Color.White.copy(alpha = .55f), fontSize = FolioType.GROUP_LABEL.sp)
+            }
+            if (waitingForFolio && needsLine != null) {
+                Text(needsLine, color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp)
+            } else compatSummary(compat)?.let { Text(it.rowText(), color = it.rowColor(), fontSize = FolioType.FOOTNOTE.sp) }
             if (entry.unsigned) {
                 Text(stringResource(R.string.unsigned), color = FolioColors.Warning, fontSize = FolioType.GROUP_LABEL.sp)
             }
@@ -1536,9 +1986,11 @@ private fun MarketRow(
                 null -> Unit
             }
         }
-        val justInstalled = rememberJustInstalled(busy, installed != null)
+        val justInstalled = rememberJustInstalled(busy, installed?.version)
         when {
             busy -> InstallProgress(MarketWork.progress, words = false, name = name)
+            // Waiting for a newer Folio: there is nothing to tap but the page, which says more.
+            waitingForFolio -> MarketActionButton(R.string.market_details, name, onOpen)
             // The motion pass: the ring finishes with a check that pops in, then the row settles to its button.
             justInstalled -> InstallDonePop()
             // A revoked package can be removed but never installed again - including as an update, which is how a
@@ -1557,6 +2009,10 @@ private fun MarketRow(
             // Waiting in the queue: said in words, so it isn't Get or Remove a second time.
             !external && MarketQueueHolder.queue.forId(entry.id) != null -> QueuedLabel(MarketQueueHolder.queue.forId(entry.id)!!.op)
             update || appUpdate != null -> MarketActionButton(R.string.update, name, onGet)
+            // A restore held it off for want of an approved developer, and this listing is from one: getting it again
+            // from here is what puts it back on (its page still has Remove).
+            installed?.enabled == false && installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNAPPROVED && !external ->
+                MarketActionButton(R.string.get_again, name, onGet)
             // An app of its own is Get until Android has it, then Open, and Update when its source lists a newer one.
             external ->
                 MarketActionButton(
@@ -1637,8 +2093,16 @@ private fun MarketGuideRow(onClick: () -> Unit) {
  * place the store stands alone). Inside Folio, the Settings tab shows Folio's real Settings instead.
  */
 @Composable
-private fun MarketOwnSettings(style: FeaturedStyle, onStyle: (FeaturedStyle) -> Unit, onIntroduce: () -> Unit) {
+private fun MarketOwnSettings(
+    style: FeaturedStyle, onStyle: (FeaturedStyle) -> Unit, onIntroduce: () -> Unit,
+    look: MarketLook = MarketLook.CLASSIC, onLook: (MarketLook) -> Unit = {},
+    fullPages: Boolean = false, onFullPages: (Boolean) -> Unit = {},
+) {
     Column {
+        MarketLookPicker(look, onLook, Modifier.padding(bottom = FolioSpace.SMALL.dp))
+        SheetGroup(Modifier.padding(bottom = FolioSpace.SMALL.dp)) {
+            SwitchRow(stringResource(R.string.market_full_screen_pages), stringResource(R.string.market_full_screen_pages_detail), fullPages, onFullPages)
+        }
         SheetGroupLabel(stringResource(R.string.featured_style))
         IosSegmented(
             options = FeaturedStyle.entries.map { it to stringResource(it.label) },
@@ -1648,8 +2112,8 @@ private fun MarketOwnSettings(style: FeaturedStyle, onStyle: (FeaturedStyle) -> 
             tag = "market-featured-style",
         )
         Text(
-            stringResource(style.description),
-            color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.padding(bottom = FolioSpace.MEDIUM.dp),
+            stringResource(style.description), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+            modifier = Modifier.padding(start = FolioSpace.LARGE.dp, end = FolioSpace.LARGE.dp, bottom = FolioSpace.MEDIUM.dp),
         )
         SheetGroup(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
             IosActionRow(stringResource(R.string.show_the_introduction_again), onClick = onIntroduce)
@@ -1657,13 +2121,7 @@ private fun MarketOwnSettings(style: FeaturedStyle, onStyle: (FeaturedStyle) -> 
         val context = androidx.compose.ui.platform.LocalContext.current
         SheetGroup(Modifier.padding(bottom = FolioSpace.LARGE.dp)) {
             IosActionRow(stringResource(R.string.open_folio_settings)) {
-                runCatching {
-                    context.startActivity(
-                        android.content.Intent(android.content.Intent.ACTION_APPLICATION_PREFERENCES)
-                            .setPackage(context.packageName)
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
+                startOrExplain(context, android.content.Intent(android.content.Intent.ACTION_APPLICATION_PREFERENCES).setPackage(context.packageName))
             }
         }
     }
@@ -1671,9 +2129,16 @@ private fun MarketOwnSettings(style: FeaturedStyle, onStyle: (FeaturedStyle) -> 
 
 /** The Get / Remove pill. Its name says which package it belongs to, so a screen reader hears more than "Get". */
 @Composable
-private fun MarketActionButton(@androidx.annotation.StringRes label: Int, name: String, onClick: () -> Unit, enabled: Boolean = true) {
+private fun MarketActionButton(
+    @androidx.annotation.StringRes label: Int, name: String, onClick: () -> Unit, enabled: Boolean = true,
+    /** The version the button acts on, so TalkBack says which one ("Go back, Cabinet 1.0"). */
+    version: String? = null,
+) {
     // A semantics block isn't a composable scope, so the spoken name is read before the modifier chain.
-    val described = stringResource(R.string.text_1_s_2_s, stringResource(label), name)
+    val described = if (version == null) stringResource(R.string.text_1_s_2_s, stringResource(label), name)
+        else stringResource(R.string.market_button_description, stringResource(label), name, version)
+    val look = LocalMarketLook.current
+    if (!look.classic) { MarketLookAction(stringResource(label), described, look, enabled, onClick); return }
     Text(
         stringResource(label),
         color = LocalAccent.current.ink.copy(alpha = if (enabled) 1f else .4f),
@@ -1701,6 +2166,19 @@ private fun QueuedLabel(op: com.mccal.folio.market.MarketQueue.Op) {
         color = LocalAccent.current.ink, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold,
         // The same 48 dp as the button it stands in for, so the page under it doesn't jump when a change is queued.
         modifier = Modifier.heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(horizontal = FolioSpace.COMFY.dp).testTag("market-queued"),
+    )
+}
+
+/** Gets a package a restore held off again from its listing, in the same place and look as [TryAgainButton]. */
+@Composable
+private fun GetAgainButton(name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val described = stringResource(R.string.text_1_s_2_s, stringResource(R.string.get_again), name)
+    Text(
+        stringResource(R.string.get_again),
+        color = LocalAccent.current.ink, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold,
+        modifier = modifier.clip(RoundedCornerShape(FolioRadius.ROW.dp))
+            .clickable(onClick = onClick).heightIn(min = FolioRow.ACTION.dp).wrapContentHeight()
+            .padding(vertical = 11.dp).semantics { contentDescription = described },
     )
 }
 
@@ -1732,6 +2210,8 @@ private fun MarketPackagePage(
     revoked: String?,
     /** Why its source says this version doesn't work with this Folio (ADR 0013), or null. */
     incompatible: String? = null,
+    /** True when no approved developer signed this listing, so a release Folio won't install it. */
+    notApproved: Boolean = false,
     source: Source,
     showBack: Boolean,
     backTitle: String? = null,
@@ -1740,10 +2220,24 @@ private fun MarketPackagePage(
     onRemove: () -> Unit,
     /** Lines up removing it, or takes that back out of the queue. */
     onQueueRemove: () -> Unit = {},
+    /** Whether the person ignores this package's updates (Ignore Updates), and the switch that sets it. */
+    held: Boolean = false,
+    onHeld: (Boolean) -> Unit = {},
+    /** Whether the person asked for this package's `~beta` versions ("Get betas"), and the switch that sets it. */
+    betas: Boolean = false,
+    onBetas: (Boolean) -> Unit = {},
+    /** Goes back to an older listing from the Versions list. */
+    onGoBack: (MarketEntry) -> Unit = {},
+    /** Gets a newer listing from the Versions list. */
+    onGetVersion: (MarketEntry) -> Unit = {},
     onTryAgain: () -> Unit,
     onShare: (IndexPackage) -> Unit,
     onReport: (IndexPackage) -> Unit,
     onShowSource: () -> Unit,
+    /** The installed version's manifest, when the listing's own couldn't be read ([MarketEntry.installedCopy]). */
+    installedCopy: com.mccal.folio.market.PackageManifest? = null,
+    /** The listing this page is for ([MarketEntry.listingKey]), so a look can carry its icon here from the row. */
+    sharedKey: String? = null,
 ) {
     // Keyed on the version too: after an update the page has to read the new package's own text and images, not the
     // ones it read before. Reading them means parsing every bundled package, so it happens off the main thread.
@@ -1754,31 +2248,44 @@ private fun MarketPackagePage(
     // only from a package already on the phone, so nothing from a source ever showed a screenshot, and an app -
     // which is never a package on the phone - never could. It is only words and pictures, drawn from the same closed
     // set of blocks as Folio's own; what the safety sheet says still comes from the signed index alone.
-    val sourcePage by produceState<com.mccal.folio.market.Depiction?>(null, source.url, entry.id, entry.version) {
+    // A page already read for its Updates row is shown at once.
+    val sourcePage by produceState(MarketPagesRead.get(source.url, entry.id, entry.version), source.url, entry.id, entry.version) {
         val path = entry.manifest?.depiction
         value = if (path == null) null else if (source.kind == Source.Kind.BUILT_IN) withContext(session.io) { session.depictionOf(entry.id) } else withContext(session.io) {
             session.sources.fetch(source, path, com.mccal.folio.market.Depiction.MAX_CHARS) { _, _ -> }
                 ?.decodeToString()
                 ?.let { (com.mccal.folio.market.Depiction.parse(it) as? com.mccal.folio.market.ParseResult.Ok)?.value }
         }
+        // Kept for this run, so its Updates row can say what changed without downloading the page again.
+        value?.let { MarketPagesRead.put(source.url, entry.id, entry.version, it) }
     }
-    val name = entry.manifest?.name?.english ?: entry.id
+    // What the page shows about the package: the listing's manifest, or, when this Folio can't read the version its
+    // source lists now, the one installed (beta 9 QA: the bare id, no author and the "no data collected" label).
+    val shown = entry.manifest ?: installedCopy
+    val name = shown?.name?.english ?: installed?.name ?: entry.id
     val backLabel = stringResource(R.string.back)
     val external = MarketExternalApp.isExternal(entry.manifest)
     val onPhone = if (external) externalAppId(entry.manifest) else null
     // A newer listing of what is installed offers Update, and has to be checked like anything else being got.
-    val updateAvailable = installed != null && entry.version > installed.version
-    val checks = remember(entry, installed, installedAll, updateAvailable, MarketWork.busyId) {
-        if (installed == null || updateAvailable) entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else emptyList()
+    val newer = installed != null && entry.version > installed.version
+    val checks = remember(entry, installed, installedAll, newer, MarketWork.busyId) {
+        if (installed == null || newer) entry.manifest?.let { session.listingCompatibility(it) }.orEmpty() else session.installedChecks(installed)
     }
     val compat = remember(checks) { compatLines(checks) }
     // The same verdict the installer refuses on, and the install sheet and package row read.
     val verdict = remember(checks) { com.mccal.folio.market.PackageCompatibility.verdict(checks) }
+    // "Update" only when this Folio can put the newer version on; otherwise the page says what it needs instead.
+    val offer = if (newer && entry.manifest == null) UpdateOffer.NEEDS_NEWER_FOLIO else updateOffer(installed?.version, entry.version, checks)
+    val updateAvailable = offer == UpdateOffer.UPDATE
     // The color the author gave the page (its `tint`) colors the band, as a Sileo page opens on its package's color; a page without one keeps its section's.
-    val pageTint = (pkg?.depiction ?: sourcePage)?.tint?.let { Color(it) }
+    // Whose page to draw: Folio's own for a built-in listing; for a listing from a source, that source's page for that
+    // version. A newer copy of a built-in package (Cabinet 1.0.1 from Folio's tweaks source) was drawing the bundled
+    // 1.0.0 page, so its What's New said 1.0.0. The bundled page is only the fallback while the source's can't be read.
+    val page = if (source.kind == Source.Kind.BUILT_IN) pkg?.depiction ?: sourcePage else sourcePage ?: pkg?.depiction
+    val pageTint = page?.tint?.let { Color(it) }
     // Get, Update, Remove or the ring: one answer, shown in the page's row and again in the top bar once that row scrolls away.
     val getAction: @Composable () -> Unit = {
-        val justInstalled = rememberJustInstalled(MarketWork.busyId == entry.id, installed != null)
+        val justInstalled = rememberJustInstalled(MarketWork.busyId == entry.id, installed?.version)
         when {
             // Pulled by its source. Removing what's already on is still allowed; getting it is not.
             revoked != null && installed == null -> Column(Modifier.testTag("package-unavailable")) {
@@ -1790,15 +2297,22 @@ private fun MarketPackagePage(
                 Text(stringResource(R.string.unavailable), color = FolioColors.Warning, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.doesn_t_work_with_this_folio_1_s, incompatible), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
             }
+            // No approved developer signed it, so a release Folio won't install it: the same place and weight again.
+            // An app already on the phone still opens.
+            notApproved && installed == null && !(external && onPhone != null) -> Column(Modifier.testTag("package-not-approved")) {
+                Text(stringResource(R.string.unavailable), color = FolioColors.Warning, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.text_1_s_isn_t_from_an_approved_developer, name), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
+            }
             MarketWork.busyId == entry.id -> InstallProgress(MarketWork.progress, words = true, name = name)
             justInstalled -> InstallDonePop()
-            appUpdate != null -> MarketActionButton(R.string.update, name, onGet)
-            external -> MarketActionButton(if (onPhone != null) R.string.open else R.string.get, name, onGet)
+            // An app needing a newer Folio offers neither Get nor Update; one already on the phone still opens.
+            appUpdate != null && !verdict.stopsGet -> MarketActionButton(R.string.update, name, onGet)
+            external && (onPhone != null || !verdict.stopsGet) -> MarketActionButton(if (onPhone != null) R.string.open else R.string.get, name, onGet)
             // A listing this Folio could not read has no page of its own to install from: it says so, as its row does.
             entry.needs.isNotEmpty() && installed == null ->
                 Text(stringResource(R.string.needs_a_newer_folio), color = Color.White.copy(alpha = .55f), fontSize = FolioType.SUBHEAD.sp)
             !external && MarketQueueHolder.queue.forId(entry.id) != null -> QueuedLabel(MarketQueueHolder.queue.forId(entry.id)!!.op)
-            updateAvailable && entry.needs.isEmpty() && !verdict.stopsGet && revoked == null && incompatible == null ->
+            updateAvailable && entry.needs.isEmpty() && !verdict.stopsGet && revoked == null && incompatible == null && !notApproved ->
                 MarketActionButton(R.string.update, name, onGet)
             installed != null -> MarketActionButton(R.string.remove, name, onRemove)
             // Off while the tweak it adds to is missing; the note below says why and offers the tweak.
@@ -1811,44 +2325,81 @@ private fun MarketPackagePage(
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = FolioSpace.LARGE.dp)) {
         if (showBack) {
-            Row(Modifier.fillMaxWidth().clickable(onClickLabel = backLabel, onClick = onBack).padding(vertical = FolioSpace.COMPACT.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable(onClickLabel = backLabel, onClick = onBack).heightIn(min = FolioTouch.MIN.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = LocalAccent.current.ink, modifier = Modifier.mirroredForRtl().size(18.dp))
                 // Where Back goes, as on iPhone ("‹ Packages"); TalkBack still hears "Back" as the action.
                 Text(backTitle ?: backLabel, color = LocalAccent.current.ink, fontSize = FolioType.CALLOUT.sp)
             }
         }
+        val lookStyle = LocalMarketLook.current
+        // A look with a banner header shows the page's hero there, wide, so the body leaves it out rather than show it twice.
+        val heroPath = page?.blocks?.firstNotNullOfOrNull { (it as? DepictionBlock.Hero)?.image }
+        val heroInHeader = heroPath != null && (lookStyle.pageHeader == MarketLookStyle.PageHeader.BANNER ||
+            lookStyle.pageHeader == MarketLookStyle.PageHeader.MATERIAL_CARD)
+        val headerIcon: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { size ->
+            Box(marketSharedIcon(sharedKey)) { PackageIcon(session, MarketEntry(entry, source, installedCopy = installedCopy), size) }
+        }
+        val headerTags: @Composable () -> Unit = {
+            if (shown?.aiAssisted != null) AiAssistedTag(Modifier.padding(top = FolioSpace.TINY.dp))
+            host?.let { WorksWithChip(it, Modifier.padding(top = FolioSpace.TINY.dp)) }
+        }
+        val headerAuthor = shown?.author?.name?.english
+        when (lookStyle.pageHeader) {
+            MarketLookStyle.PageHeader.BANNER, MarketLookStyle.PageHeader.MATERIAL_CARD -> MarketBannerHeader(
+                style = lookStyle,
+                tint = pageTint ?: sectionColor(shown?.section),
+                hero = heroPath?.let { path -> { modifier -> MarketImage(session, source, path, modifier, framed = false) } },
+                icon = { headerIcon(64.dp) },
+                name = name,
+                author = headerAuthor,
+                extra = headerTags,
+            )
+            MarketLookStyle.PageHeader.LARGE_ICON -> MarketLargeIconHeader(icon = { headerIcon(96.dp) }, name = name, author = headerAuthor, extra = headerTags)
+            MarketLookStyle.PageHeader.BAND -> Unit
+        }
         // A band in the section's color behind the icon and name, the way Sileo's page opens on the package's tint.
-        Row(
+        if (lookStyle.pageHeader == MarketLookStyle.PageHeader.BAND) Row(
             Modifier.padding(top = FolioSpace.COMPACT.dp).fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp))
-                .background((pageTint ?: sectionColor(entry.manifest?.section)).copy(alpha = .16f)).padding(FolioSpace.MEDIUM.dp),
+                .background((pageTint ?: sectionColor(shown?.section)).copy(alpha = .16f)).padding(FolioSpace.MEDIUM.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PackageIcon(session, MarketEntry(entry, source), 64.dp)
+            PackageIcon(session, MarketEntry(entry, source, installedCopy = installedCopy), 64.dp)
             Spacer(Modifier.width(14.dp))
             Column {
                 Text(name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                entry.manifest?.author?.name?.english?.let { Text(it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.COMPACT.sp) }
+                shown?.author?.name?.english?.let { Text(it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.COMPACT.sp) }
                 // The author said AI helped make it (the manifest's aiAssisted). A plain tag, not a warning: it's
                 // how the package was made, the way the author line says who made it.
-                if (entry.manifest?.aiAssisted != null) AiAssistedTag(Modifier.padding(top = FolioSpace.TINY.dp))
+                if (shown?.aiAssisted != null) AiAssistedTag(Modifier.padding(top = FolioSpace.TINY.dp))
                 host?.let { WorksWithChip(it, Modifier.padding(top = FolioSpace.TINY.dp)) }
             }
         }
 
         if (installed?.enabled == false) {
             SheetGroup(Modifier.padding(top = FolioSpace.MEDIUM.dp)) {
-                Row(Modifier.padding(FolioSpace.COMFY.dp), verticalAlignment = Alignment.Top) {
+                Row(Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMFY.dp), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = FolioColors.Warning, modifier = Modifier.size(20.dp))
                     Column(Modifier.padding(start = FolioSpace.COMPACT.dp)) {
                         val pulled = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED
-                        Text(stringResource(if (pulled) R.string.pulled_by_its_source else R.string.turned_off_after_a_crash), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
+                        // Off because Folio refuses it now (a slot): the Compatibility card says why, and Try Again would be refused.
+                        // Read for the version on the phone, whatever listing the card below is about.
+                        val refused = session.installedChecks(installed).any { it is com.mccal.folio.market.CompatCheck.Slot }
+                        val unapproved = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNAPPROVED
+                        val unchecked = installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED
+                        Text(stringResource(offTitle(installed, refused, explained = !newer, needsCheck = session.needsCheck(installed))), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
                         Text(
-                            installed.disabledReason ?: stringResource(R.string.your_settings_are_kept),
+                            // The title already says it needs checking; the reason saved with it says the same.
+                            installed.disabledReason?.takeIf { !unchecked } ?: stringResource(R.string.your_settings_are_kept),
                             color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
                         )
                         // Safe Mode took its changes off Home. This puts them back, for a crash that wasn't its
                         // fault; Remove, below, is the other way out.
-                        if (!pulled) TryAgainButton(name, onTryAgain, Modifier.padding(top = FolioSpace.SMALL.dp).testTag("package-try-again"))
+                        // Only once its check has been read and nothing refuses it: never offered while that is pending.
+                        if (!pulled && !refused && !unapproved && session.canTryAgain(installed)) TryAgainButton(name, onTryAgain, Modifier.padding(top = FolioSpace.SMALL.dp).testTag("package-try-again"))
+                        // Held off by a restore, and this listing is from an approved developer: get it again here.
+                        if (unapproved && !notApproved && revoked == null && incompatible == null && entry.needs.isEmpty() && !verdict.stopsGet) {
+                            GetAgainButton(name, onGet, Modifier.padding(top = FolioSpace.SMALL.dp).testTag("package-get-again"))
+                        }
                     }
                 }
             }
@@ -1866,6 +2417,8 @@ private fun MarketPackagePage(
                 when {
                     appUpdate != null -> "${appUpdate.versionName} → ${entry.version}"
                     updateAvailable -> "${installed?.version} → ${entry.version}"
+                    // Not an arrow: nothing is offered. What is on stays, and the newer one says what it needs.
+                    offer == UpdateOffer.NEEDS_NEWER_FOLIO -> stringResource(R.string.market_newer_needs_folio, installed?.version?.text.orEmpty(), entry.version.text)
                     installed != null -> stringResource(R.string.version_1, installed.version)
                     // An app of its own is not built into Folio; the strip below says where it comes from.
                     external -> ""
@@ -1884,82 +2437,74 @@ private fun MarketPackagePage(
                 color = LocalAccent.current.ink, fontSize = FolioType.SUBHEAD.sp,
                 modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CARD.dp))
                     .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onQueueRemove)
-                    .heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(horizontal = FolioSpace.COMFY.dp)
+                    .heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(end = FolioSpace.COMFY.dp)
                     .semantics { contentDescription = "$queueWord, $name" }
                     .testTag("package-queue-remove"),
             )
         }
-        MarketStats(
-            version = if (external) entry.manifest?.via.orEmpty().map { stringResource(MarketExternalApp.label(it.store)) }.joinToString()
-                else (installed?.version ?: entry.version).text,
-            versionLabel = stringResource(if (external) R.string.market_stat_get_on else R.string.market_stat_version),
-            source = source.label,
-            screens = entry.manifest?.screens ?: com.mccal.folio.market.Screen.entries.toSet(),
-            modifier = Modifier.padding(bottom = FolioSpace.COMPACT.dp),
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val works = worksOn(shown?.devices)
+        val size = entry.size?.let { android.text.format.Formatter.formatShortFileSize(context, it.toLong()) }
+        val category = shown?.section?.let { stringResource(sectionLabel(it)) }
+        // Where an app of its own comes from: Folio first when the listing names an APK Folio can install, then its stores.
+        val folioInstalls = external && MarketApkInstall.offer(source, entry, session.prefs.installApps, revoked != null) != MarketApkInstall.Offer.NONE
+        val stores = entry.manifest?.via.orEmpty().map { stringResource(MarketExternalApp.label(it.store)) }
+        val getOn = (if (folioInstalls) listOf(stringResource(R.string.folio)) + stores else stores).joinToString()
+        MarketFactStrip(
+            listOfNotNull(
+                if (external) PageFact(stringResource(R.string.market_stat_get_on), getOn)
+                else PageFact(stringResource(R.string.market_stat_version), (installed?.version ?: entry.version).text),
+                PageFact(stringResource(R.string.market_stat_works_on), works),
+                *accessFacts(shown?.systemAccess).toTypedArray(),
+                category?.let { PageFact(stringResource(R.string.market_fact_category), it) },
+                size?.let { PageFact(stringResource(R.string.size), it) },
+                PageFact(stringResource(R.string.market_stat_source), source.label),
+            ),
+            Modifier.padding(bottom = FolioSpace.MEDIUM.dp),
         )
-        // A package from a source can opt out of automatic updates on its own page; it follows the global switch until then.
-        // A built-in package has no source address to be updated from, so there is nothing for the switch to do.
-        if (installed != null && installed.origin == InstalledPackage.Origin.FOLIO_SOURCE && installed.sourceUrl != null && source.kind != Source.Kind.BUILT_IN &&
-            FeatureGate.MARKET_AUTO_UPDATE.isOpen(androidx.compose.ui.platform.LocalContext.current)) {
-            var on by remember(installed.id) { mutableStateOf(!session.prefs.autoUpdateTurnedOff(installed.id)) }
-            val global = session.prefs.autoUpdatePackages
-            Row(Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).padding(top = FolioSpace.SMALL.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.update_automatically), color = Color.White, fontSize = FolioType.BODY.sp)
-                    Text(stringResource(if (global) R.string.update_automatically_follows else R.string.update_automatically_global_off),
-                        color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp)
-                }
-                IosSwitch(on, { on = it; session.prefs.setAutoUpdateFor(installed.id, it) }, Modifier.testTag("package-auto-update"))
-            }
-        }
-
         if (host != null && !host.onPhone) NeedsHostNote(host, name, onGetHost, Modifier.padding(bottom = FolioSpace.MEDIUM.dp))
 
-        entry.manifest?.description?.english?.let {
+        // The page the author wrote: Folio draws each block itself, and skips any it doesn't know. The pictures come
+        // first, as on the App Store and in Sileo: what it looks like, then the words about it.
+        val blocks = page?.blocks.orEmpty()
+        // The newest line of the changelog. With an update waiting it is why someone opened the page, so it goes first.
+        val newest = blocks.filterIsInstance<DepictionBlock.Changelog>().flatMap { it.entries }.maxByOrNull { it.version }
+            // While the source's page is on its way the bundled one stands in, and its news is of an older version.
+            ?.takeUnless { source.kind != Source.Kind.BUILT_IN && sourcePage == null && it.version < entry.version }
+        val updating = updateAvailable || appUpdate != null
+        if (newest != null && updating) WhatsNewLine(newest.version.text, newest.notes.english)
+        for (picture in bodyHeroes(blocks, heroInHeader)) {
+            // A real capture is shown whole, at its own shape, never cropped. How tall it may be follows the pane
+            // it is in: about half the width, between a small and a large limit, so the cover, a phone, a
+            // half-open screen and the inner screen each get a picture sized for them. A shape that does not
+            // fill the pane sits centered with room either side.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val tallest = (maxWidth * 0.5f).coerceIn(140.dp, 340.dp)
+                MarketImage(session, source, picture, Modifier.fillMaxWidth().heightIn(min = 100.dp, max = tallest), fit = true)
+            }
+        }
+        if (blocks.none { it is DepictionBlock.Hero || it is DepictionBlock.Screenshots }) NoScreenshots()
+        blocks.filterIsInstance<DepictionBlock.Screenshots>().forEach { MarketGallery(session, source, MarketMedia.items(it), height = 260.dp) }
+        if (newest != null && !updating) WhatsNewLine(newest.version.text, newest.notes.english)
+
+        shown?.description?.english?.let {
             Text(it, color = Color.White, fontSize = FolioType.SUBHEAD.sp, modifier = Modifier.padding(bottom = FolioSpace.MEDIUM.dp))
         }
 
-        // The page the author wrote: Folio draws each block itself, and skips any it doesn't know.
-        val blocks = (pkg?.depiction ?: sourcePage)?.blocks.orEmpty()
-        // The newest line of the changelog, said up top the way a Sileo page opens on what changed; the full list stays below.
-        val newest = blocks.filterIsInstance<DepictionBlock.Changelog>().flatMap { it.entries }.maxByOrNull { it.version }
-        if (blocks.none { it is DepictionBlock.Hero || it is DepictionBlock.Screenshots }) NoScreenshots()
-        if (newest != null && blocks.none { it is DepictionBlock.Hero }) WhatsNewLine(newest.version.text, newest.notes.english)
         blocks.forEach { block ->
             when (block) {
-                is DepictionBlock.Hero -> {
-                    // A real capture is shown whole, at its own shape, never cropped. How tall it may be follows the pane
-                    // it is in: about half the width, between a small and a large limit, so the cover, a phone, a
-                    // half-open screen and the inner screen each get a picture sized for them. A shape that does not
-                    // fill the pane sits centered with room either side.
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val tallest = (maxWidth * 0.5f).coerceIn(140.dp, 340.dp)
-                        MarketImage(session, source, block.image, Modifier.fillMaxWidth().heightIn(min = 100.dp, max = tallest), fit = true)
-                    }
-                    if (newest != null) WhatsNewLine(newest.version.text, newest.notes.english)
-                }
-                is DepictionBlock.Screenshots -> Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = FolioSpace.COMPACT.dp),
-                    horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
-                ) {
-                    block.images.forEach { MarketScreenshot(session, source, it, height = 260.dp) }
-                }
-                // The subset format-v1 promises authors: paragraphs, bold, italic, lists and links, nothing else.
-                is DepictionBlock.Markdown -> Column(Modifier.padding(bottom = FolioSpace.COMPACT.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
-                    MarketText.paragraphs(block.text.english).forEach { para ->
-                        Text(
-                            if (para.bullet) buildAnnotatedString { append("·  "); append(para.text) } else para.text,
-                            color = Color.White.copy(alpha = .85f), fontSize = FolioType.SUBHEAD.sp, lineHeight = 21.sp,
-                            modifier = if (para.bullet) Modifier.padding(start = FolioSpace.TINY.dp) else Modifier,
-                        )
-                    }
-                }
+                is DepictionBlock.Markdown -> MarketPageText(block.text.english, Modifier.padding(bottom = FolioSpace.COMPACT.dp))
                 is DepictionBlock.FeatureList -> Column(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
-                    block.items.forEach { Text("· ${it.english}", color = Color.White.copy(alpha = .85f), fontSize = FolioType.SUBHEAD.sp) }
+                    block.items.forEach { item ->
+                        Row {
+                            Text("•", color = Color.White.copy(alpha = .55f), fontSize = FolioType.SUBHEAD.sp, modifier = Modifier.widthIn(min = FolioSpace.LARGE.dp))
+                            Text(item.english, color = Color.White.copy(alpha = .85f), fontSize = FolioType.SUBHEAD.sp, modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
-                is DepictionBlock.Changelog -> Column(Modifier.padding(bottom = FolioSpace.COMPACT.dp)) {
+                is DepictionBlock.Changelog -> {
                     SheetGroupLabel(stringResource(R.string.what_s_new))
-                    block.entries.forEach { Text("${it.version} — ${it.notes.english}", color = Color.White.copy(alpha = .7f), fontSize = FolioType.COMPACT.sp) }
+                    MarketVersionNotes(block.entries.map { it.version.text to it.notes.english }, Modifier.padding(bottom = FolioSpace.MEDIUM.dp))
                 }
                 else -> Unit
             }
@@ -1979,103 +2524,147 @@ private fun MarketPackagePage(
             SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp)) {
                 Text(
                     stringResource(R.string.folio_can_t_see_inside_an_app),
-                    color = Color.White.copy(alpha = .7f), fontSize = FolioType.COMPACT.sp, modifier = Modifier.padding(FolioSpace.COMFY.dp),
+                    color = Color.White.copy(alpha = .7f), fontSize = FolioType.COMPACT.sp,
+                    modifier = Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMFY.dp),
                 )
             }
         }
-        val safety = entry.manifest?.takeUnless { external }?.let { PackageSafety.of(it) }
+        val safety = shown?.takeUnless { external }?.let { PackageSafety.of(it) }
         safety?.let {
             SheetGroupLabel(stringResource(R.string.what_it_can_t_reach))
             SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp)) {
-                Column(Modifier.padding(FolioSpace.COMFY.dp)) {
+                Column(Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMFY.dp)) {
                     it.cannotAccess.forEach { line -> Text(line, color = Color.White.copy(alpha = .7f), fontSize = FolioType.COMPACT.sp) }
                 }
             }
         }
 
-        SheetGroupLabel(stringResource(R.string.information))
-        SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp)) {
-            Column(Modifier.padding(FolioSpace.COMFY.dp)) {
-                // The source's name leads to the source, the way it does in Cydia and Sileo: a package is listed
-                // somewhere, and that somewhere has the rest of what it offers.
-                val sourceLine = stringResource(R.string.source_1_s, source.label)
-                Text(
-                    sourceLine,
-                    color = LocalAccent.current.ink, fontSize = FolioType.COMPACT.sp,
-                    modifier = Modifier.clickable(onClickLabel = sourceLine, onClick = onShowSource)
-                        .heightIn(min = FolioRow.ACTION.dp).wrapContentHeight().padding(vertical = FolioSpace.MEDIUM.dp).testTag("package-show-source"),
-                )
-                // Provenance, or the honest absence of it. A package from a source with no provenance was being
-                // called "Built into Folio", which said the opposite of where it actually came from.
-                val built = entry.provenance
-                Text(
-                    when {
-                        built != null -> stringResource(R.string.built_from_1_s_2_s, built.repo, built.commit)
-                        source.kind == Source.Kind.BUILT_IN -> stringResource(R.string.built_into_folio)
-                        else -> stringResource(R.string.its_source_didn_t_say_how_it_was_built)
-                    },
-                    color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
-                )
-                installed?.let { Text(stringResource(R.string.installed_1_s, it.version), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp) }
-                entry.manifest?.aiAssisted?.let { ai ->
-                    Text(
-                        stringResource(R.string.made_with_ai_1_s, ai.tools.joinToString()),
-                        color = Color.White.copy(alpha = .85f), fontSize = FolioType.COMPACT.sp, modifier = Modifier.padding(top = FolioSpace.TINY.dp),
-                    )
-                    ai.note?.let { Text(it.english, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp) }
-                }
-                if (external) {
-                    // Where it comes from, and whether Android has it - the two things the store can honestly say
-                    // about an app it doesn't install.
-                    val stores = entry.manifest?.via.orEmpty()
-                        .map { stringResource(MarketExternalApp.label(it.store)) }.joinToString()
-                    Text(
-                        stringResource(R.string.get_it_on_1_s, stores),
-                        color = Color.White.copy(alpha = .85f), fontSize = FolioType.COMPACT.sp,
-                    )
-                    Text(
-                        stringResource(R.string.on_this_phone_1_s, onPhone ?: stringResource(R.string.not_yet)),
-                        color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
-                    )
+        // The privacy label comes from the manifest's permissions, never from anything the author wrote - which is
+        // exactly why an app doesn't get one: its manifest asks Folio for nothing, and "No data collected" under a
+        // keyboard would be Folio vouching for something it can't see.
+        if (!external) {
+            SheetGroupLabel(stringResource(if (shown?.permissions.isNullOrEmpty()) R.string.no_data_collected else R.string.what_this_package_changes))
+            SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp)) {
+                val lines = shown?.permissions.orEmpty().mapNotNull(PackagePermission::label)
+                Column(Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMFY.dp)) {
+                    lines.ifEmpty { listOf(stringResource(R.string.changes_appearance_only)) }
+                        .forEach { Text(it, color = Color.White.copy(alpha = .7f), fontSize = FolioType.COMPACT.sp) }
                 }
             }
         }
+
+        // A package from a source can opt out of automatic updates on its own page; it follows the global switch until then.
+        // A built-in package has no source address to be updated from, so there is nothing for the switch to do.
+        val autoUpdates = installed != null && installed.origin == InstalledPackage.Origin.FOLIO_SOURCE && installed.sourceUrl != null &&
+            source.kind != Source.Kind.BUILT_IN && FeatureGate.MARKET_AUTO_UPDATE.isOpen(context)
+        // Ignore Updates, as apt-mark hold: its updates leave the Updates list, Update All, the notice and automatic
+        // updates until this is off again. An app of its own is Android's to update, so it has no switch.
+        if (installed != null && !external) {
+            SheetGroupLabel(stringResource(R.string.updates))
+            SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp)) {
+                // Only said where it is true: what an update or Go back moves in place keeps the person's settings.
+                if (installed.enabled && shown?.kinds?.let(com.mccal.folio.market.PackageVersions::settingsKept) == true) {
+                    UpdateSwitchRow(stringResource(R.string.market_your_settings), stringResource(R.string.market_your_settings_detail)) {
+                        Text(stringResource(R.string.market_settings_kept), color = FolioColors.Green, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("package-settings-kept"))
+                    }
+                    MenuDivider()
+                }
+                if (autoUpdates) {
+                    var on by remember(installed.id) { mutableStateOf(!session.prefs.autoUpdateTurnedOff(installed.id)) }
+                    val global = session.prefs.autoUpdatePackages
+                    val autoLabel = stringResource(R.string.update_automatically)
+                    UpdateSwitchRow(autoLabel, stringResource(if (global) R.string.update_automatically_follows else R.string.update_automatically_global_off)) {
+                        IosSwitch(on, { on = it; session.prefs.setAutoUpdateFor(installed.id, it) }, Modifier.testTag("package-auto-update").semantics { contentDescription = autoLabel })
+                    }
+                    MenuDivider()
+                }
+                // Betas for this package only. Off offers no beta; it never moves a package to an older version.
+                if (installed.origin == InstalledPackage.Origin.FOLIO_SOURCE && source.kind != Source.Kind.BUILT_IN) {
+                    val betaLabel = stringResource(R.string.market_get_betas)
+                    UpdateSwitchRow(betaLabel, stringResource(R.string.market_get_betas_detail)) {
+                        IosSwitch(betas, onBetas, Modifier.testTag("package-get-betas").semantics { contentDescription = betaLabel })
+                    }
+                    MenuDivider()
+                }
+                val ignoreLabel = stringResource(R.string.ignore_updates)
+                UpdateSwitchRow(ignoreLabel, stringResource(R.string.ignore_updates_detail)) {
+                    IosSwitch(held, onHeld, Modifier.testTag("package-ignore-updates").semantics { contentDescription = ignoreLabel })
+                }
+            }
+            // The versions the source really lists: nothing here is made up, and a source with one version shows no list.
+            val versions by produceState(emptyList<Pair<com.mccal.folio.market.PackageVersions.Row, MarketEntry>>(), entry, installed.version, betas, MarketWork.busyId) {
+                val here = MarketEntry(entry, source, revokedReason = revoked, incompatibleReason = incompatible, notApproved = notApproved)
+                value = withContext(session.io) { session.versionRows(here, installed) }
+            }
+            if (versions.size > 1) {
+                SheetGroupLabel(stringResource(R.string.market_versions))
+                SheetGroup(Modifier.padding(bottom = FolioSpace.MEDIUM.dp).testTag("package-versions")) {
+                    versions.forEachIndexed { i, (row, listing) ->
+                        if (i > 0) MenuDivider()
+                        VersionRow(row, name, onGoBack = { onGoBack(listing) }, onUpdate = { onGetVersion(listing) })
+                    }
+                }
+            }
+        }
+
+        SheetGroupLabel(stringResource(R.string.information))
+        val built = entry.provenance
+        MarketFactList(
+            listOfNotNull(
+                headerAuthor?.let { PageFact(stringResource(R.string.developer), it) },
+                PageFact(stringResource(R.string.market_stat_version), entry.version.text),
+                // The copy on the phone, when it isn't the listed one; for an app of its own, whether Android has it.
+                when {
+                    external -> PageFact(stringResource(R.string.on_this_phone), stringResource(if (onPhone != null) R.string.installed else R.string.not_yet))
+                    installed != null && installed.version != entry.version -> PageFact(stringResource(R.string.on_this_phone), installed.version.text)
+                    else -> null
+                },
+                size?.let { PageFact(stringResource(R.string.size), it) },
+                category?.let { PageFact(stringResource(R.string.market_fact_category), it) },
+                PageFact(stringResource(R.string.market_stat_works_on), works, tag = "package-works-on"),
+                *accessFacts(shown?.systemAccess).toTypedArray(),
+                if (external) PageFact(stringResource(R.string.market_stat_get_on), getOn) else null,
+                shown?.license?.let { PageFact(stringResource(R.string.market_fact_license), it) },
+                // The source's name leads to the source, the way it does in Cydia and Sileo: a package is listed
+                // somewhere, and that somewhere has the rest of what it offers.
+                PageFact(stringResource(R.string.market_stat_source), source.label, tag = "package-show-source", onClick = onShowSource),
+                // Provenance, or the honest absence of it. A package from a source with no provenance was being
+                // called "Built into Folio", which said the opposite of where it actually came from.
+                PageFact(
+                    stringResource(R.string.market_fact_built_from),
+                    when {
+                        built != null -> "${built.repo} @ ${built.commit}"
+                        source.kind == Source.Kind.BUILT_IN -> stringResource(R.string.built_into_folio)
+                        else -> stringResource(R.string.its_source_didn_t_say_how_it_was_built)
+                    },
+                ),
+                shown?.aiAssisted?.let { ai ->
+                    PageFact(stringResource(R.string.market_fact_made_with_ai), listOfNotNull(ai.tools.joinToString(), ai.note?.english).joinToString("\n"))
+                },
+            ),
+            Modifier.padding(bottom = FolioSpace.MEDIUM.dp),
+        )
         SheetGroup(Modifier.padding(bottom = FolioSpace.XXL.dp)) {
             IosActionRow(stringResource(R.string.share)) { onShare(entry) }
             MenuDivider()
             IosActionRow(stringResource(R.string.report_a_package), destructive = true) { onReport(entry) }
         }
 
-        // The privacy label comes from the manifest's permissions, never from anything the author wrote - which is
-        // exactly why an app doesn't get one: its manifest asks Folio for nothing, and "No data collected" under a
-        // keyboard would be Folio vouching for something it can't see.
-        if (external) return@Column
-        SheetGroupLabel(stringResource(if (entry.manifest?.permissions.isNullOrEmpty()) R.string.no_data_collected else R.string.what_this_package_changes))
-        SheetGroup(Modifier.padding(bottom = FolioSpace.XXL.dp)) {
-            val lines = entry.manifest?.permissions.orEmpty().mapNotNull(PackagePermission::label)
-            if (lines.isEmpty()) {
-                Text(stringResource(R.string.changes_appearance_only), color = Color.White.copy(alpha = .7f), fontSize = FolioType.COMPACT.sp, modifier = Modifier.padding(FolioSpace.COMFY.dp))
-            } else {
-                Column(Modifier.padding(FolioSpace.COMFY.dp)) {
-                    lines.forEach { Text(it, color = Color.White.copy(alpha = .85f), fontSize = FolioType.COMPACT.sp) }
-                }
-            }
-        }
     }
     // The small Get, as Sileo's page does once the big one has scrolled away. A still bar: it appears, it does not slide.
     if (scroll.value > getBottom) {
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black)
-                .marketBottomHairline().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp),
+                .marketBottomHairline().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SNUG.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showBack) {
-                Icon(
-                    Icons.Rounded.ChevronLeft, contentDescription = backLabel, tint = LocalAccent.current.ink,
-                    modifier = Modifier.mirroredForRtl().size(28.dp).clickable(onClick = onBack).padding(end = FolioSpace.TINY.dp),
-                )
+                Box(Modifier.size(FolioTouch.MIN.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.CenterStart) {
+                    Icon(Icons.Rounded.ChevronLeft, contentDescription = backLabel, tint = LocalAccent.current.ink, modifier = Modifier.mirroredForRtl().size(28.dp))
+                }
             }
-            PackageIcon(session, MarketEntry(entry, source), 30.dp)
+            PackageIcon(session, MarketEntry(entry, source, installedCopy = installedCopy), 30.dp)
             Spacer(Modifier.width(10.dp))
             Text(name, color = Color.White, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             getAction()
@@ -2097,10 +2686,28 @@ internal fun AiAssistedTag(modifier: Modifier = Modifier) {
 
 /** The "… is on · Undo" line, the same shape as Folio's other undo messages. */
 @Composable
-private fun MarketMessage(text: String, action: Pair<String, () -> Unit>?, onDismiss: () -> Unit) {
+private fun MarketMessage(
+    text: String, action: Pair<String, () -> Unit>?, onDismiss: () -> Unit,
+    /** How far a running batch has got, 0 to 1, drawn as a thin bar along the banner's foot; null draws none. */
+    progress: Float? = null,
+) {
+    // The bar moves on as each step finishes: a short glide normally, and straight to the new place under Reduce Motion.
+    // It only ever fills in one direction and never blinks (WCAG 2.3.1).
+    val still = LocalReduceMotion.current
+    val shownProgress by androidx.compose.animation.core.animateFloatAsState(
+        progress ?: 0f,
+        if (still) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(FolioMotion.fadeMs(400)),
+        label = "batch progress",
+    )
+    val fill = LocalAccent.current.fill
     Row(
         Modifier.fillMaxWidth().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp)
             .clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(FolioColors.SheetSurface)
+            .then(if (progress == null) Modifier else Modifier.drawBehind {
+                val bar = 3.dp.toPx()
+                drawRect(Color.White.copy(alpha = .12f), Offset(0f, size.height - bar), androidx.compose.ui.geometry.Size(size.width, bar))
+                drawRect(fill, Offset(0f, size.height - bar), androidx.compose.ui.geometry.Size(size.width * shownProgress.coerceIn(0f, 1f), bar))
+            }.semantics { progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(progress.coerceIn(0f, 1f), 0f..1f) })
             .clickable(onClickLabel = stringResource(R.string.dismiss), onClick = onDismiss)
             // Said politely when it changes (A11Y-7): a finished install, a queued change, how far a batch has got.
             .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
@@ -2122,21 +2729,6 @@ private fun MarketMessage(text: String, action: Pair<String, () -> Unit>?, onDis
 /** How long a plain message stays, before Android lengthens it for anyone who needs longer. */
 private const val MESSAGE_MILLIS = 4_000
 
-/** What Folio can do today, for the "Needs a newer Folio" check. Kept next to the screen that shows it. */
-internal val MARKET_CAPABILITIES: Set<Capability> = MarketHost(NoLauncher).capabilities
-
-private object NoLauncher : MarketLauncher {
-    override val state = LauncherState()
-    override fun installTweak(feature: TweakFeature) = Unit
-    override fun removeTweak(feature: TweakFeature) = Unit
-    override fun setFeatureScope(id: String, screen: FolioScreen, value: ScopeValue) = Unit
-    override fun applyTheme(theme: FolioTheme) = Unit
-    override fun applyArtBackground(art: Artwork, bytes: ByteArray, sha256: String): String =
-        error("this launcher applies nothing")
-
-    override fun restoreArtBackground(artId: String, snapshot: String) = Unit
-}
-
 /**
  * What the Market opens on when something asks for "Folio's settings" by name: Android's gear (APPLICATION_PREFERENCES), which
  * the Home app settings, the Accessibility page and a tile's long press all use. Without it they landed on the Market's
@@ -2144,6 +2736,13 @@ private object NoLauncher : MarketLauncher {
  */
 internal fun linkForSettingsRequest(action: String?, marketEnabled: Boolean): MarketLink? =
     MarketLink.Settings.takeIf { action == android.content.Intent.ACTION_APPLICATION_PREFERENCES && marketEnabled }
+
+/**
+ * Where Back goes from the Market's top level: to the Settings page it was opened from ([fromSettings], the Market page under
+ * Tweaks), or nowhere of its own (null) when the app icon or a link opened it, and the launcher closes the store. One Back used
+ * to drop someone who came through Settings out on Home, three pages from where they were.
+ */
+internal fun marketBackTarget(fromSettings: Boolean): CustomizationPage? = CustomizationPage.MARKET.takeIf { fromSettings }
 
 /**
  * Which sheet the Folio app icon opens. The Market holds Settings as a tab, so the icon opens the Market once it
@@ -2191,97 +2790,19 @@ private fun MarketImage(session: MarketSession, source: Source, path: String, mo
 }
 
 /**
- * One screenshot, at its own shape. They used to be cropped into a fixed 150 by 260 frame, which only suits a
- * screenshot of a whole phone screen: a keyboard is wider than it is tall, and cropping it lost the keys at both
- * edges. The height is fixed so a row of them lines up, and the width follows the picture, as App Store listings do.
- */
-@Composable
-private fun MarketScreenshot(session: MarketSession, source: Source, path: String, height: androidx.compose.ui.unit.Dp) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val url = remember(source.url, path) { MarketImages.urlFor(source, path) }
-    // A picture that moves plays; one that doesn't is drawn as before. Only a source's own files, not ones fetched.
-    val moving = remember(path, url) { if (url != null) null else MarketImages.bundledAnimation(session.source::asset, path) }
-    if (moving != null) {
-        AnimatedScreenshot(moving, height)
-        return
-    }
-    val bundled = remember(path, url) { if (url != null) null else MarketImages.bundled(session.source::asset, path) }
-    val painter = when {
-        bundled != null -> remember(bundled) { androidx.compose.ui.graphics.painter.BitmapPainter(bundled) }
-        url != null -> coil3.compose.rememberAsyncImagePainter(url, imageLoader = MarketImages.loader(context))
-        else -> null
-    }
-    val size = painter?.intrinsicSize
-    // Until the picture arrives there is no shape to follow, so it holds a phone-shaped space rather than none.
-    val ratio = if (size != null && size != androidx.compose.ui.geometry.Size.Unspecified && size.width > 0f && size.height > 0f) size.width / size.height else 150f / 260f
-    ScreenshotFrame(height, ratio) {
-        painter?.let {
-            androidx.compose.foundation.Image(
-                painter = it,
-                contentDescription = null, // the page's text says what it is; the picture repeats it
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-/** The frame every screenshot sits in, still or moving: a fixed height, the picture's own width, rounded. */
-@Composable
-private fun ScreenshotFrame(height: androidx.compose.ui.unit.Dp, ratio: Float, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
-    Box(
-        modifier.padding(bottom = FolioSpace.COMPACT.dp).height(height).width(height * ratio)
-            .clip(RoundedCornerShape(FolioRadius.ROW.dp)).background(Color.White.copy(alpha = .06f)),
-        content = content,
-    )
-}
-
-/**
- * A screenshot that moves, in the same frame as a still one. It loops while it is on screen, and with Reduce Motion on it
- * stays on its first frame, which is a screenshot like any other.
- */
-@Composable
-private fun AnimatedScreenshot(drawable: android.graphics.drawable.AnimatedImageDrawable, height: androidx.compose.ui.unit.Dp) {
-    val reduceMotion = LocalReduceMotion.current
-    val ratio = if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight else 150f / 260f
-    // A row of screenshots is not lazy, so a clip scrolled out of view is still composed: it only plays while it is on screen.
-    var onScreen by remember { mutableStateOf(true) }
-    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    DisposableEffect(drawable, reduceMotion, onScreen) {
-        drawable.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
-        if (!reduceMotion && onScreen) drawable.start()
-        onDispose { drawable.stop() }
-    }
-    ScreenshotFrame(height, ratio, Modifier.onGloballyPositioned { coordinates ->
-        onScreen = coordinates.isAttached && coordinates.boundsInWindow().let { it.right > 0f && it.left < windowWidth }
-    }) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { context ->
-                android.widget.ImageView(context).apply {
-                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO // the page's text says what it is
-                    setImageDrawable(drawable)
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-/**
  * A package's icon: the one it ships if it has one, and otherwise a tile in its section's color with its first
  * letter. Every row has one either way, so the list doesn't change shape depending on who published what.
  */
 @Composable
 private fun PackageIcon(session: MarketSession, entry: MarketEntry, size: androidx.compose.ui.unit.Dp) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val icon = entry.entry.manifest?.icon
+    val icon = entry.shown?.icon
     val url = remember(entry.source.url, icon) { icon?.let { MarketImages.urlFor(entry.source, it) } }
     // Folio's own icons are in the APK; a source's are on its host, and Coil fetches them.
     val bundled = remember(icon, url) {
         if (icon == null || url != null) null else MarketImages.bundled(session.source::asset, icon)
     }
-    val tint = sectionColor(entry.entry.manifest?.section)
+    val tint = sectionColor(entry.shown?.section)
     val letter: @Composable () -> Unit = {
         Text(
             entry.name.take(1).uppercase(), color = Color.White,
@@ -2327,10 +2848,20 @@ private fun marketProgressWords(wording: MarketProgress.Wording): String = when 
     is MarketProgress.Wording.Minutes ->
         pluralStringResource(R.plurals.progress_about_minutes_left, wording.minutes, wording.minutes)
     is MarketProgress.Wording.Megabytes -> stringResource(R.string.progress_megabytes, wording.soFar, wording.total)
+    is MarketProgress.Wording.WaitingForSource -> stringResource(R.string.progress_waiting_source, wording.seconds)
+    is MarketProgress.Wording.Downloading -> stringResource(R.string.progress_downloading_seconds, wording.seconds)
 }
 
 @Composable
 private fun InstallProgress(progress: MarketProgress?, words: Boolean, name: String) {
+    // The seconds in a waiting line tick once a second, only on the page that shows words, and only for a wait that counts seconds:
+    // waiting for the source, or a download whose size is unknown. A known size keeps its own estimate, which a clock would only skew.
+    val counting = words && progress != null && (progress.phase == MarketProgress.Phase.CONNECTING ||
+        (progress.phase == MarketProgress.Phase.DOWNLOADING && progress.total <= 0))
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    if (counting) androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) { clock = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000L) }
+    }
     val fraction = progress?.fraction
     val doing = stringResource(
         if (progress?.phase == MarketProgress.Phase.APPLYING) R.string.applying_1_s else R.string.installing_1_s, name,
@@ -2345,11 +2876,12 @@ private fun InstallProgress(progress: MarketProgress?, words: Boolean, name: Str
         // Only on the page. In a row the line squeezes the package's name, which the lab's checks caught on a
         // small phone; the App Store shows a bare ring in a list for the same reason.
         if (words) {
-            progress?.wording?.let { marketProgressWords(it) }?.let {
+            progress?.let { if (counting) it.at(maxOf(clock, it.now)) else it }?.wording?.let { marketProgressWords(it) }?.let {
                 // It wraps rather than being cut short: at 200% text "About 20 seconds left" is wider than the
                 // column, and half a sentence about how long is left is worse than two lines of it.
                 Text(
                     it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -2384,9 +2916,53 @@ private fun sectionColor(section: com.mccal.folio.market.Section?): Color = when
 }
 
 /**
+ * One line of the Versions list: the version, whether it is Installed or a beta, and at the end Newest, a check for the
+ * installed one, or Go back on an older one. Go back says the package and the version to TalkBack.
+ */
+@Composable
+private fun VersionRow(row: com.mccal.folio.market.PackageVersions.Row, name: String, onGoBack: () -> Unit, onUpdate: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp)) {
+            Text(row.version.text, color = Color.White, fontSize = FolioType.BODY.sp)
+            val note = when {
+                row.installed -> stringResource(R.string.installed)
+                row.beta -> stringResource(R.string.market_beta)
+                row.newest && row.update -> stringResource(R.string.market_newest)
+                else -> null
+            }
+            note?.let { Text(it, color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp) }
+        }
+        when {
+            row.goBack -> MarketActionButton(R.string.market_go_back, name, onGoBack, version = row.version.text)
+            row.update -> MarketActionButton(R.string.update, name, onUpdate, version = row.version.text)
+            row.newest -> Text(stringResource(R.string.market_newest), color = Color.White.copy(alpha = .75f), fontSize = FolioType.SUBHEAD.sp)
+            row.installed -> Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White.copy(alpha = .75f), modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/**
  * What a package page shows where its pictures would be. A gap reads as something that failed to load, so Folio says
  * it plainly - and the line is aimed at whoever published the package as much as at the person reading it.
  */
+/** A switch in the page's Updates card: what it is, what it does, and [switch] at the end. */
+@Composable
+private fun UpdateSwitchRow(title: String, detail: String, switch: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp).padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.COMPACT.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp)) {
+            Text(title, color = Color.White, fontSize = FolioType.BODY.sp)
+            Text(detail, color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp)
+        }
+        switch()
+    }
+}
+
 /** "New in 1.0.0" and what changed, in the page's accent, under the picture. One look at it says whether the package moved. */
 @Composable
 private fun WhatsNewLine(version: String, notes: String) {
@@ -2396,7 +2972,7 @@ private fun WhatsNewLine(version: String, notes: String) {
             color = LocalAccent.current.ink, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold,
         )
         Text(
-            notes, color = Color.White.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 2,
+            firstSentence(notes), color = Color.White.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, maxLines = 5,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
@@ -2450,15 +3026,14 @@ private fun SadFolio(size: androidx.compose.ui.unit.Dp) {
 /** Shares a `folio://package/<id>` link, which opens the package on another phone that has Folio. */
 private fun share(context: android.content.Context, entry: IndexPackage) {
     val name = entry.manifest?.name?.english ?: entry.id
-    runCatching {
-        context.startActivity(
-            android.content.Intent.createChooser(
-                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(android.content.Intent.EXTRA_TEXT, context.getString(R.string.text_1_s_for_folio_folio_package_2_s, name, entry.id)),
-                context.getString(R.string.share_1_s, name),
-            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
+    startOrExplain(
+        context,
+        android.content.Intent.createChooser(
+            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, context.getString(R.string.text_1_s_for_folio_folio_package_2_s, name, entry.id)),
+            context.getString(R.string.share_1_s, name),
+        ),
+    )
 }
 
 /**
@@ -2477,12 +3052,13 @@ private fun report(context: android.content.Context, issuesUrl: String?, entry: 
     }
     val full = url + (if ('?' in url) "&" else "?") +
         "title=" + android.net.Uri.encode("Report: $name") + "&body=" + android.net.Uri.encode(body)
-    runCatching {
-        context.startActivity(
-            android.content.Intent(android.content.Intent.ACTION_VIEW, full.toUri())
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
+    startOrExplain(context, android.content.Intent(android.content.Intent.ACTION_VIEW, full.toUri()))
+}
+
+/** A banner's web link. Only `https` reaches here (the index reader drops anything else), and it opens in the browser. */
+internal fun openMarketLink(context: android.content.Context, url: String) {
+    if (!url.startsWith("https://")) return
+    startOrExplain(context, android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri()))
 }
 
 /** A `folio://` link someone shared. Anything else is ignored rather than guessed at. */
@@ -2519,18 +3095,39 @@ internal sealed interface MarketLink {
     }
 }
 
+/**
+ * The address, as Folio keeps it, of the added source a shared `folio://source/…` link points at, or null when it isn't
+ * added. The same source however the link writes it: with or without its trailing slash, in any case.
+ */
+internal fun addedSourceFor(linkUrl: String, added: List<String>): String? {
+    val wanted = com.mccal.folio.market.normalizeSourceUrl(linkUrl)
+    return added.firstOrNull { com.mccal.folio.market.normalizeSourceUrl(it).equals(wanted, ignoreCase = true) }
+}
+
 /** A Market page previewing back (MO7): it eases right by [SHIFT] of its width and shrinks by [SHRINK], as Folio's sheet pages do. */
 internal object MarketBack {
     const val SHIFT = .08f
     const val SHRINK = .1f
 }
 
-/** Whether a package belongs in Browse for [query]: every word typed appears in its name, id, author or section, ignoring case. A blank query matches all. */
-internal fun marketMatches(name: String, id: String, author: String?, section: String?, query: String): Boolean {
+/** Whether a package belongs in Browse for [query]: every word typed appears in its name, id, author, section or the [access] it uses, ignoring case. A blank query matches all. */
+internal fun marketMatches(name: String, id: String, author: String?, section: String?, query: String, access: List<String> = emptyList()): Boolean {
     val words = query.trim().lowercase().split(" ").filter { it.isNotEmpty() }
     if (words.isEmpty()) return true
-    val haystack = listOfNotNull(name, id, author, section).joinToString(" ").lowercase()
+    val haystack = (listOfNotNull(name, id, author, section) + access).joinToString(" ").lowercase()
     return words.all { it in haystack }
+}
+
+/** Under the search: All, and one chip for each of [tools] a listed package uses. A chip types its word in the search. */
+@Composable
+internal fun MarketAccessChips(tools: List<String>, query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.FlowRow(modifier.fillMaxWidth().padding(top = FolioSpace.TINY.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
+        val all = stringResource(R.string.all)
+        for (word in listOf("") + tools) {
+            IosChip(query.trim().equals(word, ignoreCase = true), { onQuery(word) }, label = { Text(word.ifEmpty { all }) },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("market-chip-${word.ifEmpty { "all" }}"))
+        }
+    }
 }
 
 /** The search box at the top of Browse, drawn like the Add a Control search so the two read as one kind of field. */

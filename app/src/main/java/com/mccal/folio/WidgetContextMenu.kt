@@ -1,6 +1,8 @@
 package com.mccal.folio
 
+import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -40,6 +42,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,14 +76,15 @@ internal fun widgetMenuActions(canEdit: Boolean): List<WidgetMenuAction> = build
 }
 
 /** What sits behind More: the options a widget menu keeps off its first level, shown only where they apply. */
-internal enum class WidgetMoreEntry { CUSTOM_SIZE, MOVE_TO_PAGE, PLACE_FREELY, EXPAND, REMOVE_PHOTO, EDIT_STACK }
+internal enum class WidgetMoreEntry { CUSTOM_SIZE, MOVE_TO_PAGE, PLACE_FREELY, EXPAND, REMOVE_PHOTO, WEATHER_REFRESH, WEATHER_CREDIT, EDIT_STACK }
 
-internal fun widgetMoreEntries(homePages: Int, canPlace: Boolean, canExpand: Boolean, canRemovePhoto: Boolean, stacked: Boolean): List<WidgetMoreEntry> = buildList {
+internal fun widgetMoreEntries(homePages: Int, canPlace: Boolean, canExpand: Boolean, canRemovePhoto: Boolean, stacked: Boolean, weather: Boolean = false): List<WidgetMoreEntry> = buildList {
     add(WidgetMoreEntry.CUSTOM_SIZE)
     if (homePages > 1) add(WidgetMoreEntry.MOVE_TO_PAGE)
     if (canPlace) add(WidgetMoreEntry.PLACE_FREELY)
     if (canExpand) add(WidgetMoreEntry.EXPAND)
     if (canRemovePhoto) add(WidgetMoreEntry.REMOVE_PHOTO)
+    if (weather) { add(WidgetMoreEntry.WEATHER_REFRESH); add(WidgetMoreEntry.WEATHER_CREDIT) }
     if (stacked) add(WidgetMoreEntry.EDIT_STACK)
 }
 
@@ -140,6 +144,8 @@ internal fun WidgetContextMenu(
     onCustomize: (() -> Unit)? = null,
     /** Photos widget only: takes the photo showing out of the widget. */
     onRemovePhoto: (() -> Unit)? = null,
+    /** Weather widget only: asks for a new forecast now. With it the menu also credits Open-Meteo. */
+    onWeatherRefresh: (() -> Unit)? = null,
     onPlace: (() -> Unit)? = null,
     onExpand: (() -> Unit)? = null,
     stackCards: List<Int> = emptyList(),
@@ -153,6 +159,7 @@ internal fun WidgetContextMenu(
     rows: Int = GRID_ROWS,
 ) {
     val density = LocalDensity.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val still = LocalReduceMotion.current
     val appear = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -182,8 +189,9 @@ internal fun WidgetContextMenu(
     val minHeight = constraints?.minimum?.height ?: 2
     val maxSpanW = minOf(GRID_COLUMNS - placement.column, constraints?.maximum?.width ?: GRID_COLUMNS)
     val maxSpanH = minOf(rows.coerceAtMost(GRID_ROWS) - placement.row, constraints?.maximum?.height ?: GRID_ROWS)
-    val feasible = placement.page >= -1 && placement.row in 0 until GRID_ROWS &&
-        !(placement.id >= 0 && constraints == null) && minWidth <= maxSpanW && minHeight <= maxSpanH
+    val resizeBlock = resizeBlock(placement, constraints, resizeBounds(placement, constraints, rows.coerceAtMost(GRID_ROWS)))
+    // A fixed-size widget can still take its own size; only Resize on Home has nothing to offer it.
+    val feasible = resizeBlock == null || resizeBlock == ResizeBlock.FIXED_SIZE
     val valid = feasible && isValid(width, height)
     fun fits(w: Int, h: Int) = feasible && w in minWidth..maxSpanW && h in minHeight..maxSpanH && isValid(w, h)
     val stacked = stackCards.size > 1
@@ -192,9 +200,9 @@ internal fun WidgetContextMenu(
     Dialog(onDismissRequest = { level.parent?.let { level = it } ?: dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
+        NoSystemDim()
         LaunchedEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.let { w ->
-                w.setDimAmount(0f)
                 androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
                     systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
@@ -262,7 +270,7 @@ internal fun WidgetContextMenu(
                 .border(FolioGlass.edge, RoundedCornerShape(FolioRadius.FLOATING.dp))
                 .clickable(remember { MutableInteractionSource() }, null) {}) {
                 // A fade between levels, never a flash: the old level leaves as the new one arrives.
-                AnimatedContent(level, transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) }, label = "widget menu level") { shown ->
+                AnimatedContent(level, transitionSpec = { fadeIn(FolioMotion.fadeInSpec(still)) togetherWith fadeOut(FolioMotion.fadeOutSpec(still)) }, label = "widget menu level") { shown ->
                     Column(Modifier.heightIn(max = maxMenuH)) {
                         Column(Modifier.weight(1f, fill = false).fadingVerticalScroll()) {
                             when (shown) {
@@ -304,12 +312,15 @@ internal fun WidgetContextMenu(
                                         }
                                         MenuDivider()
                                     }
-                                    MenuRow(stringResource(R.string.resize_on_home), Icons.Rounded.OpenInFull, enabled = feasible, maxLines = Int.MAX_VALUE,
+                                    MenuRow(stringResource(R.string.resize_on_home), Icons.Rounded.OpenInFull, enabled = resizeBlock == null, maxLines = Int.MAX_VALUE,
                                         tag = "widget-menu-resize-on-home") { onStartResize(placement.spanX, placement.spanY) }
+                                    // Why it can't, up front, rather than after a drag.
+                                    if (resizeBlock != null) Text(stringResource(resizeBlock.reason), color = FolioColors.SecondaryLabelOnDark, fontSize = FolioType.FOOTNOTE.sp,
+                                        modifier = Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp).testTag("widget-menu-resize-reason"))
                                 }
                                 WidgetMenuLevel.MORE -> {
                                     WidgetMenuHeader(stringResource(R.string.more)) { level = WidgetMenuLevel.MAIN }
-                                    val entries = widgetMoreEntries(homePages, onPlace != null, onExpand != null, onRemovePhoto != null, stacked)
+                                    val entries = widgetMoreEntries(homePages, onPlace != null, onExpand != null, onRemovePhoto != null, stacked, weather = onWeatherRefresh != null)
                                     entries.forEachIndexed { index, entry ->
                                         if (index > 0) MenuDivider()
                                         when (entry) {
@@ -320,6 +331,11 @@ internal fun WidgetContextMenu(
                                             WidgetMoreEntry.PLACE_FREELY -> MenuRow(stringResource(R.string.place_freely), Icons.Rounded.OpenWith, maxLines = Int.MAX_VALUE) { onPlace?.invoke() }
                                             WidgetMoreEntry.EXPAND -> MenuRow(stringResource(R.string.expand_widget_temporarily), Icons.Rounded.OpenInFull, maxLines = Int.MAX_VALUE) { onExpand?.invoke() }
                                             WidgetMoreEntry.REMOVE_PHOTO -> MenuRow(stringResource(R.string.remove_this_photo), Icons.Rounded.HideImage, maxLines = Int.MAX_VALUE) { onRemovePhoto?.invoke() }
+                                            WidgetMoreEntry.WEATHER_REFRESH -> MenuRow(stringResource(R.string.weather_refresh), Icons.Rounded.Refresh, maxLines = Int.MAX_VALUE, tag = "widget-menu-weather-refresh") { onWeatherRefresh?.invoke() }
+                                            WidgetMoreEntry.WEATHER_CREDIT -> MenuRow(stringResource(R.string.weather_credit), Icons.Rounded.OpenInBrowser, maxLines = Int.MAX_VALUE, tag = "widget-menu-weather-credit") {
+                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                                onClose()
+                                            }
                                             WidgetMoreEntry.EDIT_STACK -> MenuRow(stringResource(R.string.edit_stack), Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                                 maxLines = Int.MAX_VALUE, tag = "widget-menu-edit-stack") { level = WidgetMenuLevel.STACK }
                                         }
@@ -327,7 +343,7 @@ internal fun WidgetContextMenu(
                                 }
                                 WidgetMenuLevel.CUSTOM_SIZE -> {
                                     WidgetMenuHeader(stringResource(R.string.custom_size)) { level = WidgetMenuLevel.MORE }
-                                    if (!feasible) Text(stringResource(R.string.move_this_widget_into_the_six_row_grid_b), color = FolioColors.RedOnDark, fontSize = FolioType.FOOTNOTE.sp,
+                                    if (!feasible && resizeBlock != null) Text(stringResource(resizeBlock.reason), color = FolioColors.RedOnDark, fontSize = FolioType.FOOTNOTE.sp,
                                         modifier = Modifier.padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp))
                                     SizeStepper(stringResource(R.string.width), pluralStringResource(R.plurals.columns, width, width),
                                         stringResource(R.string.decrease_widget_width), stringResource(R.string.increase_widget_width),

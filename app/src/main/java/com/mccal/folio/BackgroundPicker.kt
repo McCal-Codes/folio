@@ -123,12 +123,23 @@ internal fun BackgroundPicker(
         BackgroundGrid(listOf(Unit)) {
             PhotoTile(
                 selected = choice == BackgroundChoice.Photo,
-                hasPhoto = launcherPhotoFile(context).isFile,
+                hasPhoto = launcherShownPhotoFile(context).isFile,
+                // Which photo and when it was written: a new pick, or the other screen's photo after a fold, is a new picture for the tile.
+                stamp = remember(revision) { launcherShownPhotoFile(context).let { "${it.name}:${it.lastModified()}" } },
                 onPick = controller::choosePhoto,
                 // With art behind Home, the tile puts your saved photo back (#148 review: it used to open the picker,
                 // so the photo you had was lost). With the photo already chosen, the tile is the way to a new one.
                 onSelect = if (choice == BackgroundChoice.Photo) controller::choosePhoto else controller::useSavedPhoto,
             )
+        }
+
+        // Only a photo has a second one to keep, and only a phone with a fold has a second screen to keep it for.
+        if (choice == BackgroundChoice.Photo && hasHinge(context)) {
+            val separate = remember(revision) { photoCoverSeparate(context) }
+            SettingsCard(null) {
+                SettingsSwitch(stringResource(R.string.cover_photo_separate), separate, controller::setSeparateCoverPhoto, "background-cover-separate-switch")
+                CardNote(stringResource(R.string.cover_photo_separate_note))
+            }
         }
 
         if (builtIn.isNotEmpty()) {
@@ -264,11 +275,12 @@ private fun RowScope.ArtTile(art: Artwork, selected: Boolean, pending: Boolean, 
 }
 
 @Composable
-private fun RowScope.PhotoTile(selected: Boolean, hasPhoto: Boolean, onPick: () -> Unit, onSelect: () -> Unit) {
+private fun RowScope.PhotoTile(selected: Boolean, hasPhoto: Boolean, stamp: String, onPick: () -> Unit, onSelect: () -> Unit) {
     val context = LocalContext.current
-    var thumb by remember(hasPhoto) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(hasPhoto) {
-        thumb = if (hasPhoto) withContext(Dispatchers.IO) { decodeThumbnail(launcherPhotoFile(context)) } else null
+    // Not reset when the photo changes: the old picture stays in the tile until the new one is decoded, so the tile never blinks empty.
+    var thumb by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(hasPhoto, stamp) {
+        thumb = if (hasPhoto) withContext(Dispatchers.IO) { decodeThumbnail(launcherShownPhotoFile(context)) } else null
     }
 
     Tile(

@@ -23,7 +23,8 @@ class MarketProgressTest {
     }
 
     @Test fun `no length from the source means no ring, and no invented percentage`() {
-        val unknown = downloading(500, -1, 3_000)
+        // Started a second ago: too early for any words, whatever the size.
+        val unknown = MarketProgress(MarketProgress.Phase.DOWNLOADING, bytes = 500, total = -1, startedAt = 2_000, now = 3_000)
         assertNull(unknown.fraction)
         assertNull(unknown.wording)
     }

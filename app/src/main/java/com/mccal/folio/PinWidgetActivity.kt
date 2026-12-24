@@ -109,16 +109,13 @@ class PinWidgetActivity : ComponentActivity() {
                 ?: this@PinWidgetActivity.getString(R.string.show_hidden_pages_to_add_to_home_screen)
         }
         val layout = model.state.value.layout
-        val appRows = model.state.value.homeAppRows
-        val density = resources.displayMetrics.density
-        // Folio's usual Home pitch: about 90dp columns, widget-height top rows, app rows below.
-        val grid = WidgetGridSizing(GRID_COLUMNS, visibleHomeRows(appRows), 90f, 88f, 97f, 10f, 18f, topRowHeightDp = 97f, appRowHeightDp = 88f)
-        val span = widgetSpanConstraints(WidgetProviderSizing(
-            minWidthDp = provider.minWidth / density, minHeightDp = provider.minHeight / density,
-            minResizeWidthDp = provider.minResizeWidth / density, minResizeHeightDp = provider.minResizeHeight / density,
-            maxResizeWidthDp = provider.maxResizeWidth / density, maxResizeHeightDp = provider.maxResizeHeight / density,
-            targetCellWidth = provider.targetCellWidth, targetCellHeight = provider.targetCellHeight,
-            horizontalPaddingDp = 0f, verticalPaddingDp = 0f, resizeMode = provider.resizeMode), grid)?.preferred ?: WidgetSpan(2, 2)
+        // The rows of the screen Home was last on, and Home's measured grid (its usual phone pitch on a cold start): the same
+        // provider sizing the widget gallery uses, so a widget pinned from an app starts at the size the gallery would give it.
+        val appRows = model.state.value.editRowsOn(model.screen)
+        val grid = MeasuredHomeGrid.orFallback(visibleHomeRows(appRows))
+        // A widget whose smallest size is bigger than Home's grid is one the gallery marks as not fitting: say the same here.
+        val span = pinnedWidgetSpan(widgetSpanConstraints(providerSizing(provider, resources), grid))
+            ?: return this@PinWidgetActivity.getString(R.string.doesn_t_fit_this_layout)
         val (page, index) = firstFreeWidgetSpot(layout, span.width, span.height, appRows = appRows) ?: return this@PinWidgetActivity.getString(R.string.there_s_no_room_on_home_for_this_widget)
         val host = AppWidgetHost(this, 1024)
         val id = host.allocateAppWidgetId()
@@ -132,6 +129,17 @@ class PinWidgetActivity : ComponentActivity() {
         if (!placed) { host.deleteAppWidgetId(id); return this@PinWidgetActivity.getString(R.string.the_widget_couldn_t_be_added) }
         return null
     }
+}
+
+/**
+ * The size a widget pinned from an app starts at: the footprint the widget gallery gives it, 2 × 2 when its provider
+ * gives no sizing at all, and none when its smallest size is bigger than the grid, which the gallery shows as
+ * "Doesn't fit this layout" and won't add either.
+ */
+internal fun pinnedWidgetSpan(constraints: WidgetSpanConstraints?): WidgetSpan? = when {
+    constraints == null -> WidgetSpan(2, 2)
+    !constraints.minimumFitsGrid -> null
+    else -> constraints.preferred
 }
 
 /** The checks a pin request has to pass, apart from the Android calls that feed them, so they can be tested. */

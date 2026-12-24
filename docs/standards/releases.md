@@ -92,6 +92,18 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   three are append-only and every branch adds a line, so `.gitattributes` merges them with git's union driver, which keeps
   both sides and never stops with a conflict. The cost: when both sides change the same line, both versions stay, so a
   duplicate or stale line can appear. Remove it by hand; the same script fails an Unreleased changelog that holds one bullet twice.
+- **REL-45 MUST** keep every relative link in the repository's Markdown pointing at a file that exists, and every
+  rule ID a document cites defined in a standard. `tools/check-docs.py` checks both in CI. When a file moves or a rule
+  is dropped, fix what points at it in the same pull request. On 6 Dec 2026 a merge dropped REL-44 and REL-44a and two
+  pages went on citing them for two weeks.
+- **REL-46 MUST** keep out of main a merge conflict marker, a note in capitals saying a change isn't ready (the script lists them), an em dash in text people
+  read (strings, the app's JSON, Folio's packages, changelog notes, store metadata) and store text over its limit.
+  `tools/check-text.py` checks them in CI; a store file published longer before the check keeps its length and no more.
+- **REL-47 MUST** update `app/src/main/assets/roadmap.json` in the pull request that adds, opens, moves or drops a
+  feature gate, and name the gate in the row's `gates`. `tools/check-roadmap.py` fails a gated row in the wrong release,
+  under Later, or still Planned, and a gate for an unreleased version that no row names. Read the whole page against
+  the changelog at every beta's candidate as well: rows with no gate (a change to the Market's own pages, say) can
+  only be checked by reading. On 24 Dec 2026 the page had not been touched since beta 5.
 
 ### Versions
 
@@ -131,6 +143,15 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   and name any change to what is checked or sent in the pull request.
 - **REL-21 SHOULD** say in the beta's notes what is worth trying, most-likely-broken first, and ask for the device,
   the screen and the version from Settings › What's New.
+- **REL-44 MUST** keep a retrospective for every beta and every stable in `docs/releases/retrospectives/<version>.md`,
+  from the template in [that folder](../releases/retrospectives/README.md). It is started when the first candidate is
+  built, its lessons and actions are written before the tag, and what testers reported is added within a week of the
+  release. It is blameless: for each bug it says how the bug got in, why the checks missed it and how it was found,
+  never who. Every lesson ends in a numbered rule in a standard, a test, a tool or CI check, a tracked issue with an
+  owner and a target release, or "accepted, no action" with the reason.
+- **REL-44a MUST** read the last retrospective before the first branch of the next release, and open the new one with
+  what happened to each action the last one left open. An action carried over twice is either done in that release
+  or closed as accepted, with the reason.
 
 ### Updating
 
@@ -145,11 +166,27 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   means a hotfix or the final release of that family cannot install over a rollback: Folio offers only a release with a
   higher `versionCode`, which is the next family (`SoftwareUpdate.offerable`). The steps are in [the rollback runbook](../releases/rollback.md).
 - **REL-35 MUST** open each line under Added in the Unreleased changelog with a bold title of 40 characters or fewer: What's New
-  shows the title as the line. `WhatsNewTest` fails the build otherwise.
+  shows the title as the line. `WhatsNewTest` fails the build otherwise. REL-41 extends this to every heading for lines
+  written from 0.7.0 beta 8 on.
 - **REL-36 MUST** end every line in the Unreleased changelog with a hidden `<!-- beta N -->`, where N is the beta that first
   ships it (the one being written, until its bump). A beta's What's New shows only the lines tagged with its own number and
   keeps the earlier betas under Version History; the stable shows the whole release. Never retag a line when a later beta
   edits it, and never edit the tag of a shipped one. `WhatsNewTest` fails the build when a line is untagged.
+- **REL-41 MUST** keep what Folio shows of the notes short: every line, under every heading, opens with a bold title of 40
+  characters or fewer and a first sentence of 90 characters or fewer as read (a link counts as its words). What's New
+  shows a line as that title and that sentence wherever it appears (features, Fixes and Improvements, Version History)
+  and never cuts one with an ellipsis; the sentences after the first are for the full changelog, which the sheet's Full
+  Changelog row opens. Write the first sentence about what the person will see, with no measurements and no cause.
+  `python3 tools/changelog.py check` fails a note that breaks this, and `WhatsNewTest` fails the build for a line added
+  straight to `CHANGELOG.md`. The 240 lines of 0.7.0 betas 1 to 7 were written before the rule and are not rewritten:
+  What's New shows their title, and their first sentence only where it already fits.
+- **REL-42 SHOULD** choose the four features What's New leads with, at release time, after `collect`:
+  `python3 tools/changelog.py lead "Title" "Title" ...` moves the named Added lines to the top in the order given. The
+  sheet leads with the first four Added lines of a beta in file order, so without this step it is whichever notes sort
+  first by file name.
+- **REL-43 SHOULD** put a line only a tester needs (a Folio Dev page, what a bug report holds) under `### For testers`.
+  `CHANGELOG.md` keeps it; What's New leaves the heading out, except on Folio Dev. REL-9 still holds: work nobody can
+  see gets no line at all.
 
 ### Building a signed beta on Windows
 
@@ -162,6 +199,7 @@ tag edits a file in the repository:
    line in `CHANGELOG.md`. `main` squashes every pull request.
 2. **Collect, then write and check the notes before the bump.** Run `python3 tools/changelog.py collect` on a branch
    from `main` and commit `CHANGELOG.md` with the deleted notes (REL-40); it can ride in the docs pull request below.
+   Then name the four features What's New leads with: `python3 tools/changelog.py lead "Title" ...` (REL-42).
    Open a docs pull request with `docs/releases/<version>.md` and its row
    in `docs/releases/README.md` (REL-13 keeps the catalog out of the bump). Check every claim against
    `git diff v<previous> origin/main -- CHANGELOG.md app/src/main/AndroidManifest.xml` and `FeatureGate.kt` for what is
@@ -181,9 +219,12 @@ tag edits a file in the repository:
 5. **Build with `./scripts/release-signed.ps1`.** It runs Git Bash, not the `bash` PowerShell finds first, which is
    WSL's and sees neither the repository nor the signing variables. It checks the tag, the clean tree and the
    keystore, asks for the passwords as hidden input (they never go on a command line, in a file or in a chat), and
-   compares the APK's certificate with the one every release carries.
+   compares the APK's certificate with the one every release carries. It also keeps R8's `mapping.txt` as
+   `dist/Folio-<version>-mapping/Folio-<version>-mapping.txt`, beside the release folder so it is never uploaded; keep it for as long
+   as testers have that build, since it is the only way to read their stack traces.
 6. **Publish with `./scripts/publish-beta.ps1`, dry run first.** It checks the APK against `SHA256SUMS.txt`, the
-   certificate and the `versionCode` it reads out of the APK, refuses notes that still say DRAFT, and writes
+   certificate and the `versionCode` it reads out of the APK, refuses a debuggable APK or one whose native libraries
+   are not aligned for 16 KB memory pages (`zipalign -c -P 16`), refuses notes that still say DRAFT, and writes
    `dist/Folio-<version>/release-body.md`. Read that page, then run it again with `-Publish` and type `publish`: it
    creates the pre-release on `McCal-Codes/folio-beta`, downloads the APK back and compares the hash, and prints the
    catalog row. The date in the notes and the catalog was planned in step 2; if the release slips a day, fix the date
@@ -222,6 +263,7 @@ considered on 14 Nov 2026 and not done.
   grown past 256 Dalvik registers. `scripts/release-signed.sh` runs the register check on the release APK as well and
   stops when a Folio method crosses 256 that is not on the script's known list. A method that fails is split
   (`OwnMethod` in `LauncherScreen.kt`), never added to that list.
+  CI's `registers` job runs the same check on the fast build of every push and pull request.
 
 
 ### Dependencies
@@ -254,6 +296,8 @@ considered on 14 Nov 2026 and not done.
   the top of `scripts/release-signed.sh`. Both name the rule they are enforcing in the failure, so the message is
   useful without opening this file.
 - One feature is gated today: the Market, shut since 19 Sep 2026, due to open in 0.7.0.
+- Retrospectives start with 0.7.0 beta 8 (REL-44). Before that, what a release taught lived in the tracker's handoff
+  log and in session notes, and nothing made the next release start by reading it.
 - `docs/in-flight.md` lists what each open branch is holding. It is a courtesy rather than a lock, and it only works
   if a row is deleted in the pull request that finishes the work.
 

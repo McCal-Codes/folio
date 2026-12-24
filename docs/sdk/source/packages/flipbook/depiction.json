@@ -15,15 +15,15 @@
     },
     {
       "type": "markdown",
-      "text": "Swipe between Home pages and they move in 3D instead of sliding flat. Cube folds each page away around its edge, like the side of a box, and Inside Cube folds them toward you, like the walls of a room. Carousel turns them a little and steps them back as they leave, like cards passing a window, and Stack steps them back without turning. Flipbook's page in Settings › Tweaks picks which one.\n\nIt stays out of the way when it should. Pages slide flat while you drag an app or resize a widget, and Reduce Motion turns it off altogether.\n\nFlipbook is for supporters first, while the beta decides whether its effects are smooth enough at 120 Hz. Everyone gets it in Folio 0.6.8.\n\nInspired by Barrel by Aaron Ash and Cylinder by Reed Weichler: Inside Cube is Cylinder's Cube (inside), and Stack is Page Squeeze by Beta382 for Cylinder. Re-created from scratch for Folio; no tweak code is included."
+      "text": "Flipbook changes the way Home pages move while you swipe: Cube, Inside Cube, Carousel and Stack are built into Folio. You choose the look in Settings › Tweaks › Flipbook. Additional effects, including Tilt, can be installed independently from this source.\n\nWhile you drag an app or resize a widget, pages move normally. Reduce Motion disables the 3D effects. Removing this package does not delete your Home layout.\n\nInspired by Barrel by Aaron Ash and Cylinder by Reed Weichler. Re-created from scratch for Folio; none of their tweak code is included."
     },
     {
       "type": "featureList",
       "items": [
-        "Cube, Inside Cube, Carousel or Stack, chosen on Flipbook's page",
-        "Flat again while you move an app or a widget",
-        "Off with Reduce Motion",
-        "Nothing at all when it's switched off"
+        "Cube, Inside Cube, Carousel and Stack",
+        "Optional add-on effects such as Tilt",
+        "Normal page movement during editing",
+        "Respects Reduce Motion"
       ]
     },
     {
@@ -31,22 +31,28 @@
       "screens": [
         "cover",
         "inner"
-      ]
+      ],
+      "notes": "Requires Folio 0.7.0 or newer for this independently updated package. The effect renderer itself ships with Folio."
     },
     {
       "type": "changelog",
       "entries": [
         {
+          "version": "1.0.1",
+          "date": "2026-12-04",
+          "notes": "Flipbook enters the Folio Community Tweaks source as a separately updateable package. The effect renderer and built-in styles are unchanged."
+        },
+        {
           "version": "1.0.0",
           "date": "2026-09-26",
-          "notes": "Flipbook arrives in the Folio Market, for supporters first. Everyone gets it in Folio 0.6.8."
+          "notes": "Flipbook shipped in Folio's built-in Market source."
         }
       ]
     },
     {
       "type": "link",
-      "title": "Folio on GitHub",
-      "url": "https://github.com/McCal-Codes/folio"
+      "title": "Folio Community Tweaks on GitHub",
+      "url": "https://github.com/McCal-Codes/folio-tweaks"
     },
     {
       "type": "donation",

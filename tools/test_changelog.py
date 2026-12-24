@@ -59,6 +59,108 @@ class Lines(unittest.TestCase):
         self.assertEqual(cl.title_of("- **A title**: text"), "A title")
 
 
+class FirstSentence(unittest.TestCase):
+    """What's New shows a line as its title and its first sentence, so the check holds that sentence to 90 (REL-41)."""
+
+    def line(self, detail):
+        return f"- **Short title:** {detail} <!-- beta 8 -->"
+
+    def test_ninety_passes_and_ninety_one_does_not(self):
+        self.assertEqual(cl.bullet_problems(self.line("x" * 89 + ".")), [])
+        problems = cl.bullet_problems(self.line("x" * 90 + "."))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("first sentence is 91 characters", problems[0])
+
+    def test_only_the_first_sentence_counts(self):
+        self.assertEqual(cl.bullet_problems(self.line("Short and to the point. " + "Then as much detail as the full changelog wants. " * 20)), [])
+
+    def test_a_link_counts_as_its_words_and_marks_do_not_count(self):
+        link = "[the guide](https://github.com/McCal-Codes/folio/blob/main/docs/user-guide.md)"
+        self.assertEqual(cl.bullet_problems(self.line(f"See {link} for **every** step of `setup`. More after.")), [])
+
+    def test_a_title_with_nothing_after_it_fails(self):
+        self.assertIn("say what a person sees", cl.bullet_problems("- **Short title:** <!-- beta 8 -->")[0])
+
+    def test_a_note_whose_first_sentence_runs_on_fails_the_check(self):
+        long = "### Fixed\n- **Home pages stay level:** " + "unfolded, a short upward drag on a Home page whose rows fill the screen could scroll that page by a small step" + ". <!-- beta 8 -->\n"
+        problems = cl.problems_in(CHANGELOG, [("b.md", long)])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("changelog.d/b.md: 'Home pages stay level'", problems[0])
+
+    def test_the_examples_the_app_reads_too(self):
+        rows = [r.split("\t") for r in Path(__file__).with_name("first-sentence-examples.tsv").read_text(encoding="utf-8").splitlines()
+                if r and not r.startswith("#")]
+        self.assertGreaterEqual(len(rows), 8)
+        for detail, first, read in rows:
+            self.assertEqual(cl.first_sentence(detail), first)
+            self.assertEqual(cl.plain(first), read)
+            self.assertEqual(cl.first_sentence(cl.detail_of(self.line(detail))), first)
+
+
+LEADS = """# Changelog
+
+## [0.7.0] - Unreleased
+
+### Added
+- **Newest:** from the last note. <!-- beta 8 -->
+- **Backup:** keeps your setup. <!-- beta 8 -->
+- **Import:** brings a layout across. <!-- beta 8 -->
+- **Older:** shipped before. <!-- beta 7 -->
+
+### Fixed
+- **Backup fix:** a crash. <!-- beta 8 -->
+
+## [0.6.9] - 2026-10-31
+
+### Added
+- **Backup:** an older release's line with the same title.
+"""
+
+
+class Lead(unittest.TestCase):
+    """The release names the features What's New leads with: they move to the top of Added, in the order named (REL-42)."""
+
+    def test_named_lines_move_to_the_top_in_the_order_named(self):
+        out, problems = cl.lead(LEADS, ["Import", "backup:"])
+        self.assertEqual(problems, [])
+        self.assertEqual([cl.title_of(b) for b in cl.unreleased_bullets(out)], ["Import", "Backup", "Newest", "Older", "Backup fix"])
+
+    def test_nothing_else_changes(self):
+        out, _ = cl.lead(LEADS, ["Import"])
+        self.assertEqual(sorted(out.split("\n")), sorted(LEADS.split("\n")))
+        self.assertTrue(out.endswith(LEADS[LEADS.index("### Fixed"):]))
+
+    def test_an_unknown_title_changes_nothing(self):
+        out, problems = cl.lead(LEADS, ["Import", "Backup fix"])
+        self.assertEqual(out, LEADS)
+        self.assertIn("no Added line is titled 'Backup fix'", problems[0])
+
+    def test_a_line_written_twice_keeps_both_copies(self):
+        twice = LEADS.replace("- **Older:** shipped before. <!-- beta 7 -->", "- **Older:** shipped before. <!-- beta 7 -->\n- **Import:** brings a layout across. <!-- beta 8 -->")
+        out, problems = cl.lead(twice, ["Import"])
+        self.assertEqual(problems, [])
+        self.assertEqual(len(out.split("\n")), len(twice.split("\n")))
+        self.assertEqual([cl.title_of(b) for b in cl.unreleased_bullets(out)][:5], ["Import", "Newest", "Backup", "Older", "Import"])
+
+    def test_four_at_most_and_none_twice(self):
+        self.assertTrue(cl.lead(LEADS, ["Newest", "Backup", "Import", "Older", "Newest"])[1])
+        self.assertTrue(cl.lead(LEADS, ["Backup", "backup"])[1])
+
+    def test_the_command_waits_for_collect(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "CHANGELOG.md").write_bytes(LEADS.encode())
+            (root / "changelog.d").mkdir()
+            (root / "changelog.d" / "waiting.md").write_bytes(NOTE.encode())
+            self.assertEqual(cl.main(["--root", tmp, "lead", "Import"]), 1)
+            self.assertEqual((root / "CHANGELOG.md").read_bytes().decode(), LEADS)
+            (root / "changelog.d" / "waiting.md").unlink()
+            self.assertEqual(cl.main(["--root", tmp, "lead", "Import"]), 0)
+            written = (root / "CHANGELOG.md").read_bytes()
+            self.assertNotIn(b"\r\n", written)
+            self.assertEqual(cl.title_of(cl.unreleased_bullets(written.decode())[0]), "Import")
+
+
 class Assemble(unittest.TestCase):
     def section(self, text):
         lines = text.split("\n")

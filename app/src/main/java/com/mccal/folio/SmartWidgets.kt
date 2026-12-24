@@ -45,6 +45,8 @@ const val MUSIC_WIDGET = -9
 const val SEARCH_WIDGET = -11
 /** Home's Discover widget (DiscoverWidget.kt): a card that opens the Discover feed. */
 const val DISCOVER_WIDGET = -12
+/** Home's Weather widget (WeatherWidget.kt): today's forecast and the next three days from Open-Meteo. */
+const val WEATHER_WIDGET = -13
 
 /** The size of a Home icon in dp, for widgets that show apps and must never draw them bigger than Home does. */
 internal val LocalHomeIconSize = staticCompositionLocalOf { 66f }
@@ -77,7 +79,7 @@ internal fun UpNextCard(onClick: () -> Unit) {
     val ink = LocalHomeInk.current
     val tick by rememberMinuteTick()
     var allowed by remember { mutableStateOf(UpNext.hasCalendar(context)) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    val ask = rememberPermissionAsker(android.Manifest.permission.READ_CALENDAR) { allowed = it }
     val events by produceState(emptyList<UpNextEvent>(), tick, allowed) { value = withContext(Dispatchers.IO) { UpNext.events(context) } }
     val alarm = remember(tick) { UpNext.nextAlarm(context) }
     val today = remember(tick) { LocalDate.now() }
@@ -91,10 +93,10 @@ internal fun UpNextCard(onClick: () -> Unit) {
             Text(today.dayOfMonth.toString(), color = ink.primary, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, lineHeight = 32.sp)
         }
         when {
-            !allowed -> Column(Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable { ask.launch(Manifest.permission.READ_CALENDAR) }) {
+            !allowed -> Column(Modifier.heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable { ask() }) {
                 Icon(Icons.Rounded.CalendarToday, null, tint = ink.secondary, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.show_up_next), color = ink.primary, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.allow_calendar_access), color = LocalAccent.current.ink, fontSize = FolioType.GROUP_LABEL.sp)
+                Text(stringResource(R.string.allow_calendar_access), color = ink.primary, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold)
             }
             events.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp)) {
                 events.take(2).forEach { e ->

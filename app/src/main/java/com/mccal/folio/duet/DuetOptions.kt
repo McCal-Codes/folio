@@ -94,6 +94,96 @@ object DuetClip {
     const val REFLECT_PEAK = .42f
     const val REFLECT_REACH = 1.4f
 
+    /**
+     * Duo Clip's numbers for one screen. [pace] is how much of the shade's own curve (and the reflection's) plays over the whole
+     * fold, 1 for all of it, and [blurPace] the same for the blur. [spared] is the share of the half next to the hinge that waits
+     * for the shade, [soft] how far across the hinge the layer fades out (a share of the screen's length), [allFrom] to [allTo]
+     * where on the shade's curve the whole half goes down together, and [reflect] scales where the reflection comes and goes.
+     * A tune that [levelsOff] draws [heldShade] and [heldBlur] in place of those curves, with no lift and no reflection, and
+     * reads only [soft] of the other numbers.
+     */
+    class Tune(val pace: Float, val blurPace: Float, val spared: Float, val soft: Float, val allFrom: Float, val allTo: Float, val reflect: Float,
+        val levelsOff: Boolean = false)
+
+    /** The cover screen, and the curves as first measured from the 16 Nov clip: the whole curve plays, and closed is black. */
+    val COVER = Tune(pace = 1f, blurPace = 1f, spared = HINGE_SPARED, soft = HINGE_SOFT, allFrom = SHADE_ALL_FROM, allTo = SHADE_ALL_TO, reflect = 1f)
+
+    /**
+     * The open screen, fitted to McCal's own Duo screen recording (30 Nov 2026; measured 2 and 3 Dec, bands across the screen
+     * every 0.1 s). A screen recording is what the Duo draws, where a camera clip also loses light to the angle. Its fold does
+     * not go on to black: about 0.9 s in, half way shut by a steady hand, the picture is held with 1% of the light at the outer
+     * edge, 12% in the middle of the half and 44% beside the hinge, and opening again is the same backward. So this tune levels
+     * off: it reaches [END] a share of the way into the fold ([doneAt]) and holds it to the shut. Nothing waits beside the
+     * hinge (the whole half dims from the start, the outer edge fastest), there is no lift and no reflection (the recording
+     * shows neither), and the layer fades out over 5% of the screen past the hinge, on the lit half only, which takes the line
+     * off the hinge and dims the lit half's first tenth to about the recording's 87%. Band by band it is within about six points of the recording
+     * from 170 degrees on (Mockup Lab, duo-clip-hold.html). Not known: whether the Duo dims further past half way. No clip
+     * shows it, and the recording's last fold was a few points darker and still dimming when it ended.
+     */
+    val OPEN = Tune(pace = 1f, blurPace = 1f, spared = HINGE_SPARED, soft = .05f, allFrom = SHADE_ALL_FROM, allTo = SHADE_ALL_TO, reflect = 1f,
+        levelsOff = true)
+
+    /** The picture a tune that levels off ends on: the shade at each distance from the hinge (0) to the outer edge (1), straight lines between. */
+    val END = listOf(0f to .24f, .1f to .31f, .3f to .519f, .5f to .619f, .7f to .701f, .9f to .877f, 1f to .93f)
+    /**
+     * Where a hinge that reports its angle reaches [END]: 20 degrees from shut, as a share of the fold (flat is read at 175, shut at 5).
+     * It was half way shut at first, on an outside model of the Duo. On a Fold8 that read wrong (3 Dec 2026): a hand goes quickly to
+     * half way and slowly from there, so the half was at its darkest in under half a second and then sat dark for a second or more,
+     * where the Duo's recording dims for the whole second its fold takes and is still dimming as its screen goes off.
+     */
+    const val DONE_AT_ANGLE = .912f
+    /** The Duo's own fold, from flat to its held picture. A hinge that only reports steps plays this from its halfway reading. */
+    const val DUO_FOLD_MS = 900f
+    /**
+     * How each part of the half goes to [END]: a small step at once ([HELD_STEP] at the hinge, [HELD_STEP_OUTER] more at the outer
+     * edge, in by [HELD_STEP_BY] of the way), then a steady rise that is a little slower to start beside the hinge ([HELD_POWER]
+     * there, 1 at the outer edge). The blur is half there by [HELD_JUMP_BY] of the way and all there by [HELD_BLUR_BY]. In the Duo's recording the
+     * sharpness is half gone 30 to 120 ms into a fold of 900; this is the slow end of that, because a fold's first frames on a Fold8 are
+     * its busiest (the cover is being lit), and the less the picture changes in them the less a late frame shows.
+     */
+    const val HELD_STEP = .03f
+    const val HELD_STEP_OUTER = .19f
+    const val HELD_STEP_BY = .03f
+    const val HELD_POWER = 1.15f
+    const val HELD_POWER_OUTER = .15f
+    const val HELD_JUMP_BY = .13f
+    const val HELD_BLUR_BY = .45f
+
+    /**
+     * With steps, the most of the learned time to shut the curve may take. Recorded on a Fold8 (3 Dec 2026, seven folds): the
+     * halfway step is reported with the hinge still near 145 degrees, the shut one 0.8 to 1.0 s later, and the open screen stops
+     * drawing about two thirds of the way through that. A curve given the Duo's whole 0.9 s was cut off about 70% of the way to
+     * its end picture and never held. Half the learned time puts the end picture up while the inside can still be seen.
+     */
+    const val STEPPED_DONE_SHARE = .5f
+
+    /**
+     * How far into the fold a tune that levels off reaches its end picture. With a real angle, half way shut. With steps the fold
+     * only starts at the halfway reading and runs on the learned time to shut ([closeMs]): it plays the Duo's own length when the
+     * hand is slow enough for that, and otherwise [STEPPED_DONE_SHARE] of the time, so the picture is there before the phone shuts.
+     */
+    fun doneAt(continuous: Boolean, closeMs: Float): Float =
+        if (continuous) DONE_AT_ANGLE else (DUO_FOLD_MS / closeMs.coerceAtLeast(1f)).coerceAtMost(STEPPED_DONE_SHARE)
+
+    /** The end picture's shade [edge] of the way from the hinge (0) to the outer edge (1). The shader writes the same sum out. */
+    fun endShade(edge: Float): Float {
+        val e = edge.coerceIn(0f, 1f)
+        var shade = END.first().second
+        for ((from, to) in END.zipWithNext()) shade += (to.second - from.second) * ((e - from.first) / (to.first - from.first)).coerceIn(0f, 1f)
+        return shade
+    }
+
+    /** The shade of a tune that levels off, [q] of the way to its end picture (1 and past it: the end picture). */
+    fun heldShade(q: Float, edge: Float): Float {
+        val e = edge.coerceIn(0f, 1f); val way = q.coerceIn(0f, 1f)
+        if (way <= 0f) return 0f
+        val step = HELD_STEP + HELD_STEP_OUTER * e * e
+        return endShade(e) * (step * smooth(0f, HELD_STEP_BY, way) + (1f - step) * Math.pow(way.toDouble(), (HELD_POWER - HELD_POWER_OUTER * e).toDouble()).toFloat())
+    }
+
+    /** The blur of a tune that levels off, [q] of the way to its end picture. */
+    fun heldBlur(q: Float): Float = BLUR_JUMP * smooth(0f, HELD_JUMP_BY, q) + (1f - BLUR_JUMP) * smooth(HELD_JUMP_BY, HELD_BLUR_BY, q)
+
     private fun smooth(from: Float, to: Float, x: Float): Float {
         val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
@@ -113,12 +203,18 @@ object DuetClip {
     }
 
     /** Share of the blur at [progress]: 0 flat, about half a few degrees in, 1 from about 18 degrees on. */
-    fun blur(progress: Float): Float =
-        BLUR_JUMP * smooth(BLUR_FROM, BLUR_JUMP_AT, progress) + (1f - BLUR_JUMP) * smooth(BLUR_JUMP_AT, BLUR_FULL_AT, progress)
+    fun blur(progress: Float, tune: Tune = COVER, doneAt: Float = DONE_AT_ANGLE): Float {
+        if (tune.levelsOff) return heldBlur(progress / doneAt)
+        val p = progress * tune.blurPace
+        return BLUR_JUMP * smooth(BLUR_FROM, BLUR_JUMP_AT, p) + (1f - BLUR_JUMP) * smooth(BLUR_JUMP_AT, BLUR_FULL_AT, p)
+    }
 
     /** How much of the mirrored lit half shows at [progress], for a point [edge] of the way from the hinge (0) to the outer edge (1). */
-    fun reflect(progress: Float, edge: Float): Float {
-        val window = smooth(REFLECT_IN_FROM, REFLECT_IN_TO, progress) * (1f - smooth(REFLECT_OUT_FROM, REFLECT_OUT_TO, progress))
+    fun reflect(progress: Float, edge: Float, tune: Tune = COVER): Float {
+        if (tune.levelsOff) return 0f
+        val p = progress * tune.pace
+        val window = smooth(REFLECT_IN_FROM * tune.reflect, REFLECT_IN_TO * tune.reflect, p) *
+            (1f - smooth(REFLECT_OUT_FROM * tune.reflect, REFLECT_OUT_TO * tune.reflect, p))
         return REFLECT_PEAK * window * Math.pow((1f - edge.coerceIn(0f, 1f)).toDouble(), REFLECT_REACH.toDouble()).toFloat()
     }
 
@@ -135,11 +231,16 @@ object DuetClip {
     fun lifted(shade: Float, edge: Float): Float =
         shade * (1f - LIFT_PEAK * Math.pow((1f - edge.coerceIn(0f, 1f)).toDouble(), LIFT_REACH.toDouble()).toFloat())
 
-    /** Share of the shade at [progress] for a point [edge] of the way from the hinge (0) to the outer edge (1). */
-    fun shade(progress: Float, edge: Float): Float {
-        val away = ((edge - HINGE_SPARED) / (1f - HINGE_SPARED)).coerceIn(0f, 1f)
-        val early = (1.0 - Math.exp(-progress / SHADE_TAU.toDouble())).toFloat() * Math.pow(away.toDouble(), SHADE_REACH.toDouble()).toFloat()
-        val late = smooth(SHADE_ALL_FROM, SHADE_ALL_TO, progress)
+    /**
+     * Share of the shade at [progress] for a point [edge] of the way from the hinge (0) to the outer edge (1). A tune that levels
+     * off reaches its end picture [doneAt] of the way into the fold, and its shade is drawn as it is, without [lifted].
+     */
+    fun shade(progress: Float, edge: Float, tune: Tune = COVER, doneAt: Float = DONE_AT_ANGLE): Float {
+        if (tune.levelsOff) return heldShade(progress / doneAt, edge)
+        val p = progress * tune.pace
+        val away = ((edge - tune.spared) / (1f - tune.spared)).coerceIn(0f, 1f)
+        val early = (1.0 - Math.exp(-p / SHADE_TAU.toDouble())).toFloat() * Math.pow(away.toDouble(), SHADE_REACH.toDouble()).toFloat()
+        val late = smooth(tune.allFrom, tune.allTo, p)
         return maxOf(early, late) * SHADE_PEAK
     }
 }

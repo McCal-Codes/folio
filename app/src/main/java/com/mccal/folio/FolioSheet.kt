@@ -194,6 +194,21 @@ internal fun FolioDialog(onDismissRequest: () -> Unit, properties: androidx.comp
     }
 }
 
+/**
+ * No dim of Android's own for the Dialog window this is composed in, set before the window's first frame. Set in a LaunchedEffect
+ * it arrives a frame late: Android's dim shows, is taken away, and the panel's own scrim then fades in (dark, bright, dark; beta 9).
+ */
+@Composable
+internal fun NoSystemDim() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f); onDispose { } }
+}
+
+/** A dialog window's own dim set to [dim] and its window animation off, for the window [view] is in. */
+internal fun dialogWindowDim(view: android.view.View, dim: Float = 0f) {
+    (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w -> w.setDimAmount(dim); w.setWindowAnimations(0) }
+}
+
 @Composable
 private fun FullScreenPage(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     // New motion: Done and Back (through LocalOverlayExit) slide the page back out the way it came.
@@ -202,10 +217,12 @@ private fun FullScreenPage(onDismissRequest: () -> Unit, content: @Composable Co
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
             dismissOnBackPress = false)) {
         val view = androidx.compose.ui.platform.LocalView.current
+        // No dim and no window animation of Android's own, set before the window's first frame (as the app menu does). Set a frame
+        // later, Android had already dimmed Home: opening Settings from the Edit menu dimmed Home, popped it bright again, then the
+        // page slid in dark (beta 9, about 0.6 s). The page's own slide is the only change now.
+        DisposableEffect(view) { dialogWindowDim(view); onDispose { } }
         androidx.compose.runtime.LaunchedEffect(view) {
             (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
-                w.setDimAmount(0f)
-                w.setWindowAnimations(0)
                 androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
                     systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
@@ -224,7 +241,7 @@ private fun FullScreenPage(onDismissRequest: () -> Unit, content: @Composable Co
         // the slider stays readable (a capsule drawn where it is).
         val peek = SettingsPeek.value
         val fade = androidx.compose.animation.core.animateFloatAsState(if (peek != null) .14f else 1f,
-            if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(250), label = "settings peek")
+            if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else FolioMotion.spring<Float>(FolioMotion.Sheet), label = "settings peek")
         DisposableEffect(Unit) { onDispose { SettingsPeek.value = null } }
         androidx.compose.runtime.CompositionLocalProvider(LocalOverlayExit provides exit) {
         MaterialTheme(colorScheme = FolioSheetColors, typography = MaterialTheme.typography) {
@@ -254,6 +271,9 @@ private fun FullScreenPage(onDismissRequest: () -> Unit, content: @Composable Co
     }
 }
 
+/** The side margin of the peek capsule: wide beside the Side Bar on a big screen, small on a narrow one (a cover screen is about 360 dp). */
+internal fun peekSideMargin(screenWidthDp: Int): androidx.compose.ui.unit.Dp = if (screenWidthDp < 600) 16.dp else 96.dp
+
 /** The dragged slider over the faded Settings page: its name, live value and track, where the slider is. */
 @Composable
 private fun PeekCapsule(peek: PeekSlider) {
@@ -261,12 +281,13 @@ private fun PeekCapsule(peek: PeekSlider) {
     val height = with(density) { peek.bounds.height.toDp() }
     // Along the bottom of the Home area, clear of the Side Bar and dock, so the whole page stays in view.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()
-        .padding(horizontal = 96.dp).padding(bottom = 64.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+        .padding(horizontal = peekSideMargin(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)).padding(bottom = 64.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
     androidx.compose.foundation.layout.Column(Modifier
         .size(minOf(maxWidth, 440.dp), height).clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(FolioColors.SecondaryBackground.copy(alpha = .94f))
         .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SMALL.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
         androidx.compose.foundation.layout.Row {
-            androidx.compose.material3.Text(peek.label, Modifier.weight(1f), color = Color.White, fontSize = FolioType.BODY.sp, maxLines = 1)
+            androidx.compose.material3.Text(peek.label, Modifier.weight(1f), color = Color.White, fontSize = FolioType.BODY.sp, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             androidx.compose.material3.Text(peek.valueLabel, color = Color.White.copy(alpha = .6f), fontSize = FolioType.BODY.sp, maxLines = 1)
         }
         Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
@@ -320,6 +341,10 @@ private fun FormSheet(onDismissRequest: () -> Unit, dismissOnBack: Boolean, widt
     }
 }
 
+/** The alert is always dark: its title is white and its message white at 85%. */
+internal val AlertTitleColor = Color.White
+internal val AlertTextColor = Color.White.copy(alpha = .85f)
+
 /**
  * iOS alert with Material's AlertDialog API (this package-level function shadows the star-imported one):
  * a 270dp rounded card, centered title and message, and full-width text buttons split by hairlines.
@@ -356,10 +381,13 @@ internal fun AlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composabl
                     .clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(FolioColors.SheetSurface.copy(alpha = .98f))) {
                     androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(start = FolioSpace.LARGE.dp, end = FolioSpace.LARGE.dp, top = 19.dp, bottom = FolioSpace.LARGE.dp),
                         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(FolioSpace.TINY.dp)) {
-                        title?.let { androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = FolioType.BODY.sp,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center), it) }
-                        text?.let { androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(color = Color.White.copy(alpha = .85f), fontSize = FolioType.FOOTNOTE.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)) { Box(Modifier.heightIn(max = 420.dp)) { it() } } }
+                        // LocalContentColor too: a Text with its own style (bodySmall) drops the text style below and reads it.
+                        title?.let { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides AlertTitleColor) {
+                            androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(color = AlertTitleColor, fontSize = FolioType.BODY.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center), it) } }
+                        text?.let { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides AlertTextColor) {
+                            androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(color = AlertTextColor, fontSize = FolioType.FOOTNOTE.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)) { Box(Modifier.heightIn(max = 420.dp)) { it() } } } }
                     }
                     androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = .16f), thickness = .5.dp)
                     if (neutralButton != null) {
@@ -403,10 +431,10 @@ internal fun AlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composabl
 internal fun FolioDialogWindow(dim: Float, blurRadiusDp: Int = 0) {
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
+    // Before the first frame, so Android's default dim never shows for a frame or two first (see FullScreenPage).
+    DisposableEffect(view) { dialogWindowDim(view, dim); onDispose { } }
     androidx.compose.runtime.LaunchedEffect(view) {
         (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
-            w.setDimAmount(dim)
-            w.setWindowAnimations(0)
             if (blurRadiusDp > 0) {
                 w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 w.attributes = w.attributes.apply { blurBehindRadius = with(density) { blurRadiusDp.dp.roundToPx() } }

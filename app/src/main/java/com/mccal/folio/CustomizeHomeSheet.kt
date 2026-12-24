@@ -106,22 +106,31 @@ private fun StyleTile(style: IconStyle, selected: Boolean, sample: AppEntry?, on
 @Composable
 internal fun IconTintSwatches(fromWallpaper: Boolean, tint: Long, onWallpaper: () -> Unit, onColor: (Long) -> Unit) {
     val ring = MaterialTheme.colorScheme.onSurface
-    FlowRow(Modifier.fillMaxWidth().padding(vertical = FolioSpace.SNUG.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp),
-        verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
+    // Each swatch is a FolioTouch.MIN target around its 40 dp dot, so the gap between targets is the dots' old gap less the target's extra.
+    val gap = (FolioSpace.COMPACT - (FolioTouch.MIN - 40)).dp
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = FolioSpace.SNUG.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(gap),
+        verticalArrangement = Arrangement.spacedBy(gap)) {
         val tone = LocalWallpaperTone.current
-        Box(Modifier.size(40.dp).clip(CircleShape)
-            .background(wallpaperIconTint(tone)?.let { Color(it) } ?: Color.Gray)
-            .then(if (fromWallpaper) Modifier.border(3.dp, ring, CircleShape) else Modifier)
+        Box(Modifier.size(FolioTouch.MIN.dp).clip(CircleShape)
             .clickable(role = Role.RadioButton, onClick = onWallpaper)
             .description(R.string.wallpaper_color).semantics { selected = fromWallpaper },
             contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Wallpaper, null, tint = Color.Black.copy(alpha = .6f), modifier = Modifier.size(18.dp))
+            Box(Modifier.size(40.dp).clip(CircleShape)
+                .background(wallpaperIconTint(tone)?.let { Color(it) } ?: Color.Gray)
+                .then(if (fromWallpaper) Modifier.border(3.dp, ring, CircleShape) else Modifier),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Wallpaper, null, tint = Color.Black.copy(alpha = .6f), modifier = Modifier.size(18.dp))
+            }
         }
-        listOf(FolioColors.Value.Warning, FolioColors.Value.RedSoft, 0xFFFF7EB6, 0xFFBF8CFF, 0xFF64B5FF, 0xFF5EE0C4, 0xFF9BE15D, 0xFFE8E8E8).forEach { c ->
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Color(c))
-                .then(if (!fromWallpaper && tint == c) Modifier.border(3.dp, ring, CircleShape) else Modifier)
+        listOf(FolioColors.Value.Warning to R.string.tint_amber, FolioColors.Value.RedSoft to R.string.tint_red, FolioColors.Value.TintPink to R.string.tint_pink, FolioColors.Value.TintPurple to R.string.tint_purple,
+            FolioColors.Value.TintBlue to R.string.tint_blue, FolioColors.Value.TintTeal to R.string.tint_teal, FolioColors.Value.TintGreen to R.string.tint_green, FolioColors.Value.TintGray to R.string.tint_gray).forEach { (c, colorName) ->
+            Box(Modifier.size(FolioTouch.MIN.dp).clip(CircleShape)
                 .clickable(role = Role.RadioButton) { onColor(c) }
-                .description(R.string.tint_color).semantics { selected = !fromWallpaper && tint == c })
+                .description(colorName).semantics { selected = !fromWallpaper && tint == c },
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(c))
+                    .then(if (!fromWallpaper && tint == c) Modifier.border(3.dp, ring, CircleShape) else Modifier))
+            }
         }
     }
 }
