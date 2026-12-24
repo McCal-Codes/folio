@@ -29,3 +29,16 @@
     com.mccal.folio.LauncherState effective(com.mccal.folio.LauncherState, float, boolean);
     com.mccal.folio.LauncherState forSettings(com.mccal.folio.LauncherState, com.mccal.folio.LauncherState, float, boolean);
 }
+# Two settings rows had the same problem on 23 Dec 2026: Gestures' action menu and a tweak's Reset are each the only caller
+# of a model call that copies LauncherState, and inlined, their lambdas needed 335 and 331. Kept out of line like the above.
+# For Reset the copies are in withTweakReset (kept out of resetTweak alone, resetTweak needed the 331 itself), so each
+# of its copies is a function of its own, kept out of line here.
+-keepclassmembers,allowobfuscation,allowshrinking class com.mccal.folio.LauncherModel {
+    void setTriggerAction(com.mccal.folio.FolioTrigger, com.mccal.folio.FolioAction);
+}
+-keepclassmembers,allowobfuscation,allowshrinking class com.mccal.folio.LauncherModelKt {
+    com.mccal.folio.LauncherState withTweakSettingsCleared(com.mccal.folio.LauncherState, java.lang.String);
+    com.mccal.folio.LauncherState withDuetLookReset(com.mccal.folio.LauncherState);
+    com.mccal.folio.LauncherState withPageEffectChoiceReset(com.mccal.folio.LauncherState);
+    com.mccal.folio.LauncherState withPageEffectOn(com.mccal.folio.LauncherState, boolean);
+}
