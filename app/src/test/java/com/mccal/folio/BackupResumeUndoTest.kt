@@ -15,7 +15,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.After
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -144,7 +143,6 @@ class BackupResumeUndoTest {
         assertTrue("Layout History has the Home from before", LayoutHistory.load(app).any { it.layout == before.layout })
     }
 
-    @Ignore("bug: an interrupted restore keeps the restored Home and says Layout History has the old one, but with Layout History off (the default) the old Home is saved nowhere; LauncherModel.applyImportedLayout adds the snapshot only `if (old.layoutHistory && !old.loading)`")
     @Test fun `with Layout History off, the Home from before an interrupted restore can still be got back`() {
         val home = start()
         assertFalse("Layout History is off by default", home.model.state.value.layoutHistory)

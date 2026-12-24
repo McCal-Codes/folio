@@ -1134,7 +1134,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             old.iconActions + preview.iconActions == old.iconActions &&
             (preview.libraryOrganization == null || preview.libraryOrganization == old.libraryOrganization)) return false
         if (recovering) leaveDamagedLayout(restoring = true)
-        else if (old.layoutHistory && !old.loading) LayoutHistory.add(getApplication(), "Before restoring a backup", kept.layout)
+        // Saved even with Layout History off, like restoring a snapshot: an interrupted restore keeps the restored Home
+        // and tells the user Layout History has the one from before, so it has to be there.
+        else if (!old.loading) LayoutHistory.add(getApplication(), "Before restoring a backup", kept.layout)
         // The backup's widgets get slot numbers nothing here uses, so a stack or clock look kept for Undo stays on its own widget.
         val (restored, newSlots) = renumberRestoredWidgets(preview.layout,
             maxOf(nextWidgetSlot(), kept.widgetPlacements.maxOfOrNull { it.slot + 1 } ?: 0))
