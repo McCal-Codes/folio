@@ -370,7 +370,7 @@ internal object SoftwareUpdate {
             rollbackLookupFailed.value = false
             val found = withContext(Dispatchers.IO) {
                 runCatching {
-                    val a = org.json.JSONArray(get(RECENT))
+                    val a = org.json.JSONArray(get(app, RECENT))
                     rollbackOptions((0 until a.length()).map(a::getJSONObject), installedVersion(app))
                 }.getOrNull()
             }
@@ -454,15 +454,15 @@ internal object SoftwareUpdate {
                 val candidates = if (betaChannel(context)) {
                     val brokered = betaSource(BETA_BROKER, brokerCode(context))
                     val betas = brokered?.let {
-                        runCatching { list(get(it.first, it.second)) }.getOrElse { e -> if (e is BrokerRefused) refused = true; null }
+                        runCatching { list(get(context, it.first, it.second)) }.getOrElse { e -> if (e is BrokerRefused) refused = true; null }
                     }
                     lookupFailed = brokered != null && betas == null
-                    val public = runCatching { list(get(RECENT)) }.getOrNull()
+                    val public = runCatching { list(get(context, RECENT)) }.getOrNull()
                     // Either may fail on its own; both failing is a failed check.
                     if (betas == null && public == null) error(context.getString(R.string.no_release_has_an_apk))
                     betas.orEmpty() + public.orEmpty()
                 } else {
-                    listOf(JSONObject(get(LATEST)))
+                    listOf(JSONObject(get(context, LATEST)))
                 }
                 val newest = newestOf(candidates) ?: error(context.getString(R.string.no_release_has_an_apk))
                 betaNote.value = betaNoteFor(codeStanding(context),
@@ -491,11 +491,11 @@ internal object SoftwareUpdate {
                 val dir = updatesDir(context).apply { deleteRecursively(); mkdirs() }
                 val apk = File(dir, "Folio-${release.version}.apk.part")
                 val code = brokerCode(context)
-                download(release.apkUrl, apk, release.size, downloadCredential(release.apkUrl, BETA_BROKER, code)) {
+                download(context, release.apkUrl, apk, release.size, downloadCredential(release.apkUrl, BETA_BROKER, code)) {
                     status.value = Status.Downloading(release, it)
                 }
                 release.sumsUrl?.let { url ->
-                    val expected = fetch(url, downloadCredential(url, BETA_BROKER, code)).lines().firstOrNull { it.trim().endsWith(".apk") }?.substringBefore(' ')?.trim()
+                    val expected = fetch(context, url, downloadCredential(url, BETA_BROKER, code)).lines().firstOrNull { it.trim().endsWith(".apk") }?.substringBefore(' ')?.trim()
                     require(expected != null && expected.equals(sha256(apk), ignoreCase = true)) { context.getString(R.string.the_download_didn_t_match_its_checksum) }
                 }
                 require(sameSigner(context, apk)) { context.getString(R.string.the_update_isn_t_signed_with_folio_s_key) }
@@ -562,24 +562,26 @@ internal object SoftwareUpdate {
      */
     suspend fun betaTeaser(context: Context): BetaTeaser? = withContext(Dispatchers.IO) {
         runCatching {
-            val tags = org.json.JSONArray(get("https://api.github.com/repos/McCal-Codes/folio/tags?per_page=30"))
+            val tags = org.json.JSONArray(get(context, "https://api.github.com/repos/McCal-Codes/folio/tags?per_page=30"))
             val newest = (0 until tags.length()).map { tags.getJSONObject(it).getString("name").removePrefix("v") }
                 .filter { "-beta." in it }.reduceOrNull { a, b -> if (isNewer(b, a)) b else a }
             if (newest == null || !isNewer(newest, installedVersion(context))) return@runCatching null
-            val (shown, more) = betaHighlights(get("https://raw.githubusercontent.com/McCal-Codes/folio/main/docs/releases/$newest.md"))
+            val (shown, more) = betaHighlights(get(context, "https://raw.githubusercontent.com/McCal-Codes/folio/main/docs/releases/$newest.md"))
             if (shown.isEmpty()) null else BetaTeaser(newest, shown, more)
         }.getOrNull()
     }
 
-    private fun get(url: String, code: String? = null): String {
-        val c = URL(url).openConnection() as HttpURLConnection
+    private fun get(context: Context, url: String, code: String? = null): String {
+        val c = FolioConnections.open(context, URL(url))
         c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("User-Agent", "Folio") // english-only
         // The supporter code is the only credential the broker wants, and it goes in a header rather than the address.
-        if (code != null) c.setRequestProperty("Authorization", "Bearer $code") // english-only
+        // A redirect is never followed with it; the broker's release list doesn't redirect.
+        if (code != null) { c.setRequestProperty("Authorization", "Bearer $code"); c.instanceFollowRedirects = false } // english-only
         c.connectTimeout = 10_000; c.readTimeout = 15_000
+        val status = FolioConnections.responseCode(c)
         // The broker answering "no" to a code is a different thing from not answering, and the person is told which.
-        if (code != null && c.responseCode in 400..499) { val status = c.responseCode; c.disconnect(); throw BrokerRefused(status) }
+        if (code != null && status in 400..499) { c.disconnect(); throw BrokerRefused(status) }
         return c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
     }
 
@@ -591,29 +593,31 @@ internal object SoftwareUpdate {
      * GitHub's own short-lived address, which is followed here by hand, without the code, rather than trusting the
      * connection to leave the header behind.
      */
-    private fun open(url: String, code: String?, readTimeout: Int): HttpURLConnection {
-        fun connect(address: String) = (URL(address).openConnection() as HttpURLConnection).apply {
+    private fun open(context: Context, url: String, code: String?, readTimeout: Int): HttpURLConnection {
+        fun connect(address: String) = FolioConnections.open(context, URL(address)).apply {
             setRequestProperty("User-Agent", "Folio")  // HTTP headers, never shown // english-only
             connectTimeout = 10_000; this.readTimeout = readTimeout
         }
-        if (code == null) return connect(url).apply { instanceFollowRedirects = true }
+        // Waits for the answer within the connection's limits, closing it if none comes.
+        fun answered(c: HttpURLConnection) = c.also { runCatching { FolioConnections.responseCode(it) }.onFailure { e -> it.disconnect(); throw e } }
+        if (code == null) return answered(connect(url).apply { instanceFollowRedirects = true })
         val first = connect(url).apply { instanceFollowRedirects = false; setRequestProperty("Authorization", "Bearer $code") }  // HTTP headers, never shown // english-only
-        if (first.responseCode !in 300..399) return first
+        if (answered(first).responseCode !in 300..399) return first
         val location = first.getHeaderField("Location")  // HTTP headers, never shown // english-only
         first.disconnect()
         // No message: the page then says the update couldn't be downloaded, in the reader's language.
         if (location == null || !location.startsWith("https://")) throw java.io.IOException()
-        return connect(location).apply { instanceFollowRedirects = true }
+        return answered(connect(location).apply { instanceFollowRedirects = true })
     }
 
     /** A small file, such as the checksums, read whole. */
-    private fun fetch(url: String, code: String?): String {
-        val c = open(url, code, 15_000)
+    private fun fetch(context: Context, url: String, code: String?): String {
+        val c = open(context, url, code, 15_000)
         try { return c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
     }
 
-    private fun download(url: String, target: File, expectedSize: Long, code: String?, onProgress: (Float?) -> Unit) {
-        val c = open(url, code, 60_000)
+    private fun download(context: Context, url: String, target: File, expectedSize: Long, code: String?, onProgress: (Float?) -> Unit) {
+        val c = open(context, url, code, 60_000)
         try {
             val total = c.contentLengthLong.takeIf { it > 0 } ?: expectedSize
             var done = 0L; var reported = -1

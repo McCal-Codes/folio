@@ -67,8 +67,11 @@ import kotlinx.coroutines.withContext
  * button says what to do instead.
  */
 
-/** Which way the inner screen faces: [down] to the table ([insideFacesDown]), and [still] once the phone has been set down like that. */
-internal data class TableSide(val down: Boolean = false, val still: Boolean = false)
+/**
+ * Which way the inner screen faces: [down] to the table ([insideFacesDown]), and [still] once the phone has been set down like that.
+ * [rotation] is how the cover has to be drawn to stand upright ([uprightRotation]).
+ */
+internal data class TableSide(val down: Boolean = false, val still: Boolean = false, val rotation: Int? = null)
 
 /**
  * Whether Home should watch for a tent to light the table under, before StandBy is on: only the open phone's Home, in front, with a way
@@ -117,6 +120,7 @@ internal fun rememberTableSide(activity: Activity?, watch: Boolean): TableSide {
         val sensors = activity?.getSystemService(SensorManager::class.java)
         val gravity = FloatArray(3)
         var readings = 0
+        var rotation: Int? = null
         val stillness = StillnessTracker()
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
@@ -125,7 +129,8 @@ internal fun rememberTableSide(activity: Activity?, watch: Boolean): TableSide {
                 readings++
                 val still = stillness.add(event.values[0], event.values[1], event.values[2], event.timestamp / 1_000_000).still
                 val down = insideFacesDown(side.down, gravity[0], gravity[1], gravity[2], angle.value)
-                side = TableSide(down, down && still)
+                rotation = uprightRotation(gravity[0], gravity[1], rotation)
+                side = TableSide(down, down && still, rotation)
             }
             override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
         }

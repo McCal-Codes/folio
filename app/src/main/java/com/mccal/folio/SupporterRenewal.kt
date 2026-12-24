@@ -2,7 +2,6 @@ package com.mccal.folio
 
 import android.content.Context
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
 
@@ -56,7 +55,7 @@ internal object SupporterRenewal {
         val address = address(SoftwareUpdate.BETA_BROKER) ?: return false
         // Written before asking, so a worker that is down is tried tomorrow rather than on every launch.
         prefs.edit().putLong(ASKED, today.toEpochDay()).apply()
-        val code = newerCode(ask(address, current) ?: return false, current) ?: return false
+        val code = newerCode(ask(context, address, current) ?: return false, current) ?: return false
 
         // Never trade a working code for one that opens less, such as a Builder member's code for a plainer one
         // after changing tier: what is in place keeps working, and the new code is left for the person to paste.
@@ -73,13 +72,15 @@ internal object SupporterRenewal {
     }
 
     /** The worker's answer body for a 200, or null for anything else: no newer code, no renewal on file, or no reply. */
-    private fun ask(address: String, code: String): String? = runCatching {
-        val c = URL(address).openConnection() as HttpURLConnection
+    private fun ask(context: Context, address: String, code: String): String? = runCatching {
+        val c = FolioConnections.open(context, URL(address))
         try {
             c.setRequestProperty("User-Agent", "Folio") // HTTP header, never shown // english-only
             c.setRequestProperty("Authorization", "Bearer $code") // HTTP header, never shown // english-only
             c.connectTimeout = 10_000; c.readTimeout = 15_000
-            if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else null
+            // The code goes to the worker alone, so a redirect is never followed with it (the worker doesn't redirect here).
+            c.instanceFollowRedirects = false
+            if (FolioConnections.responseCode(c) == 200) c.inputStream.bufferedReader().use { it.readText() } else null
         } finally { c.disconnect() }
     }.getOrNull()
 }

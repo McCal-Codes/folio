@@ -493,19 +493,20 @@ internal fun SharedHomeGrid(
     val iconSize by animateFloatAsState(geometry.iconSize,
         if (layoutSettling) FolioMotion.spring<Float>(FolioMotion.Snap) else androidx.compose.animation.core.snap<Float>(), label = "home icon size")
     var gridTopDp by remember { mutableFloatStateOf(0f) }
+    var gridLeftDp by remember { mutableFloatStateOf(0f) }
     // Over Folio's own photo each label reads the patch of it behind the label (LabelInk), worked out off the main thread per photo and
-    // grid. The grid's left edge is estimated (centered in the window, or the left pane when unfolded); Android's wallpaper has none.
+    // grid, from where the grid really sits in the window: unfolded, a page can be either pane. Android's wallpaper has none.
     val windowConfig = androidx.compose.ui.platform.LocalConfiguration.current
     val windowWidthDp = windowConfig.screenWidthDp.toFloat(); val windowHeightDp = windowConfig.screenHeightDp.toFloat()
     val labelLineDp = LocalLabelSize.current.lineSp
-    // The grid's top moves every frame while the edit bar's room animates or the page scrolls, so it is read through a lambda
-    // inside the label work, never here in composition.
+    // The grid's corner moves every frame while the edit bar's room animates, a page is swiped or the page scrolls, so it is read
+    // through lambdas inside the label work, never here in composition.
     val labelBoxesAt = remember(cells, shownRows, geometry, windowWidthDp, windowHeightDp, labelLineDp) {
-        val left = if (geometry.expanded) expandedLeftPaneOrigin(windowWidthDp, geometry.homeWidth, geometry.gridWidth) else (windowWidthDp - geometry.gridWidth) / 2f
-        { top: Float -> labelBoxes(GRID_COLUMNS, shownRows, { column, row -> cells.x(column, row) },
+        { left: Float, top: Float -> labelBoxes(GRID_COLUMNS, shownRows, { column, row -> cells.x(column, row) },
             { row -> cells.y(row) }, cells.cellWidth, left, top, geometry.iconSize, labelLineDp, windowWidthDp, windowHeightDp) }
     }
-    val labelRegions = if (labels) rememberLabelRegions(labelBoxesAt, { gridTopDp }, windowWidthDp / windowHeightDp.coerceAtLeast(1f), windowHeightDp,
+    val labelRegions = if (labels) rememberLabelRegions(labelBoxesAt, { gridLeftDp }, { gridTopDp }, windowWidthDp / windowHeightDp.coerceAtLeast(1f),
+        windowWidthDp, windowHeightDp,
         !LocalWallpaperTone.current.fromAndroid) else null
     val darkening = LocalHomeDarkening.current
     // Null while pending; the dim is taken in 20ths so its fade does not hand every label a new region each frame.
@@ -525,7 +526,7 @@ internal fun SharedHomeGrid(
     fun rowTop(row: Int) = cells.y(row) + if (row >= foldRow) foldShift else 0f
     CompositionLocalProvider(LocalHomeIconSize provides geometry.iconSize) {
     Box(Modifier.fillMaxWidth().height((cells.height(renderedRows) + foldShift).dp)
-        .onGloballyPositioned { gridTopDp = with(density) { it.boundsInWindow().top.toDp().value } }) {
+        .onGloballyPositioned { val bounds = it.boundsInWindow(); with(density) { gridTopDp = bounds.top.toDp().value; gridLeftDp = bounds.left.toDp().value } }) {
         val cellWidth = cells.cellWidth.dp
         fun cellX(column: Int, row: Int) = cells.x(column, row).dp
         // What an icon's remove target may take outside it in edit mode (JiggleRemoveButton); a widget's is worked out from its frame.
