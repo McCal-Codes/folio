@@ -24,18 +24,18 @@ class BuiltInSourceTest {
     @Test fun `the bundled index lists every package Folio ships`() {
         val index = requireNotNull(source.index()) { "the bundled index is missing" }
         assertEquals("Folio", index.name.english)
-        assertEquals(14, index.packages.size)
+        assertEquals(15, index.packages.size)
         assertTrue("every package can be read", index.packages.all { it.manifest != null && it.needs.isEmpty() })
         assertEquals(8, index.packages.count { it.manifest?.section == Section.TWEAKS })
         assertEquals(4, index.packages.count { it.manifest?.section == Section.THEMES })
-        assertEquals(2, index.packages.count { it.manifest?.section == Section.APPS })
+        assertEquals(3, index.packages.count { it.manifest?.section == Section.APPS })
         // Built-in packages have nothing to download.
         assertTrue(index.packages.none { it.installable })
     }
 
     @Test fun `every package's files are there, and its id matches its manifest`() {
         val packages = source.packages()
-        assertEquals(14, packages.size)
+        assertEquals(15, packages.size)
         assertEquals(source.index()!!.packages.map { it.id }.toSet(), packages.keys)
         for ((id, files) in packages) {
             assertTrue("$id has a manifest", PackageArchive.MANIFEST in files)
@@ -66,7 +66,7 @@ class BuiltInSourceTest {
         for (path in wanted) assertNotNull("missing image: $path", source.asset(path))
     }
 
-    @Test fun `a featured app is an apps listing that only points at its store`() = listOf("com.bunsoootchi.performatively", "dev.farrigo.dotto").forEach { app ->
+    @Test fun `a featured app is an apps listing that only points at its store`() = listOf("com.bunsoootchi.performatively", "dev.farrigo.dotto", "com.oxprobabillity.glassdash").forEach { app ->
         val index = requireNotNull(source.index())
         val manifest = requireNotNull(index.packages.single { it.id == app }.manifest)
         assertEquals(Section.APPS, manifest.section)
@@ -87,7 +87,7 @@ class BuiltInSourceTest {
         assertEquals("assets/performatively-banner.webp", perf.image)
         assertNotNull(source.asset(perf.image!!))
         // A themed banner keeps its colors and words: only an app's own banner is a picture.
-        assertEquals(listOf("com.bunsoootchi.performatively", "dev.farrigo.dotto"), index.featured.filter { it.image != null }.map { it.packageId })
+        assertEquals(listOf("com.bunsoootchi.performatively", "dev.farrigo.dotto", "com.oxprobabillity.glassdash"), index.featured.filter { it.image != null }.map { it.packageId })
     }
 
     @Test fun `every tweak's page opens on a picture, and no page says colour`() {
