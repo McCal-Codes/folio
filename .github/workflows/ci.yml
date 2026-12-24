@@ -41,14 +41,17 @@ jobs:
       # this reads the resource files, so a missing translation fails in a second (A11Y-16).
       - name: Every string exists in each shipped language
         run: python3 tools/check-translations.py --all
-      # Three cheap checks on text, each from a slip that reached main (docs/standards/releases.md REL-45 to 47): a link or a
-      # rule ID pointing at nothing, a conflict marker or a held-back note, and a roadmap that no longer matched the gates.
+      # Three cheap checks on text, each from a slip that reached main (docs/standards/releases.md REL-45 to 48): a link or a
+      # rule ID pointing at nothing, a conflict marker or a held-back note, a roadmap that no longer matched the gates, and a
+      # What to Test list left on an old beta.
       - name: Docs links and rule IDs resolve
         run: python3 tools/check-docs.py
       - name: No conflict markers, held-back notes or over-long store text
         run: python3 tools/check-text.py
       - name: The roadmap agrees with the feature gates
         run: python3 tools/check-roadmap.py
+      - name: What to Test is for this beta and fits the page
+        run: python3 tools/check-what-to-test.py
       # Folio's own packages are the SDK's worked examples, so they have to pass the validator authors are told to
       # run. The Kotlin parser and the published schemas are separate lists, and this is what keeps them agreeing.
       - name: Folio's own packages pass the SDK validator
