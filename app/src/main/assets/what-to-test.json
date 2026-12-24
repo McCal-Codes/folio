@@ -1,267 +1,208 @@
 {
-  "release": "0.7.0-beta.8",
+  "release": "0.7.0-beta.10",
   "items": [
     {
-      "id": "widget-resize-on-home",
-      "title": "Widget resize on Home",
-      "where": "Home, edit mode",
+      "id": "market-for-everyone",
+      "title": "The Market without a code",
+      "where": "Settings > Market",
       "steps": [
-        "Hold a widget, choose Size, then Resize on Home. Drag the handle across rows and down to the last row. The outline should show where the widget will land, and Apply should put it exactly there.",
-        "Try a widget next to a folder. Tell us if the outline and the widget ever disagree, or if a size is refused without saying why."
+        "Open the Market. It should open without a supporter code. Get a tweak, a theme or a page effect, and check it works at once.",
+        "Tell us if a package page says something you do not understand before you tap Get."
       ]
     },
     {
-      "id": "liquid-glass-home",
-      "title": "Liquid Glass on Home",
-      "where": "Settings > Wallpaper & Appearance > Liquid Glass, with one of Folio's backgrounds",
+      "id": "market-package-page",
+      "title": "A cleaner page for every tweak",
+      "where": "Market, any package",
       "steps": [
-        "Turn on Liquid Glass. The dock, the status capsule, widgets, Today View and the App Library should turn clear, with an edge that bends the picture behind it. Swipe between pages, open Today View and the App Library. Tell us if an edge flickers, trails behind its glass or shows the wrong picture.",
-        "Tap Customize. Try Clear, Tinted and Color, then Strength, and turn parts of Home off and on. Every change should show on Home as you make it. Hold Before to see Home as it was. Unfolded, drag the panel to the left, the middle and the right.",
-        "Pick a color that makes text on the glass hard to read. The sheet should say so and offer Fix. Then switch between Light and Dark Appearance, and tell us where glass or its text is hard to read."
+        "Open a few packages. Pictures come first (swipe them, tap one for full screen), then quick facts, then Information. It should say Foldables, Regular phones or both.",
+        "Set the largest font size and look again. Tell us if anything is cut off."
       ]
     },
     {
-      "id": "cover-photo-separate",
-      "title": "Separate wallpaper photo for the cover",
-      "where": "Settings > Wallpaper & Appearance, under Your Photo, on a phone that folds",
+      "id": "market-update-notes",
+      "title": "Updates say what changed",
+      "where": "Market > Installed",
       "steps": [
-        "With a photo of your own behind Home, turn on Separate photo for the cover screen. Fold the phone and choose a different photo on the cover screen.",
-        "Fold and unfold a few times. Each screen should show its own photo. Tell us if the picture goes blank, flickers or shows the wrong photo, also with Liquid Glass on.",
-        "Restart Folio, and try a backup and a restore. Both photos should come back."
+        "Open a tweak that has an update. It should show the versions and one line of what is new. Tap Update.",
+        "On a tweak's page, look at Versions. Go back on an older one and check your settings stay as they were."
       ]
     },
     {
-      "id": "big-clock-own-color",
-      "title": "Any color for the Big Clock",
-      "where": "Home, hold a Big Clock, then Edit Widget",
+      "id": "market-installed-apps",
+      "title": "Apps from the Market are listed",
+      "where": "Market > Installed",
       "steps": [
-        "Hold a Big Clock on Home and tap Edit Widget. In Color, tap the palette dot at the end of the row and pick a color. The clock should draw exactly that color. Try a pale color over a bright picture: a soft dark halo may appear behind it, but the color itself should not change.",
-        "Tap the plus button to save one color. Then open Liquid Glass's Color page (Settings > Wallpaper & Appearance > Liquid Glass > Customize, then Color) and check the saved color is there too.",
-        "Pick another look or color dot, then the palette dot again. Your color should still be there. Tell us if the picker looks wrong on the dark panel or the clock flickers."
+        "Get an app from the Market, then open Installed. It should be listed there, and an update should show when one exists."
       ]
     },
     {
-      "id": "widget-resize-fold",
-      "title": "Widgets across a fold",
-      "where": "Home, cover screen and unfolded",
+      "id": "market-mobile-data",
+      "title": "Warning on mobile data",
+      "where": "Market, with Wi-Fi off",
       "steps": [
-        "Resize a widget on the cover screen, then again unfolded.",
-        "Fold and unfold with Home open. Your widgets should all still be there. Tell us which one moved or went missing."
+        "Turn Wi-Fi off and tap Get on a package. The sheet should say you are on mobile data and about how much downloads.",
+        "Tap Cancel: it should wait for Wi-Fi. Tap Get on another: it should go ahead."
       ]
     },
     {
-      "id": "library-opens-at-top",
-      "title": "App Library opens at the top",
-      "where": "Home and App Library",
+      "id": "market-blocked-install",
+      "title": "Blocked installs say why",
+      "where": "Market, an app that needs installing",
       "steps": [
-        "Scroll the App Library, go Home, then come back. It should be at the top again.",
-        "Drag the letter index at the side. It should show which letter you are on."
+        "Get an app. If Android blocks it because the developer is not verified, Folio should say so, and Software Update should not offer the same download again.",
+        "Skip this if nothing is blocked on your phone."
       ]
     },
     {
-      "id": "library-reduce-transparency",
-      "title": "App Library with Reduce Transparency",
-      "where": "Home and App Library",
+      "id": "market-fold-live",
+      "title": "Fold Live and Shizuku from the Market",
+      "where": "Market, search for Fold Live",
       "steps": [
-        "Turn on Reduce Transparency, then open the App Library and search it. Tell us if any text, the letter index or the search hint is hard to read."
+        "Tap Get on Fold Live. Folio downloads it, checks the file and who signed it, then Android asks to install. Shizuku works the same way.",
+        "Tell us if the steps are unclear or the download fails."
       ]
     },
     {
-      "id": "standby-screen-saver",
-      "title": "StandBy as your screen saver",
-      "where": "StandBy",
+      "id": "market-help-pages",
+      "title": "Requirements and ADB guides",
+      "where": "Market, a package with requirements",
       "steps": [
-        "If Folio's StandBy is your phone's screen saver, let it start and wake the phone a few times. Folio should stay open. If it closes, tell us your phone and Android version."
+        "Each requirement line should say met or not met and how to fix it. In an ADB guide, tap Copy: it should say Copied.",
+        "On a Xiaomi, Redmi or POCO phone, the guide has an extra step."
       ]
     },
     {
-      "id": "large-text-search-alerts",
-      "title": "Large text in search and alerts",
-      "where": "Home, largest font size",
+      "id": "crash-reports-summary",
+      "title": "Crash reports show a summary",
+      "where": "Settings > General > Advanced > Crash Reports",
       "steps": [
-        "Set the phone's font size to the largest. Open the App Library search and an alert. Tell us which label is cut, and on which screen."
+        "If you have a saved report, read its short summary. Share Summary should send only those lines, and Delete should remove the report.",
+        "Tell us if the summary holds anything you would not want to share."
       ]
     },
     {
-      "id": "backup-everything",
-      "title": "A backup of your whole setup",
-      "where": "Settings > Backup",
+      "id": "standby2-settings",
+      "title": "StandBy 2's settings in five buttons",
+      "where": "Settings > Fold & Displays > StandBy > Customize StandBy",
       "steps": [
-        "Tap Save Backup and keep the file. Change a few things: move an app, switch the wallpaper, turn a tweak on or off. Then restore the file. The review should list what will change, and Home, your settings and the wallpaper should come back together.",
-        "Tap Undo on the message. Everything should go back to how it was just before the restore. Tell us what did not come back, or what Undo missed."
+        "Clock, Color, Light, Night and Cards sit under the phone drawing, each with a short panel. Tap the clock on the drawing: its settings open.",
+        "Tap + beside the clock colors and mix your own. The drawing should change as you drag."
       ]
     },
     {
-      "id": "nova-import",
-      "title": "Try importing from Nova Launcher",
-      "where": "Settings > Backup > Import from Nova Launcher",
+      "id": "standby2-edit-clock",
+      "title": "Change the clock in StandBy",
+      "where": "StandBy, on a charger",
       "steps": [
-        "Pick a .novabackup file. The review should list your Home pages, folders and dock, the apps that are not on this phone, and how many items had no place. Nothing should change until you choose Restore.",
-        "Choose Restore, look at Home, then tap Undo. Tell us what landed in the wrong place."
+        "Hold the clock. Style, Font, Color and Size open beside it. Done saves; Cancel puts it back. Try it in two poses: each keeps its own clock.",
+        "Try it at night and in the screen saver too. Tell us if Folio closes."
       ]
     },
     {
-      "id": "folder-size-by-apps",
-      "title": "Folders the size of their apps",
-      "where": "Home, cover screen and unfolded",
+      "id": "standby2-dim-clock",
+      "title": "A dim clock when left alone",
+      "where": "Customize StandBy > When you leave it alone",
       "steps": [
-        "Open a folder with two apps and one with many. Each should be just big enough for its apps, with nothing cut off, and grow when you add an app.",
-        "Hold Home to edit, open a folder and drag its corner mark to resize it. It should keep that size next time. Outside edit mode there should be no corner mark."
+        "Choose Shows a dim clock, then leave the phone alone for a minute. The clock should go thin and dim. A touch should bring StandBy back.",
+        "Turn on the next alarm and the song, and check they show."
       ]
     },
     {
-      "id": "folder-close-zoom",
-      "title": "Folders close with a zoom",
-      "where": "Home",
+      "id": "standby2-tent-light",
+      "title": "A light under the tent",
+      "where": "Fold phones, from Home",
       "steps": [
-        "Open a folder and press Home. It should shrink back into its tile, with the dim and blur fading out with it, the same as a tap outside.",
-        "Turn on Reduce Motion in Android's settings and try again. It should fade out with no shrink. Tell us if it ever vanishes at once or stutters."
+        "With the phone open on Home, fold it into a tent on a table. The table should light and the clock move to the cover. Slide up or down on the cover's clock to dim it.",
+        "Tap the lamp on the cover to turn the light off and on. Tell us if Folio closes as you fold."
       ]
     },
     {
-      "id": "empty-pages-go",
-      "title": "Try leaving a Home page empty",
-      "where": "Home, edit mode",
+      "id": "standby2-alarm-buttons",
+      "title": "Snooze and Stop in StandBy",
+      "where": "StandBy, with an alarm",
       "steps": [
-        "Hold Home, add two pages, put an app on the last one and tap Done. The empty page between should be gone and the app's page should move up.",
-        "Check that a page with only a widget or a folder stays. Tell us if a page you wanted to keep was removed."
+        "Set an alarm a minute away in your clock app and leave the phone in StandBy. Snooze and Stop should show under the clock and work on your alarm.",
+        "This needs StandBy 2 and notification access."
       ]
     },
     {
-      "id": "cover-home-after-fold",
-      "title": "Home on the cover after a fold",
-      "where": "Fold, with live Discover on",
+      "id": "standby2-calls",
+      "title": "Answer a call from StandBy",
+      "where": "StandBy, with a call",
       "steps": [
-        "With Discover as the left page, open any app unfolded, fold the phone, then go Home on the cover screen. Home should show its icons and dock, not only the wallpaper.",
-        "Swipe to Discover after that. The feed should still open. Tell us if Home is ever empty, and what you did just before."
+        "Call the phone while it is in StandBy. The caller shows beside the clock with Decline and Accept. Try both.",
+        "Tell us if Android's own call pop-up covers them."
       ]
     },
     {
-      "id": "wallpaper-customize-side",
-      "title": "Wallpaper Customize beside Home",
-      "where": "Settings > Wallpaper & Appearance > Moon Hills > Customize",
+      "id": "standby2-night-cards",
+      "title": "Night hours and cards",
+      "where": "Customize StandBy > Night and Cards",
       "steps": [
-        "Unfolded, tap Customize. The color panel should slide in at the side with Home still large beside it. On the cover screen it should rise under the name.",
-        "Drag Hue back and forth quickly. The picture should follow your finger with no flicker. Tell us if Home shrinks to a corner or the panel covers the picture."
+        "Pick your own night hours. Under Cards, Up Next and Month and battery should have their own switches.",
+        "Turn on AM and PM and check it shows beside the date on a 12-hour phone."
       ]
     },
     {
-      "id": "menus-close-back",
-      "title": "Edit menu and app panels close",
-      "where": "Home, with New motion on",
+      "id": "standby-teach-stand",
+      "title": "Teach StandBy your stand",
+      "where": "Settings > Fold & Displays > StandBy",
       "steps": [
-        "Hold Home, tap Edit, then close the menu with Back, a tap outside and by choosing something. Each time it should shrink back into Edit as it fades, and the choice should open at once.",
-        "Flick up on an app icon to open its panel and close it the same ways. It should shrink back toward the icon. With Reduce Motion on, both should only fade."
+        "Tap Teach StandBy your stand, put the phone on the stand and let go. It buzzes when done. StandBy should now start at that angle while charging."
       ]
     },
     {
-      "id": "large-text-menus",
-      "title": "Menus at large text sizes",
-      "where": "Home, largest font size",
+      "id": "fold-actions",
+      "title": "Do something when you fold",
+      "where": "Settings > Gestures & Actions > Folding, on a fold phone",
       "steps": [
-        "Set the phone's font size to the largest. Open Home's Edit menu, an app's hold menu and its More page. Every label should show whole or wrap between words, never end in an ellipsis.",
-        "If you can, set Folio's language to Arabic or Hebrew and look again. Tell us which label is cut, and on which screen."
+        "Pick an action for opening, closing and half-folding the phone, then do each one.",
+        "Tell us if an action runs at the wrong time."
       ]
     },
     {
-      "id": "bug-report-form",
-      "title": "Report a Bug",
-      "where": "Settings > Help > Report a Bug",
+      "id": "harborline-cabinet",
+      "title": "Harborline and Cabinet",
+      "where": "Settings > Tweaks > Harborline, then Cabinet",
       "steps": [
-        "Choose Use GitHub Instead. The form should open with Screen already picked and a short summary in Diagnostics. Close it without submitting unless you mean to report something.",
-        "Choose Email a Report, attach a screenshot, and check the email has the screenshot and the report file."
+        "Slide along the dock. Icons should move apart as they grow and the app's name shows beside its icon. Reach sets how many grow.",
+        "In Cabinet, choose and drag its parts into order, then turn on Screen time."
       ]
     },
     {
-      "id": "cc-two-pane-editor",
-      "title": "Control Center in two panes",
-      "where": "Control Center > Edit, on the unfolded screen",
+      "id": "palette-afterglow",
+      "title": "Palette and Afterglow",
+      "where": "Settings > Tweaks > Palette, then Afterglow",
       "steps": [
-        "Unfold the phone, open Control Center and tap Edit, then Add. The Add a Control list should sit beside your layout, with the divider on the crease and no tile crossing it. Tap a plus to add a control, a minus to remove one, and Done to leave.",
-        "Fold the phone, or hold it half open, and open Add again. You should get the single Add a Control gallery as before. Tell us if a tile crosses the crease, the list covers your layout, or anything is cut off."
+        "In Palette, pick Subtle, Balanced and Rich and watch the phone drawing. Pick a color for one app.",
+        "In Afterglow, play a song and check the album's color shows. Change its strength."
       ]
     },
     {
-      "id": "badge-talkback",
-      "title": "TalkBack reads badges",
-      "where": "Home, with TalkBack on",
+      "id": "flipbook-previews",
+      "title": "Flipbook's effects move",
+      "where": "Settings > Tweaks > Flipbook",
       "steps": [
-        "Turn on TalkBack and touch an app icon that has a badge. It should say the app name and the count, such as \"Messages, 5 notifications\", or \"has notifications\" when the badge is a dot. With badges off it should say only the name. Tell us if a number is read twice or as a separate item."
+        "Each page effect has a small, slow preview beside its name. Try the strength slider: the previews should follow.",
+        "With Reduce Motion on, the previews should stay still until you press play."
       ]
     },
     {
-      "id": "duet-no-outline",
-      "title": "No outline during the fold",
-      "where": "Fold and unfold the phone, Duet on",
+      "id": "fewer-jumps",
+      "title": "Fewer jumps around Folio",
+      "where": "Market, What to Test and edit mode",
       "steps": [
-        "Fold and unfold the phone slowly with Home showing and look at the edge of the screen while the blur and shade play. There should be no thin light outline around the screen, and no step or jump at the edges.",
-        "Check it on the cover screen too, and with a wallpaper from Folio and one from your photos. Tell us if you still see a rim, and which screen and wallpaper it was on."
+        "Open the Market's Installed list and review sheet, this page, and Home's edit mode. Each should glide or fade, not jump.",
+        "With Reduce Motion on, nothing should grow or slide."
       ]
     },
     {
-      "id": "duet-cover-smooth",
-      "title": "Smooth fold effect on the cover screen",
-      "where": "Fold the phone shut and open it again, Duet on with Duo Clip",
+      "id": "refused-permissions",
+      "title": "Refused permissions",
+      "where": "Settings, a row that needs a permission",
       "steps": [
-        "Fold the phone shut and watch the cover screen. Home should come out of the dark and the blur in one even ease over the last part of the fade, with no snap from blurred to sharp at the end.",
-        "Start opening the phone from the cover and watch the cover frost over. It should build over a moment, not jump to fully blurred.",
-        "Do it a few times, fast and slow. Tell us if the cover still looks choppy, and whether it was while folding shut or while opening."
-      ]
-    },
-    {
-      "id": "duet-no-catch-up",
-      "title": "Smoother fold after the screen lights",
-      "where": "Fold and unfold the phone, Duet on",
-      "steps": [
-        "Unfold the phone several times, quickly and slowly, and watch Home come into focus. The blur should clear in one smooth ease, with no sudden step a moment after the screen turns on.",
-        "Fold it onto the cover a few times and watch the cover come into focus the same way.",
-        "Tell us if you still see a step, and whether it was on the open screen or the cover."
-      ]
-    },
-    {
-      "id": "duet-longer-depth",
-      "title": "Longer, softer fold effect",
-      "where": "Fold and unfold the phone, Duet on (Duo Clip)",
-      "steps": [
-        "Unfold the phone and watch Home come into focus. It should take a little under a second and ease out, with no jump. Then fold it and watch the cover come into focus the same way. Tell us if it feels too long, or if it ever seems to hold the blur after the phone is flat.",
-        "While the half that folds away is dark, look near the hinge: you should see a soft, dim hint of its own picture, getting darker toward the outer edge, and nothing bright or flickering anywhere.",
-        "Turn Reduce Motion on and try again: the effect should be a plain shade and finish quickly. Move the Intensity slider down and check the effect gets lighter all over."
-      ]
-    },
-    {
-      "id": "cc-open-arrive",
-      "title": "Control Center opens together",
-      "where": "Control Center",
-      "steps": [
-        "Open Control Center a few times, from the Side Bar and by pulling down. The controls should come in together, small and soft, and sharpen in about a quarter of a second. Nothing should flash.",
-        "Turn on Reduce Motion in Android's settings and open it again. The controls should just appear. Tell us if opening feels choppy or slower than before, or if any control flickers, on the cover screen or the unfolded one."
-      ]
-    },
-    {
-      "id": "photos-widget-flip",
-      "title": "Photos widget turns over",
-      "where": "Home, Photos widget",
-      "steps": [
-        "Hold the Photos widget and choose Edit Widget, or tap the widget. It should turn over like a card and show its options on the back, with Done at the top. Change an option, then tap Done or press Back and it should turn back to the photo.",
-        "Turn on Reduce Motion in Android's settings and try again. The widget should fade to its options instead of turning. Tell us if the turn stutters, shows a flash, or if any option can't be reached on a small widget."
-      ]
-    },
-    {
-      "id": "wallpaper-recolor-live",
-      "title": "Recoloring follows your finger",
-      "where": "Settings > Wallpaper & Appearance > Folio background > Moon Hills or Ember Hills > Customize",
-      "steps": [
-        "Pick Moon Hills, tap Customize and drag Hue slowly and then quickly. The picture should change color as you drag, with no lag and no steps, and settle sharp a moment after you let go. Try Saturation, Lightness and the color presets too.",
-        "Tell us if the picture trails behind your finger, flashes soft or sharp while you drag, or if Home behind it flickers."
-      ]
-    },
-    {
-      "id": "photo-blur-dim",
-      "title": "Blur and Dim for a photo",
-      "where": "Edit menu > Wallpaper Photo, or share a photo to Folio",
-      "steps": [
-        "Pick a photo and, on the framing screen, drag Blur and Dim slowly and then quickly. The picture should soften and darken as you drag, with no lag. Tap Set: Home should look the way the preview did, with icons easy to read on it.",
-        "Tell us if the blur or the dim steps or trails behind your finger, if Home looks softer or darker than the preview did, or if the sliders hide too much of the screen on the cover display."
+        "Refuse Location, Contacts or Calendar until Android stops asking. Tapping the row again should open Folio's page in Android Settings."
       ]
     },
     {

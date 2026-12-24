@@ -54,6 +54,15 @@ class BackupResumeUndoTest {
     private fun nextStart(home: Start, external: MutableList<Boolean> = mutableListOf()) =
         BackupController(home.activity, home.model, WidgetController(home.activity, home.model)) { external += it }
 
+    /**
+     * BackupController's process-wide "a restore is running" flag (a private static). A put-back deletes the journal first and
+     * clears the flag later on the main looper, so a wait that ends on the journal alone can leave the flag set for the next
+     * test, whose resume check then skips the put-back (the CI flake on 24 Dec 2026, reproduced by setting it at the end of the
+     * unreadable-journal test). Each test starts and ends with it clear, and put-back waits wait for it too.
+     */
+    private val restoreRunningField = BackupController::class.java.getDeclaredField("restoreRunning").apply { isAccessible = true }
+    private fun restoreRunning() = restoreRunningField.getBoolean(null)
+
     /** Runs the main looper while background work (Dispatchers.IO and Default) finishes, until [done]. */
     private fun waitUntil(what: String, timeoutMs: Long = 15_000, done: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
@@ -91,6 +100,7 @@ class BackupResumeUndoTest {
     }
 
     @Before fun seed() {
+        restoreRunningField.setBoolean(null, false)
         // A saved Home (current schema, so it is saved again) with the default two widgets, labels on and Reduce Motion off.
         saveHome(LauncherState(loading = false))
         appearance.edit().putString("mode", "light").commit()
@@ -99,7 +109,10 @@ class BackupResumeUndoTest {
     }
 
     /** And leave none behind: the next class in this sandbox (DamagedLayoutTest) counts the snapshots it sees. */
-    @After fun leaveNoSnapshots() = LayoutHistory.clear(app)
+    @After fun leaveNoSnapshots() {
+        LayoutHistory.clear(app)
+        restoreRunningField.setBoolean(null, false)
+    }
 
     /** What a restore does to the phone before its last step, then Folio is killed: the journal stays behind. */
     private fun interruptedRestore(home: Start): LauncherState {
@@ -122,7 +135,7 @@ class BackupResumeUndoTest {
         interruptedRestore(home)
         val next = nextStart(home)
         next.restore()
-        waitUntil("the put-back finishes") { next.errorMessage != null && !journalDir.exists() }
+        waitUntil("the put-back finishes") { next.errorMessage != null && !journalDir.exists() && !restoreRunning() }
         assertEquals(app.getString(R.string.restore_interrupted_put_back), next.errorMessage)
         waitUntil("the settings go back") { !home.model.state.value.reduceMotion }
         assertEquals("the theme preference from before", "light", appearance.getString("mode", null))
@@ -139,7 +152,7 @@ class BackupResumeUndoTest {
         assertTrue(home.model.state.value.layoutHistory)
         val before = interruptedRestore(home)
         nextStart(home).restore()
-        waitUntil("the put-back finishes") { !journalDir.exists() }
+        waitUntil("the put-back finishes") { !journalDir.exists() && !restoreRunning() }
         assertTrue("Layout History has the Home from before", LayoutHistory.load(app).any { it.layout == before.layout })
     }
 
@@ -149,7 +162,7 @@ class BackupResumeUndoTest {
         val before = interruptedRestore(home)
         val next = nextStart(home)
         next.restore()
-        waitUntil("the put-back finishes") { next.errorMessage != null && !journalDir.exists() }
+        waitUntil("the put-back finishes") { next.errorMessage != null && !journalDir.exists() && !restoreRunning() }
         // The message promises "Layout History has the one from before".
         assertEquals(app.getString(R.string.restore_interrupted_put_back), next.errorMessage)
         assertTrue("the Home from before is kept somewhere", LayoutHistory.load(app).any { it.layout == before.layout })
@@ -161,7 +174,7 @@ class BackupResumeUndoTest {
         java.io.File(journalDir, "journal.json").writeText("{ not json")
         val next = nextStart(home)
         next.restore()
-        waitUntil("the journal is dealt with") { next.errorMessage != null && !journalDir.exists() }
+        waitUntil("the journal is dealt with") { next.errorMessage != null && !journalDir.exists() && !restoreRunning() }
         assertEquals(app.getString(R.string.restore_interrupted_not_put_back), next.errorMessage)
         assertEquals("light", appearance.getString("mode", null))
     }
@@ -179,7 +192,7 @@ class BackupResumeUndoTest {
         val external = mutableListOf<Boolean>()
         val next = nextStart(home, external)
         next.restore()
-        waitUntil("the put-back finishes") { next.errorMessage != null && !journalDir.exists() }
+        waitUntil("the put-back finishes") { next.errorMessage != null && !journalDir.exists() && !restoreRunning() }
         settle()
         assertNull("no review over the put-back", next.preview)
         assertFalse(next.pickerPending)
