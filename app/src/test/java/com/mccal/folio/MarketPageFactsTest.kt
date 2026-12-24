@@ -56,6 +56,13 @@ class MarketPageFactsTest {
         assertEquals(true, factCellWidth(411f, 5, fontScale = 2f) >= 216f)
     }
 
+    @Test fun `four facts share a phone's width when their longest word fits`() {
+        // A phone's strip is about 395 dp: four cells of ~99 dp, under the old fixed 108 dp, cut "Source" to "Sou" (beta 10).
+        assertEquals(395f / 4, factCellWidth(395f, 4, neededDp = 90f), .01f)
+        assertEquals("a word that needs more makes the strip scroll", true, factCellWidth(395f, 4, neededDp = 120f) > 395f / 4)
+        assertEquals("never narrower than the floor", 395f / 4.5f, factCellWidth(395f, 6, neededDp = 20f), .01f)
+    }
+
     @Test fun `the summary of what changed is one whole sentence`() {
         assertEquals("Needs Folio 0.7.0.", firstSentence("Needs Folio 0.7.0. The rest is unchanged."))
         assertEquals("One line with no end", firstSentence(" One line with no end "))

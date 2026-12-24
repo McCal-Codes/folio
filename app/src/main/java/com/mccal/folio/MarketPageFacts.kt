@@ -61,13 +61,17 @@ internal fun sectionLabel(section: Section): Int = when (section) {
 /** The narrowest a strip's cell may be, in dp, at normal text size. "Phones and foldables" still fits on two lines. */
 private const val MIN_CELL = 108f
 
+/** The narrowest a cell gets even when its longest word is short, so a strip of short facts doesn't crowd. */
+private const val MIN_FIT_CELL = 72f
+
 /**
  * How wide each of [count] cells is in a strip [width] dp wide. They share the width when they all fit. When they
- * don't, the strip always ends halfway through a cell, so it is plain there is more to swipe to.
+ * don't, the strip always ends halfway through a cell, so it is plain there is more to swipe to. [neededDp] is the
+ * width the facts' longest word needs (measured, so it follows the language and text size); without it, [MIN_CELL].
  */
-internal fun factCellWidth(width: Float, count: Int, fontScale: Float = 1f): Float {
+internal fun factCellWidth(width: Float, count: Int, fontScale: Float = 1f, neededDp: Float? = null): Float {
     // Larger text needs a wider cell, or its words break in the middle.
-    val narrowest = MIN_CELL * fontScale.coerceAtLeast(1f)
+    val narrowest = neededDp?.coerceAtLeast(MIN_FIT_CELL) ?: (MIN_CELL * fontScale.coerceAtLeast(1f))
     if (count <= 0 || width / count >= narrowest) return width / count.coerceAtLeast(1)
     val whole = kotlin.math.floor(width / narrowest - .5f).coerceAtLeast(1f)
     return width / (whole + .5f)
@@ -86,7 +90,20 @@ internal fun MarketFactStrip(facts: List<PageFact>, modifier: Modifier = Modifie
             drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx())
         },
     ) {
-        val cell = factCellWidth(maxWidth.value, facts.size, androidx.compose.ui.platform.LocalDensity.current.fontScale).dp
+        // Four facts on a phone fit at about 99 dp each, under MIN_CELL, and were cut off though every word fit (emulator pass,
+        // beta 10): the cells share the width whenever the longest word of any label or value fits in one.
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val base = androidx.compose.material3.LocalTextStyle.current
+        val needed = androidx.compose.runtime.remember(facts, density, base) {
+            val label = base.copy(fontSize = FolioType.FOOTNOTE.sp)
+            val value = base.copy(fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold)
+            fun widest(text: String, style: androidx.compose.ui.text.TextStyle) =
+                text.split(' ').filter { it.isNotBlank() }.maxOfOrNull { measurer.measure(it, style).size.width } ?: 0
+            val px = facts.maxOfOrNull { maxOf(widest(it.label, label), widest(it.value, value)) } ?: 0
+            with(density) { px.toDp().value } + 2 * FolioSpace.SMALL + 2f
+        }
+        val cell = factCellWidth(maxWidth.value, facts.size, density.fontScale, needed).dp
         Row(Modifier.horizontalScroll(rememberScrollState()).height(IntrinsicSize.Min)) {
             facts.forEachIndexed { i, fact ->
                 Box(Modifier.width(cell)) {
