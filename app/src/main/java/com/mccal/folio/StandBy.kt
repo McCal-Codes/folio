@@ -544,7 +544,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     StandByOtherScreen((active && (wantAmbient || (wantTent && insideDown))) || tentComing, activity, onUp = { cover.value = it }) { context ->
         Crossfade(tentLight, animationSpec = FolioMotion.fade(reduceMotion, POSTURE_FADE_MS), label = "cover in a tent") { clock ->
             // The cover has no crease of its own to lay out around.
-            if (clock) CompositionLocalProvider(LocalHinge provides null, LocalTentDimmer provides dimmer) { face(StandByPosture.TENT, Modifier.safeDrawingPadding()) }
+            if (clock) CompositionLocalProvider(LocalHinge provides null, LocalTentDimmer provides dimmer) { TentTurned(table.rotation) { face(StandByPosture.TENT, Modifier) } }
             else if (glowing && wantAmbient) AmbientScreenGlow(ambientClockInk, ambientNight, config.steadyClock, reduceMotion)
             else Box(Modifier.fillMaxSize().background(Color.Black))
         }
