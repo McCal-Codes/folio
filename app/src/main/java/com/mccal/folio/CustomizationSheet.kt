@@ -1149,7 +1149,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     var notifyUpdates by remember { mutableStateOf(marketPrefs.notifyUpdates) }
                     var autoUpdate by remember { mutableStateOf(marketPrefs.autoUpdatePackages) }
                     var notifyRefused by remember { mutableStateOf(false) }
-                    val marketNotifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+                    val marketNotifyPermission = rememberPermissionAsker(android.Manifest.permission.POST_NOTIFICATIONS) { granted ->
                         // Android said no: the switch goes back off instead of staying on and never showing anything.
                         if (!granted) { notifyUpdates = false; marketPrefs.notifyUpdates = false; notifyRefused = true }
                     }
@@ -1172,7 +1172,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                                 notifyUpdates = it
                                 marketPrefs.notifyUpdates = it
                                 notifyRefused = false
-                                if (it && !SoftwareUpdate.canPostNotifications(sheetContext)) marketNotifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                if (it && !SoftwareUpdate.canPostNotifications(sheetContext)) marketNotifyPermission()
                             }
                             MenuDivider()
                             SwitchRow(stringResource(R.string.only_on_wifi), stringResource(if (wifiOnly) R.string.never_uses_mobile_data else R.string.any_network), wifiOnly) {
@@ -3536,14 +3536,13 @@ internal fun tweaksLeftToGet(offered: Int, added: Int): Int? = (offered - added)
         }
     }
     var mode by remember { mutableStateOf(SoftwareUpdate.mode(context)) }
-    val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    val notifyPermission = rememberPermissionAsker(android.Manifest.permission.POST_NOTIFICATIONS)
     var beta by remember { mutableStateOf(SoftwareUpdate.beta(context)) }
     SettingsCard(stringResource(R.string.updates)) {
         IosMenuRow(stringResource(R.string.automatic_updates), SoftwareUpdate.Mode.entries.map { it to stringResource(it.label) }, mode, {
             mode = it; SoftwareUpdate.setMode(context, it)
             if (it != SoftwareUpdate.Mode.MANUAL && !SoftwareUpdate.canPostNotifications(context))
-                notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                notifyPermission()
         }, tag = "update-mode")
         CardNote(when (mode) {
             SoftwareUpdate.Mode.AUTOMATIC -> stringResource(R.string.folio_checks_once_a_day_downloads_new_ve)

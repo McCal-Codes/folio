@@ -657,11 +657,12 @@ internal fun MarketScreen(
         )
         return
     }
+    // Outside the question: Turn On closes it before Android answers, and an asker that left with it never heard the answer.
+    val notifyPermission = rememberPermissionAsker(android.Manifest.permission.POST_NOTIFICATIONS) { granted ->
+        if (!granted) session.prefs.notifyUpdates = false
+    }
     // Not over the Add Source sheet a shared link opened: the question waits until the sheet is closed.
     if (askingUpdates && !addingSource) {
-        val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-            if (!granted) session.prefs.notifyUpdates = false
-        }
         AlertDialog(onDismissRequest = { session.prefs.updatesQuestionSeen = true; askingUpdates = false },
             title = { Text(stringResource(R.string.updates_question_title)) },
             text = { Text(stringResource(R.string.updates_question_body)) },
@@ -673,7 +674,7 @@ internal fun MarketScreen(
                     MarketRefreshJob.schedule(context)
                     session.prefs.updatesQuestionSeen = true
                     askingUpdates = false
-                    if (!SoftwareUpdate.canPostNotifications(context)) notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    if (!SoftwareUpdate.canPostNotifications(context)) notifyPermission()
                 }) { Text(stringResource(R.string.turn_on)) }
             })
     }
