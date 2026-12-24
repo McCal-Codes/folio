@@ -47,6 +47,27 @@ class BuiltInSourceTest {
         }
     }
 
+    // 0.7.0 checklist, line 6: an update the Market offers has to install, and the installer refuses a package whose
+    // version differs from its listing. The pin is what folio-tweaks says it shipped.
+    @Test fun `every package has one version in its listing, its manifest, its page's newest change and the pin`() {
+        val listed = source.index()!!.packages.associateBy { it.id }
+        val pinned = org.json.JSONObject(File(root, "docs/sdk/tweaks.pin.json").readText()).getJSONObject("packages")
+        for ((id, files) in source.packages()) {
+            val manifest = (PackageManifest.parse(files.getValue(PackageArchive.MANIFEST).decodeToString()) as ParseResult.Ok).value
+            val version = manifest.version.toString()
+            val listing = listed.getValue(id)
+            assertEquals("$id: the index's version", version, listing.version.toString())
+            assertEquals("$id: the index's copy of the manifest", version, listing.manifest?.version.toString())
+            val page = (Depiction.parse(files.getValue("depiction.json").decodeToString()) as ParseResult.Ok).value
+            page.blocks.filterIsInstance<DepictionBlock.Changelog>().firstOrNull()?.let { log ->
+                assertEquals("$id: the newest change on its page", version, log.entries.first().version.toString())
+                assertEquals("$id: its page lists changes newest first", log.entries.map { it.version }.sortedDescending(), log.entries.map { it.version })
+            }
+            if (pinned.has(id)) assertEquals("$id: the version folio-tweaks shipped", version, pinned.getString(id))
+        }
+        assertEquals("every tweak is pinned", 8, pinned.length())
+    }
+
     @Test fun `every image the source points at exists`() {
         val index = source.index()!!
         val wanted = buildList {
