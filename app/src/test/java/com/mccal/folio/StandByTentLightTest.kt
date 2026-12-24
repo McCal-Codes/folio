@@ -34,6 +34,64 @@ class StandByTentLightTest {
         assertFalse(down(-9.7f, .2f, 0f, before = true))
     }
 
+    @Test fun `a phone turned on its side gets both screens ready before it is a tent`() {
+        assertTrue("open flat and tipping away, the hinge still says open", tentMayCome(-9.6f, -1.5f, 180f))
+        assertTrue("the other way round", tentMayCome(9.6f, -1.5f, 180f))
+        assertTrue("half open on its side, still facing up", tentMayCome(-9f, 2.5f, 90f))
+        assertFalse("open flat and being looked at", tentMayCome(-7f, 6.5f, 180f))
+        assertFalse("held upright, being put away", tentMayCome(.4f, 2f, 90f))
+        assertFalse("lying on its back", tentMayCome(-1f, 9.7f, 180f))
+        assertFalse("shut: Android has the inside off", tentMayCome(-9f, -2f, 0f))
+        assertFalse("the hinge hasn't spoken", tentMayCome(-9f, 1f, null))
+    }
+
+    @Test fun `the hinge jumps from open to shut, and both screens were asked for before it did`() {
+        val turn = TentTurn()
+        assertTrue("turned over while open", turn.add(-9.4f, .3f, -2f, 180f, 0).near)
+        assertTrue("still wanted as it lands", turn.add(-8.5f, .2f, -4.9f, 0f, 600).near)
+        assertTrue(turn.add(-8.5f, .2f, -4.9f, 0f, 800).down)
+    }
+
+    @Test fun `turning a tent from upright to its side keeps the light`() {
+        val turn = TentTurn()
+        var at = 0L
+        fun read(x: Float, y: Float, z: Float, hinge: Float? = 90f, times: Int = 10): TableSide { var last = TableSide(); repeat(times) { at += 60; last = turn.add(x, y, z, hinge, at) }; return last }
+        assertTrue("upright", read(.2f, 8.5f, -4.9f).down)
+        assertTrue("on its face on the way over", read(1f, 1f, -9.7f).down)
+        assertTrue("on its side", read(-8.5f, .2f, -4.9f).down)
+        assertFalse("but a laptop pose that stays is no tent", read(0f, 9.2f, 3.4f, times = 60).down)
+    }
+
+    @Test fun `read lying down, an open phone doesn't keep the cover on`() {
+        val turn = TentTurn()
+        var at = 0L
+        fun read(seconds: Int, x: Float, z: Float, hinge: Float): TableSide { var last = TableSide(); repeat(seconds * 10) { at += 100; last = turn.add(x, .2f, z, hinge, at) }; return last }
+        assertTrue("it may be a tent", read(5, -9.6f, -1f, 180f).near)
+        assertFalse("it wasn't", read(60, -9.6f, -1f, 180f).near)
+        assertTrue("folding after all", read(1, -9.6f, -1f, 90f).near)
+        assertFalse("turned back", read(5, 0f, 9.6f, 180f).near)
+        assertTrue("and on its side again", read(1, -9.6f, -1f, 180f).near)
+    }
+
+    @Test fun `opened flat, the light ends at once`() {
+        val turn = TentTurn()
+        repeat(10) { turn.add(-8.5f, .2f, -4.9f, 90f, it * 60L) }
+        val open = turn.add(-8.5f, .2f, -4.9f, 178f, 660L)
+        assertFalse(open.down)
+        assertFalse(open.bent)
+    }
+
+    @Test fun `back in its tent the light comes on sooner, and never in a moving hand`() {
+        fun litAfter(soon: Boolean, upFor: Long = 0, x: (Long) -> Float = { -9.4f }): Long? {
+            val down = TentSetDown()
+            return (0L..4_000L step 60).firstOrNull { down.add(x(it), -.1f, -2.8f, upFor + it, soon) }
+        }
+        assertTrue("${litAfter(soon = true)}", litAfter(soon = true)!! in 700L..900L)
+        assertTrue("${litAfter(soon = false)}", litAfter(soon = false)!! >= 2_000L)
+        assertEquals("a phone that has been on for weeks keeps the same time", litAfter(soon = true), litAfter(soon = true, upFor = 27 * 86_400_000L))
+        assertEquals("a phone being shut or carried", null, litAfter(soon = true) { at -> if (at / 300 % 2 == 0L) -9.4f else -7f })
+    }
+
     @Test fun `an open phone on Home is watched for a tent, and nothing else is`() {
         val ways = StandByWays(halfOpen = true, charging = false, tent = false)
         fun watches(wanted: Boolean = true, w: StandByWays = ways, home: Boolean = true, onCover: Boolean = false, held: Boolean = false, charging: Boolean = false, battery: Int = 60) =

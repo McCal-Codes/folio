@@ -150,7 +150,7 @@ internal fun StandByPreviewScene.showing(changed: Set<String>, postures: List<St
         "timers" -> copy(card = StandByPreviewCard.TIMER)
         "infoCards" -> copy(card = StandByPreviewCard.MONTH)
         "ambientLamp" -> copy(posture = pose(StandByPosture.TABLETOP), time = StandByPreviewTime.DAY)
-        "tentLight", "tentColor", "tentBrightness" -> copy(posture = pose(StandByPosture.TENT), time = StandByPreviewTime.DAY)
+        "tentLight", "tentColor", "tentBrightness", "tentRoom" -> copy(posture = pose(StandByPosture.TENT), time = StandByPreviewTime.DAY)
         "nightMode", "nightColor", "nightBrightness" -> copy(time = StandByPreviewTime.NIGHT)
         "sunrise" -> copy(time = StandByPreviewTime.ALARM)
         else -> this

@@ -281,7 +281,7 @@ a string:
 | | `idleAfter` | minutes: `1`, `5`, `15`, `30` |
 | | `dotMessages`, `dotMail`, `dotCalls`, `dotSocial`, `dotCalendar`, `dotOther`, `dotShapes` | switches, for `notif` `types` |
 | | `dimBattery`, `dimAlarm`, `dimMusic` | switches, for `idle` `dim` |
-| | `ambientLamp`, `steady`, `tentLight`, `upNext`, `infoCards`, `timers`, `sunrise`, `offCharger`, `amPm`, `nightAlarm` | switches |
+| | `ambientLamp`, `steady`, `tentLight`, `tentRoom`, `upNext`, `infoCards`, `timers`, `sunrise`, `offCharger`, `amPm`, `nightAlarm` | switches |
 
 ```json
 { "format": 1, "tweaks": [{ "id": "standby2", "enabled": true, "options": { "clock": "flip", "upNext": false } }] }

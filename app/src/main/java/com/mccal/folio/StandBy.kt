@@ -285,21 +285,24 @@ internal data class MotionState(val sideways: Boolean = false, val still: Boolea
  * held upright to read; after that only a change of angle ends it.
  */
 internal class StillnessTracker(private val windowMs: Long = 2_500, private val tolerance: Float = .6f, private val stands: List<StandAngle> = emptyList()) {
-    private val samples = ArrayDeque<FloatArray>()
+    /** [at] stays a Long: a Float counts in steps of a quarter second once a phone has been on for 25 days. */
+    private class Reading(val x: Float, val y: Float, val z: Float, val at: Long)
+
+    private val samples = ArrayDeque<Reading>()
     private var onStand = false
 
     /** The way gravity pulled over the last [windowMs], or null before the first reading. */
     var average: StandAngle? = null; private set
 
     fun add(x: Float, y: Float, z: Float, timeMs: Long): MotionState {
-        samples.addLast(floatArrayOf(x, y, z, timeMs.toFloat()))
-        while (samples.size > 1 && timeMs - samples.first()[3] > windowMs) samples.removeFirst()
+        samples.addLast(Reading(x, y, z, timeMs))
+        while (samples.size > 1 && timeMs - samples.first().at > windowMs) samples.removeFirst()
         val n = samples.size
-        val mx = samples.sumOf { it[0].toDouble() }.toFloat() / n
-        val my = samples.sumOf { it[1].toDouble() }.toFloat() / n
-        val mz = samples.sumOf { it[2].toDouble() }.toFloat() / n
-        fun settled(within: Float) = timeMs - samples.first()[3] >= windowMs * .8f && samples.all {
-            val dx = it[0] - mx; val dy = it[1] - my; val dz = it[2] - mz
+        val mx = samples.sumOf { it.x.toDouble() }.toFloat() / n
+        val my = samples.sumOf { it.y.toDouble() }.toFloat() / n
+        val mz = samples.sumOf { it.z.toDouble() }.toFloat() / n
+        fun settled(within: Float) = timeMs - samples.first().at >= windowMs * .8 && samples.all {
+            val dx = it.x - mx; val dy = it.y - my; val dz = it.z - mz
             dx * dx + dy * dy + dz * dz <= within * within
         }
         average = StandAngle.of(mx, my, mz)
@@ -382,18 +385,40 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
     var leftTent by remember { mutableStateOf(false) }
     val wantTent = config.activePackage && tentLightOn(config)
     // Before StandBy is on, an open phone being folded into a tent is seen coming, since a tent can't ask for both screens any more.
-    val watching = !active && tentLightWatches(wantTent, ways, home = homeIsResumed(), onCover = signals.onCover, held = dismissed || blocked,
+    val watching = !active && tentLightWatches(wantTent, ways, home = homeIsInFront(), onCover = signals.onCover, held = dismissed || blocked,
         charging = status.charging, battery = status.battery)
-    val table = rememberTableSide(activity, watch = watching || (active && wantTent && !signals.onCover) || (active && cover.value) || leftTent)
+    // Out of a tent the phone was shut before, the inside can light only if it is opened flat and folded back: it is ready at once.
+    var litNow by remember { mutableStateOf(false) }
+    val fromTent = rememberOutOfTent(signals.onCover, rememberTentOver(activity, wantTent), litNow, homeIsInFront(), closed = dismissed)
+    // Closing StandBy holds for the pose it was closed in. Opened out of that tent, the phone may be meant as a lamp again.
+    LaunchedEffect(fromTent) { if (fromTent) dismissed = false }
+    val table = rememberTableSide(activity, watch = watching || (active && wantTent && !signals.onCover) || (active && cover.value) || leftTent,
+        soon = fromTent)
     val insideDown = table.down
-    val tentComing = watching && insideDown
+    // Both screens are asked for as the phone is turned on its side: once Android calls it a tent they are refused.
+    val tentComing = watching && (insideDown || table.near || fromTent)
     val tentLight = active && cover.value && insideDown && wantTent
+    androidx.compose.runtime.SideEffect { litNow = tentLight }
+    val tentStands = cover.value && insideDown && wantTent
+    DisposableEffect(tentStands) { TentStands.now = tentStands; onDispose { TentStands.now = false } }
+    if (activity != null && DevBuild.isDevApp(activity)) TentLightRecorder(activity, config, ways, status, TentLightMoment(onCover = signals.onCover,
+        active = active, watching = watching, blocked = blocked, dismissed = dismissed, table = table, fromTent = fromTent, bothOn = cover.value, lit = tentLight))
     val dimmer = rememberTentDimmer(config)
-    val lamp = rememberTentLamp(tentLight, config, status.charging, dimmer)
+    // Outside a tent the lamp button makes the inner screen the light (StandByScreenLamp.kt).
+    var screenLamp by remember { mutableStateOf(false) }
+    val lamp = rememberTentLamp(tentLight || screenLamp, config, status.charging, dimmer, tent = tentLight)
     androidx.compose.runtime.SideEffect { dimmer.lit = lamp.lit }
     LaunchedEffect(tentLight) { dimmer.reset() }
     LaunchedEffect(leftTent, insideDown) { if (!insideDown) leftTent = false }
-    LaunchedEffect(ready, tentLight, leftTent) { if (!ready && !tentLight) { active = false; if (!leftTent) dismissed = false } }
+    // Between a laptop pose and a tent nothing is half open and nothing faces the table yet. With both screens on, StandBy waits for it.
+    // Opened flat it makes way for Home at once; both screens stay ready a little longer ([tentComing]).
+    val turning = active && wantTent && cover.value && table.bent
+    LaunchedEffect(ready, tentLight, leftTent, turning) {
+        if (ready || tentLight) return@LaunchedEffect
+        if (turning) delay(TENT_TURN_MS)
+        active = false
+        if (!leftTent) dismissed = false
+    }
     val leave = { leftTent = tentLight; active = false; dismissed = true }
     // Folio Dev's pause (StandByPause) takes StandBy down however it came on, the tent's lamp included, and leaves nothing held:
     // once it ends, StandBy comes back the usual way.
@@ -409,7 +434,7 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         active = true
     }
     // Both screens are on and the phone has been set down as a tent: StandBy comes on as it does from a laptop pose.
-    val tentSet = tentComing && cover.value && table.still
+    val tentSet = watching && insideDown && cover.value && table.still
     LaunchedEffect(tentSet) {
         if (!tentSet) return@LaunchedEffect
         while (standByVideoPlaying(context)) delay(VIDEO_RECHECK_MS)
@@ -423,12 +448,16 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         }
     }
     val view = LocalView.current
-    val awake = active && if (tentLight) lamp.lit && tentLightHoldsScreen(status.charging, status.battery) else standByHoldsScreen(shown, status.charging)
+    val awake = active && if (tentLight || screenLamp) lamp.lit && tentLightHoldsScreen(status.charging, status.battery) else standByHoldsScreen(shown, status.charging)
     DisposableEffect(awake) { view.keepScreenOn = awake; onDispose { view.keepScreenOn = false } }
     // On the cover, StandBy is sideways even when Home doesn't turn (auto-rotate off): ask for landscape while it's up.
     // Android honors that below 600 dp; the inner screen has the fold to lay out by instead. A stand that holds the phone
     // upright keeps it upright.
-    val turn = active && shown != StandByWay.HALF_OPEN && !upright
+    // A tent on the cover lies on its side however StandBy came on (the tent itself, a charger, or a laptop pose folded on), so it turns
+    // too. Whether a stand holds it upright is decided again as the tent begins: a stand taught for another pose says nothing here.
+    val coverTent = signals.onCover && !signals.flip && (shown == StandByWay.TENT || (signals.tentState ?: signals.hingeHalfway))
+    LaunchedEffect(coverTent) { if (coverTent) upright = uprightNow }
+    val turn = standByTurnsSideways(active, shown, upright, coverTent)
     DisposableEffect(turn) {
         val before = activity?.requestedOrientation
         if (turn) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -499,6 +528,9 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
             flip = signals.flip,
         )
     )
+    val lampOffered = screenLampOffered(active, wantTent, innerLit = tentLight, folds = rememberPhoneFolds(), onCover = signals.onCover)
+    // StandBy gone or on the cover, a tent lit inside, or its time up: the clock is back, and the next press starts a new light.
+    LaunchedEffect(lampOffered, screenLamp, lamp.lit) { if (screenLamp && (!lampOffered || !lamp.lit)) screenLamp = false }
     val (dx, dy) = rememberBurnInOffset(tick)
     val enterTransition = if (reduceMotion) androidx.compose.animation.EnterTransition.None else fadeIn(tween(StandBySafetyCaps.ENTER_FADE_MS))
     val exitTransition = if (reduceMotion) androidx.compose.animation.ExitTransition.None else fadeOut(tween(StandBySafetyCaps.EXIT_FADE_MS))
@@ -522,29 +554,40 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
             )
         }
     }
+    val lightScreen = remember(dimmer) { { dimmer.reset(); screenLamp = true } }
     AnimatedVisibility(active, enter = enterTransition, exit = exitTransition) {
-        // Someone in Folio's settings hasn't left StandBy alone.
-        CompositionLocalProvider(LocalStandByCovered provides blocked) { face(posture, Modifier.safeDrawingPadding()) }
-        // Over the face rather than instead of it, so a clock being edited is still there when the phone comes back up. It keeps the
-        // table's touches to itself.
-        AnimatedVisibility(tentLight, enter = enterTransition, exit = exitTransition) {
-            TentLight(lamp, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion, Modifier.keepTouches())
-        }
         // A ringing alarm or call is part of StandBy: the same face goes over Android's own pop-up for it, unless it ignores its buttons.
         val alarm = IslandListenerService.ringing.collectAsStateWithLifecycle().value?.key
         val call = IslandListenerService.activity.collectAsStateWithLifecycle().value as? IslandActivity.Call
         val ringing = if (config.activePackage && !tentLight) standByRingsOnTop(alarm, call) else null
+        // A ringing alarm or call has its buttons on the clock, so the light makes way for it.
+        val lampShows = screenLamp && lampOffered && ringing == null
+        // Someone in Folio's settings hasn't left StandBy alone.
+        CompositionLocalProvider(LocalStandByCovered provides blocked, LocalScreenLamp provides lightScreen.takeIf { lampOffered }) {
+            // Under the light nothing of the clock is there for a screen reader either.
+            face(posture, if (lampShows) Modifier.safeDrawingPadding().clearAndSetSemantics { } else Modifier.safeDrawingPadding())
+        }
+        // Over the face rather than instead of it, so a clock being edited is still there when the phone comes back up. It keeps the
+        // table's touches to itself.
+        LightLayer(tentLight) {
+            TentLight(lamp, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion, Modifier.keepTouches())
+        }
         val ignored = rememberAlarmIgnored(ringing, pressed)
+        BackHandler(lampShows) { screenLamp = false }
+        FullBrightness(lampShows && !ambientNight, activity)
+        ScreenLamp(lampShows, lamp, dimmer, ambientNight, standByNightPalette(config.nightColor).clock, reduceMotion) { screenLamp = false }
         StandByOnTop(rememberStandByOnTop(active, homeIsResumed(), ringing != null && !ignored)) { insets -> face(posture, Modifier.padding(insets)) }
     }
 
     // The cover glows in a laptop or book pose. Folded straight into a tent it never does, so the clock fades in from black.
     var glowing by remember { mutableStateOf(false) }
     LaunchedEffect(active, insideDown) { if (!active) glowing = false else if (!insideDown) glowing = true }
-    StandByOtherScreen((active && (wantAmbient || (wantTent && insideDown))) || tentComing, activity, onUp = { cover.value = it }) { context ->
+    // A laptop or book pose and a lit lamp have both screens ready, since turned over into a tent the phone can't ask any more.
+    val readyForTent = wantTent && (insideDown || turning || screenLamp || fromTent || (pose != null && !signals.onCover && tentLightHoldsScreen(status.charging, status.battery)))
+    StandByOtherScreen((active && (wantAmbient || readyForTent)) || tentComing, activity, onUp = { cover.value = it }) { context ->
         Crossfade(tentLight, animationSpec = FolioMotion.fade(reduceMotion, POSTURE_FADE_MS), label = "cover in a tent") { clock ->
             // The cover has no crease of its own to lay out around.
-            if (clock) CompositionLocalProvider(LocalHinge provides null, LocalTentDimmer provides dimmer) { face(StandByPosture.TENT, Modifier.safeDrawingPadding()) }
+            if (clock) CompositionLocalProvider(LocalHinge provides null, LocalTentDimmer provides dimmer) { TentTurned(table.rotation) { face(StandByPosture.TENT, Modifier) } }
             else if (glowing && wantAmbient) AmbientScreenGlow(ambientClockInk, ambientNight, config.steadyClock, reduceMotion)
             else Box(Modifier.fillMaxSize().background(Color.Black))
         }
@@ -559,19 +602,31 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
  */
 @OptIn(androidx.window.core.ExperimentalWindowApi::class)
 @Composable
-private fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boolean) -> Unit, content: @Composable (android.content.Context) -> Unit) {
+internal fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boolean) -> Unit, content: @Composable (android.content.Context) -> Unit) {
     val shown by rememberUpdatedState(content)
     val parent = rememberCompositionContext()
     val controller = remember(activity) {
         if (activity != null) runCatching { androidx.window.area.WindowAreaController.getOrCreate() }.getOrNull() else null
     }
-    LaunchedEffect(want, activity, controller) {
+    // Another app in front ends the session, and Android says the cover is free again while Home can't have it yet. Home back, it is asked anew.
+    var up by remember { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
+    var away by remember { mutableStateOf(false) }
+    val inFront = homeIsInFront()
+    LaunchedEffect(inFront) { if (!inFront) away = true else if (away) { away = false; if (!up) round++ } }
+    LaunchedEffect(want, activity, controller, round) {
         if (!want || activity == null || controller == null) return@LaunchedEffect
-        val glow = StandByRearGlow(parent, onUp) { shown(it) }
+        val glow = StandByRearGlow(parent, { up = it; onUp(it) }) { shown(it) }
+        var told: String? = null
+        TentLightLog.add("Both screens wanted") // english-only
         try {
             controller.windowAreaInfos.collect { infos ->
                 val rearInfo = infos.firstOrNull { it.type == androidx.window.area.WindowAreaInfo.Type.TYPE_REAR_FACING }
                 val capability = rearInfo?.getCapability(androidx.window.area.WindowAreaCapability.Operation.OPERATION_PRESENT_ON_AREA)
+                val says = capability?.status?.toString()?.substringAfterLast('_') ?: "nothing"
+                if (says != told) { told = says; TentLightLog.add("Both screens are $says") } // english-only
+                // A fold's preview has the cover for a moment: ending it frees the cover, and Android then says so here.
+                if (RearPresentation.current == RearPresentation.Holder.FOLD) RearPresentation.claim(RearPresentation.Holder.STANDBY)
                 if (capability != null && capability.status == androidx.window.area.WindowAreaCapability.Status.WINDOW_AREA_STATUS_AVAILABLE &&
                     RearPresentation.claim(RearPresentation.Holder.STANDBY)) {
                     val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
@@ -580,6 +635,7 @@ private fun StandByOtherScreen(want: Boolean, activity: Activity?, onUp: (Boolea
             }
         } catch (_: Throwable) {
         } finally {
+            TentLightLog.add("Both screens no longer wanted") // english-only
             glow.close()
             RearPresentation.release(RearPresentation.Holder.STANDBY)
         }
@@ -612,11 +668,13 @@ internal class StandByRearGlow(
     fun ask(present: () -> Unit) {
         if (asked || asks >= MAX_ASKS) return
         asked = true; asks++
-        try { present() } catch (_: RuntimeException) { asked = false }
+        TentLightLog.add("Asked, try $asks") // english-only
+        try { present() } catch (e: RuntimeException) { asked = false; TentLightLog.add("Refused: ${e.message}") } // english-only
     }
 
     override fun onSessionStarted(session: androidx.window.area.WindowAreaSessionPresenter) {
         this.session = session
+        TentLightLog.add(if (closed) "Both screens came on too late" else "Both screens came on") // english-only
         if (closed) return end() // StandBy ended while Android was still starting it
         val glowOwner = OverlayOwner().also { it.start(); owner = it }
         caught("StandBy's cover glow") { // english-only
@@ -630,7 +688,7 @@ internal class StandByRearGlow(
         }.onFailure { end() }
     }
 
-    override fun onSessionEnded(t: Throwable?) { session = null; end() }
+    override fun onSessionEnded(t: Throwable?) { TentLightLog.add("Android ended both screens${t?.message?.let { ": $it" } ?: ""}"); session = null; end() } // english-only
     override fun onContainerVisibilityChanged(isVisible: Boolean) = Unit
 
     /** StandBy no longer wants the glow: a session that is up closes, and one still on its way closes as it arrives. */
@@ -647,6 +705,14 @@ internal class StandByRearGlow(
 
     private companion object { const val MAX_ASKS = 4 }
 }
+
+/**
+ * Whether StandBy asks for landscape: the cover's StandBy lies on its side, except the laptop pose (the inner screen has the fold to lay
+ * out by) and a stand that holds the phone [upright]. A tent on the cover ([coverTent]) always lies on its side, also when StandBy came
+ * on another way: the tent's own path into StandBy marks it as the laptop pose, since that is where the phone started.
+ */
+internal fun standByTurnsSideways(active: Boolean, shown: StandByWay?, upright: Boolean, coverTent: Boolean): Boolean =
+    active && !upright && (coverTent || shown != StandByWay.HALF_OPEN)
 
 /**
  * Whether StandBy holds the screen on. Only the laptop pose off the charger does, as it always has. On a charger the
@@ -1453,11 +1519,13 @@ private fun StandByFaceContent(
                 var asked by remember { mutableIntStateOf(0) }
                 var tells by remember { mutableStateOf(false) }
                 LaunchedEffect(asked) { if (asked > 0) { tells = true; delay(TENT_HOW_MS); tells = false } }
+                val lightScreen = LocalScreenLamp.current
                 Row(Modifier.align(Alignment.TopEnd).padding(FolioSpace.MEDIUM.dp)) {
-                    if (posture == StandByPosture.TENT && config.activePackage && tentLightOn(config)) TentLampButton(LocalTentDimmer.current, soft) { asked++ }
+                    if (lightScreen != null || (posture == StandByPosture.TENT && config.activePackage && tentLightOn(config)))
+                        TentLampButton(LocalTentDimmer.current, soft) { lightScreen?.invoke() ?: asked++ }
                     if (!config.tapEmptySpaceCloses) StandByCornerButton(Icons.Rounded.Close, stringResource(R.string.standby2_close), soft, Modifier.clickable(onClick = onDismiss))
                 }
-                StandByPill(tells && LocalTentDimmer.current == null, Icons.Rounded.Lightbulb, stringResource(R.string.standby2_tent_how), night, dayOrNight(FolioColors.SecondaryBackground, palette.card), ink,
+                StandByPill(tells && LocalTentDimmer.current == null, Icons.Rounded.Lightbulb, stringResource(R.string.standby2_tent_cant), night, dayOrNight(FolioColors.SecondaryBackground, palette.card), ink,
                     Modifier.align(Alignment.BottomCenter).padding(FolioSpace.MEDIUM.dp).testTag("standby-tent-how"))
             }
         }
@@ -1470,6 +1538,9 @@ private fun StandByFaceContent(
  * Compose looks no further than the first layer that listens, so listening is enough, and StandBy's own buttons still get their touches.
  */
 private fun Modifier.keepTouches() = pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+
+/** Long enough to turn a laptop pose over and set it down as a tent. */
+private const val TENT_TURN_MS = 5_000L
 
 /** Long enough to read the line and look at the phone. */
 private const val TENT_HOW_MS = 6_000L

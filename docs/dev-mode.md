@@ -54,6 +54,9 @@ adb shell atrace -t 3 view -a com.mccal.folio.dev
 
 # hold StandBy off for 10 minutes (at most 120; 0 lets it come on again), so a phone on its charger or a stand shows Home
 adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.STANDBY_PAUSE --ei minutes 10
+
+# print the Tent light record: what the light needs, and each step of the last folds (the same text as its Copy button)
+adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.TENT_RECORD
 ```
 
 With COMPOSE_TRACE on, each "Compose:recompose" in the trace is followed by sections named after the composables

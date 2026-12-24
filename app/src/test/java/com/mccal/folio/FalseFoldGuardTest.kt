@@ -88,6 +88,21 @@ class FalseFoldGuardTest {
         assertTrue("a switch clears the mute", fold.closing)
     }
 
+    @Test fun `a tent with StandBy on both screens reads shut, and the next fold still plays`() {
+        fun nextFold(tentLit: Boolean): Boolean {
+            val fold = timeline()
+            assertTrue(RearPresentation.claim(RearPresentation.Holder.STANDBY))
+            TentStands.now = tentLit
+            fold.play(listOf(0L to 180f, 200L to 0f), until = 3_000)
+            TentStands.now = false
+            RearPresentation.release(RearPresentation.Holder.STANDBY)
+            fold.play(listOf(3_500L to 180f, 3_700L to 0f), from = 3_010, until = 3_800)
+            return fold.closing
+        }
+        assertFalse("a hinge that is wrong is still muted, also under StandBy on both screens", nextFold(tentLit = false))
+        assertTrue(nextFold(tentLit = true))
+    }
+
     @Test fun `holding the phone half open is not a false alarm`() {
         val fold = timeline()
         fold.play(listOf(0L to 180f, 200L to 90f), until = 3_000)
