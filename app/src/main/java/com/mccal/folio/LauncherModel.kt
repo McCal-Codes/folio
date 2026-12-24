@@ -2482,13 +2482,19 @@ internal fun LauncherState.withPageEffectOn(on: Boolean): LauncherState =
 
 /** The tweak [id] with its own settings as they came: its options, the screens it runs on, and Duet's look or Flipbook's effect. On or off stays. */
 internal fun LauncherState.withTweakReset(id: String): LauncherState {
-    val reset = copy(featureScopes = featureScopes - id, tweakOptions = tweakOptions - id)
+    val reset = withTweakSettingsCleared(id)
     return when (id) {
-        DUET_ID -> reset.copy(duet = com.mccal.folio.duet.DuetOptions(), foldIntensity = 1f, foldSnapshot = false)
-        "pageEffects" -> reset.copy(lastPageEffect = PageEffect.CUBE, packagedEffectId = null).withPageEffectOn(pageEffect != PageEffect.NONE)
+        DUET_ID -> reset.withDuetLookReset()
+        "pageEffects" -> reset.withPageEffectChoiceReset().withPageEffectOn(pageEffect != PageEffect.NONE)
         else -> reset
     }
 }
+
+// One LauncherState copy each, kept out of line in app/proguard-rules.pro: together in one method they needed 325
+// registers (over 256, where R8 has written broken moves; tools/check-dex-registers.py).
+internal fun LauncherState.withTweakSettingsCleared(id: String): LauncherState = copy(featureScopes = featureScopes - id, tweakOptions = tweakOptions - id)
+internal fun LauncherState.withDuetLookReset(): LauncherState = copy(duet = com.mccal.folio.duet.DuetOptions(), foldIntensity = 1f, foldSnapshot = false)
+internal fun LauncherState.withPageEffectChoiceReset(): LauncherState = copy(lastPageEffect = PageEffect.CUBE, packagedEffectId = null)
 
 fun LauncherState.withSolidGlass(): LauncherState =
     copy(widgetGlass = maxOf(widgetGlass, .9f), glassOutline = maxOf(glassOutline, .45f), statusStyle = statusStyle.copy(railGlass = maxOf(statusStyle.railGlass, .9f)))
