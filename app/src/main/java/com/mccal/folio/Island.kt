@@ -117,7 +117,13 @@ sealed interface IslandActivity {
         /** Caller photo from the call notification, when the app provides one. */
         val avatar: Bitmap? = null,
         val canAnswer: Boolean = false, val canDecline: Boolean = false, val canHangUp: Boolean = false,
-        val canMute: Boolean = false, val canSpeaker: Boolean = false) : IslandActivity
+        val canMute: Boolean = false, val canSpeaker: Boolean = false,
+        /** Android is already showing its own pop-up for this ringing call and Don't double up is on. */
+        val systemBanner: Boolean = false) : IslandActivity {
+        /** A ringing call opens Folio's card by itself, unless Android's own pop-up already shows Decline and Answer: then the
+         *  island stays a pill and a tap opens the card, so the two never sit on top of each other. */
+        val opensByItself get() = incoming && !systemBanner
+    }
 
     /** Countdown timer or stopwatch from a chronometer notification. [base] is wall-clock millis. */
     data class Timer(override val packageName: String, override val title: String, override val icon: Bitmap?,
@@ -423,7 +429,8 @@ class IslandListenerService : NotificationListenerService() {
                 canDecline = CallControls.intent(n, CallControls.Kind.DECLINE) != null,
                 canHangUp = CallControls.intent(n, CallControls.Kind.HANG_UP) != null,
                 canMute = CallControls.intent(n, CallControls.Kind.MUTE) != null,
-                canSpeaker = CallControls.intent(n, CallControls.Kind.SPEAKER) != null)
+                canSpeaker = CallControls.intent(n, CallControls.Kind.SPEAKER) != null,
+                systemBanner = incoming && popsUpItself(sbn) && popUpSettings().avoidDouble)
         }
         ongoing.firstOrNull { it.notification.category == Notification.CATEGORY_NAVIGATION }?.let { sbn ->
             val extras = sbn.notification.extras
@@ -437,6 +444,12 @@ class IslandListenerService : NotificationListenerService() {
         }
         return null
     }
+
+    /** Whether Android shows its own pop-up for this notification (its channel is HIGH importance or above). */
+    private fun popsUpItself(sbn: StatusBarNotification): Boolean = runCatching {
+        val ranking = Ranking()
+        currentRanking?.getRanking(sbn.key, ranking) == true && ranking.importance >= android.app.NotificationManager.IMPORTANCE_HIGH
+    }.getOrDefault(false)
 
     /** The alarm, or the timer that ran out, that started ringing last. */
     private fun currentRinging(): RingingAlarm? {

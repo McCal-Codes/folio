@@ -339,9 +339,9 @@ internal class EverywhereOverlay(private val service: AccessibilityService) {
             if (ringOpened) { ringOpened = false; islandExpanded.value = false }
             return
         }
-        // On the lock screen the phone app shows its own full-screen call.
+        // On the lock screen the phone app shows its own full-screen call, and Android's own pop-up already has Decline and Answer.
         val locked = service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: false
-        if (island == null || locked || call.key == ringPutAway) return
+        if (island == null || locked || !call.opensByItself || call.key == ringPutAway) return
         ringOpened = true
         islandExpanded.value = true
     }
