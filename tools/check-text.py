@@ -6,7 +6,7 @@
 Fails (exit 1) on any of these, in tracked files only:
 - a merge conflict marker at the start of a line, in any text file. A union-merged file (REL-38) never stops with one,
   but a hand merge can leave one, and in a Markdown or JSON file nothing else notices until someone reads it;
-- a note that says a change isn't ready: STOPSHIP, DO NOT COMMIT, DO NOT MERGE, written in capitals;
+- a note in capitals that says a change isn't ready (the words are in NOT_READY below, spelled in parts);
 - an em dash in text people read in the app or a store: strings.xml in every language, the app's JSON assets, Folio's
   own packages in docs/sdk/source, changelog.d and fastlane's metadata (REL-9 asks it of the changelog; this is the
   same rule for the rest);

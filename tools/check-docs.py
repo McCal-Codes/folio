@@ -58,10 +58,15 @@ def broken_links(source, text, tracked, folders):
     return out
 
 
+BULLET = re.compile(r"^- \*\*((?:%s)-\d+)[ *].*?(?=^- \*\*|^#|\Z)" % "|".join(PREFIXES), re.M | re.S)
+
+
 def defined_rules(standards_text):
     defined = set(DEFINED.findall(standards_text))
-    # A lettered rule named inside its parent's text (REL-14b inside REL-14) is defined there.
-    defined |= {r for r in RULE.findall(standards_text) if r[-1].isalpha() and r[:-1] in defined}
+    # A lettered rule named inside its own parent's bullet (REL-14b inside REL-14's text) is defined there; a mention
+    # anywhere else is not, or a dropped REL-44a would still count while REL-44 exists.
+    for bullet in BULLET.finditer(standards_text):
+        defined |= {r for r in RULE.findall(bullet.group(0)) if r[-1].isalpha() and r[:-1] == bullet.group(1)}
     return defined
 
 

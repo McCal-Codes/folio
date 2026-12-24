@@ -41,6 +41,10 @@ class Rules(unittest.TestCase):
     def test_a_lettered_rule_without_its_parent_does_not(self):
         self.assertNotIn("REL-44a", cd.defined_rules("see REL-44a"))
 
+    def test_a_lettered_rule_mentioned_outside_its_parent_does_not(self):
+        text = "- **REL-44 MUST** keep a retrospective.\n- **REL-45 MUST** check links, unlike REL-44a.\n"
+        self.assertNotIn("REL-44a", cd.defined_rules(text))
+
 
 if __name__ == "__main__":
     unittest.main()
