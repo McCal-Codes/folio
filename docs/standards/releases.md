@@ -92,6 +92,18 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   three are append-only and every branch adds a line, so `.gitattributes` merges them with git's union driver, which keeps
   both sides and never stops with a conflict. The cost: when both sides change the same line, both versions stay, so a
   duplicate or stale line can appear. Remove it by hand; the same script fails an Unreleased changelog that holds one bullet twice.
+- **REL-45 MUST** keep every relative link in the repository's Markdown pointing at a file that exists, and every
+  rule ID a document cites defined in a standard. `tools/check-docs.py` checks both in CI. When a file moves or a rule
+  is dropped, fix what points at it in the same pull request. On 6 Dec 2026 a merge dropped REL-44 and REL-44a and two
+  pages went on citing them for two weeks.
+- **REL-46 MUST** keep out of main a merge conflict marker, a note in capitals saying a change isn't ready (the script lists them), an em dash in text people
+  read (strings, the app's JSON, Folio's packages, changelog notes, store metadata) and store text over its limit.
+  `tools/check-text.py` checks them in CI; a store file published longer before the check keeps its length and no more.
+- **REL-47 MUST** update `app/src/main/assets/roadmap.json` in the pull request that adds, opens, moves or drops a
+  feature gate, and name the gate in the row's `gates`. `tools/check-roadmap.py` fails a gated row in the wrong release,
+  under Later, or still Planned, and a gate for an unreleased version that no row names. Read the whole page against
+  the changelog at every beta's candidate as well: rows with no gate (a change to the Market's own pages, say) can
+  only be checked by reading. On 24 Dec 2026 the page had not been touched since beta 5.
 
 ### Versions
 
@@ -131,6 +143,15 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   and name any change to what is checked or sent in the pull request.
 - **REL-21 SHOULD** say in the beta's notes what is worth trying, most-likely-broken first, and ask for the device,
   the screen and the version from Settings › What's New.
+- **REL-44 MUST** keep a retrospective for every beta and every stable in `docs/releases/retrospectives/<version>.md`,
+  from the template in [that folder](../releases/retrospectives/README.md). It is started when the first candidate is
+  built, its lessons and actions are written before the tag, and what testers reported is added within a week of the
+  release. It is blameless: for each bug it says how the bug got in, why the checks missed it and how it was found,
+  never who. Every lesson ends in a numbered rule in a standard, a test, a tool or CI check, a tracked issue with an
+  owner and a target release, or "accepted, no action" with the reason.
+- **REL-44a MUST** read the last retrospective before the first branch of the next release, and open the new one with
+  what happened to each action the last one left open. An action carried over twice is either done in that release
+  or closed as accepted, with the reason.
 
 ### Updating
 
@@ -275,6 +296,8 @@ considered on 14 Nov 2026 and not done.
   the top of `scripts/release-signed.sh`. Both name the rule they are enforcing in the failure, so the message is
   useful without opening this file.
 - One feature is gated today: the Market, shut since 19 Sep 2026, due to open in 0.7.0.
+- Retrospectives start with 0.7.0 beta 8 (REL-44). Before that, what a release taught lived in the tracker's handoff
+  log and in session notes, and nothing made the next release start by reading it.
 - `docs/in-flight.md` lists what each open branch is holding. It is a courtesy rather than a lock, and it only works
   if a row is deleted in the pull request that finishes the work.
 

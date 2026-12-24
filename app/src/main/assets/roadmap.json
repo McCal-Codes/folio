@@ -583,14 +583,21 @@
           "title": "Icon Actions",
           "detail": "Tap, long press, double tap and swipes on a Home icon, each set to an action you choose.",
           "status": "building",
-          "beta": true
+          "beta": true,
+          "gates": [
+            "iconActions"
+          ]
         },
         {
           "icon": "store",
           "color": "#0A84FF",
           "title": "The Market for everyone",
           "detail": "Packages say what they may change, and anything unknown is held back until you allow it.",
-          "status": "planned"
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "market"
+          ]
         },
         {
           "icon": "bug",
@@ -611,7 +618,8 @@
           "color": "#BF5AF2",
           "title": "Community Tweaks built in",
           "detail": "Folio's own tweaks come from the Market too, so they update like any package.",
-          "status": "planned"
+          "status": "building",
+          "beta": true
         },
         {
           "icon": "clock",
@@ -619,7 +627,10 @@
           "title": "StandBy 2",
           "detail": "Folio's own StandBy for a phone charging on its side or half folded: a night clock, widgets, photos and Now Playing.",
           "status": "building",
-          "beta": true
+          "beta": true,
+          "gates": [
+            "standby2"
+          ]
         },
         {
           "icon": "search",
@@ -634,21 +645,32 @@
           "title": "Music widget",
           "detail": "Now Playing as a widget in three looks: Strip, Card and Poster.",
           "status": "building",
-          "beta": true
+          "beta": true,
+          "gates": [
+            "musicWidget"
+          ]
         },
         {
           "icon": "palette",
           "color": "#BF5AF2",
           "title": "Island style",
           "detail": "Color, corner radius, animation speed, haptics and gestures for the island, each with a Reset. For supporters first.",
-          "status": "planned"
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "islandAdvanced"
+          ]
         },
         {
           "icon": "sensor",
           "color": "#FF9F0A",
           "title": "Hinge detents",
           "detail": "Soft ticks as the Fold opens at 45, 90 and 135 degrees, and a firmer click when it lies flat. For supporters first.",
-          "status": "planned"
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "hingeDetents"
+          ]
         },
         {
           "icon": "keyboard",
@@ -663,7 +685,11 @@
           "title": "Control Center editor",
           "detail": "Move a control to any free slot and resize it from its corner, the way iOS's editor works.",
           "status": "building",
-          "beta": true
+          "beta": true,
+          "gates": [
+            "ccEditor",
+            "ccTwoPane"
+          ]
         },
         {
           "icon": "notifications",
@@ -677,21 +703,23 @@
           "color": "#30D158",
           "title": "Private While Recording",
           "detail": "Notification content is hidden while your screen is being recorded.",
-          "status": "planned"
-        },
-        {
-          "icon": "tune",
-          "color": "#8E8E93",
-          "title": "Storage manager",
-          "detail": "A Storage page in Settings under General: what is using your space, with shortcuts to Android's own tools. Beta testers first.",
-          "status": "planned"
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "privateRecording"
+          ]
         },
         {
           "icon": "sensor",
           "color": "#32ADE6",
           "title": "AirPods battery",
           "detail": "Left, right and case battery for your AirPods, with Bluetooth scanning or with root. For supporters and Folio Dev first.",
-          "status": "planned"
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "airpodsBle",
+            "airpodsRoot"
+          ]
         },
         {
           "icon": "notifications",
@@ -735,6 +763,99 @@
           "title": "Desktop, keyboard and mouse",
           "detail": "Research on Folio in Samsung DeX with a keyboard and a mouse. Nothing is built yet.",
           "status": "exploring"
+        },
+        {
+          "icon": "apps",
+          "color": "#32ADE6",
+          "title": "A cleaner App Library",
+          "detail": "Categories you can change, a Recently Added tile, small categories folded into Other, and a tile's icon you can hold for the app menu.",
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "libraryRevamp"
+          ]
+        },
+        {
+          "icon": "tap",
+          "color": "#0A84FF",
+          "title": "Widget menu like iOS",
+          "detail": "Hold a widget for a small menu beside it, like the one on app icons, instead of a large sheet.",
+          "status": "building",
+          "beta": true
+        },
+        {
+          "icon": "pages",
+          "color": "#5E5CE6",
+          "title": "Page feel and fold clicks",
+          "detail": "Home's pages stretch at the ends and catch on touch, and the fold clicks as it opens and closes.",
+          "status": "building",
+          "beta": true
+        },
+        {
+          "icon": "grid",
+          "color": "#FF9F0A",
+          "title": "Photos widget",
+          "detail": "Pick up to 20 photos and Home shows them one at a time, with the date if you like and a play and pause button.",
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "photoWidget"
+          ]
+        },
+        {
+          "icon": "search",
+          "color": "#0A84FF",
+          "title": "Search widget",
+          "detail": "A Search box for Home. Two rows tall it adds one-tap shortcuts to Wi-Fi, Bluetooth and Display, and tapping it opens Spotlight.",
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "searchWidget"
+          ]
+        },
+        {
+          "icon": "news",
+          "color": "#FF375F",
+          "title": "Discover widget",
+          "detail": "News stories on Home, each with its outlet and how long ago it came out. Tap one to read it in your browser.",
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "discoverWidget"
+          ]
+        },
+        {
+          "icon": "notifications",
+          "color": "#FF453A",
+          "title": "Notification preview pane",
+          "detail": "On a wide screen such as the unfolded Fold, Notification Center lists on the left and opens the one you tap beside it, with its whole text and its actions.",
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "ncPreviewPane"
+          ]
+        },
+        {
+          "icon": "grid",
+          "color": "#64D2FF",
+          "title": "Widgets as a sheet",
+          "detail": "The Widgets page opens as a sheet over a dimmed Home, half or full height, instead of filling the screen.",
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "widgetSheet"
+          ]
+        },
+        {
+          "icon": "pages",
+          "color": "#5E5CE6",
+          "title": "Two pages as one",
+          "detail": "Unfolded flat, Home's two pages sit closer together, and move apart from the crease when the phone is partly folded.",
+          "status": "building",
+          "beta": true,
+          "gates": [
+            "duoPaneGap"
+          ]
         }
       ]
     },
@@ -776,6 +897,26 @@
           "title": "Fits more phones",
           "detail": "Window-size fixes for Xiaomi and other foldables, tablets and short windows. Reports are welcome: say which phone and what you saw.",
           "status": "planned"
+        },
+        {
+          "icon": "tune",
+          "color": "#8E8E93",
+          "title": "Storage manager",
+          "detail": "A Storage page in Settings under General: what is using your space, with shortcuts to Android's own tools. Beta testers first.",
+          "status": "building",
+          "gates": [
+            "storage"
+          ]
+        },
+        {
+          "icon": "pages",
+          "color": "#30D158",
+          "title": "Dual-screen fold",
+          "detail": "Close the phone from Home and the open screen dims as it folds, then Home moves onto the cover screen. An experiment, off until you turn it on.",
+          "status": "building",
+          "gates": [
+            "dualScreenFold"
+          ]
         }
       ]
     },
@@ -795,7 +936,10 @@
           "color": "#0A84FF",
           "title": "Simple Mode",
           "detail": "Large, clear buttons with labels, a Home that can't be moved by accident, and only the settings you need.",
-          "status": "planned"
+          "status": "building",
+          "gates": [
+            "simpleMode"
+          ]
         }
       ]
     },
@@ -892,28 +1036,6 @@
           "title": "The Folio app",
           "detail": "A Sileo-style app for tweaks, themes and updates, with Settings as one tab. The Tweak Library is the first piece.",
           "status": "planned"
-        },
-        {
-          "icon": "apps",
-          "color": "#32ADE6",
-          "title": "A cleaner App Library",
-          "detail": "A tidier App Library. What changes is still to be decided.",
-          "status": "planned"
-        },
-        {
-          "icon": "pages",
-          "color": "#5E5CE6",
-          "title": "Page feel and fold clicks",
-          "detail": "Home's pages stretch at the ends and catch on touch, and the fold clicks as it opens and closes.",
-          "status": "planned"
-        },
-        {
-          "icon": "tap",
-          "color": "#0A84FF",
-          "title": "Widget menu like iOS",
-          "detail": "Hold a widget for a small menu beside it, like the one on app icons, instead of a large sheet.",
-          "status": "building",
-          "beta": true
         }
       ]
     },
