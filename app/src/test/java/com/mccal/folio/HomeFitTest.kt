@@ -113,6 +113,12 @@ class HomeFitTest {
         assertEquals(0f, jiggleBarRoom(wrapped, 0f, true), 0f)
     }
 
+    @Test fun `Done keeps its label beside an open call card`() {
+        // A pill over the bar leaves Done room on its right; a ringing call's card reaching near the edge does not (dev Fold, beta 10 RC).
+        assertTrue(doneFitsRightOfIsland(barRightPx = 2400f, islandRightPx = 1900f, gapPx = 21f, donePx = 231f))
+        assertFalse(doneFitsRightOfIsland(barRightPx = 2400f, islandRightPx = 2300f, gapPx = 21f, donePx = 231f))
+    }
+
     /**
      * Long-press an app on normal Home and carry it: edit mode starts under the finger, but Home makes no room for the bar while something
      * is held, and the bar drew over the cover's top-left widget for the whole carry (beta 8, d20). It waits for the drop as the room does.

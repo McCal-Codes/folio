@@ -331,6 +331,16 @@ internal val JIGGLE_BAR_BOTTOM_UNFOLDED = 44.dp - 26.dp
 internal val JIGGLE_BAR_SPAN = 300.dp
 /** The air between the island pill and the bar's pills on either side of it. */
 internal val JIGGLE_BAR_ISLAND_SIDE_GAP = 8.dp
+/** The least room Done needs at the default text size: its label in a pill, never squeezed to a bare circle. */
+internal val JIGGLE_DONE_PILL_MIN = 88.dp
+
+/**
+ * Whether Done fits to the right of the island on the unfolded edit bar, from the bar's right end, the island's right edge and the gap
+ * beside it. An open card (a ringing call) reaches nearly to the window's edge and left Done a sliver (dev Fold, beta 10 RC), so Done
+ * then stands with the other pills on the island's left.
+ */
+internal fun doneFitsRightOfIsland(barRightPx: Float, islandRightPx: Float, gapPx: Float, donePx: Float): Boolean =
+    barRightPx - (islandRightPx + gapPx) >= donePx
 /** How far Home's bottom controls drop in edit mode on the unfolded screen, so the last row's labels keep clear of them. */
 internal val JIGGLE_BAR_CONTROLS_DROP = 22.dp
 /**

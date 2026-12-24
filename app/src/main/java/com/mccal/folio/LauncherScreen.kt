@@ -1745,18 +1745,24 @@ fun LauncherScreen(
                         if (!railHasControls) JigglePill(stringResource(R.string.done), emphasized = true) { haptic.perform(FolioHaptic.Commit); homeEdit.stop() }
                     }
                     if (barAroundIsland) Row(barModifier, verticalAlignment = Alignment.CenterVertically) {
-                        // The pills to the left of the island end beside it, and Done starts beside its far edge.
+                        // The pills to the left of the island end beside it, and Done starts beside its far edge, or joins them when an
+                        // open card leaves no room for it there.
                         val gap = JIGGLE_BAR_ISLAND_SIDE_GAP
                         val leftRoom = with(density) { (IslandFootprint.leftPx - FolioSpace.COMFY.dp.toPx()).toDp() } - gap
+                        val doneRight = with(density) { doneFitsRightOfIsland((contentWidth - FolioSpace.COMFY.dp).toPx(), IslandFootprint.rightPx,
+                            gap.toPx(), JIGGLE_DONE_PILL_MIN.toPx() * fontScale.coerceAtLeast(1f)) }
                         Box(Modifier.width(leftRoom.coerceAtLeast(0.dp)), contentAlignment = Alignment.CenterEnd) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                                 addPill()
                                 if (stepsBesideEdit) { editPill(); stepPills() }
                                 else Column { editPill(); Row { stepPills() } }
+                                if (!doneRight) donePill()
                             }
                         }
-                        Spacer(Modifier.width(with(density) { (IslandFootprint.rightPx - IslandFootprint.leftPx).toDp() } + gap * 2))
-                        donePill()
+                        if (doneRight) {
+                            Spacer(Modifier.width(with(density) { (IslandFootprint.rightPx - IslandFootprint.leftPx).toDp() } + gap * 2))
+                            donePill()
+                        }
                     } else FlowRow(barModifier,
                         horizontalArrangement = if (geometry.expanded) Arrangement.spacedBy(FolioSpace.SMALL.dp, Alignment.End) else Arrangement.Start,
                         itemVerticalAlignment = Alignment.CenterVertically) {
