@@ -242,6 +242,7 @@ considered on 14 Nov 2026 and not done.
   grown past 256 Dalvik registers. `scripts/release-signed.sh` runs the register check on the release APK as well and
   stops when a Folio method crosses 256 that is not on the script's known list. A method that fails is split
   (`OwnMethod` in `LauncherScreen.kt`), never added to that list.
+  CI's `registers` job runs the same check on the fast build of every push and pull request.
 
 
 ### Dependencies
