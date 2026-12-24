@@ -168,6 +168,16 @@ internal object WhatsNew {
             "tweak" in t || "market" in t -> Icons.Rounded.Extension to FolioColors.Value.Purple
             // Last, so "Folders blur Home" keeps the folder: a photo wallpaper's Blur and Dim are wallpaper settings.
             "blur" in t -> Icons.Rounded.Wallpaper to FolioColors.Value.Cyan
+            // Only for titles nothing above matched, so no earlier title changes its icon.
+            "mobile data" in t -> Icons.Rounded.SignalCellularAlt to FolioColors.Value.Green
+            word("install", "installs") -> Icons.Rounded.InstallMobile to FolioColors.Value.Blue
+            word("guide", "guides") -> Icons.Rounded.Description to FolioColors.Value.Indigo
+            word("tent", "light") -> Icons.Rounded.LightMode to FolioColors.Value.Orange
+            word("night") -> Icons.Rounded.Bedtime to FolioColors.Value.Indigo
+            word("harborline", "cabinet") -> Icons.Rounded.Extension to FolioColors.Value.Purple
+            word("flipbook") -> Icons.Rounded.Animation to FolioColors.Value.Pink
+            word("jump", "jumps") -> Icons.Rounded.TouchApp to FolioColors.Value.Indigo
+            "permission" in t -> Icons.Rounded.PrivacyTip to FolioColors.Value.Gray
             else -> Icons.Rounded.AutoAwesome to FolioColors.Value.Yellow
         }
     }
