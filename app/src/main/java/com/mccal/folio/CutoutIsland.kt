@@ -204,7 +204,7 @@ internal fun CutoutIsland(activity: IslandActivity?, eventsOff: Set<String> = em
         val live = (content as? IslandContent.Live)?.activity
         // A new message opens straight into a small card (like an iPhone banner coming out of the island),
         // or rolls inside the pill if rolling notification ticker is enabled.
-        val ringing = (live as? IslandActivity.Call)?.takeIf { it.incoming && it.key != ringPutAway }
+        val ringing = (live as? IslandActivity.Call)?.takeIf { it.opensByItself && it.key != ringPutAway }
         val isRollingMessage = message != null && style.notificationRolling
         // A card that has the island to itself starts as the pill around the camera for one frame and then grows out of it. Without this the
         // first frame already had the card's width, so there was nothing to animate. The state is dropped when the island is empty (early return above).
