@@ -165,6 +165,24 @@ class LabelInkTest {
         assertEquals(0, quantizedGridTop(100f, 0f))
     }
 
+    @Test fun aGridOnTheRightPaneIsReadOnTheRight() {
+        // Unfolded, Home's page can be the right pane (a dev Fold, beta 10 RC): its labels read the right half of the photo, where
+        // they are drawn, not a guess at the left pane.
+        val boxes = labelBoxes(4, 1, { c, _ -> c * 80f }, { 0f }, 80f, 500f, 100f, 60f, 14f, 932f, 700f)
+        assertTrue(boxes.all { it.left > .5f })
+        assertEquals(500f / 932f, boxes.first().left, .001f)
+    }
+
+    @Test fun aPageBesideTheOneShownIsPending() {
+        assertEquals(emptyList<Rect>(), labelBoxes(4, 1, { c, _ -> c * 80f }, { 0f }, 80f, 932f, 100f, 60f, 14f, 932f, 700f))
+        assertEquals(emptyList<Rect>(), labelBoxes(4, 1, { c, _ -> c * 80f }, { 0f }, 80f, -400f, 100f, 60f, 14f, 932f, 700f))
+    }
+
+    @Test fun aPageSwipedAcrossIsANewGrid() {
+        assertEquals(quantizedGridCorner(400f, 100f, 932f, 700f), quantizedGridCorner(401f, 100f, 932f, 700f))
+        assertNotEquals(quantizedGridCorner(500f, 100f, 932f, 700f), quantizedGridCorner(40f, 100f, 932f, 700f))
+    }
+
     @Test fun theDimFadingInGivesFewRegionsNotOnePerFrame() {
         val frames = (0..18).map { quantizedShade(.3f * it / 18f) }.distinct()
         assertTrue(frames.size <= 7)
