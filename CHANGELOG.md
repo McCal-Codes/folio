@@ -326,6 +326,7 @@ Folio shows the newest section on the phone after an update, and every version u
 - **Control Center connectivity, as on the iPhone Duo:** holding the Wi-Fi block now opens two columns of glass tiles (Airplane Mode and Cellular Data over Wi-Fi and Bluetooth), each with its icon above its name and state, instead of a four-row list. Where there is room the top row is two slim pills, as on the Duo. It is about 60 dp shorter, so on a flip's cover screen the last row's state is no longer cut off. <!-- beta 5 -->
 
 ### Fixed
+- **StandBy edit tabs in full screen:** Font and Color are easy to tap while you edit the clock. In the full-screen preview the pose picker sat on top of the Style, Font, Color and Size tabs; it now steps aside until you press Cancel or Done. <!-- beta 10 -->
 - **App updates show up in the Market:** Apps with words after their version number now get offered updates. "1.2.1 Folio edition" was one; Folio could not read it as a version. <!-- beta 10 -->
 - **Back closes the Market's sheets:** Back on a sheet like Get now closes the sheet. It used to change the page behind it. <!-- beta 10 -->
 - **Setup fits short screens:** On a sideways phone or a Flip's cover, setup's choices no longer hide behind Continue. Pages measure their room, then shrink or move the top beside the choices. <!-- beta 10 -->
