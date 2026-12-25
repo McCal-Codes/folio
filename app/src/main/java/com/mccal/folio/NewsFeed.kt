@@ -410,7 +410,7 @@ internal object DiscoverNews {
     private val mutable = MutableStateFlow(NewsState())
     val state: StateFlow<NewsState> = mutable
 
-    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("folio_discover_news", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(NEWS_PREFS, Context.MODE_PRIVATE)
 
     private var loaded = false
 
@@ -596,3 +596,6 @@ internal object DiscoverNews {
         }
     }
 }
+
+/** The Discover news card's saved settings, shared by the feed and its pictures. */
+internal const val NEWS_PREFS = "folio_discover_news"
