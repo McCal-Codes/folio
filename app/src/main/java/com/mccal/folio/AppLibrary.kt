@@ -446,10 +446,8 @@ private fun LibraryAppRow(app: AppEntry, isPinned: Boolean, editing: Boolean, dr
         }
         if (editing) IconButton(onClick = { onPin(app.id, !isPinned) }, Modifier.testTag("pin-${app.id}")) {
             // iOS selection: filled blue check when on Home, empty ring when not.
-            Icon(if (isPinned) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                if (isPinned) stringResource(R.string.remove_from_home_3, app.label) else stringResource(R.string.pin_to_home, app.label),
-                tint = if (isPinned) LocalAccent.current.ink else ink.copy(alpha = .35f),
-                modifier = Modifier.size(24.dp))
+            SelectMark(isPinned, ink.copy(alpha = .35f), Modifier.size(24.dp),
+                if (isPinned) stringResource(R.string.remove_from_home_3, app.label) else stringResource(R.string.pin_to_home, app.label))
         }
     }
 }

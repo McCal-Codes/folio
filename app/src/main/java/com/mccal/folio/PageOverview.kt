@@ -426,10 +426,14 @@ private fun OverviewGrid(sketches: List<PageSketch>, rows: Int, currentPage: Int
 @Composable
 private fun CheckCircle(on: Boolean) {
     val accent = LocalAccent.current
-    // The shape differs, not only the color: a filled circle with a tick against an empty ring (A11Y-10).
-    Box(Modifier.size(24.dp).clip(CircleShape).background(if (on) accent.fill else Color.Transparent)
-        .border(BorderStroke(1.5.dp, if (on) accent.fill else Color.White.copy(alpha = .7f)), CircleShape), contentAlignment = Alignment.Center) {
-        if (on) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+    // The shape differs, not only the color: a filled circle with a tick against an empty ring (A11Y-10). Fill, ring and tick
+    // ease together on SelectMark's spring.
+    val fill by selectColor(on, accent.fill, Color.Transparent)
+    val ring by selectColor(on, accent.fill, Color.White.copy(alpha = .7f))
+    val tick by selectColor(on, Color.White, Color.Transparent)
+    Box(Modifier.size(24.dp).clip(CircleShape).background(fill)
+        .border(BorderStroke(1.5.dp, ring), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Check, null, tint = tick, modifier = Modifier.size(16.dp))
     }
 }
 

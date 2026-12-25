@@ -23,10 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -144,15 +142,16 @@ internal fun SimpleSetupStyle(state: LauncherState, choices: SimpleSetupChoices)
     Row(Modifier.fillMaxWidth().padding(top = FolioSpace.XL.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
         listOf(SimpleStyle.LIST to R.string.simple_style_list, SimpleStyle.GRID to R.string.simple_style_grid).forEach { (style, name) ->
             val selected = choices.style == style
+            val fill by selectColor(selected, Color.White.copy(alpha = .14f), Color.White.copy(alpha = .07f))
+            val outline by selectColor(selected, LocalAccent.current.ink, Color.White.copy(alpha = .12f))
             Column(Modifier.weight(1f).clip(RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))
-                .background(if (selected) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .07f))
-                .border(1.5.dp, if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .12f), RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))
+                .background(fill)
+                .border(1.5.dp, outline, RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))
                 .selectable(selected, role = Role.RadioButton) { choices.pick(style) }.padding(FolioSpace.COMPACT.dp).testTag("simple-setup-${style.name.lowercase()}"),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                 SimpleMiniHome(apps, style, label)
                 Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-                        tint = if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .55f), modifier = Modifier.size(24.dp))
+                    SelectMark(selected, Color.White.copy(alpha = .55f), Modifier.size(24.dp))
                     Spacer(Modifier.width(FolioSpace.SNUG.dp))
                     Text(stringResource(name), color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -212,8 +211,7 @@ internal fun SimpleSetupApps(state: LauncherState, choices: SimpleSetupChoices) 
                     Text(app.label, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
                     if (app.id == roles.call) Text(stringResource(R.string.simple_setup_shows_as, callLabel), color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
                 }
-                Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-                    tint = if (on) LocalAccent.current.ink else Color.White.copy(alpha = .55f))
+                SelectMark(on, Color.White.copy(alpha = .55f))
             }
         }
     }
