@@ -33,7 +33,12 @@ makes that enforceable, and it's why Folio can be ready for tri-folds and flip c
 - **ADP-5 MUST** work across the envelope:
   - **Tier A** (≥ 320 wide, ≥ 480 high): the full experience, and the Home page fits without scrolling at text
     scale ≤ 1.3.
-  - **Tier B** (≥ 320 wide, 320 to 479 high): everything works, reflowed (split columns); content may scroll.
+  - **Tier B** (≥ 320 wide, 320 to 479 high): everything works, reflowed (split columns), and the Home page fits
+    without scrolling or an edge fade, sized from the room. When the widget row and four app rows don't fit, they give
+    way in order: the space between rows, the app names (once icons would go under 48 dp beside them), icons down to
+    40 dp (rows stay at least 48 dp), the widget row down to 88 dp. Still too short (a flip's cover), each page's
+    widget rows move to a pager page of their own before its app rows (`HomeGeometry.widgetPage`, `HomeBands`). The
+    Preview bar shown before Folio is the Home app is the one exception below about 350 dp high.
   - **Tier C** (< 320 wide, or a micro cover): focused `MicroHome` mode.
   - **600+**: the adaptive large layout.
 - **ADP-6 MUST** add boundary and sweep cases to `ScreenCoverageTest` / `ScreenMatrixTest` for any layout change, not

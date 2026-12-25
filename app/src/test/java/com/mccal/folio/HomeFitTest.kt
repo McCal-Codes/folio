@@ -58,9 +58,11 @@ class HomeFitTest {
         val cells = HomeCellLayout.forPage(g, listOf(0 to 2))
         // The widget row is rows 0 and 1; app rows follow. Rows the page draws, under its top inset.
         // The last row's own space under its label may sit over the controls' padding: the visible page ends before it.
-        val end = g.contentTop + cells.height(2 + rows) - g.rowGap
+        // On a window too short for both (HomeGeometry.widgetPage) the widget rows have a page of their own, and the app rows start at the top.
+        val bandTop = if (g.widgetPage) cells.y(2) else 0f
+        val end = g.contentTop + cells.height(2 + rows) - bandTop - g.rowGap
         val limit = limit(g, h, preview)
-        val reachable = (0 until rows).count { r -> g.contentTop + cells.y(2 + r) + cells.spanHeight(2 + r, 1) - g.rowGap <= limit + 0.5f }
+        val reachable = (0 until rows).count { r -> g.contentTop + cells.y(2 + r) - bandTop + cells.spanHeight(2 + r, 1) - g.rowGap <= limit + 0.5f }
         return Placed(rows, end, g.contentTop, limit - end, reachable, cells)
     }
 
@@ -271,7 +273,9 @@ class HomeFitTest {
                 assertTrue("$name touch targets: row ${g.rowHeight} cell ${g.cellWidth}", g.rowHeight >= 48f && g.cellWidth >= MIN_SPLIT_CELL - 0.01f)
                 // A11Y-1: an app tile is tappable over its whole cell (AppTile: full cell width, at least 48 dp tall). Icon plus its label
                 // line must not outgrow the row pitch, or neighboring tiles' hit areas would overlap, even at the 32 dp last-resort icon.
-                assertTrue("$name tile ${g.iconSize} + label 20 over row pitch ${g.rowHeight}", g.iconSize + 20f <= g.rowHeight + 0.01f)
+                // A short window that hides the names to fit keeps only HIDDEN_LABEL_SPACE under the icon.
+                val under = if (g.labelsShown) 20f else HIDDEN_LABEL_SPACE
+                assertTrue("$name tile ${g.iconSize} + $under over row pitch ${g.rowHeight}", g.iconSize + under <= g.rowHeight + 0.01f)
                 if (room >= floorHeight(g, h)) assertEquals("$name every row reachable (ends ${p.end})", BASE_APP_ROWS, p.reachableRows)
                 // One dp of width must not change the icon by more than a few dp, in either layout, unless it crosses the split.
                 last?.let { prev -> if (prev.splitColumns == g.splitColumns) assertTrue("$name icon jumps ${prev.iconSize} to ${g.iconSize}", Math.abs(prev.iconSize - g.iconSize) <= 3f) }
