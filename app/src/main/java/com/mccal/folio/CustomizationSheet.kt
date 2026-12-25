@@ -307,8 +307,12 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         TweakRow(Icons.Rounded.Lock, FolioColors.Value.Green, stringResource(R.string.lock_cover), "customization-lock",
                             if (state.lockCover) stringResource(R.string.on) else stringResource(R.string.off), selected = pick(CustomizationPage.LOCK), chevron = !sidebar) { onPage(CustomizationPage.LOCK) }
                         MenuDivider()
+                        // Only the tweaks the Tweaks page lists: Duet is added for anyone who had the fold effect on, and a phone that
+                        // doesn't fold hides it, so the whole set read "1 installed" over an empty page (emulator pass, beta 10).
+                        val tweaksContext = androidx.compose.ui.platform.LocalContext.current
+                        val shownTweaks = remember(state.installedTweaks) { visibleTweaks(tweaksContext).count { it.id in state.installedTweaks } }
                         TweakRow(Icons.Rounded.AutoAwesome, FolioColors.Value.Purple, stringResource(R.string.tweaks), "customization-tweaks",
-                            pluralStringResource(R.plurals.count_installed, state.installedTweaks.size, state.installedTweaks.size), selected = pick(CustomizationPage.TWEAKS), chevron = !sidebar) { onPage(CustomizationPage.TWEAKS) }
+                            pluralStringResource(R.plurals.count_installed, shownTweaks, shownTweaks), selected = pick(CustomizationPage.TWEAKS), chevron = !sidebar) { onPage(CustomizationPage.TWEAKS) }
                     }
     }
     // Home-app actions and the setup reminder: above the list on the phone, on Folio's own page in the split view.
@@ -530,7 +534,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         // Side by side puts Control Center on the right itself, and a card sits under its own corner, so only Full screen can centre it.
                         SettingsReveal(state.ncLayout == NcLayout.FULL_SCREEN) { CcSideChoice(state, model) }
                         CardNote(stringResource(R.string.tip_tap_at_the_top_of_control_center_to))
-                        CardNote(stringResource(R.string.to_restyle_samsungs_own_pull_down_colors))
+                        if (samsungMaker()) CardNote(stringResource(R.string.to_restyle_samsungs_own_pull_down_colors))
                         }
                         }
                     }
@@ -2524,7 +2528,7 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
         }
         val shareScope = rememberCoroutineScope()
         var attachments by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
-        ReportAttach(attachments) { attachments = it }
+        ReportAttach(attachments, inCard = true) { attachments = it }
         CardAction(stringResource(R.string.share_diagnostics), onClick = {
             val picked = attachments; attachments = emptyList()
             shareScope.launch { Diagnostics.send(context, email = false, attachments = picked) }
