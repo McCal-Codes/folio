@@ -568,7 +568,7 @@
           "icon": "tune",
           "color": "#64D2FF",
           "title": "Adjust the island",
-          "detail": "Make the island wider and nudge it into place on a dimmed screen, with Fit to camera and Reset. For supporters first.",
+          "detail": "Make the island wider and nudge it into place on a dimmed screen, with Fit to camera and Reset.",
           "status": "done"
         }
       ]
@@ -654,7 +654,7 @@
           "icon": "palette",
           "color": "#BF5AF2",
           "title": "Island style",
-          "detail": "Color, corner radius, animation speed, haptics and gestures for the island, each with a Reset. For supporters first.",
+          "detail": "Color, corner radius, animation speed, haptics and gestures for the island, each with a Reset.",
           "status": "building",
           "beta": true,
           "gates": [
@@ -665,7 +665,7 @@
           "icon": "sensor",
           "color": "#FF9F0A",
           "title": "Hinge detents",
-          "detail": "Soft ticks as the Fold opens at 45, 90 and 135 degrees, and a firmer click when it lies flat. For supporters first.",
+          "detail": "Soft ticks as the Fold opens at 45, 90 and 135 degrees, and a firmer click when it lies flat.",
           "status": "building",
           "beta": true,
           "gates": [
@@ -713,7 +713,7 @@
           "icon": "sensor",
           "color": "#32ADE6",
           "title": "AirPods battery",
-          "detail": "Left, right and case battery for your AirPods, with Bluetooth scanning or with root. For supporters and Folio Dev first.",
+          "detail": "Left, right and case battery for your AirPods, with Bluetooth scanning or with root.",
           "status": "building",
           "beta": true,
           "gates": [
