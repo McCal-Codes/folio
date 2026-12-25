@@ -512,7 +512,7 @@
           "icon": "person",
           "color": "#5E5CE6",
           "title": "A setup that asks where you are from",
-          "detail": "iPhone or Android start, a navigation page, and Keep Things as They Are.",
+          "detail": "iPhone or Android start, how you move around, and Keep Things as They Are.",
           "status": "done"
         },
         {
@@ -526,7 +526,7 @@
           "icon": "grid",
           "color": "#30D158",
           "title": "Pick your Home apps in Setup",
-          "detail": "A Setup page that asks which apps belong on Home, with Use Folio now to skip the rest.",
+          "detail": "A Setup page that asks which apps belong on Home, or brings your layout from a backup, Nova or Lawnchair.",
           "status": "done"
         },
         {

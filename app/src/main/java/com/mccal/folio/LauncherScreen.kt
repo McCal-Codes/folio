@@ -1962,6 +1962,14 @@ fun LauncherScreen(
                         onOpenBridge = {
                             customizationPage = CustomizationPage.SYSTEM_BRIDGE
                             sheet = sheetForAppIcon(CustomizationPage.SYSTEM_BRIDGE, customizationPage, MarketAccess.isOpen(launcherActivity))
+                        },
+                        // Bringing a layout: the same pickers as Settings › Backup; their review opens above setup.
+                        onImportNova = { launcherActivity.backups.startNovaImport() },
+                        onRestoreBackup = { launcherActivity.backups.startImport() },
+                        // Finish setting up's extras: setup closes and Settings opens on that page.
+                        onOpenSettings = { page ->
+                            customizationPage = page
+                            sheet = sheetForAppIcon(page, customizationPage, MarketAccess.isOpen(launcherActivity))
                         })
                 }
             }

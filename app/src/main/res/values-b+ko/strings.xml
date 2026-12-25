@@ -2140,25 +2140,10 @@
     <string name="how_should_folio_feel">Folio를 어떤 느낌으로 사용할까요?</string>
     <string name="how_should_folio_feel_detail">시작점을 고르세요. 모든 항목은 나중에 설정에서 바꿀 수 있습니다.</string>
     <string name="where_are_you_coming_from">어떤 기기에서 오셨나요?</string>
-    <string name="onboarding_nav_title">어떻게 이동하세요?</string>
-    <string name="onboarding_nav_lead">Android는 %1$s(으)로 설정되어 있습니다. Folio는 이를 따릅니다.</string>
-    <string name="onboarding_nav_keep_title">그대로 두기</string>
-    <string name="onboarding_nav_keep_detail">권장. 안내도 이에 맞춰집니다.</string>
-    <string name="onboarding_nav_big_title">Folio 큰 버튼 추가</string>
-    <string name="onboarding_nav_big_detail">떠 있는 큰 뒤로, 홈, 최근 버튼입니다. Folio의 접근성 서비스를 사용하며, 켤 때 허용을 요청합니다.</string>
-    <string name="onboarding_nav_system_title">Android에서 변경</string>
-    <string name="onboarding_nav_system_detail">Android의 탐색 설정을 엽니다. 끝나면 돌아오세요.</string>
-    <string name="onboarding_adv_title">이 휴대전화에서 더 많은 제어</string>
     <string name="onboarding_adv_found_shizuku">이 휴대전화에서 Shizuku를 찾았습니다.</string>
     <string name="onboarding_adv_found_root">이 휴대전화에서 루트 관리자를 찾았습니다.</string>
     <string name="onboarding_adv_found_both">이 휴대전화에서 Shizuku와 루트 관리자를 찾았습니다.</string>
     <string name="onboarding_adv_lead_rest">Folio의 모든 기능은 이것 없이도 작동합니다. 선택 사항이며, 켜기 전까지 꺼져 있습니다.</string>
-    <string name="onboarding_adv_shizuku_name">Shizuku</string>
-    <string name="onboarding_adv_root_name">루트</string>
-    <string name="onboarding_adv_shizuku_detail">Shizuku를 사용하는 경우의 선택적 시스템 동작입니다.</string>
-    <string name="onboarding_adv_root_detail">선택 사항. 루트가 있으면 접힘 애니메이션이 0°, 90°, 180° 대신 삼성의 각도 단위 힌지 각도를 따를 수 있습니다.</string>
-    <string name="onboarding_adv_reassure">Folio는 휴대전화를 루팅하지 않으며 백그라운드에서 루트를 요청하지도 않습니다. 루트 관리자에서 허용한 뒤 설정 › 고급 › 시스템 브리지에서 테스트합니다.</string>
-    <string name="onboarding_adv_open_bridge">시스템 브리지 열기</string>
     <string name="onboarding_keep_things_as_they_are">현재 설정 유지</string>
     <string name="starting_point_detail">Folio가 익숙한 모습으로 시작할 수 있습니다. 설정에서 언제든 바꿀 수 있습니다.</string>
     <string name="starting_iphone">iPhone</string>
@@ -3191,7 +3176,6 @@
     <string name="market_section_layouts">레이아웃</string>
     <string name="market_section_wallpapers">배경화면</string>
     <string name="market_section_scripts">스크립트</string>
-    <string name="onboarding_tip_market">트윅은 설정 › Market에 있습니다</string>
     <string name="market_stat_get_on">받을 곳</string>
     <string name="page_overview">페이지 개요</string>
     <string name="page_overview_hint">페이지를 선택하면 홈에 표시됩니다. 길게 누르고 드래그하여 페이지를 옮길 수 있습니다.</string>
@@ -3243,11 +3227,11 @@
     <string name="save_backup_note_everything">현재 홈 화면 레이아웃, 폴더, 위젯, 설정, 테마, 배경화면을 저장합니다.\u0020</string>
     <string name="save_backup_note_everything_market">현재 홈 화면 레이아웃, 폴더, 위젯, 설정, 테마, 배경화면, Market 소스와 Market에서 받은 패키지를 저장합니다.\u0020</string>
     <string name="backup_note_private">백업에는 후원자 코드, 비밀번호, 숨긴 앱, 위치가 절대 들어가지 않지만 홈 화면 뒤의 사진은 들어갈 수 있으니 공유할 때 주의하세요.\u0020</string>
-    <string name="import_from_nova_launcher">Nova Launcher에서 가져오기…</string>
-    <string name="nova_backup_could_not_be_read">Folio가 읽을 수 있는 Nova Launcher 백업 파일이 아닙니다. Nova 설정에서 백업을 만든 뒤 여기서 .novabackup 파일을 선택하세요.</string>
-    <string name="nova_settings_stay_in_nova">Nova의 설정, 제스처, 아이콘 팩, 서랍 그룹은 가져오지 않습니다. Folio 설정은 그대로 유지됩니다.</string>
+    <string name="import_from_nova_launcher">Nova 또는 Lawnchair에서 가져오기…</string>
+    <string name="nova_backup_could_not_be_read">Folio가 읽을 수 있는 Nova 또는 Lawnchair 백업 파일이 아닙니다. 해당 런처 설정에서 백업을 만든 뒤 여기서 그 파일을 선택하세요.</string>
+    <string name="nova_settings_stay_in_nova">해당 런처의 설정, 제스처, 아이콘 팩, 서랍 그룹은 가져오지 않습니다. Folio 설정은 그대로 유지됩니다.</string>
     <plurals name="nova_items_left_out">
-        <item quantity="other">Nova 항목 %1$d개가 제외됩니다: 바로가기 또는 Folio 홈 화면에 자리가 없는 항목입니다.</item>
+        <item quantity="other">항목 %1$d개가 제외됩니다: 바로가기 또는 Folio 홈 화면에 자리가 없는 항목입니다.</item>
     </plurals>
     <!-- Market: dependencies added for you, and the queue (beta 7). -->
     <string name="market_list_too_old">이 소스의 목록이 오래되어 설치할 수 없습니다. 먼저 새로 고치세요</string>
@@ -3505,4 +3489,11 @@
     <string name="onboarding_search_spotlight_detail">Folio 자체 검색: 앱, 연락처, 설정, 계산기.</string>
     <string name="onboarding_search_google_title">Google 앱</string>
     <string name="onboarding_search_google_detail">Google 계정으로 하는 Google 검색.</string>
+    <string name="setup_bring_layout_header">다른 런처나 Folio에서 이미 설정했나요?</string>
+    <string name="setup_bring_layout_detail">홈 화면이 바뀌기 전에 무엇이 바뀌는지 확인합니다.</string>
+    <string name="setup_more_header">더 할 수 있는 것</string>
+    <string name="setup_more_market_detail">Folio는 단순하게 유지됩니다. 필요할 때 Market에서 기능을 추가하세요.</string>
+    <string name="setup_more_cover_detail">커버 화면과 펼쳤을 때 Folio가 어떻게 보이는지 설정합니다.</string>
+    <string name="setup_more_text_title">텍스트 크기</string>
+    <string name="setup_more_text_detail">Folio는 Android의 텍스트 크기를 따릅니다. 현재 %1$d%%입니다.</string>
 </resources>
