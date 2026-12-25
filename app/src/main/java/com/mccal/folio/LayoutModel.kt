@@ -685,8 +685,25 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
     // Never shorter than four 48dp dock targets, even when a short window has shrunk the rows.
     // Space between dock apps makes the dock taller; aligned with the rows, it grows evenly above and below them.
     val dockSpace = p.dockSpacing
-    val dockRoom = (height - topLimit - bottomReserve).coerceAtLeast(76f)
     val pitchFloor = if (p.dockCompact) COMPACT_DOCK_PITCH else STANDARD_DOCK_PITCH
+    // A Side Bar about to end a place short of the four it always holds gives up some air first: the gap under the status
+    // narrows to SNUG and the space kept under the dock loses its spare margin, so a flip's cover held sideways shows all
+    // four apps instead of three and a fade (25 Dec 2026). The dock only takes this when it wins a whole place.
+    fun wholePlacesIn(room: Float) = kotlin.math.floor((room - 16f) / pitchFloor + .001f)
+    fun tightReserve(reserve: Float, controls: Int) = if (controls <= 0) FolioSpace.SMALL.toFloat() else reserve - (10f - FolioSpace.SNUG)
+    val tightTopLimit = if (statusHeight > 0f) maxOf(8f, minOf(topLimit, statusBottom + FolioSpace.SNUG)) else topLimit
+    val tightBottomReserve = if (inLibrary) bottomReserve else tightReserve(bottomReserve, railControls)
+    val looseRoom = (height - topLimit - bottomReserve).coerceAtLeast(76f)
+    val tightRoom = (height - tightTopLimit - tightBottomReserve).coerceAtLeast(76f)
+    // Judged on the Home pages, so the App Library and Discover keep the same gaps and the dock never moves on a swipe.
+    val looseHomeRoom = (height - topLimit - homeReserve).coerceAtLeast(76f)
+    val tightHomeRoom = (height - tightTopLimit - tightReserve(homeReserve, homeRailControls)).coerceAtLeast(76f)
+    val tightDock = !horizontalDock && !splitColumns && wholePlacesIn(looseHomeRoom) < minOf(slots, MIN_DOCK_SLOTS.toFloat()) &&
+        wholePlacesIn(tightHomeRoom) > wholePlacesIn(looseHomeRoom)
+    val dockTopLimit = if (tightDock) tightTopLimit else topLimit
+    val dockBottomReserve = if (tightDock) tightBottomReserve else bottomReserve
+    val dockHomeReserve = if (tightDock) tightReserve(homeReserve, homeRailControls) else homeReserve
+    val dockRoom = if (tightDock) tightRoom else looseRoom
     // The Side Bar shows only the places that fit whole; the bottom bar scrolls sideways as before.
     val shownSlots = if (horizontalDock) slots else minOf(slots, maxOf(MIN_DOCK_SLOTS.toFloat(), kotlin.math.floor((dockRoom - 16f) / pitchFloor)))
     val desiredHeight = maxOf(shownSlots * pitchFloor + 16f, (if (p.dockAlignToGrid) 2f * row + icon else 256f) + shownSlots * dockSpace)
@@ -697,16 +714,16 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
     val dockRowHeight = ((dockHeight - 16f) / shownSlots).coerceAtLeast(pitchFloor)
     // Use the home position as the anchor, so removing library buttons does not
     // move a low-positioned dock on ordinary page swipes. Move up only to fit.
-    val homeDockHeight = minOf(desiredHeight, (height - topLimit - homeReserve).coerceAtLeast(76f))
+    val homeDockHeight = minOf(desiredHeight, (height - dockTopLimit - dockHomeReserve).coerceAtLeast(76f))
     // Aligned with the app rows: below the widget row when stacked; in two columns the app rows start at the
     // top, so the dock starts below the status rail instead of running into it.
     // Two columns (iPhone Duo): status pinned to the top of the rail, the dock to the bottom, open space between.
-    val homeDockTop = (if (splitColumns) height - homeReserve - homeDockHeight
+    val homeDockTop = (if (splitColumns) height - dockHomeReserve - homeDockHeight
         // Centered: the same space above the dock (under the status) as below it (over the page controls), whatever the screen's height.
-        else if (p.dockCentered) topLimit + (height - homeReserve - topLimit - homeDockHeight).coerceAtLeast(0f) / 2f
+        else if (p.dockCentered) dockTopLimit + (height - dockHomeReserve - dockTopLimit - homeDockHeight).coerceAtLeast(0f) / 2f
         else if (p.dockAlignToGrid) contentTop + topBlock - 2f * dockSpace else height * p.dockPosition - homeDockHeight / 2f)
-        .coerceIn(topLimit, maxOf(topLimit, height - homeDockHeight - homeReserve))
-    val dockTop = homeDockTop.coerceIn(topLimit, maxOf(topLimit, height - dockHeight - bottomReserve))
+        .coerceIn(dockTopLimit, maxOf(dockTopLimit, height - homeDockHeight - dockHomeReserve))
+    val dockTop = homeDockTop.coerceIn(dockTopLimit, maxOf(dockTopLimit, height - dockHeight - dockBottomReserve))
     // Bottom bar: the spacing widens each app's slot, but the bar still fits its window (beside the Side Bar, or the whole width).
     val barRoom = (if (dockBesideRail) width - p.dockWidth - 12f else width) - 32f
     // DUO_SPACING dock apps: never smaller than today's, larger only while the pill, the row (or the bar, and its room)

@@ -1731,8 +1731,17 @@ fun LauncherScreen(
                 // A narrow window (a flip's cover screen is about 360 dp wide, less the Side Bar) cannot hold Add, Edit, Undo, Redo and Done in
                 // one row: Done was squeezed into a column of single letters. The pills wrap to a second row there instead, and Home gives
                 // way for the height (the bar's own height beyond one row of pills, measured here and read by HomeWorkspace).
-                val barModifier = Modifier.fillMaxWidth().padding(start = FolioSpace.COMFY.dp, end = FolioSpace.COMFY.dp, top = barTop)
-                    .onGloballyPositioned { homeEdit.barExtra = (with(density) { it.size.height.toDp() } - barTop - JIGGLE_BAR_ROW).coerceAtLeast(0.dp) }
+                // Before wrapping, a narrow bar tries a compact form: Done as the round check the Side Bar uses for it and slim side margins,
+                // so on a flip's cover all five fit one row and Home's last row isn't pushed under the controls (25 Dec 2026). Wider text
+                // (a longer word for Edit, larger font) still wraps as before. Home makes no room for a wrap the compact form is about to undo.
+                var compactBar by remember(pagerWidth, geometry.expanded, barAroundIsland) { mutableStateOf(false) }
+                val barSide = if (compactBar) FolioSpace.HAIR.dp else FolioSpace.COMFY.dp
+                val barModifier = Modifier.fillMaxWidth().padding(start = barSide, end = barSide, top = barTop)
+                    .onGloballyPositioned {
+                        val extra = (with(density) { it.size.height.toDp() } - barTop - JIGGLE_BAR_ROW).coerceAtLeast(0.dp)
+                        if (extra > 0.dp && !compactBar && !geometry.expanded && !barAroundIsland) compactBar = true
+                        else homeEdit.barExtra = extra
+                    }
                     .testTag("jiggle-bar")
                 run {
                     val editPage = pager.currentPage.coerceIn(0, homePages - 1)
@@ -1763,7 +1772,8 @@ fun LauncherScreen(
                         }
                     }
                     val donePill: @Composable () -> Unit = {
-                        if (!railHasControls) JigglePill(stringResource(R.string.done), emphasized = true) { haptic.perform(FolioHaptic.Commit); homeEdit.stop() }
+                        if (!railHasControls) JigglePill(if (compactBar) "" else stringResource(R.string.done), if (compactBar) Icons.Rounded.Check else null,
+                            description = stringResource(R.string.done), emphasized = true) { haptic.perform(FolioHaptic.Commit); homeEdit.stop() }
                     }
                     if (barAroundIsland) Row(barModifier, verticalAlignment = Alignment.CenterVertically) {
                         // The pills to the left of the island end beside it, and Done starts beside its far edge, or joins them when an

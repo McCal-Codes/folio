@@ -38,7 +38,9 @@ makes that enforceable, and it's why Folio can be ready for tri-folds and flip c
     way in order: the space between rows, the app names (once icons would go under 48 dp beside them), icons down to
     40 dp (rows stay at least 48 dp), the widget row down to 88 dp. Still too short (a flip's cover), each page's
     widget rows move to a pager page of their own before its app rows (`HomeGeometry.widgetPage`, `HomeBands`). The
-    Preview bar shown before Folio is the Home app is the one exception below about 350 dp high.
+    Preview bar shown before Folio is the Home app is the one exception below about 350 dp high. A Side Bar dock about to
+    end short of its four places first narrows the gap under the status and its spare space below; the edit bar takes
+    a compact one-row form (Done as a check, slim margins) before it wraps.
   - **Tier C** (< 320 wide, or a micro cover): focused `MicroHome` mode.
   - **600+**: the adaptive large layout.
 - **ADP-6 MUST** add boundary and sweep cases to `ScreenCoverageTest` / `ScreenMatrixTest` for any layout change, not
