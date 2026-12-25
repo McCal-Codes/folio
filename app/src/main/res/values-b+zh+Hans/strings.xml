@@ -3478,4 +3478,9 @@
         <item quantity="other">%1$d 次</item>
     </plurals>
     <string name="failure_group_order">最新的在前。</string>
+    <string name="onboarding_search_title">“搜索”按钮要打开什么？</string>
+    <string name="onboarding_search_lead">主屏幕上的“搜索”按钮。以后可以在“设置 › %1$s”中更改。</string>
+    <string name="onboarding_search_spotlight_detail">Folio 自带的搜索：App、联系人、设置和计算器。</string>
+    <string name="onboarding_search_google_title">Google App</string>
+    <string name="onboarding_search_google_detail">使用你的 Google 账号进行 Google 搜索。</string>
 </resources>

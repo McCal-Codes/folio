@@ -68,4 +68,12 @@ class SimpleSetupTest {
         SimpleFirstOpen.done(context)
         assertFalse(SimpleFirstOpen.pending(context))
     }
+
+    @Test fun `what Search opens is asked after navigation only where the Google app answers`() {
+        assertEquals(listOf("welcome", "feel", "nav", "search", "home", "done"),
+            setupPageKeys(androidStart = true, advanced = false, homeDone = false, simpleBranch = false, searchChoice = true))
+        assertEquals(listOf("welcome", "feel", "search", "done"),
+            setupPageKeys(androidStart = false, advanced = false, homeDone = true, simpleBranch = false, searchChoice = true))
+        assertEquals(false, "search" in setupPageKeys(androidStart = true, advanced = true, homeDone = false, simpleBranch = true, searchChoice = true))
+    }
 }

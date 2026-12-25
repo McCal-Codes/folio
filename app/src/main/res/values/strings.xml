@@ -3580,4 +3580,9 @@
         <item quantity="other">%1$d times</item>
     </plurals>
     <string name="failure_group_order">Newest first.</string>
+    <string name="onboarding_search_title">What should Search open?</string>
+    <string name="onboarding_search_lead">The Search button on Home. You can change it later in Settings › %1$s.</string>
+    <string name="onboarding_search_spotlight_detail">Folio’s own search: apps, contacts, settings and a calculator.</string>
+    <string name="onboarding_search_google_title">The Google app</string>
+    <string name="onboarding_search_google_detail">Google’s search, with your Google account.</string>
 </resources>

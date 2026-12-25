@@ -3500,4 +3500,9 @@
         <item quantity="other">%1$d회</item>
     </plurals>
     <string name="failure_group_order">최신 항목이 먼저 표시됩니다.</string>
+    <string name="onboarding_search_title">검색 버튼으로 무엇을 열까요?</string>
+    <string name="onboarding_search_lead">홈 화면의 검색 버튼입니다. 나중에 설정 › %1$s에서 바꿀 수 있습니다.</string>
+    <string name="onboarding_search_spotlight_detail">Folio 자체 검색: 앱, 연락처, 설정, 계산기.</string>
+    <string name="onboarding_search_google_title">Google 앱</string>
+    <string name="onboarding_search_google_detail">Google 계정으로 하는 Google 검색.</string>
 </resources>

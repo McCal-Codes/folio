@@ -85,7 +85,9 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
     val window = androidx.compose.ui.platform.LocalConfiguration.current
     val fitRows = remember(window.screenWidthDp, window.screenHeightDp) { estimatedHomeRows(window.screenWidthDp.toFloat(), window.screenHeightDp - 48f) }
     val picked = remember(pickedIds, homeApps, fitRows) { (pickedIds ?: state?.let { initialHomePicks(it, homeApps, firstRun = !SetupReplay.active, rows = fitRows).toList() } ?: emptyList()).toSet() }
-    val all = remember(androidStart, optionalAccess, simpleBranch, homeApps.isNotEmpty()) {
+    // What Search opens is only asked where the Google app could answer it; without it, Search opens Spotlight either way.
+    val searchChoice = remember { googleSearchAvailable(context) }
+    val all = remember(androidStart, optionalAccess, simpleBranch, homeApps.isNotEmpty(), searchChoice) {
         listOf(
             OnboardingPage("welcome", Icons.Rounded.WavingHand, 0xFF2E5E66, context.getString(R.string.welcome_to_folio),
                 context.getString(R.string.onboarding_welcome_detail),
@@ -96,6 +98,8 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
             OnboardingPage("apps", Icons.Rounded.Apps, FolioColors.Value.Blue, context.getString(R.string.home_apps_title),
                 context.getString(R.string.home_apps_detail)),
             OnboardingPage("nav", Icons.Rounded.Navigation, FolioColors.Value.Blue, context.getString(R.string.onboarding_nav_title), "", optional = false),
+            OnboardingPage("search", Icons.Rounded.Search, FolioColors.Value.Blue, context.getString(R.string.onboarding_search_title),
+                context.getString(R.string.onboarding_search_lead, context.getString(R.string.search_app_library)), optional = false),
             OnboardingPage("home", Icons.Rounded.Home, FolioColors.Value.Blue, context.getString(R.string.make_folio_your_home),
                 context.getString(R.string.onboarding_home_detail),
                 action = context.getString(R.string.choose_home_app), done = { isDefaultHome }, onAction = onMakeDefault),
@@ -110,7 +114,7 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                 "", optional = false),
         ).associateBy { it.key }.let { pages ->
             setupPageKeys(androidStart, optionalAccess.isNotEmpty(), homeDone = pages.getValue("home").done(), simpleBranch = simpleBranch,
-                homeApps = homeApps.isNotEmpty()).map(pages::getValue)
+                homeApps = homeApps.isNotEmpty(), searchChoice = searchChoice).map(pages::getValue)
         }
     }
     // Resume by page key: the page list changes between versions (and skips what's already allowed), so an index
@@ -236,6 +240,7 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                     if (p.key == SimpleSetupPages.READY && state != null) SimpleSetupReady(state, simpleChoices, tick)
                     if (p.key == "apps") HomeAppsPage(homeApps, picked, state?.dock.orEmpty().filterNotNull().toSet()) { id -> pickedIds = (if (id in picked) picked - id else picked + id).toList() }
                     if (p.key == "nav") NavigationPage(navChoice, { navChoice = it }, tick)
+                    if (p.key == "search" && state != null && model != null) SearchChoicePage(state.googleSearch, model::setGoogleSearch)
                     if (p.key == "adv") AdvancedStep(optionalAccess, onOpenBridge = { finish(); onOpenBridge() })
                     if (p.key == "done") FinishSettingUp(tick, systemWallpaper, onWallpaper, onShadeSetup, ::open)
                     if (done && p.onAction != null) Row(Modifier.padding(top = FolioSpace.XL.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -445,19 +450,36 @@ private fun NavigationPage(choice: NavChoice, onChoice: (NavChoice) -> Unit, tic
             Triple(NavChoice.BIG, R.string.onboarding_nav_big_title, R.string.onboarding_nav_big_detail),
             Triple(NavChoice.SYSTEM, R.string.onboarding_nav_system_title, R.string.onboarding_nav_system_detail),
         ).forEach { (option, title, detail) ->
-            val selected = choice == option
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp))
-                .background(if (selected) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .07f))
-                .selectable(selected = selected, role = Role.RadioButton, onClick = { onChoice(option) })
-                .padding(FolioSpace.MEDIUM.dp).testTag("navigation-${option.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(title), color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(detail), color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
-                }
-                Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-                    tint = if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .4f))
-            }
+            SetupChoiceRow(stringResource(title), stringResource(detail), choice == option, "navigation-${option.name.lowercase()}") { onChoice(option) }
         }
+    }
+}
+
+/**
+ * What the Search button on Home opens, asked only when the Google app is on the phone (McCal, 25 Dec 2026). The pill opened
+ * Google for everyone who never found the switch in Search & App Library; now the choice is made at setup and applies at once.
+ */
+@Composable
+private fun SearchChoicePage(google: Boolean, onGoogle: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = FolioSpace.XL.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
+        SetupChoiceRow(stringResource(R.string.spotlight), stringResource(R.string.onboarding_search_spotlight_detail), !google, "search-choice-spotlight") { onGoogle(false) }
+        SetupChoiceRow(stringResource(R.string.onboarding_search_google_title), stringResource(R.string.onboarding_search_google_detail), google, "search-choice-google") { onGoogle(true) }
+    }
+}
+
+/** One choice on a setup page: a card that reads as a radio button, with its title, a line under it, and a check when picked. */
+@Composable
+private fun SetupChoiceRow(title: String, detail: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp))
+        .background(if (selected) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .07f))
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .padding(FolioSpace.MEDIUM.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
+        }
+        Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
+            tint = if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .4f))
     }
 }
 
