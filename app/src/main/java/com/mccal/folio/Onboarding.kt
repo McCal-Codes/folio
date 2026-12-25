@@ -454,8 +454,9 @@ private fun StartingPointPage(state: LauncherState, model: LauncherModel, tick: 
         Column(Modifier.fillMaxWidth().padding(top = FolioSpace.XL.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
             StartingPoint.entries.forEach { point ->
                 val selected = chosen == point
+                val fill by selectColor(selected, Color.White.copy(alpha = .14f), Color.White.copy(alpha = .07f))
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp))
-                    .background(if (selected) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .07f))
+                    .background(fill)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = { model.setStartingPoint(point) })
                     .padding(FolioSpace.MEDIUM.dp).testTag("starting-${point.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically) {
                     StartingPointPreview(point, Modifier.width(44.dp))
@@ -463,8 +464,7 @@ private fun StartingPointPage(state: LauncherState, model: LauncherModel, tick: 
                         Text(stringResource(point.label), color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
                         Text(stringResource(point.detail), color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
                     }
-                    Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-                        tint = if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .4f))
+                    SelectMark(selected, Color.White.copy(alpha = .4f))
                 }
             }
         }
@@ -633,8 +633,9 @@ private fun SearchChoicePage(google: Boolean, onGoogle: (Boolean) -> Unit) {
 /** One choice on a setup page: a card that reads as a radio button, with its title, a line under it, and a check when picked. */
 @Composable
 private fun SetupChoiceRow(title: String, detail: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val fill by selectColor(selected, Color.White.copy(alpha = .14f), Color.White.copy(alpha = .07f))
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp))
-        .background(if (selected) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .07f))
+        .background(fill)
         .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
         .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = if (LocalSetupCompact.current) FolioSpace.SMALL.dp else FolioSpace.MEDIUM.dp)
         .testTag(tag), verticalAlignment = Alignment.CenterVertically) {
@@ -642,8 +643,7 @@ private fun SetupChoiceRow(title: String, detail: String, selected: Boolean, tag
             Text(title, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
             Text(detail, color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
         }
-        Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-            tint = if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .4f))
+        SelectMark(selected, Color.White.copy(alpha = .4f))
     }
 }
 
