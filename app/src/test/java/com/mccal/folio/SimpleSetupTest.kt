@@ -16,31 +16,28 @@ import org.robolectric.annotation.Config
 class SimpleSetupTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    @Test fun `with the gate shut, setup is exactly what it was`() {
+    @Test fun `with the gate shut, setup has no branch pages, and navigation and Advanced are no longer pages`() {
         assertFalse("no branch, whatever was asked for or saved", simpleSetupBranch(gateOpen = false, wanted = true))
-        assertEquals(listOf("welcome", "feel", "home", "done"), setupPageKeys(androidStart = false, advanced = false, homeDone = false, simpleBranch = false))
-        assertEquals(listOf("welcome", "feel", "nav", "home", "adv", "done"), setupPageKeys(androidStart = true, advanced = true, homeDone = false, simpleBranch = false))
-        assertEquals(listOf("welcome", "feel", "done"), setupPageKeys(androidStart = false, advanced = false, homeDone = true, simpleBranch = false))
-        // The old filter's rule for each page, so a change to either is caught.
-        for (android in listOf(false, true)) for (advanced in listOf(false, true)) for (home in listOf(false, true)) {
-            val keys = setupPageKeys(android, advanced, home, simpleBranch = false)
+        assertEquals(listOf("welcome", "feel", "home", "done"), setupPageKeys(homeDone = false, simpleBranch = false))
+        assertEquals(listOf("welcome", "feel", "done"), setupPageKeys(homeDone = true, simpleBranch = false))
+        for (home in listOf(false, true)) for (apps in listOf(false, true)) for (search in listOf(false, true)) {
+            val keys = setupPageKeys(home, simpleBranch = false, homeApps = apps, searchChoice = search)
             assertTrue(SimpleSetupPages.all.none { it in keys })
-            assertEquals(android, "nav" in keys); assertEquals(advanced, "adv" in keys); assertEquals(!home, "home" in keys)
+            assertTrue("navigation is a row on the starting point page", "nav" !in keys)
+            assertTrue("System Bridge is in Finish setting up", "adv" !in keys)
+            assertEquals(!home, "home" in keys); assertEquals(apps, "apps" in keys); assertEquals(search, "search" in keys)
         }
     }
 
     @Test fun `the Home apps page sits after the starting point, and the branch keeps its own`() {
-        assertEquals(listOf("welcome", "feel", "apps", "nav", "home", "done"),
-            setupPageKeys(androidStart = true, advanced = false, homeDone = false, simpleBranch = false, homeApps = true))
-        assertEquals(listOf("welcome", "feel", "su-style", "su-apps", "home", "su-ready"),
-            setupPageKeys(androidStart = true, advanced = false, homeDone = false, simpleBranch = true, homeApps = true))
+        assertEquals(listOf("welcome", "feel", "apps", "home", "done"), setupPageKeys(homeDone = false, simpleBranch = false, homeApps = true))
+        assertEquals(listOf("welcome", "feel", "su-style", "su-apps", "home", "su-ready"), setupPageKeys(homeDone = false, simpleBranch = true, homeApps = true))
     }
 
     @Test fun `the branch has three pages, drops navigation and Advanced, and still asks for Home`() {
         assertEquals(listOf("welcome", "feel", "su-style", "su-apps", "home", "su-ready"),
-            setupPageKeys(androidStart = true, advanced = true, homeDone = false, simpleBranch = true))
-        assertEquals(listOf("welcome", "feel", "su-style", "su-apps", "su-ready"),
-            setupPageKeys(androidStart = false, advanced = false, homeDone = true, simpleBranch = true))
+            setupPageKeys(homeDone = false, simpleBranch = true))
+        assertEquals(listOf("welcome", "feel", "su-style", "su-apps", "su-ready"), setupPageKeys(homeDone = true, simpleBranch = true))
         assertTrue("a restart mid-branch comes back into it", simpleSetupBranch(gateOpen = true, wanted = "su-apps" in SimpleSetupPages.all))
     }
 
@@ -69,11 +66,10 @@ class SimpleSetupTest {
         assertFalse(SimpleFirstOpen.pending(context))
     }
 
-    @Test fun `what Search opens is asked after navigation only where the Google app answers`() {
-        assertEquals(listOf("welcome", "feel", "nav", "search", "home", "done"),
-            setupPageKeys(androidStart = true, advanced = false, homeDone = false, simpleBranch = false, searchChoice = true))
-        assertEquals(listOf("welcome", "feel", "search", "done"),
-            setupPageKeys(androidStart = false, advanced = false, homeDone = true, simpleBranch = false, searchChoice = true))
-        assertEquals(false, "search" in setupPageKeys(androidStart = true, advanced = true, homeDone = false, simpleBranch = true, searchChoice = true))
+    @Test fun `what Search opens is asked after the Home apps only where the Google app answers`() {
+        assertEquals(listOf("welcome", "feel", "apps", "search", "home", "done"),
+            setupPageKeys(homeDone = false, simpleBranch = false, homeApps = true, searchChoice = true))
+        assertEquals(listOf("welcome", "feel", "search", "done"), setupPageKeys(homeDone = true, simpleBranch = false, searchChoice = true))
+        assertEquals(false, "search" in setupPageKeys(homeDone = false, simpleBranch = true, searchChoice = true))
     }
 }

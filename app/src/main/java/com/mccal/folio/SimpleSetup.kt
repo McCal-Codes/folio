@@ -71,17 +71,16 @@ internal object SimpleSetupPages {
 }
 
 /**
- * Setup's pages, in order, by key. Without the branch: welcome, starting point, navigation for Android, what Search opens
- * where the Google app could answer it, Make Folio Your
- * Home while it isn't, the Home apps page where the phone has apps to pick, the Advanced step where Shizuku or root is found, and the last page. With it: welcome, starting
- * point, Home style, Apps, Make Folio Your Home while it isn't (Simple Home is no use otherwise), and Ready, which
- * finishes setup in place of the last page.
+ * Setup's pages, in order, by key. Without the branch: welcome, starting point (navigation is a row on it, McCal, 25 Dec 2026),
+ * the Home apps page where the phone has apps to pick (it also offers bringing a layout in), what Search opens where the
+ * Google app could answer it, Make Folio Your Home while it isn't, and the last page, whose Finish setting up list holds the
+ * optional rest (System Bridge where Shizuku or root is found, the Market, the cover screen, text size). With the branch:
+ * welcome, starting point, Home style, Apps, Make Folio Your Home while it isn't (Simple Home is no use otherwise), and
+ * Ready, which finishes setup in place of the last page.
  */
-internal fun setupPageKeys(androidStart: Boolean, advanced: Boolean, homeDone: Boolean, simpleBranch: Boolean, homeApps: Boolean = false,
-    searchChoice: Boolean = false): List<String> =
+internal fun setupPageKeys(homeDone: Boolean, simpleBranch: Boolean, homeApps: Boolean = false, searchChoice: Boolean = false): List<String> =
     if (simpleBranch) listOfNotNull("welcome", "feel", SimpleSetupPages.STYLE, SimpleSetupPages.APPS, "home".takeUnless { homeDone }, SimpleSetupPages.READY)
-    else listOfNotNull("welcome", "feel", "apps".takeIf { homeApps }, "nav".takeIf { androidStart }, "search".takeIf { searchChoice },
-        "home".takeUnless { homeDone }, "adv".takeIf { advanced }, "done")
+    else listOfNotNull("welcome", "feel", "apps".takeIf { homeApps }, "search".takeIf { searchChoice }, "home".takeUnless { homeDone }, "done")
 
 /** Whether setup offers the branch, or comes back into it after a restart: only where the gate is open. */
 internal fun simpleSetupBranch(gateOpen: Boolean, wanted: Boolean): Boolean = gateOpen && wanted
