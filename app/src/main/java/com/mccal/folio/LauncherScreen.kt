@@ -332,8 +332,11 @@ fun LauncherScreen(
         onDispose { if (!discoverMode) LiveDiscover.setExternalResultPending(launcherActivity, "main", "today-view", false) }
     }
     val pageCount = visibleHomePages + 1
-    val nativePager = rememberPagerState(initialPage = savedPage.coerceIn(-firstHome, pageCount - 1) + firstHome, pageCount = { pageCount + firstHome })
-    val pager = remember(nativePager, firstHome) { LauncherPager(nativePager, firstHome) }
+    // A window too short for a page's widget rows and its app rows together draws them as two pager pages (HomeGeometry.widgetPage).
+    val homeBands = remember { mutableStateOf(HomeBands()) }
+    val nativePager = rememberPagerState(initialPage = savedPage.coerceIn(-firstHome, pageCount - 1) + firstHome,
+        pageCount = { homeBands.value.homeSlots(visibleHomePages) + 1 + firstHome })
+    val pager = remember(nativePager, firstHome) { LauncherPager(nativePager, firstHome, homeBands) }
     // Opens the overview, unless a Focus is limiting the pages (turn it off first, like every other edit).
     val openPageOverview: () -> Unit = {
         if (focusLock?.mode != null) { haptic.perform(FolioHaptic.Refuse); lockNotice++ }
@@ -812,13 +815,15 @@ fun LauncherScreen(
     LaunchedEffect(edgeActive, edge) {
         if (edge != 0) while (drag.active || widgetSession?.dragging == true) {
             delay(650)
-            val next = (pager.currentPage + edge).coerceIn(0, homePages)
-            if ((!drag.active && widgetSession?.dragging != true) || next == pager.currentPage) break
+            if (!drag.active && widgetSession?.dragging != true) break
             // Do not key this effect on currentPage: it changes halfway through the
             // animation and would cancel the turn before the inner grid is visible.
             // Once the hold commits a turn, finish its animation while the finger moves
             // into the incoming page. Leaving the edge cancels only the next hold timer.
-            scope.launch { pager.animateScrollToPage(next) }.join()
+            // A page whose widget rows have a page of their own (a flip's cover) turns through them too.
+            var turned = false
+            scope.launch { turned = pager.turnTowardEdge(edge, homePages) }.join()
+            if (!turned) break
         }
     }
     fun finishDrag(cancelled: Boolean) {
@@ -1046,6 +1051,19 @@ fun LauncherScreen(
                 widgetsFillRows = fillRows,
                 foldAtCenter = hinge?.vertical == true, fillSpace = state.homeRows == 0, shrinkIconsForRows = state.homeRows > BASE_APP_ROWS,
                 duoSpacing = duoSpacing)
+            // Too short for a page's widget rows and its four app rows (a flip's cover): a page using its widget rows draws them on a
+            // pager page of their own before its app rows. Judged from the saved layout, so a drag in progress never moves the pages.
+            val bandSplit = if (!geometry.widgetPage) emptyList()
+                else List(visibleHomePages) { widgetRowsUsed(it, state.homeSlots, state.widgetPlacements) }
+            LaunchedEffect(bandSplit) {
+                val old = pager.bands
+                val new = HomeBands(bandSplit)
+                if (old == new) return@LaunchedEffect
+                val slot = slotAfterBandsChange(nativePager.currentPage - firstHome, old, new)
+                // Both in one frame: the slots and the page they keep, so no frame shows the right count on the wrong page.
+                pager.bands = new
+                nativePager.requestScrollToPage(slot + firstHome)
+            }
             // Half folded like a laptop: the status (information) stays above the hinge and the dock (controls) goes
             // below it, like Folio's other fold-aware panels; the dock scrolls if the lower half is short.
             val tableHinge = hinge?.takeIf { it.active && !it.vertical }
@@ -1295,8 +1313,11 @@ fun LauncherScreen(
                     // neighbors to avoid reinflating Home 2's RemoteViews during native exit.
                     beyondViewportPageCount = if (firstHome > 0) 2 else 1,
                     userScrollEnabled = !drag.active && !resize.active, flingBehavior = pageFling,
-                    key = { if (it < firstHome) "discover" else if (it - firstHome == visibleHomePages) "library" else "home-${it - firstHome}" }) { physicalPage ->
-                    val page = physicalPage - firstHome
+                    key = { val slot = it - firstHome; val keyPage = pager.bands.pageOf(slot)
+                        if (it < firstHome) "discover" else if (keyPage == visibleHomePages) "library"
+                        else if (pager.bands.bandOf(slot) == HomeBand.WIDGETS) "home-$keyPage-widgets" else "home-$keyPage" }) { physicalPage ->
+                    val page = pager.bands.pageOf(physicalPage - firstHome)
+                    val band = pager.bands.bandOf(physicalPage - firstHome)
                     if (page == -1) {
                         // Every page in this pager turns, not only Home: a cube whose neighbour slides in flat is not
                         // a cube, and this is the page on Home's left.
@@ -1332,7 +1353,7 @@ fun LauncherScreen(
                                     onFolder = { overlays.folder = it },
                                     onEmptyWidget = onEmptyLongPress,
                                     onMove = { id, offset -> if (focusLock != null) lockNotice++ else model.move(id, offset) },
-                                    onProblem = onProblem)
+                                    onProblem = onProblem, band = band)
                             }
                             // The pane starts with a 16 dp margin before its grid. With nothing beside the page (dock at the
                             // bottom, no Side Bar) the Row centers the page in the window, so the same margin after it keeps

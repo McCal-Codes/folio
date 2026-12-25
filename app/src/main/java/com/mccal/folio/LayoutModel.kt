@@ -1,7 +1,7 @@
 package com.mccal.folio
 
 /**
- * Jake's reference measures 76px dock artwork against 106px home artwork. With [legible] (a Tier B window, which scrolls: see
+ * Jake's reference measures 76px dock artwork against 106px home artwork. With [legible] (a Tier B window: see
  * [TIER_A_MIN_HEIGHT]) a small Home icon does not drag the dock's down with it (23 dp under a 32 dp icon): it keeps [MIN_DOCK_ICON],
  * never past [DUO_DOCK_RATIO] of Home's icon.
  */
@@ -119,14 +119,20 @@ const val MIN_WIDGET_HEIGHT = 88f
 const val MIN_ROW_ICON = 40f
 /** Only when four rows cannot fit any other way (a window of Tier A height under its page controls): rows stay at least 48 dp tall. */
 const val LAST_RESORT_ICON = 32f
+/** The least a row of apps measures, with or without names: the comfortable touch target. */
+const val MIN_ROW_HEIGHT = 48f
+/** What a row keeps under its icon once a short window has hidden the app names to fit (see [HomeGeometry.labelsShown]). */
+const val HIDDEN_LABEL_SPACE = 8f
 /**
  * On a Tier B window the dock's icons keep at least this (see [dockIconSize]): 0.717 of a small Home icon is a speck
  * (23 dp under a 32 dp icon), and the places they sit in are 48 dp or more anyway.
  */
 const val MIN_DOCK_ICON = 35f
 /**
- * A window shorter than this is Tier B (ADP-5): its page scrolls rather than fit. A stacked page there stops shrinking its icons at
- * [MIN_ROW_ICON] (a flip's cover screen had 32 dp icons and a 23 dp dock) and lets the last row scroll. Tier A must fit without scrolling.
+ * A window shorter than this is Tier B (ADP-5): its page still fits, never scrolls. Where the widget row and four app rows do not
+ * fit, it gives way in order: the space between rows, the app names (once the icons would go under [MIN_ROWS_ICON] with them),
+ * the icons (down to [MIN_ROW_ICON], rows never under [MIN_ROW_HEIGHT]), the widget row (down to [MIN_WIDGET_HEIGHT]); still too
+ * short (a flip's cover screen), the page's widget row moves to its own page ([HomeGeometry.widgetPage]), like a flip's cover.
  */
 const val TIER_A_MIN_HEIGHT = 480f
 /** Narrowest column of a short window's two-column Home: an icon at [MIN_ROW_ICON] with its 8 dp each side. */
@@ -271,15 +277,22 @@ data class HomeGeometry(
     val dockShownSlots: Int = MAX_DOCK_SLOTS,
     /** The drawn size of the Discover and All Apps glyphs beside the page dots: see [pageControlGlyph]. */
     val controlGlyph: Float = PAGE_CONTROL_GLYPH,
-    /** The page scrolls under the controls at its foot (Tier B), so they sit on a glass shelf instead of floating over its content. */
+    /** A short window (Tier B): the controls at the page's foot sit on a glass shelf instead of floating over the wallpaper. */
     val controlShelf: Boolean = false,
+    /** False when a short window hides the app names so four rows fit (Tier B, see [TIER_A_MIN_HEIGHT]); the setting is unchanged. */
+    val labelsShown: Boolean = true,
+    /**
+     * The widget row and four app rows do not fit this window even at their smallest (a flip's cover screen): a page's widget rows
+     * (rows 0 and 1) are drawn on a page of their own before its app rows, and this geometry is laid out for the app rows alone.
+     */
+    val widgetPage: Boolean = false,
 )
 
 /** The quiet glyph size beside the page dots on a window with room, as it has always been. */
 const val PAGE_CONTROL_GLYPH = 17f
 
 /**
- * A window that scrolls (Tier B, a flip's cover) draws its small icons larger too, so the glyphs beside the page dots stay readable
+ * A short window (Tier B, a flip's cover) draws its small icons larger too, so the glyphs beside the page dots stay readable
  * when the rest of Home is reflowed. The touch target stays [FolioTouch.MIN] either way; only the drawing grows, and never past it.
  */
 const val PAGE_CONTROL_GLYPH_LEGIBLE = 22f
@@ -496,8 +509,10 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
         else if (fullWidth) (homeWidth - 32f).coerceAtLeast(192f)
         else (homeWidth - p.dockWidth - 44f).coerceAtLeast(192f)
     // Keep the same icon rhythm when labels are hidden; allow larger system text to fit.
-    val labelSpace = if (labels) maxOf(20f, labelHeight) else 20f
-    fun rowFor(iconSize: Float, gap: Float) = maxOf(48f, iconSize + labelSpace) + gap
+    var labelSpace = if (labels) maxOf(20f, labelHeight) else 20f
+    var labelsShown = labels
+    var widgetPage = false
+    fun rowFor(iconSize: Float, gap: Float) = maxOf(MIN_ROW_HEIGHT, iconSize + labelSpace) + gap
     // With widgetsFillRows the widget block is two rows high whatever the gap and icon end up as (never under 88 dp).
     fun filledWidget(iconSize: Float, gap: Float) = (2f * rowFor(iconSize, gap) - 18f).coerceAtLeast(88f)
     // Icons take at most 80% of their column, so the space between apps grows with the screen instead of
@@ -521,9 +536,16 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
     // More rows never tighten the space under labels below 4 dp.
     val tightGap = minOf(p.rowGap, 4f)
     var fitRows = BASE_APP_ROWS
-    // Tier B (under 480 dp high) scrolls its page (HomeWorkspace) rather than shrink its icons past [MIN_ROW_ICON] to fit; Tier A, which
-    // must fit, goes on to [LAST_RESORT_ICON]. Only the stacked page: the two-column page of a short, wide window keeps fitting.
-    val scrolls = height * classScale < TIER_A_MIN_HEIGHT
+    // Tier B (under 480 dp high) fits too: the app names give way before the icons get small, and where even the smallest sizes do not
+    // fit, the widget row gets a page of its own (see [TIER_A_MIN_HEIGHT]).
+    val tierB = height * classScale < TIER_A_MIN_HEIGHT
+    // Tier B hides the app names once keeping them would take the icons under [MIN_ROWS_ICON], the size names stay readable beside,
+    // and gives the rows the names' room (with names off too, whose rows otherwise keep that room for an even rhythm).
+    fun hideLabelsFor(iconWithLabels: Float) {
+        if (tierB && labelSpace > HIDDEN_LABEL_SPACE && iconWithLabels < MIN_ROWS_ICON) { labelsShown = false; labelSpace = HIDDEN_LABEL_SPACE }
+    }
+    // An icon smaller than this buys no height: the row is [MIN_ROW_HEIGHT] tall whatever is in it.
+    fun usefulIconFloor(gap: Float) = maxOf(LAST_RESORT_ICON, MIN_ROW_HEIGHT - labelSpace - gap)
     // Short, wide windows (the cover in landscape): two 4-column halves side by side instead of one tall,
     // squashed grid, so icons stay full size (iPad likewise keeps widgets in a column beside its apps).
     val zoneGap = 28f
@@ -538,15 +560,18 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
         icon = spacedIcon(minOf(p.iconSize, splitCell - 16f))
         splitCell = narrowed(splitCell)
         if (4f * rowFor(icon, gap) > fitHeight) gap = 0f
-        if (4f * rowFor(icon, gap) > fitHeight) icon = minOf(icon, (fitHeight / 4f - labelSpace).coerceAtLeast(40f))
         widget = (minOf(176f, 2f * splitCell - 10f) * p.widgetScale).coerceAtLeast(88f)
+        // The left half (widget row over two app rows) is the taller: a short window drops the names before its icons get small.
+        if ((if (widgetsFillRows) filledWidget(icon, gap) else widget) + 18f + 2f * rowFor(icon, gap) > fitHeight)
+            hideLabelsFor(if (widgetsFillRows) fitHeight / 4f - labelSpace - gap else (fitHeight - 88f - 18f) / 2f - labelSpace - gap)
+        if (4f * rowFor(icon, gap) > fitHeight) icon = minOf(icon, (fitHeight / 4f - labelSpace).coerceAtLeast(40f))
         if (widgetsFillRows) widget = filledWidget(icon, gap)
         // The left half holds the widget row over two app rows; shorten the widget before it runs under the controls.
         else if (widget + 18f + 2f * rowFor(icon, gap) > fitHeight) widget = (fitHeight - 18f - 2f * rowFor(icon, gap)).coerceAtLeast(88f)
         // Still under the controls (a very short window): icons go below their usual floor before any row is cut off.
         val leftHalf = (if (widgetsFillRows) filledWidget(icon, gap) else widget) + 18f + 2f * rowFor(icon, gap)
         if (leftHalf > fitHeight) icon = minOf(icon, (if (widgetsFillRows) fitHeight / 4f - labelSpace - gap
-            else (fitHeight - widget - 18f) / 2f - labelSpace - gap).coerceAtLeast(LAST_RESORT_ICON))
+            else (fitHeight - widget - 18f) / 2f - labelSpace - gap).coerceAtLeast(usefulIconFloor(gap)))
         // Narrower columns keep the two halves together, centered like the page itself.
         gridWidth = 8f * splitCell + zoneGap
     } else {
@@ -554,21 +579,37 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
         cell = narrowed(cell)
         // The widget row is as wide as the four columns.
         widget = (minOf(176f, 2f * cell - 5f) * p.widgetScale).coerceAtLeast(88f)
-        fun needed(n: Int = BASE_APP_ROWS, g: Float = gap) = (if (widgetsFillRows) filledWidget(icon, g) else widget) + 18f + n * rowFor(icon, g)
+        // The widget rows and the space under them; none when they have a page of their own.
+        fun widgetBlock(g: Float = gap) = if (widgetPage) 0f else (if (widgetsFillRows) filledWidget(icon, g) else widget) + 18f
+        fun needed(n: Int = BASE_APP_ROWS, g: Float = gap) = widgetBlock(g) + n * rowFor(icon, g)
         // More rows: as many app rows as fit at full size, plus one if a tighter space under the labels makes room.
         val fitting = (BASE_APP_ROWS..MAX_APP_ROWS).lastOrNull { needed(it) <= fitHeight } ?: (BASE_APP_ROWS - 1)
         fitRows = (if (fitting < MAX_APP_ROWS && needed(fitting + 1, tightGap) <= fitHeight) fitting + 1 else fitting)
             .coerceAtLeast(BASE_APP_ROWS)
-        // Other short windows: tighten row spacing, then icons, then the widget row, so the four app rows fit the
-        // height instead of running under the controls. Rows stay at least 48dp tall.
-        if (needed() > fitHeight) gap = 0f
-        // Filled widgets are two rows tall whatever Widget Size says, so the page is six rows and the old scale is left out of the fit.
-        if (needed() > fitHeight) icon = minOf(icon, (if (widgetsFillRows) fitHeight / (BASE_APP_ROWS + 2f) - labelSpace
-            else (fitHeight - widget - 18f) / 4f - labelSpace).coerceAtLeast(40f))
-        if (!widgetsFillRows && needed() > fitHeight) widget = minOf(widget, (fitHeight - 18f - 4f * rowFor(icon, gap)).coerceAtLeast(88f))
-        // Four rows still do not fit (a short window too narrow to split): the same last resort as the two-column page.
-        if (needed() > fitHeight) icon = minOf(icon, (if (widgetsFillRows) fitHeight / (BASE_APP_ROWS + 2f) - labelSpace - gap
-            else (fitHeight - widget - 18f) / 4f - labelSpace - gap).coerceAtLeast(if (scrolls) MIN_ROW_ICON else LAST_RESORT_ICON))
+        // The icon that makes four rows fill the height (filled widgets are two rows tall whatever Widget Size says, so that page is
+        // six rows and the old scale is left out of the fit).
+        fun fittingIcon() = (if (widgetsFillRows && !widgetPage) fitHeight / (BASE_APP_ROWS + 2f)
+            else (fitHeight - widgetBlock()) / BASE_APP_ROWS) - labelSpace - gap
+        val startIcon = icon; val startGap = gap; val startWidget = widget; val startLabelSpace = labelSpace
+        // Other short windows: tighten row spacing, then (Tier B) the app names, then icons, then the widget row, so the four app
+        // rows fit the height instead of running under the controls. Rows stay at least 48dp tall.
+        fun fitStacked() {
+            if (needed() > fitHeight) gap = 0f
+            if (needed() > fitHeight) hideLabelsFor(fittingIcon())
+            if (needed() > fitHeight) icon = minOf(icon, fittingIcon().coerceAtLeast(MIN_ROW_ICON))
+            if (!widgetsFillRows && !widgetPage && needed() > fitHeight) widget = minOf(widget, (fitHeight - 18f - 4f * rowFor(icon, gap)).coerceAtLeast(MIN_WIDGET_HEIGHT))
+            // Four rows still do not fit (a short window too narrow to split): the same last resort as the two-column page.
+            if (needed() > fitHeight) icon = minOf(icon, fittingIcon().coerceAtLeast(usefulIconFloor(gap)))
+        }
+        fitStacked()
+        // Tier B, and even the smallest sizes leave the last row under the controls: the widget rows move to a page of their own and
+        // the app rows are fitted again on their own, from the full sizes (they may well keep their names now).
+        if (tierB && needed() > fitHeight + .5f) {
+            widgetPage = true
+            icon = startIcon; gap = startGap; labelSpace = startLabelSpace; labelsShown = labels
+            widget = minOf(startWidget, (fitHeight - 18f).coerceAtLeast(MIN_WIDGET_HEIGHT))
+            fitStacked()
+        }
         // Laid out for the rows shown, so Rows › 4 looks exactly like before; switching the setting re-centers the page.
         layoutRows = rows
         // Extra rows tighten the spacing only when that's what makes them fit; otherwise the page scrolls.
@@ -577,7 +618,7 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
             if (needed(layoutRows, tight) <= fitHeight) gap = tight
             else if (shrinkIconsForRows) {
                 // Both ways of spending the height: a filled widget is two rows tall, so everything shares (rows + 2) pitches.
-                val pitch = if (widgetsFillRows) fitHeight / (layoutRows + 2f) else (fitHeight - widget - 18f) / layoutRows
+                val pitch = if (widgetsFillRows && !widgetPage) fitHeight / (layoutRows + 2f) else (fitHeight - widgetBlock(tight)) / layoutRows
                 gap = tight
                 icon = minOf(icon, (pitch - labelSpace - tight).coerceAtLeast(MIN_ROWS_ICON))
             }
@@ -590,28 +631,30 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
     // (Not in windows so short the spacing was already squeezed to fit.)
     if (fillSpace && !splitColumns && !p.pageTop && gap >= tightGap) {
         // Filled widgets grow with the gap too (two rows each), so the share is over the rows the page really has.
-        val taken = if (widgetsFillRows) (layoutRows + 2) * rowFor(icon, gap) else widget + 18f + layoutRows * rowFor(icon, gap)
+        val taken = (if (widgetPage) 0f else if (widgetsFillRows) 2 * rowFor(icon, gap) else widget + 18f) + layoutRows * rowFor(icon, gap)
         val leftover = fitHeight - realExtra - taken
         // With Duo spacing the pitch ceiling holds here too (the spacing the person set may already be past it, and stays).
         val room = if (duoSpacing) (maxOf(rowBeforeFill, duoPitchMax) - rowFor(icon, gap)).coerceAtLeast(0f) else Float.MAX_VALUE
-        if (leftover > 0f) gap += minOf(leftover / (layoutRows + if (widgetsFillRows) 3 else 1), 12f, room)
+        if (leftover > 0f) gap += minOf(leftover / (layoutRows + if (widgetPage) 0 else if (widgetsFillRows) 3 else 1), 12f, room)
     }
     // DUO_SPACING: the Duo's rows are about 17% further apart than Folio's on the cover (an iPhone's, about 16 mm). Any window
     // and any row count, whose spacing was not squeezed to fit, and only out of height that is really free, never past
     // [DUO_ROW_GAIN_CAP]: a bigger window gets more rows (Automatic) rather than stretched ones.
     if (duoSpacing && !splitColumns && !p.pageTop && gap >= p.rowGap) {
-        val taken = if (widgetsFillRows) (layoutRows + 2) * rowFor(icon, gap) else widget + 18f + layoutRows * rowFor(icon, gap)
+        val taken = (if (widgetPage) 0f else if (widgetsFillRows) 2 * rowFor(icon, gap) else widget + 18f) + layoutRows * rowFor(icon, gap)
         val leftover = fitHeight - realExtra - taken
         val gainCap = if (tallRegular) DUO_PORTRAIT_ROW_GAIN_CAP else DUO_ROW_GAIN_CAP
         val allowed = minOf(rowBeforeFill * (1f + gainCap), maxOf(rowBeforeFill, duoPitchMax)) - rowFor(icon, gap)
-        val units = layoutRows + if (widgetsFillRows) 2 else 0
+        val units = layoutRows + if (widgetsFillRows && !widgetPage) 2 else 0
         if (leftover > 0f && allowed > 0f) gap += minOf(leftover / units, allowed)
     }
     if (widgetsFillRows) widget = filledWidget(icon, gap)
     val row = rowFor(icon, gap)
+    // The widget rows and the space under them above the first app row: none where they have a page of their own.
+    val topBlock = if (widgetPage) 0f else widget + 18f
     // Center the page vertically. Two columns: the left half (widget row plus two app rows) is the taller one; extra
     // rows continue in the right half and scroll, so they don't move the page either.
-    val pageHeight = if (splitColumns) maxOf(widget + 18f + 2f * row, 3f * row) else widget + 18f + layoutRows * row
+    val pageHeight = if (splitColumns) maxOf(widget + 18f + 2f * row, 3f * row) else topBlock + layoutRows * row
     // Centered in the free space; tall phones may sit lower (up to 18% of the height) instead of leaving the bottom empty.
     // DUO_SPACING: what is left after the rows are spaced is shared evenly above and below, so neither band looks large.
     val contentTop = if (p.pageTop) 16f else if (duoSpacing && !splitColumns) ((height - (pageHeight - gap) - homeBottomSpace - realExtra) / 2f).coerceAtLeast(16f)
@@ -661,14 +704,14 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
     val homeDockTop = (if (splitColumns) height - homeReserve - homeDockHeight
         // Centered: the same space above the dock (under the status) as below it (over the page controls), whatever the screen's height.
         else if (p.dockCentered) topLimit + (height - homeReserve - topLimit - homeDockHeight).coerceAtLeast(0f) / 2f
-        else if (p.dockAlignToGrid) contentTop + widget + 18f - 2f * dockSpace else height * p.dockPosition - homeDockHeight / 2f)
+        else if (p.dockAlignToGrid) contentTop + topBlock - 2f * dockSpace else height * p.dockPosition - homeDockHeight / 2f)
         .coerceIn(topLimit, maxOf(topLimit, height - homeDockHeight - homeReserve))
     val dockTop = homeDockTop.coerceIn(topLimit, maxOf(topLimit, height - dockHeight - bottomReserve))
     // Bottom bar: the spacing widens each app's slot, but the bar still fits its window (beside the Side Bar, or the whole width).
     val barRoom = (if (dockBesideRail) width - p.dockWidth - 12f else width) - 32f
     // DUO_SPACING dock apps: never smaller than today's, larger only while the pill, the row (or the bar, and its room)
     // still holds them with margin, so every fit rule keeps working.
-    val oldDockIcon = dockIconSize(icon, legible = scrolls)
+    val oldDockIcon = dockIconSize(icon, legible = tierB)
     val dockIconRoom = if (horizontalDock) minOf(dockBarHeight - 22f, (barRoom - 16f) / slots - 22f) else minOf(p.dockWidth - 12f, dockRowHeight - 4f)
     val roomyDockIcon = if (!duoSpacing) oldDockIcon else maxOf(oldDockIcon, minOf(icon * DUO_DOCK_RATIO, dockIconRoom))
     // Dock › Size: smaller is smaller; larger grows only as far as the dock has room (never below what it had), so it always fits.
@@ -690,11 +733,11 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
         appRows = rows, fitAppRows = if (splitColumns) BASE_APP_ROWS else fitRows, rowGap = gap, columnsInset = columnsInset, dockPitch = dockPitch,
         // barRoom keeps a 32 dp margin for spacing the apps out; the bar itself may use the whole room beside the Side Bar.
         dockBarRoom = (barRoom + 32f).coerceAtLeast(0f), dockIcon = dockIcon, dockShownSlots = shownSlots.toInt(),
-        controlGlyph = pageControlGlyph(legible = scrolls), controlShelf = scrolls)
+        controlGlyph = pageControlGlyph(legible = tierB), controlShelf = tierB, labelsShown = labelsShown, widgetPage = widgetPage)
     // The page controls take more than the space this was measured for, and the usual four rows would end under them:
     // lay the window out again for the real space (once), so no row of a short window is clipped.
     // The visible page ends before the last row's own space under its label.
-    val shownEnd = contentTop - gap + if (splitColumns) pageHeight else widget + 18f + minOf(layoutRows, BASE_APP_ROWS) * row
+    val shownEnd = contentTop - gap + if (splitColumns) pageHeight else topBlock + minOf(layoutRows, BASE_APP_ROWS) * row
     val dockExtra = homeBottomSpace - baseBottomSpace
     if (controlsSpace > baseBottomSpace && shownEnd > height - controlsSpace - dockExtra + 0.5f) {
         return homeGeometry(width, height, preset, labels, statusHeight, labelHeight, inLibrary, controlsSpace, railControls, homeRailControls,

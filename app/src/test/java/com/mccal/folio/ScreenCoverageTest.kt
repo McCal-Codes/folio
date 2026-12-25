@@ -39,18 +39,18 @@ class ScreenCoverageTest {
         if (g.gridWidth + side > (if (g.expanded) g.homeWidth + 16f else w) + .5f) out += "grid ${g.gridWidth} too wide"
         val bottom = 44f + if (g.horizontalDock) g.dockBarHeight + 16f else 0f
         val page = if (g.splitColumns) maxOf(g.widgetHeight + 18f + 2f * g.rowHeight, 3f * g.rowHeight)
-            else g.widgetHeight + 18f + g.appRows * g.rowHeight
+            else (if (g.widgetPage) 0f else g.widgetHeight + 18f) + g.appRows * g.rowHeight
         // Extra rows only tighten the space under labels down to 4 dp, never into the labels.
-        val labelSpace = if (labels) maxOf(20f, labelHeight) else 20f
+        val labelSpace = if (!g.labelsShown && h < TIER_A_MIN_HEIGHT) HIDDEN_LABEL_SPACE else if (labels) maxOf(20f, labelHeight) else 20f
         if (g.rowGap > 0f && g.rowGap < preset.sanitized().rowGap && g.rowHeight - g.iconSize - labelSpace < 4f - .01f) out += "labels crowded"
         // Four dock apps always fit. With more, the bar is held to the room it has and scrolls (dockBarRoom).
         if (g.horizontalDock && 4f * g.dockPitch + 16f > (if (g.dockBesideRail) w - preset.sanitized().dockWidth - 12f else w) + .5f) out += "dock bar too wide"
         // Four apps never scroll: they have always fit, and a bigger dock must not take that away from them.
         if (g.horizontalDock && 4f * g.dockPitch + 16f > g.dockBarRoom + .5f) out += "four dock apps would scroll"
         if (g.horizontalDock && g.dockBarRoom > (if (g.dockBesideRail) w - preset.sanitized().dockWidth - 12f else w) + .5f) out += "dock bar room over the window"
-        // Tier A (480 dp or taller, text up to 1.3×): the whole page fits. Shorter windows and larger text scroll the
-        // page instead (HomeWorkspace), like Android asks for, so only the touch-target rules apply there.
-        val mustFit = h >= 480f && labelHeight <= 26f
+        // Tier A (480 dp or taller, text up to 1.3×): the whole page fits. Tier B (shorter, not a micro cover) fits at any text size:
+        // it hides the names and, at the shortest, moves the widget rows to a page of their own. Larger text on Tier A may scroll.
+        val mustFit = (h >= 480f && labelHeight <= 26f) || (h < TIER_A_MIN_HEIGHT && !isMicroWindow(w, h))
         if (mustFit && g.contentTop + page > h - bottom + .5f) out += "page ${g.contentTop + page} under controls at ${h - bottom}"
         if (!g.horizontalDock && g.dockTop + g.dockHeight > h + .5f) out += "dock off screen"
         if (g.dockTop < 8f) out += "dock above the top"
@@ -155,7 +155,7 @@ class ScreenCoverageTest {
             val want = if (h < TIER_A_MIN_HEIGHT) PAGE_CONTROL_GLYPH_LEGIBLE else PAGE_CONTROL_GLYPH
             if (g.controlGlyph != want) bad += "${w}x$h glyph ${g.controlGlyph} != $want"
             if (g.controlGlyph > FolioTouch.MIN) bad += "${w}x$h glyph past its touch target"
-            // The shelf is there exactly when the page scrolls under the controls.
+            // The shelf is there exactly on a short window, whose page ends right at the controls.
             if (g.controlShelf != (h < TIER_A_MIN_HEIGHT)) bad += "${w}x$h shelf ${g.controlShelf}"
         }
         assertTrue("page control glyph, e.g.\n${bad.take(12).joinToString("\n")}", bad.isEmpty())
@@ -167,11 +167,11 @@ class ScreenCoverageTest {
     })
 
     /**
-     * Tier B (under 480 dp high) scrolls instead of shrinking a stacked page's icons to fit: Home's icons stay at MIN_ROW_ICON or what
-     * the column allows, and the dock's at MIN_DOCK_ICON or Home's own size. A flip's cover screen (about 360 x 374 dp) had icons of
-     * 32 dp and a dock of 23.
+     * Tier B (under 480 dp high) fits without shrinking a stacked page's icons past MIN_ROW_ICON (or what the column allows): the names
+     * give way first, and the dock's icons stay at MIN_DOCK_ICON or Home's own size. A flip's cover screen (about 360 x 374 dp) had
+     * icons of 32 dp and a dock of 23.
      */
-    @Test fun `short windows keep legible icons and scroll instead`() {
+    @Test fun `short windows keep legible icons`() {
         val bad = mutableListOf<String>()
         for (w in 320..640 step 4) for (h in 320..476 step 4) for (labels in listOf(true, false)) {
             if (isMicroWindow(w.toFloat(), h.toFloat())) continue
@@ -182,6 +182,58 @@ class ScreenCoverageTest {
             if (g.dockIcon < minOf(MIN_DOCK_ICON, g.iconSize * DUO_DOCK_RATIO) - .01f) bad += "${w}x$h dock ${g.dockIcon}"
         }
         assertTrue("small icons on a short window, e.g.\n${bad.take(12).joinToString("\n")}", bad.isEmpty())
+    }
+
+    /** Where Home's last app row ends on a page, with the widget rows on it unless they have a page of their own. */
+    private fun lastRowEnd(g: HomeGeometry) = g.contentTop - g.rowGap + if (g.splitColumns) maxOf(g.widgetHeight + 18f + 2f * g.rowHeight, 3f * g.rowHeight)
+        else (if (g.widgetPage) 0f else g.widgetHeight + 18f) + BASE_APP_ROWS * g.rowHeight
+
+    /**
+     * ADP-5, Tier B: every short window (320 to 479 dp high, not a micro cover) shows its four app rows whole above the page controls,
+     * as they really measure (the strip, and the strip over a 24 dp or 48 dp navigation bar), with rows of 48 dp or more and no scroll.
+     */
+    @Test fun `short windows fit four app rows above the real controls`() {
+        val bad = mutableListOf<String>()
+        for (w in 320..760 step 4) for (h in 320..479 step 3) for (controls in listOf(HOME_STRIP_RESERVE_DP, 78f, 102f))
+            for ((labels, lh) in listOf(true to 22f, false to 20f, true to 40f)) {
+                if (isMicroWindow(w.toFloat(), h.toFloat())) continue
+                val g = homeGeometry(w.toFloat(), h.toFloat(), defaultPreset(LayoutScreen.COVER), labels, statusHeight = 160f, labelHeight = lh,
+                    controlsSpace = controls)
+                val end = lastRowEnd(g)
+                if (end > h - controls + .5f) bad += "${w}x$h controls $controls labels $labels/$lh: rows end at $end, controls at ${h - controls}"
+                if (g.rowHeight < MIN_ROW_HEIGHT - .01f) bad += "${w}x$h row ${g.rowHeight}"
+                if (!g.splitColumns && !g.widgetPage && g.widgetHeight < MIN_WIDGET_HEIGHT - .01f) bad += "${w}x$h widget ${g.widgetHeight}"
+            }
+        assertTrue("short window rows under the controls, e.g.\n${bad.take(12).joinToString("\n")}", bad.isEmpty())
+    }
+
+    /**
+     * The flip cover pass (25 Dec 2026, 720x748 px at 320 dpi): the third row sat half behind the Search pill. Portrait and landscape
+     * are too short for the widget row and four rows of 48 dp, so the widget rows get their own page and the apps fit whole; the names
+     * stay where the icons can keep 48 dp beside them. A Tier B window with room keeps everything on one page.
+     */
+    @Test fun `flip cover windows give the widget row its own page and fit every app`() {
+        for ((w, h) in listOf(360f to 374f, 374f to 360f)) {
+            val g = homeGeometry(w, h, defaultPreset(LayoutScreen.COVER), true, statusHeight = 160f, labelHeight = 22f, controlsSpace = 78f)
+            org.junit.Assert.assertTrue("${w}x$h widget page", g.widgetPage)
+            org.junit.Assert.assertTrue("${w}x$h rows end ${lastRowEnd(g)}", lastRowEnd(g) <= h - 78f + .5f)
+            org.junit.Assert.assertTrue("${w}x$h icon ${g.iconSize}", g.iconSize >= MIN_ROW_ICON)
+            org.junit.Assert.assertTrue("${w}x$h row ${g.rowHeight}", g.rowHeight >= MIN_ROW_HEIGHT)
+            // The widget rows' own page holds them at their full size.
+            org.junit.Assert.assertTrue("${w}x$h widget ${g.widgetHeight}", g.widgetHeight >= MIN_WIDGET_HEIGHT && g.contentTop + g.widgetHeight + 18f <= h - 78f)
+        }
+        // Portrait has room for the names beside 48 dp icons; landscape gives them up for bigger icons.
+        org.junit.Assert.assertTrue(homeGeometry(360f, 374f, defaultPreset(LayoutScreen.COVER), true, statusHeight = 160f, labelHeight = 22f, controlsSpace = 78f).labelsShown)
+        org.junit.Assert.assertFalse(homeGeometry(374f, 360f, defaultPreset(LayoutScreen.COVER), true, statusHeight = 160f, labelHeight = 22f, controlsSpace = 78f).labelsShown)
+        // 320 x 320 dp is a micro cover: MicroHome, not this grid.
+        org.junit.Assert.assertTrue(isMicroWindow(320f, 320f))
+        // Room for everything at 48 dp rows (440 dp high): one page, names given up before the icons get small, widget row full.
+        val roomy = homeGeometry(360f, 440f, defaultPreset(LayoutScreen.COVER), true, statusHeight = 160f, labelHeight = 22f, controlsSpace = 78f)
+        org.junit.Assert.assertFalse(roomy.widgetPage)
+        org.junit.Assert.assertTrue("rows end ${lastRowEnd(roomy)}", lastRowEnd(roomy) <= 440f - 78f + .5f)
+        // Tier A is laid out as before: names shown, widget rows on the page.
+        val tall = homeGeometry(360f, 640f, defaultPreset(LayoutScreen.COVER), true, statusHeight = 160f, labelHeight = 22f, controlsSpace = 78f)
+        org.junit.Assert.assertTrue(tall.labelsShown && !tall.widgetPage)
     }
 
     @Test fun `micro cover mode covers only tiny windows and its apps always fit`() {
