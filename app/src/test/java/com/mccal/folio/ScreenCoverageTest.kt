@@ -250,12 +250,14 @@ class ScreenCoverageTest {
             org.junit.Assert.assertTrue("${w}: clear of the status (${g.dockTop})", g.dockTop >= 16f + 78f + FolioSpace.SNUG - .01f)
             org.junit.Assert.assertTrue("${w}: inside the box", g.dockTop + g.dockHeight <= 336f - FolioSpace.SMALL + .01f)
         }
-        // The App Library keeps less room under the dock, but the dock stays where Home put it: no shift on the swipe.
-        for (w in listOf(374f, 360f)) {
-            val home = homeGeometry(w, 336f, cover, true, statusHeight = 100f, labelHeight = 22f, controlsSpace = 78f, railControls = 0, homeRailControls = 0)
-            val library = homeGeometry(w, 336f, cover, true, statusHeight = 100f, labelHeight = 22f, inLibrary = true, controlsSpace = 78f, railControls = 0, homeRailControls = 0)
-            org.junit.Assert.assertEquals("${w}: library dock top", home.dockTop, library.dockTop, .01f)
-            org.junit.Assert.assertEquals("${w}: library dock height", home.dockHeight, library.dockHeight, .01f)
+        // The App Library keeps different room under the dock, but the dock stays where Home put it: no shift and no lost
+        // place on the swipe, across status heights and the window heights around the four-place edge (a 120 dp status at
+        // 360x336 used to give the Library three places to Home's four).
+        for (w in listOf(374f, 360f)) for (status in listOf(100f, 110f, 120f, 130f)) for (h in 320..380 step 2) {
+            val home = homeGeometry(w, h.toFloat(), cover, true, statusHeight = status, labelHeight = 22f, controlsSpace = 78f, railControls = 0, homeRailControls = 0)
+            val library = homeGeometry(w, h.toFloat(), cover, true, statusHeight = status, labelHeight = 22f, inLibrary = true, controlsSpace = 78f, railControls = 0, homeRailControls = 0)
+            org.junit.Assert.assertEquals("${w}x$h, status $status: library dock top", home.dockTop, library.dockTop, .01f)
+            org.junit.Assert.assertEquals("${w}x$h, status $status: library dock height", home.dockHeight, library.dockHeight, .01f)
         }
         // With Search on the rail, the dock keeps 6 dp over it instead of 10 when that wins the fourth place.
         val withSearch = homeGeometry(374f, 370f, cover, true, statusHeight = 100f, labelHeight = 22f, controlsSpace = 78f, railControls = 1, homeRailControls = 1)
