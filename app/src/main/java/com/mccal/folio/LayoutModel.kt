@@ -692,7 +692,8 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
     fun wholePlacesIn(room: Float) = kotlin.math.floor((room - 16f) / pitchFloor + .001f)
     fun tightReserve(reserve: Float, controls: Int) = if (controls <= 0) FolioSpace.SMALL.toFloat() else reserve - (10f - FolioSpace.SNUG)
     val tightTopLimit = if (statusHeight > 0f) maxOf(8f, minOf(topLimit, statusBottom + FolioSpace.SNUG)) else topLimit
-    val tightBottomReserve = if (inLibrary) bottomReserve else tightReserve(bottomReserve, railControls)
+    // The App Library keeps no controls under its dock, but never more room there than Home's tightened dock, or the swipe would cost a place.
+    val tightBottomReserve = if (inLibrary) minOf(bottomReserve, tightReserve(homeReserve, homeRailControls)) else tightReserve(bottomReserve, railControls)
     val looseRoom = (height - topLimit - bottomReserve).coerceAtLeast(76f)
     val tightRoom = (height - tightTopLimit - tightBottomReserve).coerceAtLeast(76f)
     // Judged on the Home pages, so the App Library and Discover keep the same gaps and the dock never moves on a swipe.
