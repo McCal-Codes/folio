@@ -609,6 +609,9 @@ private fun StandByFullScreen(state: StandByPreviewState, config: StandByEffecti
         LaunchedEffect(Unit) { arrived.animateTo(1f, FolioMotion.fade(reduceMotion)) }
         var touches by remember { mutableIntStateOf(0) }
         var controls by remember { mutableStateOf(true) }
+        // While the clock is edited its own panel (Cancel, Done and the Style, Font, Color and Size tabs) fills the bottom, so the pose
+        // tabs step aside instead of sitting on top of it; Cancel or Done brings them back.
+        var editing by remember { mutableStateOf(false) }
         // A screen reader can't find what has left, so for one they stay.
         val stays = remember { context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
         LaunchedEffect(touches) { controls = true; if (!stays) { delay(FULL_CONTROLS_MS); controls = false } }
@@ -616,14 +619,14 @@ private fun StandByFullScreen(state: StandByPreviewState, config: StandByEffecti
             Modifier.fillMaxSize().graphicsLayer { alpha = arrived.value }.background(Color.Black).testTag("standby-full-screen")
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); touches++ } },
         ) {
-            StandByFace(status, state.scene.posture, Modifier.fillMaxSize().safeDrawingPadding(), config)
+            StandByFace(status, state.scene.posture, Modifier.fillMaxSize().safeDrawingPadding(), config, onEditing = { editing = it })
             val fade = FolioMotion.fade(reduceMotion, 200)
             AnimatedVisibility(controls, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(FolioSpace.MEDIUM.dp), fadeIn(fade), fadeOut(fade)) {
                 IconButton(onClose, Modifier.size(FolioTouch.MIN.dp).clip(CircleShape).background(FolioColors.SecondaryBackground).testTag("standby-full-close")) {
                     Icon(Icons.Rounded.Close, stringResource(R.string.close), tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
-            AnimatedVisibility(controls, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(FolioSpace.MEDIUM.dp), fadeIn(fade), fadeOut(fade)) {
+            AnimatedVisibility(controls && !editing, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(FolioSpace.MEDIUM.dp), fadeIn(fade), fadeOut(fade)) {
                 StandByPoseTabs(state.body, state.scene.posture, { state.scene = state.scene.copy(posture = it) }, Modifier.widthIn(max = 440.dp))
             }
         }

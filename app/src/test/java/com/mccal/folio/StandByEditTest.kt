@@ -137,6 +137,30 @@ class StandByLockedEditTest {
         compose.onNodeWithText("Done").assertExists()
     }
 
+    @Test fun `the screen around StandBy hears when editing starts and ends, so the full-screen preview can hide its pose tabs`() {
+        lockPhone(false)
+        val heard = mutableListOf<Boolean>()
+        compose.setContent {
+            CompositionLocalProvider(LocalHapticFeedback provides haptic, LocalReduceMotion provides true) {
+                StandByFace(
+                    status = DeviceStatus(battery = 83, charging = true),
+                    posture = StandByPosture.LANDSCAPE,
+                    config = StandByEffectiveConfig(activePackage = true, nightMode = StandByNightMode.NEVER),
+                    locked = true,
+                    onEditing = { heard += it },
+                )
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(false), heard)
+        hold()
+        compose.waitForIdle()
+        assertEquals(listOf(false, true), heard)
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(false, true, false), heard)
+    }
+
     @Test fun `holding the clock on a locked phone does nothing, not even a buzz`() {
         lockPhone(true)
         show()

@@ -1054,6 +1054,8 @@ internal fun StandByFace(
     onDismiss: (() -> Unit)? = null,
     /** Gets the key of the ringing alarm or call when one of its buttons is pressed. */
     onRingPress: (String) -> Unit = {},
+    /** Told when the clock starts or stops being edited, so a screen around StandBy can move its own controls out of the way. */
+    onEditing: (Boolean) -> Unit = {},
 ) {
     // A glance surface of fixed layout (the clock, the day header): it follows the font size only up to the glance cap, as Home's cards do.
     val density = LocalDensity.current
@@ -1064,7 +1066,7 @@ internal fun StandByFace(
         LocalStandByRingPress provides onRingPress,
         LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE)),
     ) {
-        StandByFaceContent(status, posture, modifier, config, locked, onDismiss, onRingPress)
+        StandByFaceContent(status, posture, modifier, config, locked, onDismiss, onRingPress, onEditing)
     }
 }
 
@@ -1077,6 +1079,7 @@ private fun StandByFaceContent(
     locked: Boolean,
     onDismiss: (() -> Unit)?,
     onRingPress: (String) -> Unit,
+    onEditing: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val tick by rememberMinuteTick()
@@ -1092,6 +1095,8 @@ private fun StandByFaceContent(
     // keeps them without carrying one posture's clock into another: Done saves them all, and Cancel forgets them all.
     var draft by remember { mutableStateOf<Map<String, String>?>(null) }
     val editing = draft != null
+    val tellEditing by rememberUpdatedState(onEditing)
+    LaunchedEffect(editing) { tellEditing(editing) }
     // While the clock is being edited it wears its day colors, since those are what is being chosen. The night look comes back
     // with Cancel, Done or the wait below, and the screen saver's own window stays dim throughout.
     val night = !editing && resolveStandByNight(config.nightMode, scheduleNight = scheduleNight, roomDark = roomDark)
