@@ -1036,6 +1036,41 @@
           "title": "The Folio app",
           "detail": "A Sileo-style app for tweaks, themes and updates, with Settings as one tab. The Tweak Library is the first piece.",
           "status": "planned"
+        },
+        {
+          "icon": "grid",
+          "color": "#5E5CE6",
+          "title": "Full-page widgets",
+          "detail": "A widget large enough to fill a whole Home page, for the unfolded inner screen.",
+          "status": "planned"
+        },
+        {
+          "icon": "clock",
+          "color": "#FF9F0A",
+          "title": "At a Glance",
+          "detail": "One line at the top of Home with your next event, an alarm or what is playing, with more sources from the Market.",
+          "status": "planned"
+        },
+        {
+          "icon": "apps",
+          "color": "#30D158",
+          "title": "Widget stacks that change by themselves",
+          "detail": "A stack shows the widget that fits the moment, by time of day, Focus or charging. Rules you set, nothing tracked.",
+          "status": "planned"
+        },
+        {
+          "icon": "grid",
+          "color": "#0A84FF",
+          "title": "A grid for each page",
+          "detail": "Give each Home page its own number of columns and rows.",
+          "status": "planned"
+        },
+        {
+          "icon": "palette",
+          "color": "#FF375F",
+          "title": "Theme Studio",
+          "detail": "Build a whole theme, with fonts, colors and icon shapes, and share it as a package.",
+          "status": "planned"
         }
       ]
     },
@@ -1096,6 +1131,13 @@
           "color": "#0A84FF",
           "title": "AirPods in Folio",
           "detail": "Battery for each AirPod and the case, read from the AirPods' own Bluetooth signal with no root, is in the beta for supporters. Noise Control is still being explored.",
+          "status": "exploring"
+        },
+        {
+          "icon": "tap",
+          "color": "#5E5CE6",
+          "title": "App pairs",
+          "detail": "One Home icon that opens two apps side by side on the unfolded screen, if Android lets a launcher do it reliably.",
           "status": "exploring"
         }
       ]
