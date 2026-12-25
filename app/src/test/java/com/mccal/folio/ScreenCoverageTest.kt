@@ -236,6 +236,37 @@ class ScreenCoverageTest {
         org.junit.Assert.assertTrue(tall.labelsShown && !tall.widgetPage)
     }
 
+    /**
+     * The Side Bar on a flip's cover held sideways (25 Dec 2026, measured on a 720x748 px emulator at 320 dpi): Home's box is 336 dp
+     * tall and the compact status 78 dp, which left room for three dock places and a fade over the fourth. The gap under the status
+     * and the empty space under the dock give way first, so all four sit whole; a window with room keeps its usual gaps.
+     */
+    @Test fun `a short side bar gives up spare gaps before it drops a dock place`() {
+        val cover = defaultPreset(LayoutScreen.COVER)
+        for (w in listOf(374f, 360f)) {
+            val g = homeGeometry(w, 336f, cover, true, statusHeight = 100f, labelHeight = 22f, controlsSpace = 78f, railControls = 0, homeRailControls = 0)
+            org.junit.Assert.assertFalse(g.horizontalDock)
+            org.junit.Assert.assertEquals("${w}: four whole places", 4f * STANDARD_DOCK_PITCH + 16f, g.dockHeight, .01f)
+            org.junit.Assert.assertTrue("${w}: clear of the status (${g.dockTop})", g.dockTop >= 16f + 78f + FolioSpace.SNUG - .01f)
+            org.junit.Assert.assertTrue("${w}: inside the box", g.dockTop + g.dockHeight <= 336f - FolioSpace.SMALL + .01f)
+        }
+        // The App Library keeps less room under the dock, but the dock stays where Home put it: no shift on the swipe.
+        for (w in listOf(374f, 360f)) {
+            val home = homeGeometry(w, 336f, cover, true, statusHeight = 100f, labelHeight = 22f, controlsSpace = 78f, railControls = 0, homeRailControls = 0)
+            val library = homeGeometry(w, 336f, cover, true, statusHeight = 100f, labelHeight = 22f, inLibrary = true, controlsSpace = 78f, railControls = 0, homeRailControls = 0)
+            org.junit.Assert.assertEquals("${w}: library dock top", home.dockTop, library.dockTop, .01f)
+            org.junit.Assert.assertEquals("${w}: library dock height", home.dockHeight, library.dockHeight, .01f)
+        }
+        // With Search on the rail, the dock keeps 6 dp over it instead of 10 when that wins the fourth place.
+        val withSearch = homeGeometry(374f, 370f, cover, true, statusHeight = 100f, labelHeight = 22f, controlsSpace = 78f, railControls = 1, homeRailControls = 1)
+        org.junit.Assert.assertEquals("four places over Search", 4f * STANDARD_DOCK_PITCH + 16f, withSearch.dockHeight, .01f)
+        org.junit.Assert.assertTrue("clear of Search (${withSearch.dockTop + withSearch.dockHeight})",
+            withSearch.dockTop + withSearch.dockHeight <= 370f - (railControlsReserve(1, withSearch.iconSize) - 4f) + .01f)
+        // Room to spare: the usual 10 dp under the status stays.
+        val roomy = homeGeometry(374f, 420f, cover, true, statusHeight = 100f, labelHeight = 22f, controlsSpace = 78f, railControls = 0, homeRailControls = 0)
+        org.junit.Assert.assertTrue("roomy dock top ${roomy.dockTop}", roomy.dockTop >= 16f + 78f + 10f - .01f)
+    }
+
     @Test fun `micro cover mode covers only tiny windows and its apps always fit`() {
         for ((w, h) in listOf(240f to 260f, 260f to 260f, 280f to 280f, 300f to 300f, 320f to 320f, 300f to 420f))
             org.junit.Assert.assertTrue("${w}×$h", isMicroWindow(w, h))
