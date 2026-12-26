@@ -5,7 +5,8 @@
 
 app/src/main/assets/what-to-test.json names the beta it is for in "release". Fails (exit 1) when:
 - "release" is neither the app's versionName (folioVersion in app/build.gradle.kts) nor the next beta, so a list may be
-  prepared ahead but never lags behind;
+  prepared ahead but never lags behind. A stable (0.7.0) may also carry the list of one of its own betas
+  (0.7.0-beta.10): REL-4b ships the last beta's app unchanged, this file included;
 - the file holds more items than WhatToTest.kt's MAX_ITEMS (the page shows no more);
 - an item has an empty title.
 
@@ -33,8 +34,10 @@ def problems(version, listing, max_items):
     out = []
     release = listing.get("release", "")
     allowed = [version] + ([next_beta(version)] if next_beta(version) else [])
-    if release not in allowed:
-        out.append(f'"release" is {release!r}; it must be {" or ".join(allowed)}')
+    own_beta = next_beta(version) is None and BETA.match(release) is not None and release.startswith(version + "-beta.")
+    if release not in allowed and not own_beta:
+        hint = f" or one of its betas ({version}-beta.N)" if next_beta(version) is None else ""
+        out.append(f'"release" is {release!r}; it must be {" or ".join(allowed)}{hint}')
     items = listing.get("items", [])
     if len(items) > max_items:
         out.append(f"{len(items)} items, but the page shows {max_items}: cut the list to this beta's items")
