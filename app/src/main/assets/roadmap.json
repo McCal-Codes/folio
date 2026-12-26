@@ -872,6 +872,20 @@
           "status": "planned"
         },
         {
+          "icon": "badge",
+          "color": "#FF9F0A",
+          "title": "Supporters get new things sooner",
+          "detail": "The more you support, the sooner new features and tweaks reach you: Builder first, then Backer, then Coffee, then everyone. What you have already given counts. Nothing that has shipped moves behind a payment.",
+          "status": "planned"
+        },
+        {
+          "icon": "store",
+          "color": "#30D158",
+          "title": "Supporters' apps in Featured",
+          "detail": "A good app from a supporter can be picked for the Market's Featured banner, marked as from a supporter. It is picked for the app, never bought, and goes through the same checks as every package.",
+          "status": "planned"
+        },
+        {
           "icon": "tune",
           "color": "#8E8E93",
           "title": "Storage manager",
