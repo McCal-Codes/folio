@@ -94,11 +94,13 @@ class FeatureGateTest {
         assertTrue("it is not StandBy's charger gate", FeatureGate.STANDBY_2 != FeatureGate.STANDBY_CHARGING)
     }
 
-    @Test fun `every 0_7_0 gate but Weather is open from beta 10, the release candidate`() {
+    @Test fun `every 0_7_0 gate is open from beta 10, the release candidate`() {
         // StandBy 2 and the App Library revamp opened in beta 8; the rest and the Market in beta 10 (McCal, 14 Dec 2026).
+        // Weather was meant for 0.7.0 and moved to 0.7.1 in the 0.7.0 bump, still waiting for the owner to try it.
         val release = FeatureGate.entries.filter { it.opensIn == "0.7.0" }
         assertTrue("the Market is among them", FeatureGate.MARKET in release)
-        assertEquals("only Weather still waits, for the owner to try it", listOf(FeatureGate.WEATHER_WIDGET), release.filter { !it.open })
+        assertEquals("every 0.7.0 gate is open", emptyList<FeatureGate>(), release.filter { !it.open })
+        assertEquals("Weather waits for 0.7.1", "0.7.1", FeatureGate.WEATHER_WIDGET.opensIn)
         assertTrue("later releases still wait", FeatureGate.entries.filter { SoftwareUpdate.isNewer(it.opensIn, "0.7.0") }.none { it.open })
     }
 
