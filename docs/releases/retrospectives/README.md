@@ -97,6 +97,8 @@ Newest first.
 
 | Version | Status | Open actions |
 |---|---|---|
+| [0.7.0-beta.10](0.7.0-beta.10.md) | open (candidate) | A4, A5, A6 |
+| [0.7.0-beta.9](0.7.0-beta.9.md) | closed after ship (written late) | see the page |
 | [0.7.0-beta.8](0.7.0-beta.8.md) | open (candidate) | see the page |
 
 ## Where the method comes from
