@@ -36,7 +36,7 @@ val releaseStoreFile = releaseSigningValues["FOLIO_RELEASE_STORE_FILE"]?.let { c
     }
 }
 
-val folioVersion = "0.7.0-beta.9"
+val folioVersion = "0.7.0-beta.10"
 
 /**
  * Bundles the changelog so Folio can show What's New after an update: CHANGELOG.md with the notes still waiting in
