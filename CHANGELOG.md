@@ -565,6 +565,7 @@ Folio shows the newest section on the phone after an update, and every version u
 - **Simple Mode keeps a picked person:** adding a person to call opened the contact picker, and Helper Settings locked itself when Folio stopped for it, so you landed on Home and the person was never saved. Helper Settings now stays open for the pick, and its 5-minute idle lock waits while the picker is open, for up to 3 minutes. Turning the screen off while it is open locks it at once. <!-- beta 6 -->
 
 ### For testers
+- **Weather waits for 0.7.1:** The Weather widget stays in Folio Dev only, and is now planned for 0.7.1 instead of 0.7.0. Nothing changes on your phone.
 - **The StandBy pause covers the tent pose:** Pausing StandBy now also turns off a StandBy lighting the table. <!-- beta 10 -->
 - **Hold StandBy off from a computer:** Folio Dev's STANDBY_PAUSE command keeps StandBy away for a while, so you can test Home. <!-- beta 10 -->
 - **A calmer Folio Dev trail:** The Home layout line is written once the size settles, not once per frame of a resize. <!-- beta 10 -->
