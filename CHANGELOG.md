@@ -5,7 +5,7 @@ Folio is in development), and this file follows [Keep a Changelog](https://keepa
 `versionCode` is derived from the version name ((MAJOR × 10000 + MINOR × 100 + PATCH) × 10 + HOTFIX), so every release sorts correctly and a fix on top of one has nine numbers of its own.
 Folio shows the newest section on the phone after an update, and every version under Settings › What's New › Version History.
 
-## [0.7.0] - Unreleased
+## [0.7.0] - 2026-12-25
 
 ### Added
 - **Photos and clips in the Market:** Swipe through a tweak's pictures, and tap one to see it full screen. Pages can hold moving pictures and short silent videos. Those from a source you added play only when you tap them, and a video downloads only then. <!-- beta 10 -->
