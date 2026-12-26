@@ -35,9 +35,17 @@ class WhatToTest(unittest.TestCase):
     def test_an_empty_title_fails(self):
         self.assertEqual(len(cw.problems("0.7.0-beta.9", listing("0.7.0-beta.9", title="  "), 40)), 3)
 
-    def test_a_final_release_wants_the_same_version(self):
+    def test_a_final_release_takes_its_own_version(self):
         self.assertEqual(cw.problems("0.7.0", listing("0.7.0"), 40), [])
-        self.assertEqual(len(cw.problems("0.7.0", listing("0.7.0-beta.10"), 40)), 1)
+
+    def test_a_final_release_keeps_its_last_betas_list(self):
+        # REL-4b: the stable ships the last beta's app unchanged, What to Test included.
+        self.assertEqual(cw.problems("0.7.0", listing("0.7.0-beta.10"), 40), [])
+
+    def test_a_final_release_refuses_another_versions_list(self):
+        self.assertEqual(len(cw.problems("0.7.0", listing("0.6.9-beta.8"), 40)), 1)
+        self.assertEqual(len(cw.problems("0.7.0", listing("0.7.1-beta.1"), 40)), 1)
+        self.assertEqual(len(cw.problems("0.7.0", listing("0.7.0.1"), 40)), 1)
 
     def test_next_beta(self):
         self.assertEqual(cw.next_beta("0.7.0-beta.9"), "0.7.0-beta.10")
