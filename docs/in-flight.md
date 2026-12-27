@@ -25,7 +25,6 @@ all landed or closed (their history is in git).
 
 | Branch | What it changes | Files it holds |
 |---|---|---|
-| `feat/071-storage` (0.7.1 beta 1, no PR yet) | Storage page refinements, proposals 1 to 5 | StoragePage.kt, StorageInfo.kt, StorageActions.kt, AndroidManifest.xml (one `<queries>` entry), strings.xml (en, ko, zh: two strings) |
 | `feat/island-motion` (PR 862) | Island grows out of the camera and shrinks back, calls over apps, full Samsung widgets unfolded | CutoutIsland.kt, EverywhereOverlay.kt, FolioTokens.kt, HomeSnapshotProvider.kt, island tests |
 | `feat/tent-cover-lamp` (PR 863, draft) | Tent light in every tent, parked as work in progress since 21 Dec | DevCommands.kt, FoldBridgeActivity.kt, FoldTransition.kt, LightFades.kt, StandBy files |
 | `dev/b10-crash-export` (PR 867) | Folio Dev copies its saved crash reports out for `adb pull` | DevCommands.kt (app/src/dev), DevCommandsTest.kt, docs/dev-mode.md |
