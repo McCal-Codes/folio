@@ -2827,6 +2827,8 @@
     <string name="storage_show_app_sizes">앱 크기 보기</string>
     <string name="storage_app_sizes_note">Folio에 사용 정보 접근이 켜져 있어야 Android가 앱 크기를 알려줘요.</string>
     <string name="storage_measured_by_android">Android가 측정한 가장 큰 앱 5개예요.</string>
+    <string name="storage_measuring_apps">앱 크기를 측정하는 중…</string>
+    <string name="storage_no_app_sizes">Android가 앱 크기를 알려 주지 않았어요.</string>
     <string name="storage_manage">관리</string>
     <string name="storage_free_up_space">공간 확보</string>
     <string name="storage_settings">저장공간 설정</string>

@@ -2805,6 +2805,8 @@
     <string name="storage_show_app_sizes">显示 App 大小</string>
     <string name="storage_app_sizes_note">仅当为 Folio 开启“使用情况访问”后，Android 才会提供 App 大小。</string>
     <string name="storage_measured_by_android">由 Android 测得的最大的五个 App。</string>
+    <string name="storage_measuring_apps">正在测量 App 大小…</string>
+    <string name="storage_no_app_sizes">Android 没有报告任何 App 的大小。</string>
     <string name="storage_manage">管理</string>
     <string name="storage_free_up_space">释放空间</string>
     <string name="storage_settings">存储设置</string>

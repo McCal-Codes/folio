@@ -81,6 +81,9 @@
             <category android:name="android.intent.category.APP_CALENDAR" />
         </intent>
         <intent><action android:name="android.intent.action.SHOW_ALARMS" /></intent>
+        <!-- Whether the phone has its own Free up space screen, so Storage shows that row only when it opens something
+             other than Storage settings. -->
+        <intent><action android:name="android.os.storage.action.MANAGE_STORAGE" /></intent>
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>
         <intent><action android:name="com.novalauncher.THEME" /></intent>
         <intent><action android:name="com.teslacoilsw.launcher.THEME" /></intent>
