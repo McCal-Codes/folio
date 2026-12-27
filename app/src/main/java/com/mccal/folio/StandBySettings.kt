@@ -62,9 +62,13 @@ internal enum class StandByPart(@StringRes val label: Int, val icon: ImageVector
     }
 }
 
-/** Whether this phone can do what [option] is about. StandBy sees a tent by the hinge's angle, so its light needs the sensor. */
+/**
+ * Whether this phone can do what [option] is about. StandBy sees a tent by the hinge's angle, so its light needs the sensor. The ambient
+ * light glows on the cover while the phone is half open like a laptop, so it needs only a fold.
+ */
 internal fun standByOptionFits(context: android.content.Context, option: String): Boolean = when {
     option.startsWith("tent") -> hasHinge(context)
+    option == "ambientLamp" -> phoneFolds(context)
     option == "amPm" -> !android.text.format.DateFormat.is24HourFormat(context)
     else -> true
 }
@@ -87,9 +91,9 @@ internal fun StandBySettings(state: LauncherState, scroll: ScrollState, onSet: (
     val config = resolveStandByConfig(state.copy(tweakOptions = options), gateOpen = true).copy(activePackage = true)
     val preview = rememberStandByPreviewState()
     var part by rememberSaveable { mutableStateOf(StandByPart.CLOCK) }
-    // All of Light is about the second screen a phone that folds has.
+    // All of Light is about the second screen a phone that folds has. Its tent rows still need the sensor (standByOptionFits).
     val context = LocalContext.current
-    val parts = remember { StandByPart.entries.filter { it != StandByPart.LIGHT || hasHinge(context) } }
+    val parts = remember { StandByPart.entries.filter { it != StandByPart.LIGHT || phoneFolds(context) } }
     val open = { next: StandByPart ->
         if (next in parts) {
             part = next

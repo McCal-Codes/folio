@@ -868,8 +868,8 @@
           "icon": "apps",
           "color": "#32ADE6",
           "title": "Fits more phones",
-          "detail": "Window-size fixes for Xiaomi and other foldables, tablets and short windows. Reports are welcome: say which phone and what you saw.",
-          "status": "planned"
+          "detail": "Window-size fixes for Xiaomi and other foldables, tablets and short windows, and fold settings back on Folds that list no hinge sensor, like the Oppo Find N. Reports are welcome: say which phone and what you saw.",
+          "status": "building"
         },
         {
           "icon": "badge",

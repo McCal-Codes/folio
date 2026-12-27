@@ -525,8 +525,10 @@ class MainActivity : ComponentActivity() {
                 }
                 val halfOpenPose = rememberHalfOpenPose(this@MainActivity, leaningToo = state.standBy)
                 val hinge = androidx.compose.runtime.remember { hasHinge(this@MainActivity) }
+                // The laptop pose needs only a fold, which a half-open pose shows at once, before Settings has remembered it (FoldOnly.kt).
+                val folds = androidx.compose.runtime.remember { phoneFolds(this@MainActivity) } || halfOpenPose != null
                 val standByWays = StandByWays(
-                    halfOpen = state.standBy && hinge,
+                    halfOpen = state.standBy && folds,
                     charging = standByMore && state.standByCharging,
                     tent = standByMore && state.standByTent && hinge,
                     offCharger = standByConfig.activePackage && standByConfig.offCharger,

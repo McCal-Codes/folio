@@ -69,6 +69,9 @@ makes that enforceable, and it's why Folio can be ready for tri-folds and flip c
 - **ADP-14 MUST** treat postures as adaptations, never as the only place a feature exists. StandBy is an extra, not
   the one way to see the clock.
 - **ADP-15 MUST** keep the layout correct when fold information is missing: use window geometry alone.
+- **ADP-15a MUST** ask `phoneFolds` (FoldOnly.kt) whether a phone folds: a hinge sensor, a fold Android has reported, or a timed
+  unfold. **MUST NOT** hide a fold feature on the hinge sensor alone (`hasHinge`) unless it reads the hinge's angle, as the tent
+  does. An Oppo Find N lists no sensor and lost every fold row in 0.7.0.
 
 ### Insets
 
