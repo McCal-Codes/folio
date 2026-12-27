@@ -48,15 +48,23 @@ internal fun rememberHasInnerScreen(): Boolean {
 private val FOLD_ROWS = setOf(R.string.fold_displays, R.string.fold_animation, R.string.reset_fold_timing, R.string.stay_awake_on_the_cover_screen,
     R.string.focus_trigger_folding, R.string.standby_half_open_like_a_laptop)
 /**
- * StandBy knows a tent by the hinge's own angle (or a device state some phones name), and a tent is on the cover, where Android reports no
- * fold. So these need the sensor itself: without it a tent can't be told from a closed phone, and the switch and its light would do nothing.
+ * StandBy knows a tent by the hinge's own angle, a device state some phones name, or an angle the person taught it, and a tent is on the
+ * cover, where Android reports no fold. So these need one of those ([tentReadable]): without them a tent can't be told from a closed phone,
+ * and the switch and its light would do nothing.
  */
-private val HINGE_ROWS = setOf(R.string.standby_standing_as_a_tent, R.string.standby2_tent_light)
+private val TENT_ROWS = setOf(R.string.standby_standing_as_a_tent, R.string.standby2_tent_light)
+
+/** Teaching StandBy a tent, only on a Fold that can't tell one by itself ([tentTeachable]). */
+private val TEACH_ROWS = setOf(R.string.standby_tent_title)
 private val INNER_ROWS = setOf(R.string.when_unfolded, R.string.unfolded_seamless_spacing, R.string.also_on_the_unfolded_screen, R.string.separate_upright_layout)
 
-/** Whether Settings has the row [title] on [page], on a phone that [folds], has a [hinge] sensor and has an [inner] screen, or not. */
-internal fun settingFits(title: Int, page: CustomizationPage, folds: Boolean, hinge: Boolean, inner: Boolean): Boolean =
-    (folds || (title !in FOLD_ROWS && page != CustomizationPage.FOLD_TWEAK)) && (hinge || title !in HINGE_ROWS) && (inner || title !in INNER_ROWS)
+/**
+ * Whether Settings has the row [title] on [page], on a phone that [folds], can tell a [tent], has an [inner] screen and could be taught a
+ * tent ([teach]), or not.
+ */
+internal fun settingFits(title: Int, page: CustomizationPage, folds: Boolean, tent: Boolean, inner: Boolean, teach: Boolean = false): Boolean =
+    (folds || (title !in FOLD_ROWS && page != CustomizationPage.FOLD_TWEAK)) && (tent || title !in TENT_ROWS) && (inner || title !in INNER_ROWS) &&
+        (teach || title !in TEACH_ROWS)
 
 /** The page's name on this phone. Without a fold, only StandBy is left of Fold & Displays. */
 internal fun CustomizationPage.titleOn(folds: Boolean): Int = if (this == CustomizationPage.FOLD && !folds) R.string.standby else title

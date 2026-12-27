@@ -524,17 +524,19 @@ class MainActivity : ComponentActivity() {
                     homeHidden.value = standByShowing.value
                 }
                 val halfOpenPose = rememberHalfOpenPose(this@MainActivity, leaningToo = state.standBy)
-                val hinge = androidx.compose.runtime.remember { hasHinge(this@MainActivity) }
+                // The tent needs a way to tell one: the hinge sensor, the device state, or a tent taught in Settings (DeviceStateTent.kt).
+                val taughtTent = rememberTaughtTent()
+                val tentReadable = androidx.compose.runtime.remember(taughtTent) { tentReadable(this@MainActivity) }
                 // The laptop pose needs only a fold, which a half-open pose shows at once, before Settings has remembered it (FoldOnly.kt).
                 val folds = androidx.compose.runtime.remember { phoneFolds(this@MainActivity) } || halfOpenPose != null
                 val standByWays = StandByWays(
                     halfOpen = state.standBy && folds,
                     charging = standByMore && state.standByCharging,
-                    tent = standByMore && state.standByTent && hinge,
+                    tent = standByMore && state.standByTent && tentReadable,
                     offCharger = standByConfig.activePackage && standByConfig.offCharger,
                 )
                 val standBySignals = rememberStandBySignals(this@MainActivity, standByWays, deviceStatus.charging, halfOpenPose != null, batteryLevel = deviceStatus.battery,
-                    stands = state.standByStands)
+                    stands = state.standByStands, tent = taughtTent)
                 // Folio Dev can hold StandBy off for a while (STANDBY_PAUSE), so a phone on its charger can be tested on Home.
                 val standByPaused = standByPaused()
                 StandByOverlay(standByWay(standByWays, standBySignals).takeUnless { standByPaused },
@@ -625,6 +627,8 @@ class MainActivity : ComponentActivity() {
         }
         appearance.refresh(systemDark())
         listenForRecording()
+        // Once per version on a Fold without a hinge sensor: does its device state name a tent?
+        probeTentListed(this)
     }
 
     private val recordingWatch = RecordingWatch(PrivateViewState.ACTIVITY)

@@ -134,7 +134,7 @@ internal fun FoldReadoutCard(ways: StandByWays, stands: List<StandAngle>) {
 private fun FoldReadings(activity: Activity, ways: StandByWays, stands: List<StandAngle>) {
     val (plugged, battery) = rememberPowerNow(activity)
     val pose = rememberHalfOpenPose(activity, leaningToo = ways.halfOpen)
-    val signals = rememberStandBySignals(activity, ways.copy(offCharger = true), plugged, pose != null, battery, stands)
+    val signals = rememberStandBySignals(activity, ways.copy(offCharger = true), plugged, pose != null, battery, stands, rememberTaughtTent())
     val info by remember(activity) { WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity) }
         .collectAsStateWithLifecycle(initialValue = null)
     val fold = info?.displayFeatures?.filterIsInstance<FoldingFeature>()?.firstOrNull()

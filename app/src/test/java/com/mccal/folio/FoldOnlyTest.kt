@@ -91,4 +91,26 @@ class FoldOnlyTest {
         assertTrue(R.string.unfolded_seamless_spacing in rows())
         assertFalse(R.string.reset_fold_timing in rows())
     }
+
+    @Test fun aFoldWithoutTheSensorIsOfferedTheTentOnceItCanTellOne() {
+        noteFoldSeen(context)
+        assertFalse(tentReadable(context))
+        assertTrue("it can be taught one", tentTeachable(context))
+        assertTrue(settingFits(R.string.standby_tent_title, CustomizationPage.FOLD, folds = true, tent = false, inner = true, teach = true))
+        assertFalse(settingFits(R.string.standby_tent_title, CustomizationPage.FOLD, folds = true, tent = true, inner = true, teach = false))
+        TaughtTent.set(context, StandAngle.of(8.5f, .2f, 4.9f))
+        assertTrue(tentReadable(context))
+        assertTrue(R.string.standby_standing_as_a_tent in rows() && R.string.standby2_tent_light in rows())
+        TaughtTent.set(context, null)
+        context.getSharedPreferences("folio", 0).edit().putBoolean("tent_listed", true).commit()
+        assertTrue("a device state that names a tent counts too", tentReadable(context) && tentStateListed(context))
+        assertFalse("and leaves nothing to teach", tentTeachable(context))
+    }
+
+    @Test fun aFoldWithTheSensorHasNothingToTeach() {
+        hinge()
+        assertTrue(tentReadable(context))
+        assertFalse(tentTeachable(context))
+        assertFalse(R.string.standby_tent_title in rows())
+    }
 }

@@ -143,8 +143,8 @@ class StandByScreenSaver : DreamService() {
         owners.show()
         sensors = getSystemService(SensorManager::class.java)
         sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors?.registerListener(motion, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        if (hasHinge(this) || tentStateListed(this)) tentWatcher.start()
         if (hasHinge(this)) {
-            tentWatcher.start()
             sensors?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let { sensors?.registerListener(motion, it, SensorManager.SENSOR_DELAY_NORMAL) }
         }
     }

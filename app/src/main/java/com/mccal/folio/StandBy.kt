@@ -205,9 +205,9 @@ internal data class StandByWays(
     val offCharger: Boolean = false,
 )
 
-/** The ways that are on for this phone: the switches, the gates and whether it has a hinge, as Home works them out. */
+/** The ways that are on for this phone: the switches, the gates and whether it can tell a tent, as Home works them out. */
 internal fun standByWaysFrom(context: android.content.Context, state: LauncherState, chargingOpen: Boolean, standBy2Open: Boolean, onCover: Boolean): StandByWays {
-    val offered = standByWaysOffered(phoneFolds(context), hasHinge(context), chargingOpen)
+    val offered = standByWaysOffered(phoneFolds(context), tentReadable(context), chargingOpen)
     val config = resolveStandByConfig(state, standBy2Open, onCover = onCover)
     return StandByWays(
         halfOpen = StandByWay.HALF_OPEN in offered && state.standBy,
@@ -234,9 +234,14 @@ internal data class StandBySignals(
     val flip: Boolean = false,
     /** Set down at an angle the person taught StandBy ([StandAngles]). It stands in for [sideways], on a charger and off it. */
     val onStand: Boolean = false,
+    /** On the cover and held at the tent the person taught StandBy ([TaughtTent]), on a Fold that can't tell a tent itself. */
+    val tentTaught: Boolean = false,
 ) {
     /** Set down the way StandBy starts by itself: on its side, or on a stand it was taught. */
     val propped: Boolean get() = sideways || onStand
+
+    /** The phone says tent: its device state when it names one, otherwise the hinge at its middle step or the taught tent. */
+    val tentPose: Boolean get() = tentState ?: (hingeHalfway || tentTaught)
 }
 
 /**
@@ -246,14 +251,16 @@ internal data class StandBySignals(
  * tent really is (TENT) isn't open to apps, and a narrow tent reads 0° on the hinge, the same as closed (measured on
  * the phone, 1 Oct 2026). So the laptop pose comes from the inner screen ([rememberHalfOpenPose]). A tent off the
  * charger needs Folio on the cover and the phone to say tent: Android's device state when it reports one (a Fold8 does,
- * [DeviceStateTent]), otherwise the hinge at its middle step. Pass `still = true` to ask whether a way is
+ * [DeviceStateTent]), otherwise the hinge at its middle step, or on a Fold without the sensor the angle the person taught it
+ * ([TaughtTent]). That one needs no charger, like the others; a charger could be asked for here if a closed phone on its side
+ * ever reads as a tent. Pass `still = true` to ask whether a way is
  * ready apart from the phone settling: dismissing StandBy holds until that changes, not until the next tap jiggles it.
  */
 internal fun standByWay(ways: StandByWays, s: StandBySignals): StandByWay? = when {
     ways.halfOpen && s.halfOpen -> StandByWay.HALF_OPEN
     ways.charging && s.plugged && s.propped && s.still -> StandByWay.CHARGING
     ways.offCharger && !s.plugged && s.propped && s.still && (s.batteryLevel == null || s.batteryLevel >= 20) -> StandByWay.CHARGING
-    ways.tent && s.onCover && !s.halfOpen && (s.tentState ?: s.hingeHalfway) && (s.sideways || s.flip) && s.still -> StandByWay.TENT
+    ways.tent && s.onCover && !s.halfOpen && s.tentPose && (s.sideways || s.flip) && s.still -> StandByWay.TENT
     else -> null
 }
 
@@ -273,7 +280,7 @@ private fun standByVideoPlaying(context: android.content.Context): Boolean = run
 }.getOrDefault(false)
 
 /** Gravity mostly along the phone's x axis, on its side, and every recent reading close to it, still. */
-internal data class MotionState(val sideways: Boolean = false, val still: Boolean = false, val onStand: Boolean = false)
+internal data class MotionState(val sideways: Boolean = false, val still: Boolean = false, val onStand: Boolean = false, val onTent: Boolean = false)
 
 /**
  * On its side and still, from accelerometer readings.
@@ -282,11 +289,14 @@ internal data class MotionState(val sideways: Boolean = false, val still: Boolea
  * screen turned with the phone, and up to about 60° of lean on a stand. Still is every reading of the last [windowMs]
  * within [tolerance] of their average, which nightstand and StandBy-Android don't check: a phone held sideways on a
  * cable hasn't been set down. A taught stand ([stands]) asks for the steadier [LEANING_STILL] first, since a phone is often
- * held upright to read; after that only a change of angle ends it.
+ * held upright to read; after that only a change of angle ends it. A taught [tent] is matched the same way.
  */
-internal class StillnessTracker(private val windowMs: Long = 2_500, private val tolerance: Float = .6f, private val stands: List<StandAngle> = emptyList()) {
+internal class StillnessTracker(private val windowMs: Long = 2_500, private val tolerance: Float = .6f, private val stands: List<StandAngle> = emptyList(),
+    tent: StandAngle? = null) {
     private val samples = ArrayDeque<FloatArray>()
+    private val tents = listOfNotNull(tent)
     private var onStand = false
+    private var onTent = false
 
     /** The way gravity pulled over the last [windowMs], or null before the first reading. */
     var average: StandAngle? = null; private set
@@ -303,20 +313,22 @@ internal class StillnessTracker(private val windowMs: Long = 2_500, private val 
             dx * dx + dy * dy + dz * dz <= within * within
         }
         average = StandAngle.of(mx, my, mz)
-        onStand = stands.isNotEmpty() && StandAngles.on(stands, average, already = onStand) && (onStand || settled(LEANING_STILL))
+        fun held(at: List<StandAngle>, before: Boolean) = at.isNotEmpty() && StandAngles.on(at, average, already = before) && (before || settled(LEANING_STILL))
+        onStand = held(stands, onStand)
+        onTent = held(tents, onTent)
         return MotionState(sideways = kotlin.math.abs(mx) >= SIDEWAYS_GRAVITY && kotlin.math.abs(mx) > 2 * kotlin.math.abs(my),
-            still = settled(tolerance), onStand = onStand)
+            still = settled(tolerance), onStand = onStand, onTent = onTent)
     }
 }
 
 /**
  * The signals [standByWay] needs. Motion and the hinge are watched only while Home is started and a way that needs
- * them could begin: a charger in for "charging", the tent switch on with Folio on the cover. The laptop pose
- * is worked out apart from these ([rememberHalfOpenPose]).
+ * them could begin: a charger in for "charging", the tent switch on with Folio on the cover (motion then also matches a
+ * taught [tent]). The laptop pose is worked out apart from these ([rememberHalfOpenPose]).
  */
 @Composable
 internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugged: Boolean, halfOpen: Boolean, batteryLevel: Int? = null,
-    stands: List<StandAngle> = emptyList()): StandBySignals {
+    stands: List<StandAngle> = emptyList(), tent: StandAngle? = null): StandBySignals {
     val onCover = !LocalConfiguration.current.fitsRegularHomeLayout()
     val started = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
     val wantMotion = started && ((ways.charging && plugged) || ways.offCharger || (ways.tent && onCover))
@@ -332,9 +344,9 @@ internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugg
     val wantHinge = wantTentState && tentState == null
     var motion by remember { mutableStateOf(MotionState()) }
     var hinge by remember { mutableStateOf<Float?>(null) }
-    DisposableEffect(wantMotion, wantHinge, stands) {
+    DisposableEffect(wantMotion, wantHinge, stands, tent) {
         val sensors = activity.getSystemService(SensorManager::class.java)
-        val tracker = StillnessTracker(stands = stands)
+        val tracker = StillnessTracker(stands = stands, tent = tent)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 when (event.sensor.type) {
@@ -353,7 +365,7 @@ internal fun rememberStandBySignals(activity: Activity, ways: StandByWays, plugg
     }
     return StandBySignals(halfOpen = halfOpen, plugged = plugged, sideways = motion.sideways, still = motion.still,
         hingeHalfway = hingeIsHalfway(hinge), onCover = onCover, tentState = tentState, batteryLevel = batteryLevel,
-        flip = rememberFlipPhone(activity, halfOpen && onCover), onStand = motion.onStand)
+        flip = rememberFlipPhone(activity, halfOpen && onCover), onStand = motion.onStand, tentTaught = onCover && motion.onTent)
 }
 
 /**
@@ -658,8 +670,8 @@ internal fun standByHoldsScreen(shown: StandByWay?, charging: Boolean): Boolean 
 
 /**
  * Whether this phone has a hinge sensor: a capability, not a list of models. Android lists the feature, or failing that the sensor is
- * there to read. The tent way needs it; the laptop way needs only a fold ([phoneFolds]); charging on its side and the screen saver
- * work on any phone.
+ * there to read. Ask it where the hinge angle itself is read. The tent way needs a tent StandBy can tell ([tentReadable]), which the
+ * sensor gives; the laptop way needs only a fold ([phoneFolds]); charging on its side and the screen saver work on any phone.
  */
 internal fun hasHinge(context: android.content.Context): Boolean =
     context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE) ||
@@ -667,12 +679,13 @@ internal fun hasHinge(context: android.content.Context): Boolean =
 
 /**
  * The ways Settings offers, in its order: the laptop pose on a phone that [folds], since Android reports it half open; the charger's once
- * its gate is open; and the tent with a [hinge] sensor, since Android reports no fold on the cover a tent stands on.
+ * its gate is open; and the tent where StandBy can tell one ([tent], see [tentReadable]), since Android reports no fold on the cover a
+ * tent stands on.
  */
-internal fun standByWaysOffered(folds: Boolean, hinge: Boolean, chargingOpen: Boolean): List<StandByWay> = buildList {
+internal fun standByWaysOffered(folds: Boolean, tent: Boolean, chargingOpen: Boolean): List<StandByWay> = buildList {
     if (folds) add(StandByWay.HALF_OPEN)
     if (chargingOpen) add(StandByWay.CHARGING)
-    if (hinge && chargingOpen) add(StandByWay.TENT)
+    if (tent && chargingOpen) add(StandByWay.TENT)
 }
 
 /**

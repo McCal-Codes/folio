@@ -85,6 +85,19 @@ class StandByWaysTest {
         // Off-charger disabled blocks unplugged StandBy
         assertNull("offCharger false", standByWay(all.copy(tent = false), unplugged))
     }
+
+    // A Fold without a hinge sensor whose device state names nothing: the tent the person taught stands in for the hinge.
+    @Test fun `a taught tent counts where the phone does not say`() {
+        val tent = StandBySignals(sideways = true, still = true, onCover = true, tentTaught = true)
+        assertEquals(StandByWay.TENT, standByWay(all, tent))
+        assertEquals("no charger needed", StandByWay.TENT, standByWay(all.copy(charging = false), tent))
+        assertNull("held in the air", standByWay(all, tent.copy(still = false)))
+        assertNull("not on its side", standByWay(all, tent.copy(sideways = false)))
+        assertEquals("upright on a Flip", StandByWay.TENT, standByWay(all, tent.copy(sideways = false, flip = true)))
+        assertNull("the phone says it is not a tent", standByWay(all, tent.copy(tentState = false)))
+        assertNull("off by default", standByWay(all.copy(tent = false), tent))
+        assertNull("not taught", standByWay(all, tent.copy(tentTaught = false)))
+    }
 }
 
 class StillnessTrackerTest {
