@@ -3,7 +3,7 @@
 #
 #   bash tools/check-release-rules.sh [base-ref]        # default base: origin/main
 #
-# Seven rules. REL-7 and REL-13 were both broken in the week the standard was written; REL-5 on 28 Sep 2026; REL-4b
+# Eight rules. REL-7 and REL-13 were both broken in the week the standard was written; REL-5 on 28 Sep 2026; REL-4b
 # became "the same app" on 2 Oct 2026, so a fix to a tool or a note no longer waits a whole release:
 #
 #   REL-4b  A stable ships the same app as the last beta of its version: what goes into the APK matches that beta's
@@ -29,6 +29,9 @@
 #   REL-13  The version bump is its own commit and touches only the version, the notes, the roadmap and the release
 #           doc, and nothing is left waiting in changelog.d/ (collect it first, so the tag's CHANGELOG.md holds it all). A pull request that moves folioVersion and changes code at the same time hides the release in a
 #           feature diff.
+#
+#   REL-44  A version bump comes after the previous version's retrospective, in docs/releases/retrospectives/. Not
+#           waivable: the label that excuses a deliberate exception should not also excuse skipping what it taught.
 #
 # REL-7, REL-13 and REL-4b can be waived by labelling the pull request, so the escape hatch is visible in the pull
 # request rather than hidden in someone's shell:
@@ -186,6 +189,18 @@ $(echo "$stray" | head -5 | sed 's/^/          /')
     fi
 fi
 
+# REL-44: the previous version's retrospective exists before the next version is bumped, so the next release starts
+# from what the last one taught (REL-44a). Beta 10 began without beta 9's. No label waives this one.
+if [[ "$version_changed" != yes || -z "$old_version" ]]; then
+    skip "REL-44 folioVersion is unchanged"
+elif git cat-file -e "HEAD:docs/releases/retrospectives/$old_version.md" 2>/dev/null; then
+    pass "REL-44 $old_version has its retrospective"
+else
+    fail "REL-44 folioVersion moves to $new_version but $old_version has no retrospective.
+        Write docs/releases/retrospectives/$old_version.md from the template in that folder's README.md, with its
+        lessons and actions, and land it before the bump."
+fi
+
 # REL-14b: a stable's own roadmap section has nothing left Building or Planned. The roadmap is read from `main` by every
 # install, so a stable that leaves its own items open tells people the release is still coming.
 if [[ "$version_changed" != yes || "$new_version" == *-* ]]; then
@@ -234,9 +249,10 @@ else
             build.gradle.kts settings.gradle.kts gradle.properties gradle app/proguard-rules.pro)
         moved=$(git diff --name-only "$last_beta" HEAD -- "${app_paths[@]}" \
             | grep -vE '^(app/build\.gradle\.kts|app/src/main/assets/roadmap\.json)$' || true)
-        # The app's build file may differ from the beta's only in the version line.
+        # The app's build file may differ from the beta's only in the version line and the release candidate's mark
+        # (REL-49), which the stable sets back to false.
         build_lines=$(git diff -U0 "$last_beta" HEAD -- app/build.gradle.kts | grep -E '^[+-][^+-]' || true)
-        if [[ -n "$build_lines" ]] && grep -qvE '^[+-]val folioVersion = ' <<< "$build_lines"; then
+        if [[ -n "$build_lines" ]] && grep -qvE '^[+-]val (folioVersion|folioReleaseCandidate) = ' <<< "$build_lines"; then
             moved=$(printf '%s\n%s' "$moved" "app/build.gradle.kts, beyond the version" | sed '/^$/d')
         fi
         if [[ -z "$moved" ]]; then

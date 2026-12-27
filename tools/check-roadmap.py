@@ -48,14 +48,14 @@ def problems(roadmap, gates, released, limits=None):
                 if len(item.get(field, "")) > most:
                     out.append(f"{where} > {item['title']}: {field} is {len(item[field])} characters, and Settings shows {most}")
             for key in item.get("gates", []):
-                named.add(key)
                 row = f"{where} > {item['title']}"
                 if key not in gates:
                     out.append(f"{row}: names gate {key}, which FeatureGate.kt doesn't have")
                     continue
                 opens, dev_only = gates[key]
                 if section.get("release") in released:
-                    continue  # a shipped release: REL-14b checks it at the bump
+                    continue  # a shipped release: REL-14b checks it at the bump, and its rows name no gate still to open
+                named.add(key)
                 if not dev_only and section.get("release") != opens:
                     out.append(f"{row}: gate {key} opens in {opens}, so the row belongs in {opens}'s section")
                 if item["status"] in ("planned", "exploring"):
