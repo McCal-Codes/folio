@@ -29,6 +29,9 @@ internal object MarketApprovedDevelopers {
         // Shizuku (RikkaApps/Shizuku), which Fold Live needs and Folio Community Tweaks lists from its GitHub releases
         // (owner, 15 Dec 2026). Read from the 13.6.0 APK. Being here lets Folio install it and nothing more.
         "268b5590e868fb08bae7e0ac413564cd1ff88f5ccff74af9dbd0dc918e30db30",
+        // Shizuku+ (thejaustin/ShizukuPlus), a Shizuku of its own that Fold Live also works with, listed the same way (owner,
+        // 27 Dec 2026). Read from the 13.7.0.r3601 APK; its Compat Hub is signed with the same certificate.
+        "317c5ecad91285fc0f3cfd2c91775825d57541a6db253e94b15413264d055b80",
     )
 
     /** The release list. */

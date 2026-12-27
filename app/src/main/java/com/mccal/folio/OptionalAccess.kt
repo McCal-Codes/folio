@@ -6,7 +6,8 @@ package com.mccal.folio
  * the background (ADR 0009). Everything in Folio works without either.
  */
 internal enum class OptionalAccess(val packages: Set<String>) {
-    SHIZUKU(setOf("moe.shizuku.privileged.api")),
+    // Shizuku, or Shizuku+ under its own package (its Compat Hub takes Shizuku's name).
+    SHIZUKU(setOf("moe.shizuku.privileged.api", "af.shizuku.plus.api")),
     ROOT_MANAGER(setOf("com.topjohnwu.magisk", "me.weishu.kernelsu", "me.bmax.apatch", "io.github.vvb2060.magisk"));
 
     companion object {
