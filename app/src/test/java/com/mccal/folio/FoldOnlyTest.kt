@@ -2,6 +2,8 @@ package com.mccal.folio
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSensor
 
 /** What Settings offers on a phone that folds, one that doesn't, and a tablet (FoldOnly.kt). */
 @RunWith(RobolectricTestRunner::class)
@@ -42,6 +45,38 @@ class FoldOnlyTest {
         assertTrue(phoneFolds(context) && hasInnerScreen(context))
         assertTrue(R.string.fold_animation in rows())
         assertFalse("StandBy can't see a tent without the hinge's angle", R.string.standby2_tent_light in rows())
+    }
+
+    @Test fun aPhoneThatReportsAFoldCountsWithoutTheSensor() {
+        // An Oppo Find N on Android 14: no hinge sensor, never timed, but Android's window API reports its fold.
+        assertFalse(phoneFolds(context))
+        noteFoldSeen(context)
+        assertTrue(phoneFolds(context) && hasInnerScreen(context))
+        assertFalse(hasHinge(context))
+        assertTrue(listOf(R.string.fold_displays, R.string.fold_animation, R.string.standby_half_open_like_a_laptop).all { it in rows() })
+        assertTrue(visibleTweaks(context).any { it.id == DUET_ID })
+        assertEquals(R.string.fold_displays, CustomizationPage.FOLD.titleOn(phoneFolds(context)))
+        assertFalse("A tent stands on the cover, where Android reports no fold", R.string.standby_standing_as_a_tent in rows())
+        assertFalse(R.string.standby2_tent_light in rows())
+    }
+
+    @Test fun aFoldFocusSawBefore071StillCounts() {
+        context.getSharedPreferences("focus_rules", 0).edit().putBoolean("sawFold", true).commit()
+        assertTrue(phoneFolds(context))
+    }
+
+    @Test fun aPhoneThatReportsNeitherKeepsTheFoldRowsHidden() {
+        // Other settings saved, but no sensor, no timing and no reported fold: nothing about folding is offered.
+        context.getSharedPreferences("folio", 0).edit().putBoolean("fold_motion_ripple", true).commit()
+        assertFalse(phoneFolds(context))
+        assertEquals(emptyList<Int>(), rows().filter { it in foldRows || it == R.string.standby_half_open_like_a_laptop || it == R.string.fold_displays })
+        assertEquals(R.string.standby, CustomizationPage.FOLD.titleOn(phoneFolds(context)))
+    }
+
+    @Test fun aHingeSensorCountsWithoutTheFeature() {
+        shadowOf(context.getSystemService(SensorManager::class.java)).addSensor(ShadowSensor.newInstance(Sensor.TYPE_HINGE_ANGLE))
+        assertTrue(hasHinge(context) && phoneFolds(context))
+        assertTrue(R.string.standby2_tent_light in rows())
     }
 
     @Test fun aFlipHasNoInnerLayout() {

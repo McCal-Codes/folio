@@ -1,0 +1,2 @@
+### Fixed
+- **Fold settings on more Folds:** Fold & Displays and StandBy's laptop pose are back on Folds without a hinge sensor. In 0.7.0 an Oppo Find N showed only StandBy there, and Duet's options, the separate cover photo and StandBy 2's ambient light were gone. Folio now counts a fold once Android reports one, the first time Home is open on the inner screen. The tent and its light still need the sensor, since without it a tent looks the same as a closed phone. <!-- beta 1 -->

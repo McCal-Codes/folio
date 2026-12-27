@@ -44,14 +44,11 @@ internal fun foldStateOf(hasFold: Boolean, halfOpened: Boolean, foldable: Boolea
  */
 internal fun focusSignals(activity: Activity): Flow<FocusSignals> {
     val context = activity.applicationContext
-    val prefs = context.getSharedPreferences("focus_rules", 0)
-    val hinge = context.packageManager.hasSystemFeature("android.hardware.sensor.hinge_angle")
-
     val fold = WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).map { info ->
         val folds = info.displayFeatures.filterIsInstance<FoldingFeature>()
-        // Once a fold has been seen this is a foldable, even if it doesn't declare the hinge sensor.
-        if (folds.isNotEmpty()) prefs.edit().putBoolean("sawFold", true).apply()
-        foldStateOf(folds.isNotEmpty(), folds.any { it.state == FoldingFeature.State.HALF_OPENED }, hinge || prefs.getBoolean("sawFold", false))
+        // Once a fold has been seen this is a foldable, even if it doesn't declare the hinge sensor (FoldOnly.kt keeps the mark).
+        if (folds.isNotEmpty()) noteFoldSeen(context)
+        foldStateOf(folds.isNotEmpty(), folds.any { it.state == FoldingFeature.State.HALF_OPENED }, phoneFolds(context))
     }.distinctUntilChanged()
 
     // Charging means plugged in, as Home shows it (isCharging in DeviceStatus.kt). BatteryManager.isCharging is false while a

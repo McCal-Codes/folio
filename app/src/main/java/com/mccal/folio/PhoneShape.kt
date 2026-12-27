@@ -82,7 +82,7 @@ internal fun rememberPhoneBody(): PhoneBody {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     return remember(configuration.screenWidthDp, configuration.screenHeightDp) {
-        val kind = PhoneKind.of(hasHinge(context), FlipPhone.known(context))
+        val kind = PhoneKind.of(phoneFolds(context), FlipPhone.known(context))
         phoneBodyOf(kind, screenShapes(context))
     }
 }

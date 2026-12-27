@@ -68,5 +68,13 @@ class SettingsSearchTweaksTest {
         assertTrue(settings(label, mapOf(STANDBY2_ID to mapOf("idle" to "dim"))).any { it.second == label })
         // This test phone has no hinge, so the light on the table could never shine.
         assertEquals(emptyList<Any>(), settings(context.getString(R.string.standby2_tent_on)))
+        assertTrue(settings(context.getString(R.string.standby2_ambient_lamp)).none { it.second == context.getString(R.string.standby2_ambient_lamp) })
+    }
+
+    @Test fun `a fold without a hinge sensor is offered the ambient light, not the tent's`() {
+        noteFoldSeen(context)
+        val lamp = context.getString(R.string.standby2_ambient_lamp)
+        assertTrue(settings(lamp).any { it.second == lamp })
+        assertEquals(emptyList<Any>(), settings(context.getString(R.string.standby2_tent_on)))
     }
 }

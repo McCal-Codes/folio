@@ -77,9 +77,13 @@ class WhatsNewTest {
 
     @Test fun `every new feature in the current release has a short bold title`() {
         val latest = WhatsNew.parse(bundled()).first()
-        // A hotfix (x.y.z.n) may carry only fixes; a feature release must have something under Added.
+        // A hotfix (x.y.z.n) may carry only fixes; a feature release must have something under Added. A release still being
+        // written may start with a fix (0.7.1 did), so the rule holds once the section has its date.
         val section = latest.sections.firstOrNull { it.first == "Added" }
-        if (section == null) { assertTrue("${latest.version} has no Added section", latest.version.count { it == '.' } == 3); return }
+        if (section == null) {
+            assertTrue("${latest.version} has no Added section", latest.version.count { it == '.' } == 3 || latest.date.equals("Unreleased", true))
+            return
+        }
         val added = section.second.map(WhatsNew::split)
         assertTrue(added.isNotEmpty())
         added.forEach { assertTrue("Needs a title: ${it.detail}", it.title != null && it.title!!.length <= 40) }
@@ -267,12 +271,14 @@ class WhatsNewTest {
         if (!newest.date.equals("Unreleased", true)) return
         val gradle = java.io.File(root, "app/build.gradle.kts").readText()
         val version = Regex("""val folioVersion = "([^"]+)"""").find(gradle)!!.groupValues[1]
-        val shipped = WhatsNew.betaNumber(version) ?: Int.MAX_VALUE
+        // The beta being written: one past the last, or the first after a stable release such as 0.7.0, whose notes open the next
+        // section. A stable version of this same section is the release being cut, and any beta it had is allowed.
+        val next = WhatsNew.betaNumber(version)?.plus(1) ?: if (version == newest.version) Int.MAX_VALUE else 1
         val lines = newest.sections.flatMap { it.second }
         val untagged = lines.filter { it !in newest.betaOf }
         assertTrue("Add <!-- beta N --> to the end of: ${untagged.take(3)}", untagged.isEmpty())
-        // A line may name the beta being written (N + 1) but not a beta that never existed.
-        val tooNew = newest.betaOf.filterValues { it > shipped + 1 }
+        // A line may name the beta being written but not a beta that never existed.
+        val tooNew = newest.betaOf.filterValues { it > next }
         assertTrue("Tagged for a beta further ahead than the next one: ${tooNew.keys.take(3)}", tooNew.isEmpty())
     }
 }

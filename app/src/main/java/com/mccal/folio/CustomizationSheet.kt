@@ -822,8 +822,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         if (duoFoldLive) CardNote(stringResource(R.string.duo_fold_live_handles_folds))
                     }
                     val standByMoreOpen = rememberGateOpen(FeatureGate.STANDBY_CHARGING)
-                    // Only the ways this phone can use: half-open and tent need a hinge.
-                    val standByOffered = remember(standByMoreOpen) { standByWaysOffered(hasHinge(sheetContext), standByMoreOpen) }
+                    // Only the ways this phone can use: half-open needs a fold, the tent a hinge sensor.
+                    val standByOffered = remember(standByMoreOpen) { standByWaysOffered(phoneFolds(sheetContext), hasHinge(sheetContext), standByMoreOpen) }
                     if (standByOffered.isNotEmpty()) SettingsCard(stringResource(R.string.standby)) {
                         if (StandByWay.HALF_OPEN in standByOffered)
                             SettingsSwitch(stringResource(R.string.standby_half_open_like_a_laptop), state.standBy, model::setStandBy, "standby-switch",
@@ -1970,10 +1970,10 @@ private val DUET_ROWS = listOf(R.string.intensity, R.string.duet_shade)
  * with [options] what has nothing to do right now, so that each one found is there when it opens.
  */
 internal fun searchableTweakOptions(context: android.content.Context, options: Map<String, Map<String, String>>): List<TweakSetting> {
-    val hinge = hasHinge(context)
+    val folds = phoneFolds(context)
     return visibleTweaks(context).flatMap { tweak ->
         val own = TweakOptions.of(tweak.id).filter { it !is TweakOption.Order }
-            .filter { tweak.id != STANDBY2_ID || (standByOptionApplies(options, it.id) && standByOptionFits(context, it.id) && (hinge || StandByPart.of(it.id) != StandByPart.LIGHT)) }
+            .filter { tweak.id != STANDBY2_ID || (standByOptionApplies(options, it.id) && standByOptionFits(context, it.id) && (folds || StandByPart.of(it.id) != StandByPart.LIGHT)) }
             .map { option ->
                 val choices = (option as? TweakOption.Choice)?.choices.orEmpty().map { it.second }.filter { it != R.string.off }
                 val part = StandByPart.of(option.id)?.label.takeIf { tweak.id == STANDBY2_ID }

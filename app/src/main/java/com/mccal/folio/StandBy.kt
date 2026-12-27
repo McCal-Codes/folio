@@ -207,7 +207,7 @@ internal data class StandByWays(
 
 /** The ways that are on for this phone: the switches, the gates and whether it has a hinge, as Home works them out. */
 internal fun standByWaysFrom(context: android.content.Context, state: LauncherState, chargingOpen: Boolean, standBy2Open: Boolean, onCover: Boolean): StandByWays {
-    val offered = standByWaysOffered(hasHinge(context), chargingOpen)
+    val offered = standByWaysOffered(phoneFolds(context), hasHinge(context), chargingOpen)
     val config = resolveStandByConfig(state, standBy2Open, onCover = onCover)
     return StandByWays(
         halfOpen = StandByWay.HALF_OPEN in offered && state.standBy,
@@ -657,15 +657,20 @@ internal class StandByRearGlow(
 internal fun standByHoldsScreen(shown: StandByWay?, charging: Boolean): Boolean = shown == StandByWay.HALF_OPEN && !charging
 
 /**
- * Whether this phone folds, from the hinge sensor Android lists for it: a capability, not a list of models. The laptop
- * and tent ways need a hinge; charging on its side and the screen saver work on any phone.
+ * Whether this phone has a hinge sensor: a capability, not a list of models. Android lists the feature, or failing that the sensor is
+ * there to read. The tent way needs it; the laptop way needs only a fold ([phoneFolds]); charging on its side and the screen saver
+ * work on any phone.
  */
 internal fun hasHinge(context: android.content.Context): Boolean =
-    context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
+    context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE) ||
+        context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) != null
 
-/** The ways Settings offers, in its order: the fold's two only with a hinge, the charger's once its gate is open. */
-internal fun standByWaysOffered(hinge: Boolean, chargingOpen: Boolean): List<StandByWay> = buildList {
-    if (hinge) add(StandByWay.HALF_OPEN)
+/**
+ * The ways Settings offers, in its order: the laptop pose on a phone that [folds], since Android reports it half open; the charger's once
+ * its gate is open; and the tent with a [hinge] sensor, since Android reports no fold on the cover a tent stands on.
+ */
+internal fun standByWaysOffered(folds: Boolean, hinge: Boolean, chargingOpen: Boolean): List<StandByWay> = buildList {
+    if (folds) add(StandByWay.HALF_OPEN)
     if (chargingOpen) add(StandByWay.CHARGING)
     if (hinge && chargingOpen) add(StandByWay.TENT)
 }
