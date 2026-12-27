@@ -59,6 +59,16 @@ class Gates(unittest.TestCase):
     def test_released_and_dev_only_gates_need_no_row(self):
         self.assertEqual(self.check(("0.7.0", [row("Music", gates=["musicWidget"])]), ("0.7.1", [row("S", gates=["storage"])])), [])
 
+    def test_on_a_stable_its_own_section_is_left_to_rel_14b(self):
+        # After the 0.7.0 stable bump dates its section, its rows are REL-14b's to check and its gates need no row,
+        # but a gate that moved to 0.7.1 still needs one there.
+        released = {"0.6.8", "0.7.0"}
+        stable = ("0.7.0", [row("Music", "done", ["musicWidget"]), row("Storage", "done", ["storage"])])
+        self.assertEqual(cr.problems(roadmap(stable, ("0.7.1", [row("S", gates=["storage"])])), self.gates, released), [])
+        out = cr.problems(roadmap(stable), self.gates, released)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("gate storage opens in 0.7.1 but no roadmap row names it", out[0])
+
 
 class Limits(unittest.TestCase):
     def test_reads_the_cuts_from_the_parser(self):

@@ -14,8 +14,13 @@ import java.io.File
 class FeatureGateTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
 
-    private val version = Regex("""^val folioVersion = "([^"]+)"""", RegexOption.MULTILINE)
-        .find(File(root, "app/build.gradle.kts").readText())!!.groupValues[1]
+    private val buildFile = File(root, "app/build.gradle.kts").readText()
+
+    private val version = Regex("""^val folioVersion = "([^"]+)"""", RegexOption.MULTILINE).find(buildFile)!!.groupValues[1]
+
+    /** The release candidate's mark beside the version (REL-49). */
+    private val releaseCandidate = Regex("""^val folioReleaseCandidate = (true|false)$""", RegexOption.MULTILINE)
+        .find(buildFile)!!.groupValues[1].toBoolean()
 
     @Test fun `no gate is still shut in the release it was meant to open in`() {
         for (gate in FeatureGate.closed()) {
@@ -26,6 +31,20 @@ class FeatureGateTest {
                 SoftwareUpdate.isNewer(gate.opensIn, version),
             )
         }
+    }
+
+    @Test fun `a release candidate has every gate for its release open`() {
+        // On 25 Dec 2026 Weather was found shut by the 0.7.0 bump itself, too late to try it (0.7.0 retrospective, L2).
+        if (!releaseCandidate) return
+        val release = version.substringBefore('-')
+        assertTrue("This build is $version, a stable, and still marked as a release candidate. Set folioReleaseCandidate " +
+            "back to false in the stable's bump (REL-49).", version.contains('-'))
+        val shut = FeatureGate.closed().filter { it.opensIn == release }.map { it.key }
+        assertEquals(
+            "This build is $version, the release candidate for $release, so the stable ships this app unchanged (REL-4b). " +
+                "Open these gates now, or move opensIn further out and say why in the same pull request.",
+            emptyList<String>(), shut,
+        )
     }
 
     @Test fun `every gate says when it was shut and where it is going`() {

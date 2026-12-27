@@ -38,6 +38,10 @@ val releaseStoreFile = releaseSigningValues["FOLIO_RELEASE_STORE_FILE"]?.let { c
 
 val folioVersion = "0.7.0"
 
+// True only in the last beta of a version, its release candidate (REL-49): set in that beta's bump, back to false in the
+// stable's. FeatureGateTest then fails while a gate for the version is still shut, before the stable bump rather than in it.
+val folioReleaseCandidate = false
+
 /**
  * Bundles the changelog so Folio can show What's New after an update: CHANGELOG.md with the notes still waiting in
  * changelog.d/ folded into its Unreleased section (ADR 0014), so a dev build from a branch shows that branch's note
