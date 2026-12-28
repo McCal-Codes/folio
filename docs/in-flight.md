@@ -26,7 +26,6 @@ all landed or closed (their history is in git).
 | Branch | What it changes | Files it holds |
 |---|---|---|
 | `feat/island-motion` (PR 862) | Island grows out of the camera and shrinks back, calls over apps, full Samsung widgets unfolded | CutoutIsland.kt, EverywhereOverlay.kt, FolioTokens.kt, HomeSnapshotProvider.kt, island tests |
-| `feat/071-tent-fallback` (no PR yet) | Tent way and tent light on Folds without a hinge sensor: device state list, Teach your tent | DeviceStateTent.kt, StandByStands.kt, StandBy.kt, FoldOnly.kt, CustomizationSheet.kt, MainActivity.kt, strings.xml (en, ko, zh) |
 | `feat/tent-cover-lamp` (PR 863, draft) | Tent light in every tent, parked as work in progress since 21 Dec | DevCommands.kt, FoldBridgeActivity.kt, FoldTransition.kt, LightFades.kt, StandBy files |
 | `dev/b10-crash-export` (PR 867) | Folio Dev copies its saved crash reports out for `adb pull` | DevCommands.kt (app/src/dev), DevCommandsTest.kt, docs/dev-mode.md |
 | `fix/island-motion-review` (no PR, 21 Dec) | Island exit timing and private content; 7 commits not on `main` or in PR 862 | island files (check before touching CutoutIsland.kt) |
