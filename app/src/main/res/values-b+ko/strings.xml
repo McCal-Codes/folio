@@ -195,6 +195,14 @@
     <string name="standby_stand_known">이 각도에서는 이미 스탠바이가 시작되므로 저장할 것이 없습니다.</string>
     <string name="standby_stand_unsettled">휴대폰이 멈추지 않아 저장하지 않았습니다. 다시 시도하세요.</string>
     <string name="standby_stand_note">충전 중 옆으로 눕히면 스탠바이가 이미 시작됩니다. 거치대가 휴대폰을 세로로 또는 다른 각도로 잡아 준다면 여기에서 한 번 알려주세요. 각도만 저장됩니다.</string>
+    <string name="standby_tent_title">내 텐트</string>
+    <string name="standby_tent_teach">StandBy에 텐트 알려주기</string>
+    <string name="standby_tent_listening">휴대전화를 텐트처럼 세우고 손을 떼세요. 끝나면 진동이 울립니다.</string>
+    <string name="standby_tent_row">텐트, 뒤로 %1$d° 기울어짐</string>
+    <string name="standby_tent_saved">저장했습니다. 이제 StandBy가 이 텐트를 알아봅니다.</string>
+    <string name="standby_tent_not_on_side">옆으로 세워져 있지 않아 저장하지 않았습니다. 텐트처럼 세우고 다시 시도하세요.</string>
+    <string name="standby_tent_not_on_cover">먼저 휴대전화를 닫고 커버 화면에서 설정을 여세요.</string>
+    <string name="standby_tent_note">이 휴대전화에는 힌지 센서가 없어 StandBy가 스스로 텐트를 알아볼 수 없습니다. 커버 화면에 설정을 열어 둔 채 텐트처럼 세우고, 버튼을 누른 뒤 손을 떼세요. 각도만 이 휴대전화에 저장됩니다.</string>
     <string name="standby_check_still">내려놓아 움직이지 않음</string>
     <string name="standby_check_half_open">반쯤 열어 내려놓음</string>
     <string name="standby_check_on_cover">접힌 상태, 커버 화면</string>

@@ -822,8 +822,10 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         if (duoFoldLive) CardNote(stringResource(R.string.duo_fold_live_handles_folds))
                     }
                     val standByMoreOpen = rememberGateOpen(FeatureGate.STANDBY_CHARGING)
-                    // Only the ways this phone can use: half-open needs a fold, the tent a hinge sensor.
-                    val standByOffered = remember(standByMoreOpen) { standByWaysOffered(phoneFolds(sheetContext), hasHinge(sheetContext), standByMoreOpen) }
+                    // Only the ways this phone can use: half-open needs a fold, the tent a way to tell one (a hinge sensor, the device state or a taught tent).
+                    val taughtTent = rememberTaughtTent()
+                    val tentTeach = remember { tentTeachable(sheetContext) }
+                    val standByOffered = remember(standByMoreOpen, taughtTent) { standByWaysOffered(phoneFolds(sheetContext), tentReadable(sheetContext), standByMoreOpen) }
                     if (standByOffered.isNotEmpty()) SettingsCard(stringResource(R.string.standby)) {
                         if (StandByWay.HALF_OPEN in standByOffered)
                             SettingsSwitch(stringResource(R.string.standby_half_open_like_a_laptop), state.standBy, model::setStandBy, "standby-switch",
@@ -842,7 +844,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                                 { tweakId = STANDBY2_ID; onPage(CustomizationPage.FOLD_TWEAK) }, "fold-standby2")
                         }
                         CardNote(stringResource(R.string.big_clock_date_next_alarm_battery_and_mu))
-                        if (StandByWay.TENT in standByOffered) CardNote(stringResource(R.string.standby_ways_note))
+                        if (StandByWay.TENT in standByOffered && (hasHinge(sheetContext) || tentStateListed(sheetContext))) CardNote(stringResource(R.string.standby_ways_note))
                     }
                     // What StandBy is waiting for, live, so a phone that never shows it can say why.
                     if (standByOffered.isNotEmpty()) {
@@ -851,6 +853,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         val checkActivity = sheetContext.asActivity()
                         if (checkActivity != null) StandByReadinessCard(checkActivity, standByWays, state.standByStands)
                     }
+                    if (standByMoreOpen && tentTeach) StandByTentCard()
                     if (StandByWay.CHARGING in standByOffered) StandByStandsCard(state.standByStands, model::setStandByStands)
                     // StandBy over the lock screen is Android's screen saver set to Folio StandBy: Folio can't choose
                     // it, so the row says whether it's chosen and the setup alert says where to choose it.
@@ -1717,6 +1720,7 @@ internal val SettingsRows: List<Pair<Int, CustomizationPage>> = listOf(
     R.string.show_after_unlocking to CustomizationPage.LOCK,
     R.string.standby_half_open_like_a_laptop to CustomizationPage.FOLD,
     R.string.standby_standing_as_a_tent to CustomizationPage.FOLD,
+    R.string.standby_tent_title to CustomizationPage.FOLD,
     R.string.standby_while_charging_on_its_side to CustomizationPage.FOLD,
     R.string.standby2_customize to CustomizationPage.FOLD,
     R.string.standby2_tent_light to CustomizationPage.FOLD,
@@ -1893,7 +1897,8 @@ internal val SettingsEntries: List<Triple<Int, Int?, CustomizationPage>> = Setti
  */
 internal fun availableSettingsEntries(context: android.content.Context): List<Triple<Int, Int?, CustomizationPage>> {
     val folds = phoneFolds(context)
-    val hinge = hasHinge(context)
+    val tent = tentReadable(context)
+    val teach = tentTeachable(context) && FeatureGate.STANDBY_CHARGING.isOpen(context)
     val inner = hasInnerScreen(context)
     // Widget Size is gone from Settings while widgets fill exactly two rows (WIDGETS_FILL_ROWS), so it isn't offered as a result.
     return SettingsEntries.filter { it.first != R.string.widget_size || !FeatureGate.WIDGETS_FILL_ROWS.isOpen(context) }
@@ -1908,7 +1913,7 @@ internal fun availableSettingsEntries(context: android.content.Context): List<Tr
             // Hinge detents are on the Fold page only while their gate is open, so search only finds them then.
             .filter { it.first != R.string.hinge_detents || FeatureGate.HINGE_DETENTS.isOpen(context) }
             // Nothing that needs a fold or an inner screen on a phone without one (FoldOnly.kt).
-            .filter { settingFits(it.first, it.third, folds, hinge, inner) }
+            .filter { settingFits(it.first, it.third, folds, tent, inner, teach) }
             // The deeper Control Center rows are on the page only while their gate is open, so search only finds them then.
             .filter { it.first !in CC_SETTINGS_V2_ROWS || FeatureGate.CC_SETTINGS_V2.isOpen(context) }
             // The motion switch is only on the page while the pass is on trial, so search only finds it then.

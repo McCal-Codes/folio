@@ -63,11 +63,11 @@ internal enum class StandByPart(@StringRes val label: Int, val icon: ImageVector
 }
 
 /**
- * Whether this phone can do what [option] is about. StandBy sees a tent by the hinge's angle, so its light needs the sensor. The ambient
+ * Whether this phone can do what [option] is about. StandBy needs a way to tell a tent ([tentReadable]) for its light. The ambient
  * light glows on the cover while the phone is half open like a laptop, so it needs only a fold.
  */
 internal fun standByOptionFits(context: android.content.Context, option: String): Boolean = when {
-    option.startsWith("tent") -> hasHinge(context)
+    option.startsWith("tent") -> tentReadable(context)
     option == "ambientLamp" -> phoneFolds(context)
     option == "amPm" -> !android.text.format.DateFormat.is24HourFormat(context)
     else -> true
@@ -128,7 +128,7 @@ internal fun StandBySettings(state: LauncherState, scroll: ScrollState, onSet: (
 private fun PartSettings(part: StandByPart, posture: StandByPosture, config: StandByEffectiveConfig, options: Map<String, Map<String, String>>,
     onSet: (String, String) -> Unit, onDraft: (Pair<String, String>?) -> Unit) {
     val context = LocalContext.current
-    val hinge = remember { hasHinge(context) }
+    val tent = remember { tentReadable(context) }
     val style = StandByProfiles.style(config.saved, posture, config.clockLook, config.clockColor)
     for (option in TweakOptions.of(STANDBY2_ID).filter { it.id in part.options && standByOptionFits(context, it.id) && standByOptionApplies(options, it.id) }) {
         val value = TweakOptions.value(options, STANDBY2_ID, option.id)
@@ -151,7 +151,7 @@ private fun PartSettings(part: StandByPart, posture: StandByPosture, config: Sta
     }
     when (part) {
         StandByPart.CLOCK -> CardNote(stringResource(R.string.standby2_every_posture))
-        StandByPart.LIGHT -> if (hinge) {
+        StandByPart.LIGHT -> if (tent) {
             CardNote(stringResource(R.string.standby2_tent_slide_note))
             CardNote(stringResource(R.string.standby2_tent_light_note))
             if (TweakOptions.value(options, STANDBY2_ID, "tentOff") == "0") CardNote(stringResource(R.string.standby2_tent_never_note))
@@ -160,7 +160,7 @@ private fun PartSettings(part: StandByPart, posture: StandByPosture, config: Sta
             if (standByOptionApplies(options, "nightAlarm") && TweakOptions.on(options, STANDBY2_ID, "nightAlarm")) CardNote(stringResource(R.string.standby2_night_alarm_note))
             CardNote(stringResource(R.string.standby2_night_brightness_note))
         }
-        StandByPart.COLOR -> if (hinge && tentFollowsAlbum(config)) CardNote(stringResource(R.string.standby2_tent_album_note))
+        StandByPart.COLOR -> if (tent && tentFollowsAlbum(config)) CardNote(stringResource(R.string.standby2_tent_album_note))
         StandByPart.CARDS -> Unit
     }
 }

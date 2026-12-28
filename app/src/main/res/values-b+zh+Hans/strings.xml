@@ -197,6 +197,14 @@
     <string name="standby_stand_known">待机显示在这个角度本来就会启动，无需保存。</string>
     <string name="standby_stand_unsettled">手机没有静止下来，未保存。请重试。</string>
     <string name="standby_stand_note">充电时横放手机，待机显示本来就会启动。如果你的支架让手机竖着或处于其他角度，在这里记录一次即可。只保存角度。</string>
+    <string name="standby_tent_title">你的帐篷</string>
+    <string name="standby_tent_teach">教 StandBy 认识你的帐篷</string>
+    <string name="standby_tent_listening">把手机立成帐篷后松手。完成时会振动。</string>
+    <string name="standby_tent_row">帐篷，后仰 %1$d°</string>
+    <string name="standby_tent_saved">已保存。StandBy 现在能认出这个帐篷。</string>
+    <string name="standby_tent_not_on_side">手机没有侧立，所以没有保存。请立成帐篷后再试一次。</string>
+    <string name="standby_tent_not_on_cover">请先合上手机，在外屏上打开设置。</string>
+    <string name="standby_tent_note">这部手机没有铰链传感器，StandBy 无法自行认出帐篷。在外屏上打开设置，把手机立成帐篷，点按按钮后松手。只保存角度，且仅保存在这部手机上。</string>
     <string name="standby_check_still">已放下且静止</string>
     <string name="standby_check_half_open">半开并放下</string>
     <string name="standby_check_on_cover">已折叠，在外屏上</string>

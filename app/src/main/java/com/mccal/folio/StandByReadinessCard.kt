@@ -76,7 +76,7 @@ internal fun StandByReadinessCard(activity: Activity, ways: StandByWays, stands:
     val (plugged, battery) = rememberPowerNow(context)
     val pose = rememberHalfOpenPose(activity, leaningToo = ways.halfOpen)
     // offCharger forces motion on in rememberStandBySignals; the real switch only decides which rows are listed.
-    val signals = rememberStandBySignals(activity, ways.copy(offCharger = true), plugged, pose != null, battery, stands)
+    val signals = rememberStandBySignals(activity, ways.copy(offCharger = true), plugged, pose != null, battery, stands, rememberTaughtTent())
     val readiness = standByReadiness(ways, signals)
     if (readiness.isEmpty()) return
     val next = standByNextStep(readiness)

@@ -109,4 +109,47 @@ class StandByStandsTest {
         compose.onNodeWithTag("stand-forget-0").performClick()
         assertTrue(stands.isEmpty())
     }
+
+    /** A tent on its side, its cover screen leaning back. */
+    private fun teachTent(onCover: Boolean = true, flip: Boolean = false, reading: (Long) -> Triple<Float, Float, Float>): StandLesson? {
+        StandTeacher.tentRefusal(onCover)?.let { return it }
+        val teacher = StandTeacher(emptyList(), tent = true, flip = flip)
+        for (t in 0..60_000L step 100) reading(t).let { (x, y, z) -> teacher.add(x, y, z, t) }?.let { return it }
+        return null
+    }
+
+    @Test fun `a tent on its side is saved`() {
+        val lesson = teachTent { Triple(8.5f, .2f, 4.9f) }
+        assertTrue(lesson is StandLesson.Saved)
+        assertTrue((lesson as StandLesson.Saved).stand.degreesTo(StandAngle.of(8.5f, .2f, 4.9f)!!) < 2f)
+    }
+
+    @Test fun `a tent is refused when it is not on its side, too flat, never settles or Settings is on the inner screen`() {
+        assertEquals(StandLesson.NotOnSide, teachTent { Triple(.1f, 9.2f, 3.4f) })
+        assertTrue("a Flip's tent stands upright", teachTent(flip = true) { Triple(.1f, 9.2f, 3.4f) } is StandLesson.Saved)
+        assertEquals(StandLesson.TooFlat, teachTent { Triple(5f, 0f, 12f) })
+        assertEquals(StandLesson.NeverSettled, teachTent { t -> Triple(8.5f + if (t / 100 % 2 == 0L) 2f else -2f, .2f, 4.9f) })
+        assertEquals(StandLesson.NotOnCover, teachTent(onCover = false) { Triple(8.5f, .2f, 4.9f) })
+    }
+
+    @Test fun `a taught tent is kept on this phone, replaced and forgotten`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertNull(TaughtTent.get(context))
+        TaughtTent.set(context, upright)
+        assertTrue(TaughtTent.get(context)!!.degreesTo(upright) < 1f)
+        val tent = StandAngle.of(8.5f, .2f, 4.9f)!!
+        TaughtTent.set(context, tent)
+        assertTrue("teaching again replaces it", TaughtTent.get(context)!!.degreesTo(tent) < 1f)
+        assertFalse("a setup backup leaves it out", SetupPrefs.allowed(SetupPrefs.FOLIO, TaughtTent.KEY))
+        TaughtTent.set(context, null)
+        assertNull(TaughtTent.get(context))
+    }
+
+    @Test fun `motion matches a taught tent once settled`() {
+        val tent = StandAngle.of(8.5f, .2f, 4.9f)!!
+        val tracker = StillnessTracker(tent = tent)
+        assertTrue(feed(tracker, 8.5f, .2f, 4.9f, 0, 3_000).onTent)
+        assertFalse("another angle", feed(StillnessTracker(tent = tent), .1f, 9.2f, 3.4f, 0, 3_000).onTent)
+        assertFalse("nothing taught", feed(StillnessTracker(), 8.5f, .2f, 4.9f, 0, 3_000).onTent)
+    }
 }

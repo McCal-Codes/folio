@@ -190,6 +190,14 @@
     <string name="standby_stand_known">StandBy already starts at this angle, so there’s nothing to save.</string>
     <string name="standby_stand_unsettled">The phone didn’t settle, so nothing was saved. Try again.</string>
     <string name="standby_stand_note">StandBy already starts on its side while charging. If your stand holds the phone upright or at another angle, teach it here once. Only the angle is kept.</string>
+    <string name="standby_tent_title">Your tent</string>
+    <string name="standby_tent_teach">Teach StandBy your tent</string>
+    <string name="standby_tent_listening">Stand the phone as a tent and let go. It buzzes when it’s done.</string>
+    <string name="standby_tent_row">Tent, leaning back %1$d°</string>
+    <string name="standby_tent_saved">Saved. StandBy can now tell this tent.</string>
+    <string name="standby_tent_not_on_side">That’s not on its side, so nothing was saved. Stand it as a tent and try again.</string>
+    <string name="standby_tent_not_on_cover">Close the phone and open Settings on the cover screen first.</string>
+    <string name="standby_tent_note">This phone has no hinge sensor, so StandBy can’t see a tent by itself. Stand it as a tent with Settings on the cover screen, tap the button and let go. Only the angle is kept, on this phone.</string>
     <string name="standby_check_still">Set down and still</string>
     <string name="standby_check_half_open">Half-open and set down</string>
     <string name="standby_check_on_cover">Folded, on the cover screen</string>
