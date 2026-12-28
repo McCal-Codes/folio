@@ -203,6 +203,11 @@
     <string name="standby_tent_not_on_side">옆으로 세워져 있지 않아 저장하지 않았습니다. 텐트처럼 세우고 다시 시도하세요.</string>
     <string name="standby_tent_not_on_cover">먼저 휴대전화를 닫고 커버 화면에서 설정을 여세요.</string>
     <string name="standby_tent_note">이 휴대전화에는 힌지 센서가 없어 StandBy가 스스로 텐트를 알아볼 수 없습니다. 커버 화면에 설정을 열어 둔 채 텐트처럼 세우고, 버튼을 누른 뒤 손을 떼세요. 각도만 이 휴대전화에 저장됩니다.</string>
+    <string name="standby_tent_shizuku">Shizuku로 읽기</string>
+    <string name="standby_tent_shizuku_found">이 휴대전화의 기기 상태에서 텐트를 찾았습니다. 이제 StandBy가 텐트를 알아봅니다.</string>
+    <string name="standby_tent_shizuku_none">이 휴대전화의 기기 상태에는 텐트가 없습니다.</string>
+    <string name="standby_tent_shizuku_failed">기기 상태를 읽지 못했습니다. Shizuku가 실행 중인지 확인한 뒤 다시 시도하세요.</string>
+    <string name="standby_tent_shizuku_denied">Shizuku가 Folio를 허용하지 않아 아무것도 읽지 않았습니다.</string>
     <string name="standby_check_still">내려놓아 움직이지 않음</string>
     <string name="standby_check_half_open">반쯤 열어 내려놓음</string>
     <string name="standby_check_on_cover">접힌 상태, 커버 화면</string>
@@ -2524,6 +2529,7 @@
     <string name="bridge_cap_actions">시스템 동작</string>
     <string name="bridge_cap_status">상태 표시줄 모듈</string>
     <string name="bridge_cap_quick_settings">빠른 설정 레이아웃</string>
+    <string name="bridge_cap_device_state_names">기기 상태 이름(Shizuku)</string>
     <string name="bridge_if_stops">하나가 멈추면 Folio는 기본 방식으로 계속 작동합니다. 문제가 생기지 않습니다.</string>
     <string name="bridge_recent">최근 호출</string>
     <string name="bridge_recent_none">아직 실행된 것이 없습니다.</string>

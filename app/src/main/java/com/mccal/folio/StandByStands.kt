@@ -2,6 +2,9 @@ package com.mccal.folio
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -21,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -286,10 +290,11 @@ internal fun StandByStandsCard(stands: List<StandAngle>, onStands: (List<StandAn
 /**
  * Settings › Fold & Displays › Your tent, on a Fold that can't tell a tent by itself ([tentTeachable]). With Settings on the cover
  * screen, stand the phone as a tent, tap and let go: the angle is saved with a buzz, and the tent switch and its light appear.
- * Teaching again replaces it.
+ * Teaching again replaces it. Where Shizuku runs, Read it with Shizuku asks the phone's device state once which state is the tent
+ * ([readTentWithShizuku]); when it finds one, [onTentFound] runs and the phone is no longer teachable.
  */
 @Composable
-internal fun StandByTentCard() {
+internal fun StandByTentCard(onTentFound: () -> Unit = {}) {
     val context = LocalContext.current
     val onCover = !LocalConfiguration.current.fitsRegularHomeLayout()
     val tent = rememberTaughtTent()
@@ -307,6 +312,42 @@ internal fun StandByTentCard() {
                 onClick = { StandTeacher.tentRefusal(onCover)?.let(lessons::tell) ?: lessons.start() })
         }
         lessons.lesson?.let { StandLessonNote(it, "tent-lesson", saved = R.string.standby_tent_saved) }
+        if (!lessons.listening) ShizukuTentAction(onTentFound)
         CardNote(stringResource(R.string.standby_tent_note))
     }
+}
+
+/** Read it with Shizuku, shown only while Shizuku runs (allowed or not yet), and a one-line answer after a read. */
+@Composable
+private fun ShizukuTentAction(onTentFound: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val broker = remember { SystemBridge.broker(context) }
+    var state by remember { mutableStateOf(broker.state(FolioCapability.DEVICE_STATE_NAMES)) }
+    var reading by remember { mutableStateOf(false) }
+    var answer by remember { mutableStateOf<Int?>(null) }
+    fun read() {
+        reading = true
+        scope.launch {
+            val found = withContext(Dispatchers.IO) { readTentWithShizuku(context) }
+            reading = false
+            answer = when (found) {
+                ShizukuTentRead.FOUND -> R.string.standby_tent_shizuku_found
+                ShizukuTentRead.NO_TENT -> R.string.standby_tent_shizuku_none
+                ShizukuTentRead.COULD_NOT_TELL -> R.string.standby_tent_shizuku_failed
+            }
+            if (found == ShizukuTentRead.FOUND) onTentFound()
+        }
+    }
+    if (state.available || state.reason == UnavailableReason.NOT_GRANTED) {
+        CardAction(stringResource(R.string.standby_tent_shizuku), Modifier.fillMaxWidth().testTag("tent-shizuku"), enabled = !reading, onClick = {
+            answer = null
+            if (state.available) read()
+            else SystemBridge.requestShizuku { allowed ->
+                state = broker.state(FolioCapability.DEVICE_STATE_NAMES)
+                if (allowed && state.available) read() else answer = R.string.standby_tent_shizuku_denied
+            }
+        })
+    }
+    answer?.let { CardNote(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("tent-shizuku-answer")) }
 }

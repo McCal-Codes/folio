@@ -205,6 +205,11 @@
     <string name="standby_tent_not_on_side">手机没有侧立，所以没有保存。请立成帐篷后再试一次。</string>
     <string name="standby_tent_not_on_cover">请先合上手机，在外屏上打开设置。</string>
     <string name="standby_tent_note">这部手机没有铰链传感器，StandBy 无法自行认出帐篷。在外屏上打开设置，把手机立成帐篷，点按按钮后松手。只保存角度，且仅保存在这部手机上。</string>
+    <string name="standby_tent_shizuku">用 Shizuku 读取</string>
+    <string name="standby_tent_shizuku_found">已在这部手机的设备状态中找到帐篷。StandBy 现在能认出它了。</string>
+    <string name="standby_tent_shizuku_none">这部手机的设备状态没有命名帐篷。</string>
+    <string name="standby_tent_shizuku_failed">无法读取设备状态。请确认 Shizuku 正在运行，然后重试。</string>
+    <string name="standby_tent_shizuku_denied">Shizuku 未允许 Folio，因此未读取任何内容。</string>
     <string name="standby_check_still">已放下且静止</string>
     <string name="standby_check_half_open">半开并放下</string>
     <string name="standby_check_on_cover">已折叠，在外屏上</string>
@@ -2503,6 +2508,7 @@
     <string name="bridge_cap_actions">系统操作</string>
     <string name="bridge_cap_status">状态栏模块</string>
     <string name="bridge_cap_quick_settings">快速设置布局</string>
+    <string name="bridge_cap_device_state_names">设备状态名称（Shizuku）</string>
     <string name="bridge_if_stops">其中一项停止时，Folio 会改用标准方式继续运行，不会出问题。</string>
     <string name="bridge_recent">最近调用</string>
     <string name="bridge_recent_none">尚未运行任何内容。</string>

@@ -372,6 +372,16 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/report_paths" />
         </provider>
+        <!-- Shizuku's provider, as its library documents: Shizuku hands Folio its binder through it. Only Shizuku, which holds
+             INTERACT_ACROSS_USERS_FULL, can reach it, and Folio asks Shizuku for nothing until the person taps Read it with
+             Shizuku on the Your tent card (ShizukuDeviceState.kt). -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
     </application>
 </manifest>

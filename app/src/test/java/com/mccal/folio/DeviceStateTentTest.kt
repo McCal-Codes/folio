@@ -65,4 +65,26 @@ class DeviceStateTentTest {
         DeviceStateTent.invoke({}, me, "onSupportedStatesChanged", arrayOf(intArrayOf(0, 1)), onListed = { listed += it })
         assertEquals(listOf(true, null), listed)
     }
+
+    @Test fun `a bare number is a tent only against the ids Shizuku saved`() {
+        val seen = mutableListOf<Boolean?>()
+        val me = Any()
+        DeviceStateTent.invoke({ seen += it }, me, "onStateChanged", arrayOf<Any?>(2), tentIds = setOf(2))
+        DeviceStateTent.invoke({ seen += it }, me, "onStateChanged", arrayOf<Any?>(3), tentIds = setOf(2))
+        DeviceStateTent.invoke({ seen += it }, me, "onStateChanged", arrayOf<Any?>("2"), tentIds = setOf(2))
+        DeviceStateTent.invoke({ seen += it }, me, "onStateChanged", null, tentIds = setOf(2))
+        assertEquals(listOf(true, false), seen)
+    }
+
+    @Test fun `with no saved ids a bare number says nothing at all`() {
+        val seen = mutableListOf<Boolean?>()
+        assertNull(DeviceStateTent.invoke({ seen += it }, Any(), "onStateChanged", arrayOf<Any?>(1)))
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test fun `saved ids leave the named callback as it was`() {
+        val seen = mutableListOf<Boolean?>()
+        DeviceStateTent.invoke({ seen += it }, Any(), "onDeviceStateChanged", arrayOf(state(3, "OPENED")), tentIds = setOf(3))
+        assertEquals(listOf<Boolean?>(false), seen)
+    }
 }

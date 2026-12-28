@@ -198,6 +198,11 @@
     <string name="standby_tent_not_on_side">That’s not on its side, so nothing was saved. Stand it as a tent and try again.</string>
     <string name="standby_tent_not_on_cover">Close the phone and open Settings on the cover screen first.</string>
     <string name="standby_tent_note">This phone has no hinge sensor, so StandBy can’t see a tent by itself. Stand it as a tent with Settings on the cover screen, tap the button and let go. Only the angle is kept, on this phone.</string>
+    <string name="standby_tent_shizuku">Read it with Shizuku</string>
+    <string name="standby_tent_shizuku_found">Found the tent in this phone’s device state. StandBy knows it now.</string>
+    <string name="standby_tent_shizuku_none">This phone’s device state doesn’t name a tent.</string>
+    <string name="standby_tent_shizuku_failed">Couldn’t read the device state. Check that Shizuku is running, then try again.</string>
+    <string name="standby_tent_shizuku_denied">Shizuku didn’t allow Folio, so nothing was read.</string>
     <string name="standby_check_still">Set down and still</string>
     <string name="standby_check_half_open">Half-open and set down</string>
     <string name="standby_check_on_cover">Folded, on the cover screen</string>
@@ -2564,6 +2569,7 @@
     <string name="bridge_cap_actions">System actions</string>
     <string name="bridge_cap_status">Status bar modules</string>
     <string name="bridge_cap_quick_settings">Quick Settings layout</string>
+    <string name="bridge_cap_device_state_names">Device state names (Shizuku)</string>
     <string name="bridge_if_stops">If one stops, Folio carries on the standard way. Nothing breaks.</string>
     <string name="bridge_recent">Recent calls</string>
     <string name="bridge_recent_none">Nothing has run yet.</string>

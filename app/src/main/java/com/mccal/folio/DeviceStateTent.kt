@@ -36,9 +36,13 @@ internal object DeviceStateTent {
     /**
      * What the framework's callback object does when it is called: a device-state change reports [onTent], the supported-state list
      * reports [onListed]; the three Object methods a proxy must answer get ordinary answers; everything else is ignored.
+     * Android 14 and earlier report a change as a bare number (`onStateChanged`): that is read only against [tentIds], the ids
+     * Shizuku once read as the tent ([savedTentStateIds]), and ignored while there are none.
      */
-    fun invoke(onTent: (Boolean?) -> Unit, proxy: Any, method: String, args: Array<out Any?>?, onListed: (Boolean?) -> Unit = {}): Any? = when (method) {
+    fun invoke(onTent: (Boolean?) -> Unit, proxy: Any, method: String, args: Array<out Any?>?, onListed: (Boolean?) -> Unit = {},
+        tentIds: Set<Int> = emptySet()): Any? = when (method) {
         "onDeviceStateChanged" -> { onTent(isTent(args?.firstOrNull())); null }
+        "onStateChanged" -> { (args?.firstOrNull() as? Int)?.takeIf { tentIds.isNotEmpty() }?.let { onTent(it in tentIds) }; null }
         "onSupportedStatesChanged" -> { onListed(listsTent(args?.firstOrNull())); null }
         "equals" -> proxy === args?.firstOrNull()
         "hashCode" -> System.identityHashCode(proxy)
@@ -102,12 +106,13 @@ internal class DeviceStateWatcher(private val context: Context, private val onNa
         try {
             val service = context.getSystemService("device_state") ?: return unusable("no device_state service")
             val type = Class.forName("android.hardware.devicestate.DeviceStateManager\$DeviceStateCallback")
+            val tentIds = savedTentStateIds(context)
             val proxy = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { p, method, args ->
                 if (method.name == "onDeviceStateChanged") onName(DeviceStateTent.name(args?.firstOrNull()))
-                DeviceStateTent.invoke(onTent, p, method.name, args) { listed ->
+                DeviceStateTent.invoke(onTent, p, method.name, args, onListed = { listed ->
                     if (listed == true) noteTentListed()
                     onListed(listed)
-                }
+                }, tentIds = tentIds)
             }
             val main = Handler(Looper.getMainLooper())
             service.javaClass.getMethod("registerCallback", Executor::class.java, type).invoke(service, Executor { main.post(it) }, proxy)
