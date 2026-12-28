@@ -9,6 +9,6 @@ interface IFolioShellService {
      */
     int[] tentStateIds() = 1;
 
-    /** Shizuku calls this when Folio lets go of the service (transaction 16777115), so its process ends. */
+    /** Shizuku calls this when Folio lets go of the service (transaction 16777114, which Shizuku reserves), so its process ends. */
     void destroy() = 16777114;
 }
