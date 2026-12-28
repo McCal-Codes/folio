@@ -36,6 +36,7 @@ class MarketApprovedDevelopersTest {
     private val keydCert = "bad8e099557b70c690e71a3fffe13561c8662c20612047ce1e2559a1c14d8441"
     private val foldLiveCert = "77bf4f5e1c2f6725dc982df9d5a90914844f3466367e72066d9785f2866b06f8"
     private val shizukuCert = "268b5590e868fb08bae7e0ac413564cd1ff88f5ccff74af9dbd0dc918e30db30"
+    private val shizukuPlusCert = "317c5ecad91285fc0f3cfd2c91775825d57541a6db253e94b15413264d055b80"
 
     private val builtIn: List<IndexPackage> = run {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
@@ -81,7 +82,7 @@ class MarketApprovedDevelopersTest {
         val release = MarketApprovedDevelopers.release
         assertTrue(release.approvesKey(FIRST_PARTY_SOURCE_KEY))
         assertEquals(1, release.keys.size)
-        assertEquals(setOf(keydCert, foldLiveCert, shizukuCert), release.appSigners)
+        assertEquals(setOf(keydCert, foldLiveCert, shizukuCert, shizukuPlusCert), release.appSigners)
     }
 
     @Test fun `a listing is marked by who signed it, and an app by its certificates`() {
@@ -92,6 +93,7 @@ class MarketApprovedDevelopersTest {
         assertTrue(MarketApprovedDevelopers.listed(release, app(keydCert)))
         assertTrue(MarketApprovedDevelopers.listed(release, app(foldLiveCert)))
         assertTrue(MarketApprovedDevelopers.listed(release, app(shizukuCert)))
+        assertTrue(MarketApprovedDevelopers.listed(release, app(shizukuPlusCert)))
         assertFalse(MarketApprovedDevelopers.listed(release, app("d".repeat(64))))
         assertFalse(MarketApprovedDevelopers.listed(release, app()))
         // An app is judged by its certificates, not an author key it happens to carry.
