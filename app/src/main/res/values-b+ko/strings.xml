@@ -3506,4 +3506,8 @@
     <string name="setup_more_cover_detail">커버 화면과 펼쳤을 때 Folio가 어떻게 보이는지 설정합니다.</string>
     <string name="setup_more_text_title">텍스트 크기</string>
     <string name="setup_more_text_detail">Folio는 Android의 텍스트 크기를 따릅니다. 현재 %1$d%%입니다.</string>
+    <string name="folder_color_yellow">노랑</string>
+    <string name="spotlight_message_person">%1$s에게 메시지 보내기</string>
+    <string name="app_icon_named">%1$s 앱 아이콘</string>
+    <string name="market_browse_packages">패키지 둘러보기</string>
 </resources>

@@ -34,6 +34,10 @@ internal fun AppCheckList(apps: List<AppEntry>, query: String, onQuery: (String)
         IosSearchField(query, onQuery, stringResource(R.string.search_apps), Modifier.padding(vertical = FolioSpace.MEDIUM.dp))
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         LazyColumn(Modifier.weight(1f).edgeFade(listState), state = listState) {
+            if (apps.isEmpty() && query.isNotBlank()) item("no-match") {
+                FolioEmptyState(stringResource(R.string.no_apps_found), Modifier.padding(vertical = FolioSpace.XL.dp),
+                    action = { FolioButton(stringResource(R.string.clear_search), { onQuery("") }, tag = "app-check-search-clear") })
+            }
             items(apps, key = { it.id }) { app ->
                 val on = checked(app)
                 val usable = enabled(app)

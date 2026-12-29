@@ -3484,4 +3484,8 @@
     <string name="setup_more_cover_detail">设置 Folio 在外屏上以及展开时的样子。</string>
     <string name="setup_more_text_title">文字大小</string>
     <string name="setup_more_text_detail">Folio 跟随 Android 的文字大小，当前为 %1$d%%。</string>
+    <string name="folder_color_yellow">黄色</string>
+    <string name="spotlight_message_person">给%1$s发消息</string>
+    <string name="app_icon_named">%1$s应用图标</string>
+    <string name="market_browse_packages">浏览软件包</string>
 </resources>

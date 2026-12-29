@@ -62,6 +62,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -239,7 +241,10 @@ private const val ROW_ICONS = 3
 /** The row that opens a list of apps: the icons of the ones picked, or None. */
 @Composable
 private fun PickedAppsRow(label: String, chosen: List<AppEntry>, tag: String, enabled: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.NAV.dp).settingsFocus(label).clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag),
+    // The icons carry no names, so the row says which apps are chosen.
+    val value = if (chosen.isEmpty()) stringResource(R.string.none) else chosen.joinToString { it.label }
+    Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.NAV.dp).settingsFocus(label).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .semantics { stateDescription = value }.testTag(tag),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp), color = Color.White, fontSize = FolioType.BODY.sp)
         if (chosen.isEmpty()) Text(stringResource(R.string.none), color = Color.White.copy(alpha = .55f), fontSize = FolioType.BODY.sp)
@@ -287,13 +292,18 @@ internal fun AppColorsSheet(label: String, apps: List<AppEntry>, colors: Map<Str
         PickedAppsTitle(label, tag, onDone)
         IosSearchField(query, { query = it }, stringResource(R.string.search_apps), Modifier.padding(vertical = FolioSpace.MEDIUM.dp))
         val list = rememberLazyListState()
+        val matching = sorted.filter { appMatches(it, query.trim()) }
         // The app whose card the list follows while its picker grows. Any touch on the list lets go, so it never pulls the list back from
         // a scroll, and the row that appears once a color is picked doesn't move it either.
         var following by remember { mutableStateOf<String?>(null) }
         LazyColumn(Modifier.weight(1f).edgeFade(list).pointerInput(Unit) {
             awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); following = null }
         }, state = list, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
-            items(sorted.filter { appMatches(it, query.trim()) }, key = { it.packageName }) { app ->
+            if (matching.isEmpty() && query.isNotBlank()) item("no-match") {
+                FolioEmptyState(stringResource(R.string.no_apps_found), Modifier.padding(vertical = FolioSpace.XL.dp),
+                    action = { FolioButton(stringResource(R.string.clear_search), { query = "" }, tag = "$tag-search-clear") })
+            }
+            items(matching, key = { it.packageName }) { app ->
                 val id = app.packageName
                 val opened = editing == id
                 val own = draft?.takeIf { opened } ?: colors[id]

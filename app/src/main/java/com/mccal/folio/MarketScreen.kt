@@ -770,6 +770,7 @@ internal fun MarketScreen(
                             onChanged = { refresh() },
                             query = packageQuery,
                             onQuery = { packageQuery = it },
+                            onTab = { tab = it },
                             held = held,
                             onUpdateAll = ::updateAll,
                             look = look.look,
@@ -1504,6 +1505,8 @@ private fun MarketList(
     /** What is typed in the Packages search. Held by the screen: this list leaves the composition while a package is open. */
     query: String = "",
     onQuery: (String) -> Unit = {},
+    /** Switches the Market's tab, for the Browse packages action when nothing is installed. */
+    onTab: (MarketTab) -> Unit = {},
     /** Packages whose updates the person ignores: left out of Updates and Update All, and labeled on Installed. */
     held: Set<String> = emptySet(),
     /** Update All: the updates to put in the Review queue. */
@@ -1616,8 +1619,10 @@ private fun MarketList(
                 action = { FolioButton(stringResource(R.string.retry), onRetrySources, tag = "market-retry") })
         }
         if (tab == MarketTab.PACKAGES && shown.isEmpty() && entries.isNotEmpty()) item(key = "no-match") {
-            Text(stringResource(R.string.market_no_packages_match), color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp,
-                modifier = Modifier.padding(vertical = FolioSpace.LARGE.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+            FolioEmptyState(stringResource(R.string.market_no_packages_match),
+                Modifier.padding(vertical = FolioSpace.LARGE.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                primary = Color.White, secondary = FolioGlass.secondary,
+                action = if (query.isNotBlank()) ({ FolioButton(stringResource(R.string.clear_search), { onQuery("") }, tag = "market-search-clear") }) else null)
         }
         if (tab == MarketTab.FEATURED && index != null) {
             item(key = "featured") {
@@ -1773,10 +1778,9 @@ private fun MarketList(
         }
         if (shown.isEmpty() && tab == MarketTab.INSTALLED && updates.isEmpty() && waitingRows.isEmpty() && fromFiles.isEmpty()) {
             marketItem("installed-empty", motion) {
-                Text(
-                    stringResource(R.string.nothing_yet_themes_and_tweaks_you_get),
-                    color = Color.White.copy(alpha = .55f), modifier = Modifier.padding(vertical = FolioSpace.XXL.dp),
-                )
+                FolioEmptyState(stringResource(R.string.nothing_yet_themes_and_tweaks_you_get), Modifier.padding(vertical = FolioSpace.XXL.dp),
+                    primary = Color.White, secondary = FolioGlass.secondary,
+                    action = { FolioButton(stringResource(R.string.market_browse_packages), { onTab(MarketTab.PACKAGES) }, tag = "market-installed-browse") })
             }
         }
         for (section in Section.entries) {

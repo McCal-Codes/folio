@@ -5,6 +5,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -2262,7 +2263,7 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
         FolioTheme.PRESETS.forEachIndexed { index, theme ->
             if (index > 0) MenuDivider()
             val current = state.looksLike(theme)
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { model.applyTheme(theme); undo = true; message = null }
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(current, role = androidx.compose.ui.semantics.Role.RadioButton) { model.applyTheme(theme); undo = true; message = null }
                 .padding(horizontal = FolioSpace.LARGE.dp).testTag("theme-${theme.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically) {
                 Text(theme.name, color = androidx.compose.ui.graphics.Color.White, fontSize = FolioType.BODY.sp, modifier = Modifier.weight(1f))
                 if (current) Icon(Icons.Rounded.Check, null, tint = LocalAccent.current.ink, modifier = Modifier.size(20.dp))
@@ -2360,14 +2361,20 @@ internal fun focusRowStatus(context: android.content.Context, mode: FocusMode, o
             Row(Modifier.fillMaxWidth().padding(vertical = FolioSpace.SNUG.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 java.time.DayOfWeek.entries.forEach { day ->
                     val on = day.value in schedule.days
-                    Box(Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(if (on) androidx.compose.ui.graphics.Color(mode.color) else androidx.compose.ui.graphics.Color.White.copy(alpha = .1f))
-                        .clickable(onClickLabel = day.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())) {
+                    // Each day is a full-height touch target sharing the row; the circle inside stays 38 dp.
+                    Box(Modifier.weight(1f).heightIn(min = FolioTouch.MIN.dp)
+                        .toggleable(value = on, role = androidx.compose.ui.semantics.Role.Checkbox) {
                             val days = if (on) schedule.days - day.value else schedule.days + day.value
                             if (days.isNotEmpty()) model.updateFocusMode(mode.copy(schedule = schedule.copy(days = days)))
-                        }, contentAlignment = Alignment.Center) {
-                        Text(day.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()),
-                            color = androidx.compose.ui.graphics.Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold)
+                        }.semantics { contentDescription = day.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) },
+                        contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(if (on) androidx.compose.ui.graphics.Color(mode.color) else androidx.compose.ui.graphics.Color.White.copy(alpha = .1f)),
+                            contentAlignment = Alignment.Center) {
+                            Text(day.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()),
+                                color = androidx.compose.ui.graphics.Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clearAndSetSemantics { })
+                        }
                     }
                 }
             }
@@ -3211,9 +3218,10 @@ internal fun folioIconBitmap(context: android.content.Context, size: Int = 216):
                 val choiceName = stringResource(choice.label)
                 val bitmap = remember(choice) { choice.artwork(context, 180) }
                 val selected = choice == current
+                val iconDescription = stringResource(R.string.app_icon_named, choiceName)
                 Column(Modifier.clip(RoundedCornerShape(FolioRadius.GROUP.dp)).clickable {
                     if (!selected) { AppIconChoice.set(context, choice); current = choice; onChanged() }
-                }.padding(FolioSpace.SNUG.dp).semantics { this.selected = selected; contentDescription = choiceName + " app icon" }.testTag("app-icon-${choice.name.lowercase()}"),
+                }.padding(FolioSpace.SNUG.dp).semantics { this.selected = selected; contentDescription = iconDescription }.testTag("app-icon-${choice.name.lowercase()}"),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(64.dp).then(if (selected) Modifier.border(2.5.dp, LocalAccent.current.ink, RoundedCornerShape(18.dp)).padding(FolioSpace.TINY.dp) else Modifier.padding(FolioSpace.TINY.dp))) {
                         bitmap?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.CARD.dp))) }

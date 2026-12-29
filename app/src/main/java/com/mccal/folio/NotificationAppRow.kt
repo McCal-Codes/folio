@@ -52,7 +52,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntRect
@@ -112,6 +115,7 @@ internal fun NotificationAppRow(groups: List<List<NotificationItem>>, chosen: St
             var open by remember { mutableStateOf(false) }
             var place by remember { mutableStateOf<IntRect?>(null) }
             val haptic = LocalHapticFeedback.current
+            val countText = pluralStringResource(R.plurals.text_1_d_notifications, group.size, group.size)
             Box(
                 // An app whose notifications are cleared fades out and the rest slide over, instead of jumping.
                 settle().size(FolioTouch.MIN.dp).onGloballyPositioned { place = it.boundsInWindow().roundToIntRect() }.clip(RoundedCornerShape(13.dp))
@@ -119,7 +123,7 @@ internal fun NotificationAppRow(groups: List<List<NotificationItem>>, chosen: St
                     .combinedClickable(onClickLabel = stringResource(R.string.show_notifications, first.appLabel), role = Role.Button,
                         onLongClickLabel = if (menu == null) null else stringResource(R.string.notification_options),
                         onLongClick = if (menu == null) null else ({ haptic.perform(FolioHaptic.PickedUp); open = true })) { onChoose(if (only) null else app) }
-                    .semantics { selected = only }
+                    .semantics { selected = only; if (group.size > 1) stateDescription = countText }
                     .padding(5.dp),
             ) {
                 // Its place is only read while open, or every icon would be redrawn as the row scrolls.
@@ -130,7 +134,9 @@ internal fun NotificationAppRow(groups: List<List<NotificationItem>>, chosen: St
                 }
                 if (group.size > 1) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).heightIn(min = 16.dp).widthIn(min = 16.dp)
                     .background(FolioColors.RedLight, CircleShape).padding(horizontal = FolioSpace.TINY.dp), contentAlignment = Alignment.Center) {
-                    Text("${group.size}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, lineHeight = 12.sp)
+                    // The count is read with the row (above), so the badge itself stays out of it.
+                    Text(if (group.size > 99) "99+" else "${group.size}", Modifier.clearAndSetSemantics { }, color = Color.White, fontSize = FolioType.CAPTION.sp,
+                        fontWeight = FontWeight.SemiBold)
                 }
             }
         }
