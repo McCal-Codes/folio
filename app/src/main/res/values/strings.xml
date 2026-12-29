@@ -3592,4 +3592,8 @@
     <string name="setup_more_cover_detail">How Folio looks on the cover screen and when you unfold.</string>
     <string name="setup_more_text_title">Text Size</string>
     <string name="setup_more_text_detail">Folio follows Android’s text size, %1$d%% now.</string>
+    <string name="folder_color_yellow">Yellow</string>
+    <string name="spotlight_message_person">Message %1$s</string>
+    <string name="app_icon_named">%1$s app icon</string>
+    <string name="market_browse_packages">Browse packages</string>
 </resources>

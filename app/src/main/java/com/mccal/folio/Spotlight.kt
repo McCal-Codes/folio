@@ -442,10 +442,10 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                         Section(stringResource(R.string.contacts)) { contacts.forEach { c ->
                             ResultRow(Icons.Rounded.Person, c.name, c.address, trailing = c.address?.let { address -> {
                                 // iPhone-style quick actions: message (default texting app or OpenBubbles) and call.
-                                if (!address.contains('@')) SpotlightRoundAction(Icons.Rounded.Call, "Call ${c.name}") {
+                                if (!address.contains('@')) SpotlightRoundAction(Icons.Rounded.Call, stringResource(R.string.simple_call_person, c.name)) {
                                     start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", address, null)))
                                 }
-                                SpotlightRoundAction(Icons.Rounded.ChatBubble, "Message ${c.name}") {
+                                SpotlightRoundAction(Icons.Rounded.ChatBubble, stringResource(R.string.spotlight_message_person, c.name)) {
                                     Messaging.conversationIntent(context, state.messagesApp, address)?.let(start)
                                 }
                             } }) { start(Intent(Intent.ACTION_VIEW, c.uri)) }
@@ -460,7 +460,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                             WebSearchChips(WebSearchTarget.chips(state.searchEngine)) { target -> onClose(); openWebSearch(context, target, q) }
                         }
                     }
-                    if (math == null && clock == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty()) item("none") {
+                    if (math == null && clock == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty() && folioHits.isEmpty()) item("none") {
                         // Two sentences, each whole in strings.xml, so each translates on its own.
                         Column(Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.no_results_on_this_phone), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,

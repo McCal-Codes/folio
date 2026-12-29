@@ -991,10 +991,12 @@ private fun MessageCardContent(message: IslandEvent.Message, replying: Boolean, 
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // The sender gets two thirds of the row at most and the app label one third, each only as much as it needs.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(message.sender, color = IslandInk, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(message.appLabel, color = IslandInk.copy(alpha = .5f), fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1)
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(2f, fill = false))
+                    Text(message.appLabel, color = IslandInk.copy(alpha = .5f), fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = FolioSpace.SMALL.dp))
                 }
                 message.text?.let { Text(it, color = IslandInk.copy(alpha = .85f), fontSize = FolioType.COMPACT.sp, maxLines = if (replying) 2 else 3,
                     overflow = TextOverflow.Ellipsis, lineHeight = 18.sp) }

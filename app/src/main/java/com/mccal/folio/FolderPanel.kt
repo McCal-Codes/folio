@@ -13,6 +13,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -556,8 +559,10 @@ internal fun FolderColorRow(color: Long?, onColor: (Long?) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SNUG.dp)) {
         (listOf<Long?>(null) + FolderSwatches).forEach { swatch ->
             val selected = swatch == color
+            val name = stringResource(folderColorName(swatch))
             Box(Modifier.width(FolioTouch.MIN.dp).height(FolioTouch.MIN.dp)
-                .clickable(onClickLabel = stringResource(if (swatch == null) R.string.no_folder_color else R.string.folder_color)) { onColor(swatch) },
+                .selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton) { onColor(swatch) }
+                .semantics { contentDescription = name },
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     .background(swatch?.let { Color(it) } ?: Color.White.copy(alpha = .18f))
@@ -568,6 +573,18 @@ internal fun FolderColorRow(color: Long?, onColor: (Long?) -> Unit) {
 }
 
 private val FolderSwatches = listOf(0xFFFF6B63, 0xFFFFA94D, 0xFFFFD84D, 0xFF63D98B, 0xFF4DB8FF, 0xFF8E7CFF, 0xFFFF7EB9)
+
+/** The spoken name of a swatch, in the order of [FolderSwatches]; null is no color. */
+private fun folderColorName(swatch: Long?): Int = when (FolderSwatches.indexOf(swatch)) {
+    0 -> R.string.red
+    1 -> R.string.orange
+    2 -> R.string.folder_color_yellow
+    3 -> R.string.green
+    4 -> R.string.blue
+    5 -> R.string.purple
+    6 -> R.string.tint_pink
+    else -> R.string.no_folder_color
+}
 
 /**
  * Which folder is open and how far its panel has grown, 0 to 1, for the 0.6.9 motion pass (MO5): Home's tile for that folder
