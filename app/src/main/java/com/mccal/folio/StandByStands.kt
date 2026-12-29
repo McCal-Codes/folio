@@ -291,7 +291,7 @@ internal fun StandByStandsCard(stands: List<StandAngle>, onStands: (List<StandAn
  * Settings › Fold & Displays › Your tent, on a Fold that can't tell a tent by itself ([tentTeachable]). With Settings on the cover
  * screen, stand the phone as a tent, tap and let go: the angle is saved with a buzz, and the tent switch and its light appear.
  * Teaching again replaces it. Where Shizuku runs, Read it with Shizuku asks the phone's device state once which state is the tent
- * ([readTentWithShizuku]); when it finds one, [onTentFound] runs and the phone is no longer teachable.
+ * ([readTentWithShizuku]); when it finds one, [onTentFound] runs, the phone is no longer teachable and the card shows the answer until the page closes.
  */
 @Composable
 internal fun StandByTentCard(onTentFound: () -> Unit = {}) {
@@ -339,7 +339,8 @@ private fun ShizukuTentAction(onTentFound: () -> Unit) {
             if (found == ShizukuTentRead.FOUND) onTentFound()
         }
     }
-    if (state.available || state.reason == UnavailableReason.NOT_GRANTED) {
+    // Once the tent is found there's nothing left to read, so only the answer stays.
+    if (answer != R.string.standby_tent_shizuku_found && (state.available || state.reason == UnavailableReason.NOT_GRANTED)) {
         CardAction(stringResource(R.string.standby_tent_shizuku), Modifier.fillMaxWidth().testTag("tent-shizuku"), enabled = !reading, onClick = {
             answer = null
             if (state.available) read()

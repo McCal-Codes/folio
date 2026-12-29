@@ -61,7 +61,8 @@ private const val TENT_PROBED = "tent_probed_version"
 private const val TENT_PROBE_MS = 3_000L
 
 /** Whether this phone's device state has ever listed a tent, so StandBy can read one without a hinge sensor. */
-internal fun tentStateListed(context: Context): Boolean = context.getSharedPreferences("folio", 0).getBoolean(TENT_LISTED, false)
+internal fun tentStateListed(context: Context): Boolean =
+    if (PretendSensorless.on) savedTentStateIds(context).isNotEmpty() else context.getSharedPreferences("folio", 0).getBoolean(TENT_LISTED, false)
 
 /**
  * Whether StandBy can tell a tent here: by the hinge sensor, by the phone's device state, or by an angle the person taught it

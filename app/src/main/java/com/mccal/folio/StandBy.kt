@@ -673,9 +673,9 @@ internal fun standByHoldsScreen(shown: StandByWay?, charging: Boolean): Boolean 
  * there to read. Ask it where the hinge angle itself is read. The tent way needs a tent StandBy can tell ([tentReadable]), which the
  * sensor gives; the laptop way needs only a fold ([phoneFolds]); charging on its side and the screen saver work on any phone.
  */
-internal fun hasHinge(context: android.content.Context): Boolean =
+internal fun hasHinge(context: android.content.Context): Boolean = !PretendSensorless.on && (
     context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE) ||
-        context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) != null
+        context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) != null)
 
 /**
  * The ways Settings offers, in its order: the laptop pose on a phone that [folds], since Android reports it half open; the charger's once

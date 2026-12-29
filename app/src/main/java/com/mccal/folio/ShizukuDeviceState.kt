@@ -51,6 +51,9 @@ internal fun saveTentStateIds(context: Context, ids: Set<Int>) {
     }
 }
 
+/** Forgets the tent's ids read through Shizuku, so a read can be tried again. Folio Dev's SENSORLESS command only. */
+internal fun forgetTentStateIds(context: Context) = context.getSharedPreferences("folio", 0).edit { remove(TENT_STATE_IDS) }
+
 /** What reading the device state through Shizuku found. */
 internal enum class ShizukuTentRead { FOUND, NO_TENT, COULD_NOT_TELL }
 
