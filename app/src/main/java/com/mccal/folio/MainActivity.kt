@@ -526,7 +526,7 @@ class MainActivity : ComponentActivity() {
                 val halfOpenPose = rememberHalfOpenPose(this@MainActivity, leaningToo = state.standBy)
                 // The tent needs a way to tell one: the hinge sensor, the device state, or a tent taught in Settings (DeviceStateTent.kt).
                 val taughtTent = rememberTaughtTent()
-                val tentReadable = androidx.compose.runtime.remember(taughtTent) { tentReadable(this@MainActivity) }
+                val tentReadable = rememberTentReadable()
                 // The laptop pose needs only a fold, which a half-open pose shows at once, before Settings has remembered it (FoldOnly.kt).
                 val folds = androidx.compose.runtime.remember { phoneFolds(this@MainActivity) } || halfOpenPose != null
                 val standByWays = StandByWays(

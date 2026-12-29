@@ -71,6 +71,19 @@ class ShizukuDeviceStateTest {
         assertFalse(SetupPrefs.allowed(SetupPrefs.FOLIO, "tent_listed"))
     }
 
+    @Test fun `saving the ids changes a setting Home watches, so its tent way follows without a restart`() {
+        val changed = mutableListOf<String?>()
+        val prefs = context.getSharedPreferences("folio", 0)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> changed += key }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        saveTentStateIds(context, setOf(1))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        assertTrue(changed.isNotEmpty())
+        assertTrue(changed.all { it in TENT_READABLE_KEYS })
+        assertTrue(TaughtTent.KEY in TENT_READABLE_KEYS)
+    }
+
     private fun broker(running: Boolean, granted: Boolean, off: Boolean = false, safe: Boolean = false) =
         CapabilityBroker({ listOf(ShizukuDeviceStateProvider({ running }, { granted })) }, integrationOff = { off }, safeMode = { safe })
 

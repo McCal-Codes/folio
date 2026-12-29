@@ -36,7 +36,7 @@ internal object DeviceStateNames {
 }
 
 /** The tent's state ids read through Shizuku, saved like [tentStateListed]: only on this phone, and a setup backup leaves it out. */
-private const val TENT_STATE_IDS = "tent_state_ids"
+internal const val TENT_STATE_IDS = "tent_state_ids"
 
 /** The device-state ids this phone calls a tent, as Shizuku read them once ([saveTentStateIds]), or none. */
 internal fun savedTentStateIds(context: Context): Set<Int> =

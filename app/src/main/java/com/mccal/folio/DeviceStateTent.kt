@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -69,6 +71,28 @@ internal fun tentStateListed(context: Context): Boolean =
  * ([TaughtTent]). Settings offers the tent switch and its light only then. Where the hinge angle itself is read, ask [hasHinge].
  */
 internal fun tentReadable(context: Context): Boolean = hasHinge(context) || tentStateListed(context) || TaughtTent.get(context) != null
+
+/** The saved settings [tentReadable] reads: a tent taught, listed by the probe, or read through Shizuku. */
+internal val TENT_READABLE_KEYS = setOf(TaughtTent.KEY, TENT_LISTED, TENT_STATE_IDS)
+
+/**
+ * [tentReadable], kept up to date: the probe and Read it with Shizuku save their answer while Home is already drawn, and
+ * StandBy's tent way follows at once instead of after Folio restarts.
+ */
+@androidx.compose.runtime.Composable
+internal fun rememberTentReadable(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var readable by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(tentReadable(context)) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val prefs = context.getSharedPreferences("folio", 0)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key in TENT_READABLE_KEYS) readable = tentReadable(context)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return readable
+}
 
 /** A Fold that can't tell a tent by itself, so Settings offers to teach it one ([StandByTentCard]). */
 internal fun tentTeachable(context: Context): Boolean = phoneFolds(context) && !hasHinge(context) && !tentStateListed(context)
