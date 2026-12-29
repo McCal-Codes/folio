@@ -485,7 +485,9 @@ internal fun StandByOverlay(way: StandByWay?, ready: Boolean, pose: FoldingFeatu
         if (active && wantAmbient && otherDisplay != null && activity != null) {
             try {
                 presentation = StandByAmbientPresentation(activity, otherDisplay, ambientClockInk, ambientNight, config.steadyClock, reduceMotion).apply { show() }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // A display gone or a window refused: no glow, but the bug report says why.
+                Diagnostics.caught("standby cover glow", e)
                 presentation = null
             }
         }

@@ -19,12 +19,16 @@ import java.util.concurrent.Executor
  */
 internal object DeviceStateTent {
     /** True for a state named TENT, false for any other named state, null when [state] says nothing readable. */
-    fun isTent(state: Any?): Boolean? = name(state)?.equals("TENT", ignoreCase = true)
+    fun isTent(state: Any?): Boolean? = name(state)?.let(::isTentName)
+
+    /** Whether a state's name is the tent's, in any case. The one rule the watcher and the Shizuku read share. */
+    fun isTentName(name: String?): Boolean = name.equals("TENT", ignoreCase = true)
 
     /** The state's own name, like TENT or OPENED, or null when [state] says nothing readable. */
     fun name(state: Any?): String? = NAME.find(state?.toString() ?: return null)?.groupValues?.get(1)
 
-    private val NAME = Regex("name='([A-Za-z_]+)'")
+    // Any name in quotes, as the Shizuku read takes it (DeviceStateNames), so the two never disagree about a name with a digit.
+    private val NAME = Regex("name='([^']+)'")
 
     /**
      * Whether the phone's list of the states it can be in has a tent: true or false for a list of named states, null for anything
@@ -32,7 +36,7 @@ internal object DeviceStateTent {
      */
     fun listsTent(states: Any?): Boolean? {
         val names = (states as? List<*>)?.map(::name)?.takeIf { it.isNotEmpty() } ?: return null
-        return if (names.any { it.equals("TENT", ignoreCase = true) }) true else if (names.all { it != null }) false else null
+        return if (names.any(::isTentName)) true else if (names.all { it != null }) false else null
     }
 
     /**
@@ -107,10 +111,12 @@ internal fun probeTentListed(context: Context) {
     if (prefs.getBoolean(TENT_LISTED, false) || hasHinge(context) || !phoneFolds(context)) return
     val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode }.getOrDefault(0L)
     if (prefs.getLong(TENT_PROBED, -1L) == version) return
-    prefs.edit { putLong(TENT_PROBED, version) }
     var watcher: DeviceStateWatcher? = null
     val done = { watcher?.stop(); watcher = null }
-    watcher = DeviceStateWatcher(context.applicationContext, onListed = { done() }) { if (it == null) done() }
+    // Marked done only once the service has answered, or can't be used here: a probe that runs out of time on a slow start is
+    // tried again at the next launch instead of waiting for the next version.
+    val answered = { prefs.edit { putLong(TENT_PROBED, version) }; done() }
+    watcher = DeviceStateWatcher(context.applicationContext, onListed = { answered() }) { if (it == null) answered() }
     watcher?.start()
     Handler(Looper.getMainLooper()).postDelayed({ done() }, TENT_PROBE_MS)
 }

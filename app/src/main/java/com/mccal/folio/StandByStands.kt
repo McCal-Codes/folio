@@ -326,6 +326,7 @@ private fun ShizukuTentAction(onTentFound: () -> Unit) {
     var state by remember { mutableStateOf(broker.state(FolioCapability.DEVICE_STATE_NAMES)) }
     var reading by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf<Int?>(null) }
+    DisposableEffect(Unit) { onDispose { SystemBridge.forgetShizukuRequest() } }
     fun read() {
         reading = true
         scope.launch {

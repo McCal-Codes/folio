@@ -87,4 +87,14 @@ class DeviceStateTentTest {
         DeviceStateTent.invoke({ seen += it }, Any(), "onDeviceStateChanged", arrayOf(state(3, "OPENED")), tentIds = setOf(3))
         assertEquals(listOf<Boolean?>(false), seen)
     }
+
+    @Test fun `the watcher and the Shizuku read agree on every name`() {
+        // A name with a digit was unreadable live but readable through Shizuku; both now take any quoted name.
+        assertEquals("REAR_DISPLAY_2", DeviceStateTent.name(state(7, "REAR_DISPLAY_2")))
+        assertEquals("REAR_DISPLAY_2", DeviceStateNames.parse(state(7, "REAR_DISPLAY_2"))[7])
+        for (name in listOf("TENT", "tent", "TENTED", "HALF_OPENED", "")) {
+            assertEquals(name, DeviceStateTent.isTentName(name), DeviceStateNames.tentIds(mapOf(1 to name)).isNotEmpty())
+        }
+        assertFalse(DeviceStateTent.isTentName(null))
+    }
 }

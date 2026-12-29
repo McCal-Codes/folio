@@ -32,7 +32,7 @@ internal object DeviceStateNames {
     }
 
     /** The ids named TENT (any case), in id order. */
-    fun tentIds(states: Map<Int, String>): Set<Int> = states.filterValues { it.equals("TENT", ignoreCase = true) }.keys.toSortedSet()
+    fun tentIds(states: Map<Int, String>): Set<Int> = states.filterValues(DeviceStateTent::isTentName).keys.toSortedSet()
 }
 
 /** The tent's state ids read through Shizuku, saved like [tentStateListed]: only on this phone, and a setup backup leaves it out. */
@@ -88,9 +88,12 @@ internal class FolioShellService : IFolioShellService.Stub() {
                     }
                 }
             }
-            write.use { binder.dump(it.fileDescriptor, arrayOf()) }
-            reader.join(DUMP_MS)
-            if (reader.isAlive) null else out.toString(Charsets.UTF_8.name())
+            // The dump itself gets the same deadline: a device_state that never answers must not hold the read (and its button) forever.
+            val started = System.currentTimeMillis()
+            val dumper = thread(isDaemon = true) { runCatching { write.use { binder.dump(it.fileDescriptor, arrayOf()) } } }
+            dumper.join(DUMP_MS)
+            reader.join((DUMP_MS - (System.currentTimeMillis() - started)).coerceAtLeast(1L))
+            if (dumper.isAlive || reader.isAlive) null else out.toString(Charsets.UTF_8.name())
         }
     } catch (t: Throwable) {
         null
@@ -121,22 +124,28 @@ internal class ShizukuDeviceStateProvider(
         private const val SERVICE_VERSION = 1
         private const val BIND_MS = 5_000L
 
+        // One listener for the app's life and one answer waiting at a time: a second tap while Shizuku's prompt is up replaces the
+        // first's answer instead of adding a listener, so an allow can't start the read twice, and nothing piles up if Shizuku dies.
+        private var waiting: ((Boolean) -> Unit)? = null
+        private var listening = false
+        private val listener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == REQUEST) waiting.also { waiting = null }?.invoke(grantResult == PackageManager.PERMISSION_GRANTED)
+        }
+
         /** Asks Shizuku to allow Folio. Shizuku shows its own prompt and the person answers it; [onResult] says whether it was allowed. */
         fun requestPermission(onResult: (Boolean) -> Unit) {
             try {
-                val listener = object : Shizuku.OnRequestPermissionResultListener {
-                    override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
-                        if (requestCode != REQUEST) return
-                        Shizuku.removeRequestPermissionResultListener(this)
-                        onResult(grantResult == PackageManager.PERMISSION_GRANTED)
-                    }
-                }
-                Shizuku.addRequestPermissionResultListener(listener)
+                waiting = onResult
+                if (!listening) { Shizuku.addRequestPermissionResultListener(listener); listening = true }
                 Shizuku.requestPermission(REQUEST)
             } catch (t: Throwable) {
+                waiting = null
                 onResult(false)
             }
         }
+
+        /** Drops the answer still waiting for Shizuku's prompt, when the page that asked closes. */
+        fun forgetPermissionRequest() { waiting = null }
 
         /**
          * Starts [FolioShellService], asks it for the tent's ids once and lets go of it. Blocks, so never call it on the main

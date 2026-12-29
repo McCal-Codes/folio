@@ -41,6 +41,9 @@ internal object SystemBridge {
     /** Asks Shizuku to allow Folio; Shizuku's own prompt answers, never Folio. [onResult] runs on the main thread. */
     fun requestShizuku(onResult: (Boolean) -> Unit) = ShizukuDeviceStateProvider.requestPermission(onResult)
 
+    /** Lets go of an answer [requestShizuku] is still waiting for, so a closed page isn't kept. */
+    fun forgetShizukuRequest() = ShizukuDeviceStateProvider.forgetPermissionRequest()
+
     /** The words for a capability's state; [off] and [safe] only matter for ways above A2 that have no provider. */
     @androidx.annotation.StringRes fun stateLabel(s: CapabilityState): Int = when {
         s.available -> R.string.bridge_state_available
