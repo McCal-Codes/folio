@@ -135,6 +135,13 @@ internal enum class FeatureGate(
     STORAGE("storage", closedSince = "2026-10-24", opensIn = "0.7.1", { OPEN_IN_0_7_1 }),
 
     /**
+     * Expand a notification: a single card whose text runs past its four lines gets one arrow in its bottom corner that opens
+     * the whole text in place and closes it again (TopPanels.kt NotificationCard). Reply and Mark as Read stay under the text,
+     * open or closed (McCal, 26 Dec 2026). Supporters and Folio Dev try it in the betas; flip [OPEN_IN_0_7_1] in the 0.7.1 release.
+     */
+    EXPAND_NOTIFICATION("expandNotification", closedSince = "2026-12-28", opensIn = "0.7.1", { OPEN_IN_0_7_1 }),
+
+    /**
      * Home closer to the iPhone Duo's measured spacing: on the cover the rows spread out toward the Duo's pitch when the
      * window has free height, and the dock's apps grow from 72% to about 80% of Home's icons on both screens. It moves
      * every icon on the main Home, so supporters and Folio Dev see it in the betas and everyone gets it in 0.6.9: flip

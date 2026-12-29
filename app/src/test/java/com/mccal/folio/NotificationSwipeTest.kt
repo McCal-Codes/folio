@@ -37,4 +37,11 @@ class NotificationSwipeTest {
         assertTrue(swipeEnabled(overApps = true, clearable = true))
         assertTrue(swipeEnabled(overApps = false, clearable = false))
     }
+
+    @Test fun `a card's text shows four lines, two in a stack or beside the pane, and all of it once opened`() {
+        assertEquals(4, notificationTextLines(extraCount = 0, besidePane = false, expanded = false))
+        assertEquals(Int.MAX_VALUE, notificationTextLines(extraCount = 0, besidePane = false, expanded = true))
+        assertEquals(2, notificationTextLines(extraCount = 2, besidePane = false, expanded = false))
+        assertEquals(2, notificationTextLines(extraCount = 0, besidePane = true, expanded = false))
+    }
 }
