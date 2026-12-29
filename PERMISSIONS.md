@@ -67,6 +67,17 @@ already holds. It runs only when you tap Refresh there, or when the headphones c
 card" turned on (off to start with), at most once every 30 seconds (`AirPodsBattery.kt`). Nothing is kept or sent; the
 report you can copy replaces Bluetooth addresses and shortens device names. Turning system access off or Safe Mode stops it.
 
+**Reading the tent through Shizuku** (optional, only for people who run [Shizuku](https://shizuku.rikka.app/)) asks
+Android for no permission. Folio includes Shizuku's library and its provider (`rikka.shizuku.ShizukuProvider`, which
+only Shizuku can reach, because it needs `INTERACT_ACROSS_USERS_FULL`, a permission Android gives only to the system and
+the shell). Nothing happens unless Shizuku is running, you allow Folio in Shizuku's own prompt, and you tap Read it with
+Shizuku on Settings › Fold & Displays › Your tent. Then Folio starts its own code as the shell user once, reads the
+device state service's list of states (what `dumpsys device_state` prints), keeps only which state numbers are named
+TENT, and lets go; Shizuku need not stay running after that (`ShizukuDeviceState.kt`). There is no command string
+anywhere. The numbers are kept on this phone, never sent, and a setup backup leaves them out. Turning system access off
+or Safe Mode stops it. Shizuku's library also adds `moe.shizuku.manager.permission.API_V23` to the built app, the way
+Shizuku versions before 11 recognized an app; Folio does not use those versions, and the permission grants nothing else.
+
 **Banking and payment apps** sometimes warn you, refuse to open, or ask you to turn off accessibility services while
 any accessibility service is on, whichever app it belongs to. That is the bank's own fraud check, and it cannot tell a
 service that reads nothing from one that reads everything. If a bank app does it, turning Folio's service off in

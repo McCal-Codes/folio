@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -17,12 +19,16 @@ import java.util.concurrent.Executor
  */
 internal object DeviceStateTent {
     /** True for a state named TENT, false for any other named state, null when [state] says nothing readable. */
-    fun isTent(state: Any?): Boolean? = name(state)?.equals("TENT", ignoreCase = true)
+    fun isTent(state: Any?): Boolean? = name(state)?.let(::isTentName)
+
+    /** Whether a state's name is the tent's, in any case. The one rule the watcher and the Shizuku read share. */
+    fun isTentName(name: String?): Boolean = name.equals("TENT", ignoreCase = true)
 
     /** The state's own name, like TENT or OPENED, or null when [state] says nothing readable. */
     fun name(state: Any?): String? = NAME.find(state?.toString() ?: return null)?.groupValues?.get(1)
 
-    private val NAME = Regex("name='([A-Za-z_]+)'")
+    // Any name in quotes, as the Shizuku read takes it (DeviceStateNames), so the two never disagree about a name with a digit.
+    private val NAME = Regex("name='([^']+)'")
 
     /**
      * Whether the phone's list of the states it can be in has a tent: true or false for a list of named states, null for anything
@@ -30,15 +36,19 @@ internal object DeviceStateTent {
      */
     fun listsTent(states: Any?): Boolean? {
         val names = (states as? List<*>)?.map(::name)?.takeIf { it.isNotEmpty() } ?: return null
-        return if (names.any { it.equals("TENT", ignoreCase = true) }) true else if (names.all { it != null }) false else null
+        return if (names.any(::isTentName)) true else if (names.all { it != null }) false else null
     }
 
     /**
      * What the framework's callback object does when it is called: a device-state change reports [onTent], the supported-state list
      * reports [onListed]; the three Object methods a proxy must answer get ordinary answers; everything else is ignored.
+     * Android 14 and earlier report a change as a bare number (`onStateChanged`): that is read only against [tentIds], the ids
+     * Shizuku once read as the tent ([savedTentStateIds]), and ignored while there are none.
      */
-    fun invoke(onTent: (Boolean?) -> Unit, proxy: Any, method: String, args: Array<out Any?>?, onListed: (Boolean?) -> Unit = {}): Any? = when (method) {
+    fun invoke(onTent: (Boolean?) -> Unit, proxy: Any, method: String, args: Array<out Any?>?, onListed: (Boolean?) -> Unit = {},
+        tentIds: Set<Int> = emptySet()): Any? = when (method) {
         "onDeviceStateChanged" -> { onTent(isTent(args?.firstOrNull())); null }
+        "onStateChanged" -> { (args?.firstOrNull() as? Int)?.takeIf { tentIds.isNotEmpty() }?.let { onTent(it in tentIds) }; null }
         "onSupportedStatesChanged" -> { onListed(listsTent(args?.firstOrNull())); null }
         "equals" -> proxy === args?.firstOrNull()
         "hashCode" -> System.identityHashCode(proxy)
@@ -57,13 +67,36 @@ private const val TENT_PROBED = "tent_probed_version"
 private const val TENT_PROBE_MS = 3_000L
 
 /** Whether this phone's device state has ever listed a tent, so StandBy can read one without a hinge sensor. */
-internal fun tentStateListed(context: Context): Boolean = context.getSharedPreferences("folio", 0).getBoolean(TENT_LISTED, false)
+internal fun tentStateListed(context: Context): Boolean =
+    if (PretendSensorless.on) savedTentStateIds(context).isNotEmpty() else context.getSharedPreferences("folio", 0).getBoolean(TENT_LISTED, false)
 
 /**
  * Whether StandBy can tell a tent here: by the hinge sensor, by the phone's device state, or by an angle the person taught it
  * ([TaughtTent]). Settings offers the tent switch and its light only then. Where the hinge angle itself is read, ask [hasHinge].
  */
 internal fun tentReadable(context: Context): Boolean = hasHinge(context) || tentStateListed(context) || TaughtTent.get(context) != null
+
+/** The saved settings [tentReadable] reads: a tent taught, listed by the probe, or read through Shizuku. */
+internal val TENT_READABLE_KEYS = setOf(TaughtTent.KEY, TENT_LISTED, TENT_STATE_IDS)
+
+/**
+ * [tentReadable], kept up to date: the probe and Read it with Shizuku save their answer while Home is already drawn, and
+ * StandBy's tent way follows at once instead of after Folio restarts.
+ */
+@androidx.compose.runtime.Composable
+internal fun rememberTentReadable(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var readable by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(tentReadable(context)) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val prefs = context.getSharedPreferences("folio", 0)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key in TENT_READABLE_KEYS) readable = tentReadable(context)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return readable
+}
 
 /** A Fold that can't tell a tent by itself, so Settings offers to teach it one ([StandByTentCard]). */
 internal fun tentTeachable(context: Context): Boolean = phoneFolds(context) && !hasHinge(context) && !tentStateListed(context)
@@ -78,10 +111,12 @@ internal fun probeTentListed(context: Context) {
     if (prefs.getBoolean(TENT_LISTED, false) || hasHinge(context) || !phoneFolds(context)) return
     val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode }.getOrDefault(0L)
     if (prefs.getLong(TENT_PROBED, -1L) == version) return
-    prefs.edit { putLong(TENT_PROBED, version) }
     var watcher: DeviceStateWatcher? = null
     val done = { watcher?.stop(); watcher = null }
-    watcher = DeviceStateWatcher(context.applicationContext, onListed = { done() }) { if (it == null) done() }
+    // Marked done only once the service has answered, or can't be used here: a probe that runs out of time on a slow start is
+    // tried again at the next launch instead of waiting for the next version.
+    val answered = { prefs.edit { putLong(TENT_PROBED, version) }; done() }
+    watcher = DeviceStateWatcher(context.applicationContext, onListed = { answered() }) { if (it == null) answered() }
     watcher?.start()
     Handler(Looper.getMainLooper()).postDelayed({ done() }, TENT_PROBE_MS)
 }
@@ -102,12 +137,13 @@ internal class DeviceStateWatcher(private val context: Context, private val onNa
         try {
             val service = context.getSystemService("device_state") ?: return unusable("no device_state service")
             val type = Class.forName("android.hardware.devicestate.DeviceStateManager\$DeviceStateCallback")
+            val tentIds = savedTentStateIds(context)
             val proxy = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { p, method, args ->
                 if (method.name == "onDeviceStateChanged") onName(DeviceStateTent.name(args?.firstOrNull()))
-                DeviceStateTent.invoke(onTent, p, method.name, args) { listed ->
+                DeviceStateTent.invoke(onTent, p, method.name, args, onListed = { listed ->
                     if (listed == true) noteTentListed()
                     onListed(listed)
-                }
+                }, tentIds = tentIds)
             }
             val main = Handler(Looper.getMainLooper())
             service.javaClass.getMethod("registerCallback", Executor::class.java, type).invoke(service, Executor { main.post(it) }, proxy)

@@ -7,8 +7,9 @@ import android.hardware.SensorManager
 /**
  * What Settings › Advanced › System Bridge shows (ADR 0011). The broker has a provider for each way Folio uses today: the
  * hinge sensor (A0), notification access (A1), the accessibility service (A2), the WRITE_SECURE_SETTINGS grant (shell tier)
- * and the root hinge helper (A4), which runs only after the owner tests root on this page. Shizuku itself and system
- * integration have no provider, so they read "Not available yet" and Folio never calls them. The switch and Safe Mode turn
+ * the root hinge helper (A4), which runs only after the owner tests root on this page, and Shizuku (A3) for one read of the
+ * device-state names, only when the person taps Read it with Shizuku on the Your tent card. System integration has no
+ * provider, so it reads "Not available yet" and Folio never calls it. The switch and Safe Mode turn
  * off every provider above A2. The switch is stored apart from the launcher state, so a backup or a layout restore never
  * turns system access back on.
  */
@@ -30,12 +31,18 @@ internal object SystemBridge {
         val app = context.applicationContext
         return CapabilityBroker(
             providers = { listOf(HingeSensorProvider(app), NotificationAccessProvider(app), AccessibilityProvider(), RootHingeProvider { RootHingeStore.state(app) }, SecureSettingsGrantProvider { SecureSettingsGrant.isGranted(app) },
-                AirPodsBatteryProvider({ FeatureGate.AIRPODS_ROOT.isOpen(app) }) { RootHingeStore.state(app) }) },
+                AirPodsBatteryProvider({ FeatureGate.AIRPODS_ROOT.isOpen(app) }) { RootHingeStore.state(app) }, ShizukuDeviceStateProvider()) },
             integrationOff = { isOff(app) },
             safeMode = { SafeMode.active },
             audit = ::record,
         )
     }
+
+    /** Asks Shizuku to allow Folio; Shizuku's own prompt answers, never Folio. [onResult] runs on the main thread. */
+    fun requestShizuku(onResult: (Boolean) -> Unit) = ShizukuDeviceStateProvider.requestPermission(onResult)
+
+    /** Lets go of an answer [requestShizuku] is still waiting for, so a closed page isn't kept. */
+    fun forgetShizukuRequest() = ShizukuDeviceStateProvider.forgetPermissionRequest()
 
     /** The words for a capability's state; [off] and [safe] only matter for ways above A2 that have no provider. */
     @androidx.annotation.StringRes fun stateLabel(s: CapabilityState): Int = when {
@@ -102,6 +109,7 @@ internal object SystemBridge {
         FolioCapability.HINGE_ANGLE_CONTINUOUS -> R.string.bridge_cap_hinge_continuous
         FolioCapability.SETTINGS_SECURE_WRITE -> R.string.bridge_cap_secure_settings
         FolioCapability.HEADPHONES_BATTERY_SYSTEM -> R.string.bridge_cap_airpods_battery
+        FolioCapability.DEVICE_STATE_NAMES -> R.string.bridge_cap_device_state_names
         FolioCapability.SYSTEM_ACTIONS -> R.string.bridge_cap_actions
         FolioCapability.SYSTEM_STATUS_MODULES -> R.string.bridge_cap_status
         FolioCapability.SYSTEM_QUICK_SETTINGS_LAYOUT -> R.string.bridge_cap_quick_settings

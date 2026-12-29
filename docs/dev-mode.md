@@ -37,7 +37,7 @@ it when a run is finished, since it is rebuilt whenever the next run needs it.
 
 ## Starting the test states from a PC
 
-The `fast` and `debug` builds listen for five adb commands, so the Island tester states and the "New build" page do not
+The `fast` and `debug` builds listen for six adb commands, so the Island tester states and the "New build" page do not
 need the tap path through Settings. The receiver is not in the release build, and it only accepts senders that hold
 `android.permission.DUMP`, which the adb shell has.
 
@@ -54,6 +54,10 @@ adb shell atrace -t 3 view -a com.mccal.folio.dev
 
 # hold StandBy off for 10 minutes (at most 120; 0 lets it come on again), so a phone on its charger or a stand shows Home
 adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.STANDBY_PAUSE --ei minutes 10
+
+# act like a Fold without a hinge sensor until Folio restarts, to test the tent card and Read it with Shizuku
+# (forget also drops a tent already read through Shizuku; --ez on false uses the sensor again)
+adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.SENSORLESS --ez forget true
 
 # copy every saved crash report where adb can read it, then pull them (a Fast build isn't debuggable, so run-as can't)
 adb shell am broadcast -n com.mccal.folio.dev/com.mccal.folio.DevCommands -a com.mccal.folio.dev.EXPORT_CRASHES

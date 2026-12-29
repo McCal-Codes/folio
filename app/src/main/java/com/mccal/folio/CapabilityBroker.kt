@@ -5,7 +5,8 @@ package com.mccal.folio
  * this phone. Features ask "is this capability available" and never "is Shizuku running". Pure Kotlin with no Android
  * calls, so every rule below is a unit test. Nothing here asks Android for anything; providers do, behind this seam.
  *
- * Phase A: the broker and its vocabulary exist, and no provider above A2 does. Home never waits on any of it.
+ * Providers above A2: the root hinge helper and root AirPods battery (A4), the WRITE_SECURE_SETTINGS grant and the Shizuku
+ * device-state read (A3). Home never waits on any of it.
  */
 
 /** What a feature can ask for. A capability is a thing Folio can do, not a technology; several providers may offer one. */
@@ -24,6 +25,11 @@ internal enum class FolioCapability(val id: String, val minTier: PrivilegeTier, 
      * that (it holds DUMP), so the least tier is A3; the one provider built is root (A4). Read only, on demand.
      */
     HEADPHONES_BATTERY_SYSTEM("device.headphones.battery.system", PrivilegeTier.SHIZUKU, OperationRisk.OBSERVE),
+    /**
+     * The names of this phone's device states, read once through Shizuku from the device_state service's dump, so a phone on
+     * Android 14 or earlier, which sends an app bare numbers, can still tell which one is the tent. Read only, on demand.
+     */
+    DEVICE_STATE_NAMES("device.state.names", PrivilegeTier.SHIZUKU, OperationRisk.OBSERVE),
     SYSTEM_ACTIONS("system.actions", PrivilegeTier.SHIZUKU, OperationRisk.REVERSIBLE),
     SYSTEM_STATUS_MODULES("system.status.modules", PrivilegeTier.HOOKS, OperationRisk.EXPERIMENTAL),
     SYSTEM_QUICK_SETTINGS_LAYOUT("system.quicksettings.layout", PrivilegeTier.HOOKS, OperationRisk.EXPERIMENTAL);

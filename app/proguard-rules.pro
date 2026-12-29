@@ -42,3 +42,7 @@
     com.mccal.folio.LauncherState withPageEffectChoiceReset(com.mccal.folio.LauncherState);
     com.mccal.folio.LauncherState withPageEffectOn(com.mccal.folio.LauncherState, boolean);
 }
+
+# Folio's Shizuku user service (ShizukuDeviceState.kt) is started by Shizuku in a process of its own, by the class name
+# Folio passes and through its no-argument constructor, so nothing in the app constructs it and R8 would remove it.
+-keep class com.mccal.folio.FolioShellService { public <init>(); }

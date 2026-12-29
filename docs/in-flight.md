@@ -30,6 +30,7 @@ all landed or closed (their history is in git).
 | `dev/b10-crash-export` (PR 867) | Folio Dev copies its saved crash reports out for `adb pull` | DevCommands.kt (app/src/dev), DevCommandsTest.kt, docs/dev-mode.md |
 | `fix/island-motion-review` (no PR, 21 Dec) | Island exit timing and private content; 7 commits not on `main` or in PR 862 | island files (check before touching CutoutIsland.kt) |
 | `fix/b9-fold-live-followup` (no PR, 10 Dec) | Fold Live Home pictures and a radio group; 3 commits not on `main` | Fold Live files |
+| `feat/071-shizuku-device-state` (no PR yet) | Your tent card reads the tent's device-state ids once through Shizuku | ShizukuDeviceState.kt, IFolioShellService.aidl, DeviceStateTent.kt, StandByStands.kt, SystemBridge.kt, CapabilityBroker.kt, app/build.gradle.kts, AndroidManifest.xml, strings.xml |
 | Older drafts: PRs 788, 784, 782, 711, 694, 481, 431, 372, 756 | Alarm ETA logic, Spotlight keyboard, Home swipe, network hosts check, Android look, plans | 782 holds LauncherScreen.kt and LayoutModel.kt; 784 Spotlight.kt; the rest are small or docs |
 
 Dependabot's open bumps are left out: they touch only `gradle/libs` or `build.gradle.kts`, and

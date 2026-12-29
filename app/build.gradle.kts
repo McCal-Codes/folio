@@ -288,7 +288,8 @@ android {
             assets.srcDir(layout.buildDirectory.dir("generated/market").get().asFile)
         }
     }
-    buildFeatures { compose = true }
+    // aidl: the one typed call Folio's Shizuku user service answers (IFolioShellService, ADR 0011).
+    buildFeatures { compose = true; aidl = true }
     // Robolectric needs the app's resources and manifest in unit tests.
     testOptions.unitTests.isIncludeAndroidResources = true
     // Gradle's own limit is 512 MB, and over 4,000 tests keeping a pretend Android per version ran out of it.
@@ -332,6 +333,10 @@ dependencies {
     // Images from sources the user added (Apache-2.0). Only coil3 core and the Compose binding: the bytes come from
     // Folio's own HTTPS client, so there is no second network stack in the APK and no second set of rules.
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
+    // Shizuku (Apache-2.0): the API and its provider, so a person who runs Shizuku can let Folio read one thing as the shell
+    // user (ShizukuDeviceState.kt). Nothing is asked of Shizuku unless they tap the action that uses it.
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814") // real org.json for StatusStyle round-trip tests

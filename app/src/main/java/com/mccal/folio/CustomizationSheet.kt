@@ -824,8 +824,10 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                     val standByMoreOpen = rememberGateOpen(FeatureGate.STANDBY_CHARGING)
                     // Only the ways this phone can use: half-open needs a fold, the tent a way to tell one (a hinge sensor, the device state or a taught tent).
                     val taughtTent = rememberTaughtTent()
-                    val tentTeach = remember { tentTeachable(sheetContext) }
-                    val standByOffered = remember(standByMoreOpen, taughtTent) { standByWaysOffered(phoneFolds(sheetContext), tentReadable(sheetContext), standByMoreOpen) }
+                    // Shizuku can find the tent while the page is open ([StandByTentCard]): the tent switch shows, and the card stays until the page closes so its answer can be read.
+                    var tentFound by remember { mutableStateOf(false) }
+                    val tentTeach = remember(tentFound) { tentTeachable(sheetContext) }
+                    val standByOffered = remember(standByMoreOpen, taughtTent, tentFound) { standByWaysOffered(phoneFolds(sheetContext), tentReadable(sheetContext), standByMoreOpen) }
                     if (standByOffered.isNotEmpty()) SettingsCard(stringResource(R.string.standby)) {
                         if (StandByWay.HALF_OPEN in standByOffered)
                             SettingsSwitch(stringResource(R.string.standby_half_open_like_a_laptop), state.standBy, model::setStandBy, "standby-switch",
@@ -853,7 +855,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                         val checkActivity = sheetContext.asActivity()
                         if (checkActivity != null) StandByReadinessCard(checkActivity, standByWays, state.standByStands)
                     }
-                    if (standByMoreOpen && tentTeach) StandByTentCard()
+                    if (standByMoreOpen && (tentTeach || tentFound)) StandByTentCard(onTentFound = { tentFound = true })
                     if (StandByWay.CHARGING in standByOffered) StandByStandsCard(state.standByStands, model::setStandByStands)
                     // StandBy over the lock screen is Android's screen saver set to Folio StandBy: Folio can't choose
                     // it, so the row says whether it's chosen and the setup alert says where to choose it.

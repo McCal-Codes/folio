@@ -11,6 +11,7 @@ Folio is derived from [Duo Launcher](https://github.com/jakesgoodapps/DuoLaunche
 | JetBrains annotations | https://github.com/JetBrains/java-annotations | Apache 2.0 |
 | Guava ListenableFuture | https://github.com/google/guava | Apache 2.0 |
 | JSpecify annotations | https://github.com/jspecify/jspecify | Apache 2.0 |
+| Shizuku, only for reading the tent from device state | https://github.com/RikkaApps/Shizuku-API | Apache 2.0 |
 | Gradle wrapper and build tooling | https://github.com/gradle/gradle | Apache 2.0; build-tool distributions include their additional notices |
 
 The Gradle dependency graph records the resolved artifact versions. Test and build tools are not application features; their upstream distributions provide their respective notices.

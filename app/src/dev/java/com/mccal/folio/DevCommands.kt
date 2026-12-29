@@ -8,7 +8,8 @@ import android.util.Log
 /**
  * Folio Dev only (debug and fast builds; the release has neither this class nor its manifest entry): lets a PC start the
  * Island tester's states, mark the "New build" page seen, name recompositions in traces, hold StandBy off and copy out the
- * saved crash reports with one adb line, instead of tapping through Settings.
+ * saved crash reports with one adb line, instead of tapping through Settings. SENSORLESS makes a Fold with a hinge sensor act like one
+ * without ([PretendSensorless]), to test the tent card and Read it with Shizuku.
  * The manifest asks senders to hold DUMP, which the adb shell does and ordinary apps do not.
  * See docs/dev-mode.md for the commands.
  */
@@ -27,6 +28,12 @@ class DevCommands : BroadcastReceiver() {
                 Log.i(TAG, if (minutes <= 0) "StandBy can come on again" // english-only
                     else "StandBy is held off for ${minutes.coerceAtMost(StandByPause.MAX_MINUTES)} minutes") // english-only
             }
+            action(context, SENSORLESS) -> {
+                PretendSensorless.on = intent.getBooleanExtra("on", true)
+                if (intent.getBooleanExtra("forget", false)) forgetTentStateIds(context)
+                Log.i(TAG, if (PretendSensorless.on) "Acting like a Fold without a hinge sensor until Folio restarts" // english-only
+                    else "Using the hinge sensor again") // english-only
+            }
             action(context, EXPORT_CRASHES) -> Log.i(TAG, "Copied ${exportCrashes(context)} crash reports for adb pull") // english-only
         }
     }
@@ -37,6 +44,7 @@ class DevCommands : BroadcastReceiver() {
         const val COMPOSE_TRACE = "COMPOSE_TRACE"
         const val STANDBY_PAUSE = "STANDBY_PAUSE"
         const val EXPORT_CRASHES = "EXPORT_CRASHES"
+        const val SENSORLESS = "SENSORLESS"
         private const val DEFAULT_PAUSE_MINUTES = 10
         private const val TAG = "FolioDevCommands"
 
