@@ -13,11 +13,15 @@ and updated apart from Folio, the way Cydia and Sileo work. Today a package is d
 Harborline packages only switch on code that is compiled into Folio, so a new StandBy feature needs a new Folio. Two
 things already update alone: page effects (data) and Fold Live (an app of its own).
 
+Folio already serves one link to another app: the Home picture link (`link.homeSnapshot`). `HomeSnapshotProvider` hands
+Fold Live pictures of Home, and `FoldLiveAccess` checks the caller's signing certificate. There, who the caller is and
+what it may read are one list.
+
 A Cydia tweak's code is loaded into the running home screen. Folio can't do that: ADR 0004 keeps downloaded code out of
 Folio's process, a crash in loaded code is a crash of Home, and since Android 14 code an app loads at run time must sit
 in read-only files. Android's own unit of separately shipped code is an app.
 
-The 0.8 research (`b10\0.8-extension-research.md`, section 5) set eight principles the owner adopted on 12 Dec 2026:
+The 0.8 extension research set eight principles the owner adopted on 12 Dec 2026:
 shared code, not a shared service (P1); the Market never in the live path (P2); one owner per kind of state (P3); a
 small versioned interface (P4); identity, compatibility and permission as three checks (P5); connection loss as normal
 (P6); one owner per exclusive surface per display (P7); limits in the contract (P8). It also named five demonstrations to
@@ -64,6 +68,9 @@ tweaks grow through Looks packages.
   `link.posture`, `link.theme`, `link.media`, `link.alarms`, `link.notifications.count`, `link.notifications.content`.
   The broker derives the tier. Anything that carries personal content is asked per tweak and is off by default. Grants are
   checked on every call and every delivery, not only when the tweak connects, so revoking one stops delivery at once.
+- **One link, not two.** The Home picture link comes under the same rules: `FoldLiveAccess`'s certificate check becomes
+  the identity check, and `link.homeSnapshot` is its capability. A new capability is added the way that one was: the
+  Market's capability list (`PackageManifest.kt`), `capability-access.json`, the manifest schema and the format docs.
 - **A tweak never gets Folio's elevated access.** No Shizuku, root or accessibility pass-through, ever (0008: packages
   never inherit privilege; 0011: no shell for packages).
 
