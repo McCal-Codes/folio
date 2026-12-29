@@ -20,6 +20,12 @@ internal object FolioSettingsBridge {
 
     private fun model() = liveModel?.get()
 
+    /** The running model's settings, or null when Home isn't loaded (disk lags the model's debounced save). */
+    fun liveState(): LauncherState? = model()?.state?.value
+
+    /** Reduce Motion as the user last set it: the live model first, then the saved state. */
+    fun reduceMotion(context: Context): Boolean = value(context, "reduceMotion", false) { it.reduceMotion }
+
     fun value(context: Context, key: String, default: Boolean, fromState: (LauncherState) -> Boolean): Boolean =
         model()?.let { fromState(it.state.value) } ?: runCatching {
             JSONObject(context.getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}").optBoolean(key, default)

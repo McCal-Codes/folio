@@ -228,9 +228,7 @@ internal fun reduceMotionEnabled(context: android.content.Context): Boolean =
  * For a window that is its own activity and so outside that composition.
  */
 internal fun reduceMotionPreferred(context: android.content.Context): Boolean =
-    reduceMotionEnabled(context) || runCatching {
-        org.json.JSONObject(context.getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}").optBoolean("reduceMotion", false)
-    }.getOrDefault(false)
+    reduceMotionEnabled(context) || FolioSettingsBridge.reduceMotion(context)
 
 /**
  * iOS pop-up button row (Settings' "Menu" style): the title on the left, the current choice on the right with ⌃⌄, and a

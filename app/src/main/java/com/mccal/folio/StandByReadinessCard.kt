@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.BatteryManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,10 +50,8 @@ internal fun rememberPowerNow(context: Context): Pair<Boolean, Int?> {
     var power by remember { mutableStateOf(false to null as Int?) }
     DisposableEffect(context) {
         fun read(intent: Intent) {
-            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-            power = isCharging(intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1), intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)) to
-                (if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else null)
+            val reading = batteryReading(intent)
+            power = reading.charging to reading.percent
         }
         val receiver = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) = read(intent) }
         context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let(::read)
