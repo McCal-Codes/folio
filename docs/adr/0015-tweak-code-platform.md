@@ -78,8 +78,9 @@ tweaks grow through Looks packages.
 
 - Every subscription answers with a snapshot (a session id and the time it was taken), then one-way updates. After any
   reconnect the tweak takes a fresh snapshot.
-- **Folio never waits on a tweak.** Calls into tweaks are `oneway`; calls from tweaks are answered from state Folio
-  already holds; nothing on Folio's main thread blocks on the link.
+- **Folio never waits on a tweak.** Calls into a tweak go through the callback it handed over when it subscribed, and
+  are `oneway`; calls from tweaks are answered from state Folio already holds; nothing on Folio's main thread blocks on
+  the link.
 - Folio watches each linked tweak (`linkToDeath`). If one dies while it has a screen, Folio takes the screen back (the
   built-in surface or Home). Three deaths in ten minutes turn that tweak off, with one note and a Turn on again button.
   The rest of Folio is untouched.
@@ -131,8 +132,9 @@ tweaks grow through Looks packages.
 - **Scripts** (the reserved `script` kind): may come later for small rules; not a way to draw screens.
 - **A tweak's UI drawn inside Home's window every frame:** breaks P8. `SurfaceControlViewHost` stays the candidate for
   embedded cards (decision 2).
-- **Folio binding into each tweak's own service:** identity would rest on what the tweak claims, and grants would be
-  spread over many services. One link that Folio serves keeps one owner of grants (P3, P5).
+- **Folio binding into each tweak's own service:** every bound tweak would be kept running at Home's priority, costing
+  memory and battery while nothing shows it (P8), and grants would be spread over many services. One link that Folio
+  serves keeps one owner of grants (P3, P5), and a tweak runs only while it needs to.
 
 ## Order of work, each step reversible
 
