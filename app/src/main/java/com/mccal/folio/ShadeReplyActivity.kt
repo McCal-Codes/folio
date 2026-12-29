@@ -45,9 +45,7 @@ class ShadeReplyActivity : ComponentActivity() {
     }
 
     /** Reduce Motion, read from the saved settings: this window is not part of the launcher's own composition. */
-    private fun reduceMotion() = runCatching {
-        org.json.JSONObject(getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}").optBoolean("reduceMotion", false)
-    }.getOrDefault(false)
+    private fun reduceMotion() = FolioSettingsBridge.reduceMotion(this)
 
     /** Leaves without the system's own window animation, which would fight the card's: the card has already gone. */
     private fun leave() {

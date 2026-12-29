@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -55,7 +54,7 @@ internal fun focusSignals(activity: Activity): Flow<FocusSignals> {
     // Samsung phone holds at its charge limit, so a charging Focus didn't turn on for anyone using battery protection (#328).
     val charging = callbackFlow {
         fun now() = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            ?.let { isCharging(it.getIntExtra(BatteryManager.EXTRA_STATUS, -1), it.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)) } == true
+            ?.let { batteryReading(it).charging } == true
         trySend(now())
         val receiver = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { trySend(now()) } }
         val filter = IntentFilter().apply {

@@ -328,7 +328,9 @@ class IslandListenerService : NotificationListenerService() {
 
     private data class PopUpSettings(val avoidDouble: Boolean, val alerts: Boolean, val alertAppsOff: Set<String>)
 
-    private fun popUpSettings(): PopUpSettings = runCatching {
+    private fun popUpSettings(): PopUpSettings = FolioSettingsBridge.liveState()?.let {
+        PopUpSettings(it.messagesAvoidDouble, it.islandAlerts, it.islandAlertAppsOff)
+    } ?: runCatching {
         val j = org.json.JSONObject(getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}")
         PopUpSettings(j.optBoolean(SettingKeys.MESSAGES_AVOID_DOUBLE, true), j.optBoolean(SettingKeys.ISLAND_ALERTS, false),
             j.optJSONArray(SettingKeys.ISLAND_ALERT_APPS_OFF)?.let { a -> (0 until a.length()).map(a::getString).toSet() }.orEmpty())
