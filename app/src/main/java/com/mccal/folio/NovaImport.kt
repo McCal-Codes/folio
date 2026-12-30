@@ -10,6 +10,11 @@ import java.util.zip.ZipInputStream
 /*
  * Import from Nova Launcher (0.7.0 beta 7).
  *
+ * Lawnchair (14 and 15) is read the same way: its `.lawnchairbackup` is a plain zip whose `launcher.db` has the same
+ * Launcher3 `favorites` table, beside `info.pb`, a screenshot and its settings, none of which Folio reads. Its smartspace
+ * row only moves items down a row, which reading order ignores. Samsung's One UI Home, the Pixel Launcher and most others
+ * keep their layout where no other app may read it, and Niagara, Kvaesitso and Smart Launcher use formats of their own.
+ *
  * A `.novabackup` is a zip holding `nova.db`, a SQLite file with a Launcher3-style `favorites` table, beside Nova's own
  * settings (`nova.xml`), which Folio does not read. Each row is an app, a shortcut, a folder or a widget, with the
  * container it sits in (-100 Home, -101 the dock, a folder's own row id, -200 and below Nova's drawer groups), its page
@@ -275,7 +280,8 @@ internal fun novaLabel(raw: String): String? =
     raw.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.trim().takeIf { it.isNotBlank() }?.take(60)
 
 /**
- * Reads the `favorites` table out of a `.novabackup`. Only `nova.db` is copied out of the zip, into Folio's cache, and it
+ * Reads the `favorites` table out of a `.novabackup` or a `.lawnchairbackup`. Only the database (`nova.db` or Lawnchair's
+ * `launcher.db`) is copied out of the zip, into Folio's cache, and it
  * is deleted again before this returns; nothing else in the file is read. The zip is held to a number of entries and
  * the database to a size, so a damaged or hostile file can't fill the phone.
  */
@@ -283,6 +289,8 @@ internal object NovaBackupReader {
     private val NOVA_COLUMNS = listOf("_id", "title", "intent", "container", "screen", "cellX", "cellY", "spanX", "spanY",
         "itemType", "appWidgetProvider", "rank", "profileId")
     private val NOVA_REQUIRED_COLUMNS = listOf("_id", "container", "itemType")
+    /** Nova's `nova.db`, and Lawnchair's `launcher.db` (14 and 15), the same Launcher3 `favorites` table (25 Dec 2026). */
+    private val LAUNCHER_DATABASES = setOf("nova.db", "launcher.db")
     private const val MAX_ENTRIES = 256
     private const val MAX_DB_BYTES = 32L * 1024 * 1024
     /** Everything inflated on the way to `nova.db`, so a small file can't keep the reader busy unpacking gigabytes. */
@@ -320,12 +328,12 @@ internal object NovaBackupReader {
                 val buffer = ByteArray(64 * 1024)
                 var entries = 0
                 var skipped = 0L
-                // Stops at nova.db: nothing after it is ever unpacked.
+                // Stops at the database: nothing after it is ever unpacked.
                 while (!found) {
                     val entry = zip.nextEntry ?: break
                     require(++entries <= MAX_ENTRIES) { NOT_A_NOVA_BACKUP }
                     // Matched by its last name only; no path from the archive is ever used to write anything.
-                    if (entry.isDirectory || entry.name.substringAfterLast('/') != "nova.db") {
+                    if (entry.isDirectory || entry.name.substringAfterLast('/') !in LAUNCHER_DATABASES) {
                         // Read through here, counted, rather than by nextEntry, which would unpack it with no limit.
                         while (true) {
                             val count = zip.read(buffer)

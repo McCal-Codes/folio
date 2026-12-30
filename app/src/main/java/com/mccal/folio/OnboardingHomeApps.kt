@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -120,8 +118,7 @@ internal fun HomeAppsPage(apps: List<AppEntry>, picked: Set<String>, dock: Set<S
                         if (app.id in sameName) Text(app.component.packageName, color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
-                    Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-                        tint = if (on) LocalAccent.current.ink else Color.White.copy(alpha = .4f))
+                    SelectMark(on, Color.White.copy(alpha = .4f))
                 }
             }
         }

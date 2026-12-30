@@ -73,6 +73,22 @@ class CameraRectTest {
         assertEquals(maxOf(52 / density, 8f + 34f / 2), after.centerY, .01f)
     }
 
+    @Test fun `on a Fold8 the pill is as tall as the camera, and on no other phone`() {
+        val band = cameraRect(fold8Cover, fold8Cover.copyOf(), density)
+        val fold8 = islandGeometry(band, 1248, density, model = "SM-F971B")
+        // As tall as the camera area is wide (70 px), and one pixel more at the bottom.
+        assertEquals(71 / density, fold8.pillH, .01f)
+        assertEquals(39.6f - 70 / density, fold8.top, .01f)
+        assertEquals(fold8.top + fold8.pillH / 2, fold8.centerY, .01f)
+        assertEquals(624f, fold8.centerXPx, 0f)
+        // The same camera shape on another phone keeps the usual pill.
+        assertEquals(34f, islandGeometry(band, 1248, density, model = "SM-F966B").pillH, .01f)
+        assertEquals(34f, islandGeometry(band, 1248, density, model = null).pillH, .01f)
+        // And so does a Fold8 screen whose camera is a different shape.
+        val hole = intArrayOf(600, 30, 648, 78)
+        assertEquals(islandGeometry(hole, 1248, density, model = null), islandGeometry(hole, 1248, density, model = "SM-F971B"))
+    }
+
     @Test fun `a taller strip is centered on itself`() {
         val tall = intArrayOf(589, 0, 659, 160)
         val g = islandGeometry(cameraRect(tall, tall.copyOf(), density), 1248, density)

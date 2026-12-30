@@ -18,6 +18,16 @@
       "package": "com.bunsoootchi.performatively",
       "label": "From a friend of Folio",
       "image": "assets/performatively-banner.webp"
+    },
+    {
+      "package": "dev.farrigo.dotto",
+      "label": "A pet for your Home Screen",
+      "image": "assets/dotto-banner.webp"
+    },
+    {
+      "package": "com.oxprobabillity.glassdash",
+      "label": "A dashboard for any car",
+      "image": "assets/glassdash-banner.webp"
     }
   ],
   "banners": {
@@ -30,6 +40,11 @@
         "image": "assets/heroes/cabinet.webp",
         "title": "Cabinet",
         "package": "com.mccal.folio.cabinet"
+      },
+      {
+        "image": "assets/heroes/dotto.webp",
+        "title": "Dotto",
+        "package": "dev.farrigo.dotto"
       },
       {
         "image": "assets/heroes/standby-2.webp",
@@ -377,6 +392,71 @@
           {
             "store": "playStore",
             "id": "com.bunsoootchi.performatively"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dev.farrigo.dotto",
+      "version": "1.1.7",
+      "manifest": {
+        "format": 1,
+        "id": "dev.farrigo.dotto",
+        "name": "Dotto",
+        "version": "1.1.7",
+        "author": {
+          "name": "Farrigo Di Maggio"
+        },
+        "minFolio": "0.7.0",
+        "section": "apps",
+        "icon": "assets/icons/dotto.png",
+        "kind": [
+          "externalApp"
+        ],
+        "permissions": [],
+        "screens": [
+          "cover",
+          "inner"
+        ],
+        "depiction": "depiction.json",
+        "description": "A tiny virtual pet made of dots that lives in a widget on your Home Screen.",
+        "via": [
+          {
+            "store": "playStore",
+            "id": "dev.farrigo.dotto"
+          }
+        ]
+      }
+    },
+    {
+      "id": "com.oxprobabillity.glassdash",
+      "version": "1.12",
+      "manifest": {
+        "format": 1,
+        "id": "com.oxprobabillity.glassdash",
+        "name": "GlassDash",
+        "version": "1.12",
+        "author": {
+          "name": "0xProbability",
+          "url": "https://oxdev.net"
+        },
+        "minFolio": "0.7.0",
+        "section": "apps",
+        "icon": "assets/icons/glassdash.png",
+        "kind": [
+          "externalApp"
+        ],
+        "permissions": [],
+        "screens": [
+          "cover",
+          "inner"
+        ],
+        "depiction": "depiction.json",
+        "description": "Turns an Android tablet or phone into a dashboard for any car: the road around you in 3D, navigation, music and a dashcam.",
+        "via": [
+          {
+            "store": "playStore",
+            "id": "com.oxprobabillity.glassdash"
           }
         ]
       }

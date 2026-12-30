@@ -20,6 +20,12 @@ internal object FolioSettingsBridge {
 
     private fun model() = liveModel?.get()
 
+    /** The running model's settings, or null when Home isn't loaded (disk lags the model's debounced save). */
+    fun liveState(): LauncherState? = model()?.state?.value
+
+    /** Reduce Motion as the user last set it: the live model first, then the saved state. */
+    fun reduceMotion(context: Context): Boolean = value(context, "reduceMotion", false) { it.reduceMotion }
+
     fun value(context: Context, key: String, default: Boolean, fromState: (LauncherState) -> Boolean): Boolean =
         model()?.let { fromState(it.state.value) } ?: runCatching {
             JSONObject(context.getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}").optBoolean(key, default)
@@ -33,10 +39,11 @@ internal object FolioSettingsBridge {
         runCatching { prefs.edit().putString(SettingKeys.STATE, JSONObject(raw).put(key, value).toString()).apply() }
     }
 
-    fun setTweakOption(context: Context, tweakId: String, optionId: String, value: String) {
+    /** Saves [changes] together, by the same rules ([TweakOptions.change]) whether or not Home is loaded. */
+    fun changeTweakOptions(context: Context, tweakId: String, changes: Map<String, String>) {
         val live = model()
         if (live != null) {
-            live.setTweakOption(tweakId, optionId, value)
+            live.changeTweakOptions(tweakId, changes)
             return
         }
         val prefs = context.getSharedPreferences(SettingKeys.PREFS, 0)
@@ -45,8 +52,8 @@ internal object FolioSettingsBridge {
             val root = JSONObject(raw)
             val opts = root.optJSONObject("tweakOptions") ?: JSONObject()
             val twk = opts.optJSONObject(tweakId) ?: JSONObject()
-            twk.put(optionId, value)
-            opts.put(tweakId, twk)
+            val before = mapOf(tweakId to twk.keys().asSequence().associateWith(twk::getString))
+            opts.put(tweakId, JSONObject(TweakOptions.change(before, tweakId, changes)[tweakId].orEmpty()))
             root.put("tweakOptions", opts)
             prefs.edit().putString(SettingKeys.STATE, root.toString()).apply()
         }

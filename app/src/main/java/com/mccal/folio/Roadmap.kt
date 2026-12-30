@@ -2,7 +2,6 @@ package com.mccal.folio
 
 import android.content.Context
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
 
@@ -95,11 +94,11 @@ internal object Roadmap {
         if (!shouldFetch(savedAt(context), failedAt(context), now)) return Refresh.Failed
         val marker = File(context.filesDir, FAILED)
         val result = runCatching {
-            val c = URL(URL).openConnection() as HttpURLConnection
+            val c = FolioConnections.open(context, URL(URL))
             c.setRequestProperty("User-Agent", "Folio") // english-only
             c.connectTimeout = 8_000; c.readTimeout = 10_000; c.useCaches = false
             try {
-                if (c.responseCode != 200) return@runCatching Refresh.Failed
+                if (FolioConnections.responseCode(c) != 200) return@runCatching Refresh.Failed
                 // Read at most one byte past the limit (readNBytes needs Android 13).
                 val bytes = c.inputStream.use { input ->
                     val out = java.io.ByteArrayOutputStream()

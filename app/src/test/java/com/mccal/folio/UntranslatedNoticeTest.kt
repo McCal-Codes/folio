@@ -10,9 +10,7 @@ import org.junit.Test
  * is exactly how an English sentence survives in the code unnoticed.
  */
 class UntranslatedNoticeTest {
-    private val sources: List<File> = generateSequence(File("").absoluteFile) { it.parentFile }
-        .first { File(it, "CHANGELOG.md").exists() }
-        .let { File(it, "app/src/main/java/com/mccal/folio") }.listFiles()?.filter { it.extension == "kt" }.orEmpty()
+    private val sources: List<File> = SourceFiles.mainKotlin()
 
     /**
      * Text() given an English sentence. Numbers, names and formats are what's left after the sentences moved to

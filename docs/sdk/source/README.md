@@ -49,7 +49,7 @@ itself, when it has that source.
 | Flipbook | tweaks | `tweaks.pageEffects` |
 | Duet | tweaks | `tweaks.foldTransition` |
 | StandBy 2 | tweaks | `tweaks.standby2` |
-| Performatively | apps | `externalApp`, from Google Play |
+| Performatively, Dotto | apps | `externalApp`, from Google Play |
 | Classic, Dark, Tinted and Clear themes | themes | `theme` |
 
 These ship inside the app, so their index entries have no `url`, `sha256` or `size`: there's nothing to download.

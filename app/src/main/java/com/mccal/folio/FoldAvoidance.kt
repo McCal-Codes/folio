@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -37,6 +38,9 @@ internal fun rememberHinge(activity: Activity): Hinge? {
     val info by remember(activity) { WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity) }
         .collectAsStateWithLifecycle(initialValue = null)
     val folds = info?.displayFeatures?.filterIsInstance<FoldingFeature>().orEmpty()
+    // Home asks this all the time, so here a phone that folds without listing the hinge sensor is first known to fold (FoldOnly.kt).
+    val seen = folds.isNotEmpty()
+    LaunchedEffect(seen) { if (seen) noteFoldSeen(activity) }
     val first = folds.firstOrNull() ?: return null
     val vertical = first.orientation == FoldingFeature.Orientation.VERTICAL
     val spans = folds.filter { it.orientation == first.orientation }

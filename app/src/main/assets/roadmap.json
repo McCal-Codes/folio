@@ -512,7 +512,7 @@
           "icon": "person",
           "color": "#5E5CE6",
           "title": "A setup that asks where you are from",
-          "detail": "iPhone or Android start, a navigation page, and Keep Things as They Are.",
+          "detail": "iPhone or Android start, how you move around, and Keep Things as They Are.",
           "status": "done"
         },
         {
@@ -526,7 +526,7 @@
           "icon": "grid",
           "color": "#30D158",
           "title": "Pick your Home apps in Setup",
-          "detail": "A Setup page that asks which apps belong on Home, with Use Folio now to skip the rest.",
+          "detail": "A Setup page that asks which apps belong on Home, or brings your layout from a backup, Nova or Lawnchair.",
           "status": "done"
         },
         {
@@ -568,7 +568,7 @@
           "icon": "tune",
           "color": "#64D2FF",
           "title": "Adjust the island",
-          "detail": "Make the island wider and nudge it into place on a dimmed screen, with Fit to camera and Reset. For supporters first.",
+          "detail": "Make the island wider and nudge it into place on a dimmed screen, with Fit to camera and Reset.",
           "status": "done"
         }
       ]
@@ -582,16 +582,197 @@
           "color": "#5E5CE6",
           "title": "Icon Actions",
           "detail": "Tap, long press, double tap and swipes on a Home icon, each set to an action you choose.",
-          "status": "building",
-          "beta": true
+          "status": "done",
+          "gates": [
+            "iconActions"
+          ]
         },
         {
           "icon": "store",
           "color": "#0A84FF",
           "title": "The Market for everyone",
           "detail": "Packages say what they may change, and anything unknown is held back until you allow it.",
-          "status": "planned"
+          "status": "done",
+          "gates": [
+            "market"
+          ]
         },
+        {
+          "icon": "extension",
+          "color": "#BF5AF2",
+          "title": "Community Tweaks built in",
+          "detail": "Folio's own tweaks come from the Market too, so they update like any package.",
+          "status": "done"
+        },
+        {
+          "icon": "clock",
+          "color": "#FF9F0A",
+          "title": "StandBy 2",
+          "detail": "Folio's own StandBy for a phone charging on its side or half folded: a night clock, widgets, photos and Now Playing.",
+          "status": "done",
+          "gates": [
+            "standby2"
+          ]
+        },
+        {
+          "icon": "apps",
+          "color": "#FF9F0A",
+          "title": "Music widget",
+          "detail": "Now Playing as a widget in three looks: Strip, Card and Poster.",
+          "status": "done",
+          "gates": [
+            "musicWidget"
+          ]
+        },
+        {
+          "icon": "palette",
+          "color": "#BF5AF2",
+          "title": "Island style",
+          "detail": "Color, corner radius, animation speed, haptics and gestures for the island, each with a Reset.",
+          "status": "done",
+          "gates": [
+            "islandAdvanced"
+          ]
+        },
+        {
+          "icon": "sensor",
+          "color": "#FF9F0A",
+          "title": "Hinge detents",
+          "detail": "Soft ticks as the Fold opens at 45, 90 and 135 degrees, and a firmer click when it lies flat.",
+          "status": "done",
+          "gates": [
+            "hingeDetents"
+          ]
+        },
+        {
+          "icon": "tune",
+          "color": "#0A84FF",
+          "title": "Control Center editor",
+          "detail": "Move a control to any free slot and resize it from its corner, the way iOS's editor works.",
+          "status": "done",
+          "gates": [
+            "ccEditor",
+            "ccTwoPane"
+          ]
+        },
+        {
+          "icon": "lock",
+          "color": "#30D158",
+          "title": "Private While Recording",
+          "detail": "Notification content is hidden while your screen is being recorded.",
+          "status": "done",
+          "gates": [
+            "privateRecording"
+          ]
+        },
+        {
+          "icon": "sensor",
+          "color": "#32ADE6",
+          "title": "AirPods battery",
+          "detail": "Left, right and case battery for your AirPods, with Bluetooth scanning or with root.",
+          "status": "done",
+          "gates": [
+            "airpodsBle",
+            "airpodsRoot"
+          ]
+        },
+        {
+          "icon": "tune",
+          "color": "#32ADE6",
+          "title": "Hold cards",
+          "detail": "Press and hold brightness, volume, Focus or Now Playing in Control Center for more controls, like iOS.",
+          "status": "done"
+        },
+        {
+          "icon": "apps",
+          "color": "#32ADE6",
+          "title": "A cleaner App Library",
+          "detail": "Categories you can change, a Recently Added tile, small categories folded into Other, and a tile's icon you can hold for the app menu.",
+          "status": "done",
+          "gates": [
+            "libraryRevamp"
+          ]
+        },
+        {
+          "icon": "tap",
+          "color": "#0A84FF",
+          "title": "Widget menu like iOS",
+          "detail": "Hold a widget for a small menu beside it, like the one on app icons, instead of a large sheet.",
+          "status": "done"
+        },
+        {
+          "icon": "pages",
+          "color": "#5E5CE6",
+          "title": "Page feel and fold clicks",
+          "detail": "Home's pages stretch at the ends and catch on touch, and the fold clicks as it opens and closes.",
+          "status": "done"
+        },
+        {
+          "icon": "grid",
+          "color": "#FF9F0A",
+          "title": "Photos widget",
+          "detail": "Pick up to 20 photos and Home shows them one at a time, with the date if you like and a play and pause button.",
+          "status": "done",
+          "gates": [
+            "photoWidget"
+          ]
+        },
+        {
+          "icon": "search",
+          "color": "#0A84FF",
+          "title": "Search widget",
+          "detail": "A Search box for Home. Two rows tall it adds one-tap shortcuts to Wi-Fi, Bluetooth and Display, and tapping it opens Spotlight.",
+          "status": "done",
+          "gates": [
+            "searchWidget"
+          ]
+        },
+        {
+          "icon": "news",
+          "color": "#FF375F",
+          "title": "Discover widget",
+          "detail": "News stories on Home, each with its outlet and how long ago it came out. Tap one to read it in your browser.",
+          "status": "done",
+          "gates": [
+            "discoverWidget"
+          ]
+        },
+        {
+          "icon": "notifications",
+          "color": "#FF453A",
+          "title": "Notification preview pane",
+          "detail": "On a wide screen such as the unfolded Fold, Notification Center lists on the left and opens the one you tap beside it, with its whole text and its actions.",
+          "status": "done",
+          "gates": [
+            "ncPreviewPane"
+          ]
+        },
+        {
+          "icon": "grid",
+          "color": "#64D2FF",
+          "title": "Widgets as a sheet",
+          "detail": "The Widgets page opens as a sheet over a dimmed Home, half or full height, instead of filling the screen.",
+          "status": "done",
+          "gates": [
+            "widgetSheet"
+          ]
+        },
+        {
+          "icon": "pages",
+          "color": "#5E5CE6",
+          "title": "Two pages as one",
+          "detail": "Unfolded flat, Home's two pages sit closer together, and move apart from the crease when the phone is partly folded.",
+          "status": "done",
+          "gates": [
+            "duoPaneGap"
+          ]
+        }
+      ]
+    },
+    {
+      "release": "0.7.1",
+      "subtitle": "Make it yours",
+      "items": [
         {
           "icon": "bug",
           "color": "#8E8E93",
@@ -607,47 +788,10 @@
           "status": "planned"
         },
         {
-          "icon": "extension",
-          "color": "#BF5AF2",
-          "title": "Community Tweaks built in",
-          "detail": "Folio's own tweaks come from the Market too, so they update like any package.",
-          "status": "planned"
-        },
-        {
-          "icon": "clock",
-          "color": "#FF9F0A",
-          "title": "StandBy 2",
-          "detail": "Folio's own StandBy for a phone charging on its side or half folded: a night clock, widgets, photos and Now Playing.",
-          "status": "building",
-          "beta": true
-        },
-        {
           "icon": "search",
           "color": "#0A84FF",
           "title": "Spotlight Pro",
           "detail": "Search as a command center: apps, settings and quick actions from one box.",
-          "status": "planned"
-        },
-        {
-          "icon": "apps",
-          "color": "#FF9F0A",
-          "title": "Music widget",
-          "detail": "Now Playing as a widget in three looks: Strip, Card and Poster.",
-          "status": "building",
-          "beta": true
-        },
-        {
-          "icon": "palette",
-          "color": "#BF5AF2",
-          "title": "Island style",
-          "detail": "Color, corner radius, animation speed, haptics and gestures for the island, each with a Reset. For supporters first.",
-          "status": "planned"
-        },
-        {
-          "icon": "sensor",
-          "color": "#FF9F0A",
-          "title": "Hinge detents",
-          "detail": "Soft ticks as the Fold opens at 45, 90 and 135 degrees, and a firmer click when it lies flat. For supporters first.",
           "status": "planned"
         },
         {
@@ -658,39 +802,10 @@
           "status": "planned"
         },
         {
-          "icon": "tune",
-          "color": "#0A84FF",
-          "title": "Control Center editor",
-          "detail": "Move a control to any free slot and resize it from its corner, the way iOS's editor works.",
-          "status": "building",
-          "beta": true
-        },
-        {
           "icon": "notifications",
           "color": "#FF3B30",
           "title": "Notification styles per app",
           "detail": "Give an app's notifications their own color or icon shape in Notification Center; apps you do not change follow your global style.",
-          "status": "planned"
-        },
-        {
-          "icon": "lock",
-          "color": "#30D158",
-          "title": "Private While Recording",
-          "detail": "Notification content is hidden while your screen is being recorded.",
-          "status": "planned"
-        },
-        {
-          "icon": "tune",
-          "color": "#8E8E93",
-          "title": "Storage manager",
-          "detail": "A Storage page in Settings under General: what is using your space, with shortcuts to Android's own tools. Beta testers first.",
-          "status": "planned"
-        },
-        {
-          "icon": "sensor",
-          "color": "#32ADE6",
-          "title": "AirPods battery",
-          "detail": "Left, right and case battery for your AirPods, with Bluetooth scanning or with root. For supporters and Folio Dev first.",
           "status": "planned"
         },
         {
@@ -708,14 +823,6 @@
           "status": "planned"
         },
         {
-          "icon": "tune",
-          "color": "#32ADE6",
-          "title": "Hold cards",
-          "detail": "Press and hold brightness, volume, Focus or Now Playing in Control Center for more controls, like iOS.",
-          "status": "building",
-          "beta": true
-        },
-        {
           "icon": "pages",
           "color": "#32ADE6",
           "title": "Three Home panes on very wide screens",
@@ -729,19 +836,6 @@
           "detail": "Root, Shizuku and System integration get one clearer page that says what each needs. Root tools become an optional Market package.",
           "status": "planned"
         },
-        {
-          "icon": "apps",
-          "color": "#8E8E93",
-          "title": "Desktop, keyboard and mouse",
-          "detail": "Research on Folio in Samsung DeX with a keyboard and a mouse. Nothing is built yet.",
-          "status": "exploring"
-        }
-      ]
-    },
-    {
-      "release": "0.7.1",
-      "subtitle": "Make it yours",
-      "items": [
         {
           "icon": "grid",
           "color": "#0A84FF",
@@ -774,8 +868,42 @@
           "icon": "apps",
           "color": "#32ADE6",
           "title": "Fits more phones",
-          "detail": "Window-size fixes for Xiaomi and other foldables, tablets and short windows. Reports are welcome: say which phone and what you saw.",
+          "detail": "Window-size fixes for Xiaomi and other foldables, tablets and short windows, and fold settings back on Folds that list no hinge sensor, like the Oppo Find N. Reports are welcome: say which phone and what you saw.",
+          "status": "building"
+        },
+        {
+          "icon": "badge",
+          "color": "#FF9F0A",
+          "title": "Supporters get new things sooner",
+          "detail": "The more you support, the sooner new features and tweaks reach you: Builder first, then Backer, then Coffee, then everyone. What you have already given counts. Nothing that has shipped moves behind a payment.",
           "status": "planned"
+        },
+        {
+          "icon": "store",
+          "color": "#30D158",
+          "title": "Supporters' apps in Featured",
+          "detail": "A good app from a supporter can be picked for the Market's Featured banner, marked as from a supporter. It is picked for the app, never bought, and goes through the same checks as every package.",
+          "status": "planned"
+        },
+        {
+          "icon": "tune",
+          "color": "#8E8E93",
+          "title": "Storage manager",
+          "detail": "A Storage page in Settings under General: what is using your space, with shortcuts to Android's own tools. Beta testers first.",
+          "status": "building",
+          "gates": [
+            "storage"
+          ]
+        },
+        {
+          "icon": "pages",
+          "color": "#30D158",
+          "title": "Dual-screen fold",
+          "detail": "Close the phone from Home and the open screen dims as it folds, then Home moves onto the cover screen. An experiment, off until you turn it on.",
+          "status": "building",
+          "gates": [
+            "dualScreenFold"
+          ]
         }
       ]
     },
@@ -795,7 +923,10 @@
           "color": "#0A84FF",
           "title": "Simple Mode",
           "detail": "Large, clear buttons with labels, a Home that can't be moved by accident, and only the settings you need.",
-          "status": "planned"
+          "status": "building",
+          "gates": [
+            "simpleMode"
+          ]
         }
       ]
     },
@@ -894,32 +1025,52 @@
           "status": "planned"
         },
         {
-          "icon": "apps",
-          "color": "#32ADE6",
-          "title": "A cleaner App Library",
-          "detail": "A tidier App Library. What changes is still to be decided.",
-          "status": "planned"
-        },
-        {
-          "icon": "pages",
+          "icon": "grid",
           "color": "#5E5CE6",
-          "title": "Page feel and fold clicks",
-          "detail": "Home's pages stretch at the ends and catch on touch, and the fold clicks as it opens and closes.",
+          "title": "Full-page widgets",
+          "detail": "A widget large enough to fill a whole Home page, for the unfolded inner screen.",
           "status": "planned"
         },
         {
-          "icon": "tap",
+          "icon": "clock",
+          "color": "#FF9F0A",
+          "title": "At a Glance",
+          "detail": "One line at the top of Home with your next event, an alarm or what is playing, with more sources from the Market.",
+          "status": "planned"
+        },
+        {
+          "icon": "apps",
+          "color": "#30D158",
+          "title": "Widget stacks that change by themselves",
+          "detail": "A stack shows the widget that fits the moment, by time of day, Focus or charging. Rules you set, nothing tracked.",
+          "status": "planned"
+        },
+        {
+          "icon": "grid",
           "color": "#0A84FF",
-          "title": "Widget menu like iOS",
-          "detail": "Hold a widget for a small menu beside it, like the one on app icons, instead of a large sheet.",
-          "status": "building",
-          "beta": true
+          "title": "A grid for each page",
+          "detail": "Give each Home page its own number of columns and rows.",
+          "status": "planned"
+        },
+        {
+          "icon": "palette",
+          "color": "#FF375F",
+          "title": "Theme Studio",
+          "detail": "Build a whole theme, with fonts, colors and icon shapes, and share it as a package.",
+          "status": "planned"
         }
       ]
     },
     {
       "title": "Exploring",
       "items": [
+        {
+          "icon": "apps",
+          "color": "#8E8E93",
+          "title": "Desktop, keyboard and mouse",
+          "detail": "Research on Folio in Samsung DeX with a keyboard and a mouse. Nothing is built yet.",
+          "status": "exploring"
+        },
         {
           "icon": "sensor",
           "color": "#32ADE6",
@@ -959,14 +1110,14 @@
           "icon": "grid",
           "color": "#FF9F0A",
           "title": "Home Assistant in Control Center",
-          "detail": "A page in Control Center for your smart home, the way Apple's Home controls sit there: lights, switches and scenes from a Home Assistant server you run, as tiles you tap. Early thinking only. Nothing is built yet, and how Folio would sign in to your server safely is still open.",
+          "detail": "A page in Control Center for your smart home, the way Apple's Home controls sit there: lights, switches and scenes from a Home Assistant server you run, as tiles you tap. Early thinking only. Nothing is built yet.",
           "status": "exploring"
         },
         {
           "icon": "clock",
           "color": "#30B0C7",
           "title": "Watch support",
-          "detail": "Folio on your wrist. Apple does not support pairing an Apple Watch with an Android phone, but community projects are trying it. They are early: they need a rooted phone and work on one phone model, and calls and health data do not work. So the realistic path is a Wear OS watch, such as a Galaxy Watch, with Folio's notifications and a few Control Center toggles on it, while Apple Watch is watched from a distance. Early thinking only. Nothing is built yet, and whether it is worth a separate watch app is still open.",
+          "detail": "Folio's notifications and a few Control Center toggles on a Wear OS watch, such as a Galaxy Watch. An Apple Watch can't pair with Android without root, so it waits. Early thinking only. Nothing is built yet.",
           "status": "exploring"
         },
         {
@@ -974,6 +1125,13 @@
           "color": "#0A84FF",
           "title": "AirPods in Folio",
           "detail": "Battery for each AirPod and the case, read from the AirPods' own Bluetooth signal with no root, is in the beta for supporters. Noise Control is still being explored.",
+          "status": "exploring"
+        },
+        {
+          "icon": "tap",
+          "color": "#5E5CE6",
+          "title": "App pairs",
+          "detail": "One Home icon that opens two apps side by side on the unfolded screen, if Android lets a launcher do it reliably.",
           "status": "exploring"
         }
       ]

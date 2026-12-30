@@ -24,18 +24,18 @@ class BuiltInSourceTest {
     @Test fun `the bundled index lists every package Folio ships`() {
         val index = requireNotNull(source.index()) { "the bundled index is missing" }
         assertEquals("Folio", index.name.english)
-        assertEquals(13, index.packages.size)
+        assertEquals(15, index.packages.size)
         assertTrue("every package can be read", index.packages.all { it.manifest != null && it.needs.isEmpty() })
         assertEquals(8, index.packages.count { it.manifest?.section == Section.TWEAKS })
         assertEquals(4, index.packages.count { it.manifest?.section == Section.THEMES })
-        assertEquals(1, index.packages.count { it.manifest?.section == Section.APPS })
+        assertEquals(3, index.packages.count { it.manifest?.section == Section.APPS })
         // Built-in packages have nothing to download.
         assertTrue(index.packages.none { it.installable })
     }
 
     @Test fun `every package's files are there, and its id matches its manifest`() {
         val packages = source.packages()
-        assertEquals(13, packages.size)
+        assertEquals(15, packages.size)
         assertEquals(source.index()!!.packages.map { it.id }.toSet(), packages.keys)
         for ((id, files) in packages) {
             assertTrue("$id has a manifest", PackageArchive.MANIFEST in files)
@@ -45,6 +45,27 @@ class BuiltInSourceTest {
             // A tweak package carries the bundle it applies.
             if (manifest.kinds.contains(PackageKind.TWEAK_BUNDLE)) assertTrue("$id has tweaks.json", "tweaks.json" in files)
         }
+    }
+
+    // 0.7.0 checklist, line 6: an update the Market offers has to install, and the installer refuses a package whose
+    // version differs from its listing. The pin is what folio-tweaks says it shipped.
+    @Test fun `every package has one version in its listing, its manifest, its page's newest change and the pin`() {
+        val listed = source.index()!!.packages.associateBy { it.id }
+        val pinned = org.json.JSONObject(File(root, "docs/sdk/tweaks.pin.json").readText()).getJSONObject("packages")
+        for ((id, files) in source.packages()) {
+            val manifest = (PackageManifest.parse(files.getValue(PackageArchive.MANIFEST).decodeToString()) as ParseResult.Ok).value
+            val version = manifest.version.toString()
+            val listing = listed.getValue(id)
+            assertEquals("$id: the index's version", version, listing.version.toString())
+            assertEquals("$id: the index's copy of the manifest", version, listing.manifest?.version.toString())
+            val page = (Depiction.parse(files.getValue("depiction.json").decodeToString()) as ParseResult.Ok).value
+            page.blocks.filterIsInstance<DepictionBlock.Changelog>().firstOrNull()?.let { log ->
+                assertEquals("$id: the newest change on its page", version, log.entries.first().version.toString())
+                assertEquals("$id: its page lists changes newest first", log.entries.map { it.version }.sortedDescending(), log.entries.map { it.version })
+            }
+            if (pinned.has(id)) assertEquals("$id: the version folio-tweaks shipped", version, pinned.getString(id))
+        }
+        assertEquals("every tweak is pinned", 8, pinned.length())
     }
 
     @Test fun `every image the source points at exists`() {
@@ -66,15 +87,15 @@ class BuiltInSourceTest {
         for (path in wanted) assertNotNull("missing image: $path", source.asset(path))
     }
 
-    @Test fun `a featured app is an apps listing that only points at its store`() {
+    @Test fun `a featured app is an apps listing that only points at its store`() = listOf("com.bunsoootchi.performatively", "dev.farrigo.dotto", "com.oxprobabillity.glassdash").forEach { app ->
         val index = requireNotNull(source.index())
-        val manifest = requireNotNull(index.packages.single { it.id == "com.bunsoootchi.performatively" }.manifest)
+        val manifest = requireNotNull(index.packages.single { it.id == app }.manifest)
         assertEquals(Section.APPS, manifest.section)
         assertEquals(setOf(PackageKind.EXTERNAL_APP), manifest.kinds)
         // Nothing to apply, and the one place it installs from is Google Play, under its own package name.
         assertTrue(manifest.permissions.isEmpty())
         assertEquals(
-            listOf(ExternalSource(ExternalSource.Store.PLAY_STORE, "com.bunsoootchi.performatively", null)),
+            listOf(ExternalSource(ExternalSource.Store.PLAY_STORE, app, null)),
             manifest.via,
         )
     }
@@ -86,8 +107,8 @@ class BuiltInSourceTest {
         val perf = index.featured.single { it.packageId == "com.bunsoootchi.performatively" }
         assertEquals("assets/performatively-banner.webp", perf.image)
         assertNotNull(source.asset(perf.image!!))
-        // A themed banner keeps its colors and words: only the app's own banner is a picture.
-        assertEquals(listOf("com.bunsoootchi.performatively"), index.featured.filter { it.image != null }.map { it.packageId })
+        // A themed banner keeps its colors and words: only an app's own banner is a picture.
+        assertEquals(listOf("com.bunsoootchi.performatively", "dev.farrigo.dotto", "com.oxprobabillity.glassdash"), index.featured.filter { it.image != null }.map { it.packageId })
     }
 
     @Test fun `every tweak's page opens on a picture, and no page says colour`() {

@@ -23,10 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -71,14 +69,16 @@ internal object SimpleSetupPages {
 }
 
 /**
- * Setup's pages, in order, by key. Without the branch: welcome, starting point, navigation for Android, Make Folio Your
- * Home while it isn't, the Home apps page where the phone has apps to pick, the Advanced step where Shizuku or root is found, and the last page. With it: welcome, starting
- * point, Home style, Apps, Make Folio Your Home while it isn't (Simple Home is no use otherwise), and Ready, which
- * finishes setup in place of the last page.
+ * Setup's pages, in order, by key. Without the branch: welcome, starting point (navigation is a row on it, McCal, 25 Dec 2026),
+ * the Home apps page where the phone has apps to pick (it also offers bringing a layout in), what Search opens where the
+ * Google app could answer it, Make Folio Your Home while it isn't, and the last page, whose Finish setting up list holds the
+ * optional rest (System Bridge where Shizuku or root is found, the Market, the cover screen, text size). With the branch:
+ * welcome, starting point, Home style, Apps, Make Folio Your Home while it isn't (Simple Home is no use otherwise), and
+ * Ready, which finishes setup in place of the last page.
  */
-internal fun setupPageKeys(androidStart: Boolean, advanced: Boolean, homeDone: Boolean, simpleBranch: Boolean, homeApps: Boolean = false): List<String> =
+internal fun setupPageKeys(homeDone: Boolean, simpleBranch: Boolean, homeApps: Boolean = false, searchChoice: Boolean = false): List<String> =
     if (simpleBranch) listOfNotNull("welcome", "feel", SimpleSetupPages.STYLE, SimpleSetupPages.APPS, "home".takeUnless { homeDone }, SimpleSetupPages.READY)
-    else listOfNotNull("welcome", "feel", "apps".takeIf { homeApps }, "nav".takeIf { androidStart }, "home".takeUnless { homeDone }, "adv".takeIf { advanced }, "done")
+    else listOfNotNull("welcome", "feel", "apps".takeIf { homeApps }, "search".takeIf { searchChoice }, "home".takeUnless { homeDone }, "done")
 
 /** Whether setup offers the branch, or comes back into it after a restart: only where the gate is open. */
 internal fun simpleSetupBranch(gateOpen: Boolean, wanted: Boolean): Boolean = gateOpen && wanted
@@ -142,15 +142,16 @@ internal fun SimpleSetupStyle(state: LauncherState, choices: SimpleSetupChoices)
     Row(Modifier.fillMaxWidth().padding(top = FolioSpace.XL.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
         listOf(SimpleStyle.LIST to R.string.simple_style_list, SimpleStyle.GRID to R.string.simple_style_grid).forEach { (style, name) ->
             val selected = choices.style == style
+            val fill by selectColor(selected, Color.White.copy(alpha = .14f), Color.White.copy(alpha = .07f))
+            val outline by selectColor(selected, LocalAccent.current.ink, Color.White.copy(alpha = .12f))
             Column(Modifier.weight(1f).clip(RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))
-                .background(if (selected) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .07f))
-                .border(1.5.dp, if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .12f), RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))
+                .background(fill)
+                .border(1.5.dp, outline, RoundedCornerShape(FolioRadius.GROUPED_CARD.dp))
                 .selectable(selected, role = Role.RadioButton) { choices.pick(style) }.padding(FolioSpace.COMPACT.dp).testTag("simple-setup-${style.name.lowercase()}"),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                 SimpleMiniHome(apps, style, label)
                 Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-                        tint = if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .55f), modifier = Modifier.size(24.dp))
+                    SelectMark(selected, Color.White.copy(alpha = .55f), Modifier.size(24.dp))
                     Spacer(Modifier.width(FolioSpace.SNUG.dp))
                     Text(stringResource(name), color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -210,8 +211,7 @@ internal fun SimpleSetupApps(state: LauncherState, choices: SimpleSetupChoices) 
                     Text(app.label, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
                     if (app.id == roles.call) Text(stringResource(R.string.simple_setup_shows_as, callLabel), color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
                 }
-                Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-                    tint = if (on) LocalAccent.current.ink else Color.White.copy(alpha = .55f))
+                SelectMark(on, Color.White.copy(alpha = .55f))
             }
         }
     }

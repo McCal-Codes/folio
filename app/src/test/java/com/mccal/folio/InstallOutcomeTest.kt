@@ -20,6 +20,33 @@ class InstallOutcomeTest {
         }
     }
 
+    @Test fun anInstallDeveloperVerificationStoppedIsNotACancel() {
+        for (reason in listOf(VERIFICATION_REASON_UNKNOWN, VERIFICATION_REASON_NETWORK_UNAVAILABLE, VERIFICATION_REASON_DEVELOPER_BLOCKED)) {
+            assertEquals(InstallOutcome.UNVERIFIED, installOutcome(PackageInstaller.STATUS_FAILURE_ABORTED, reason))
+        }
+    }
+
+    @Test fun aReasonOnlyChangesAnAbortedInstall() {
+        assertEquals(InstallOutcome.SUCCESS, installOutcome(PackageInstaller.STATUS_SUCCESS, VERIFICATION_REASON_UNKNOWN))
+        assertEquals(InstallOutcome.NEEDS_CONFIRM, installOutcome(PackageInstaller.STATUS_PENDING_USER_ACTION, VERIFICATION_REASON_UNKNOWN))
+        assertEquals(InstallOutcome.FAILED, installOutcome(PackageInstaller.STATUS_FAILURE, VERIFICATION_REASON_DEVELOPER_BLOCKED))
+    }
+
+    /** Folio writes the values out so it runs on older phones; they must stay the platform's (compile-time constants). */
+    @Test fun theVerificationValuesAreAndroids() {
+        assertEquals(PackageInstaller.EXTRA_DEVELOPER_VERIFICATION_FAILURE_REASON, VERIFICATION_FAILURE_REASON)
+        assertEquals(PackageInstaller.DEVELOPER_VERIFICATION_FAILED_REASON_UNKNOWN, VERIFICATION_REASON_UNKNOWN)
+        assertEquals(PackageInstaller.DEVELOPER_VERIFICATION_FAILED_REASON_NETWORK_UNAVAILABLE, VERIFICATION_REASON_NETWORK_UNAVAILABLE)
+        assertEquals(PackageInstaller.DEVELOPER_VERIFICATION_FAILED_REASON_DEVELOPER_BLOCKED, VERIFICATION_REASON_DEVELOPER_BLOCKED)
+    }
+
+    @Test fun eachReasonHasItsOwnWords() {
+        val messages = listOf(VERIFICATION_REASON_UNKNOWN, VERIFICATION_REASON_NETWORK_UNAVAILABLE, VERIFICATION_REASON_DEVELOPER_BLOCKED)
+            .map(::verificationMessage)
+        assertEquals(3, messages.toSet().size)
+        assertEquals(verificationMessage(VERIFICATION_REASON_UNKNOWN), verificationMessage(99))
+    }
+
     @Test fun aLinkAddsACodeWhenNothingIsHeld() = assertTrue(canRedeemFromLink(null, false, "AAA"))
     @Test fun aLinkMaySayTheSameCodeAgain() = assertTrue(canRedeemFromLink("AAA", true, "AAA"))
     @Test fun aLinkCannotReplaceACodeThatStillWorks() = assertFalse(canRedeemFromLink("AAA", true, "BBB"))

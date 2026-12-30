@@ -94,6 +94,16 @@ class IslandEvents private constructor(private val context: Context) {
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) { removed.forEach { knownOutputs.remove(it.id) } }
     }
 
+    /** The hinge is read only while a fold event has an action. */
+    private var fold: FoldEvents? = null
+    private fun followFolds(wanted: Boolean) {
+        if (wanted == (fold != null)) return
+        fold?.stop()
+        fold = if (!wanted) null else FoldEvents(context) { left ->
+            FolioTrigger.entries.firstOrNull { it.fold == left }?.let { FolioActions.onTrigger(context, it) }
+        }.also { it.start() }
+    }
+
     private fun register() {
         if (registered) return
         // Outputs already connected aren't news; only ones added after this count.
@@ -107,11 +117,13 @@ class IslandEvents private constructor(private val context: Context) {
             addAction(AudioManager.ACTION_HEADSET_PLUG)
         }, ContextCompat.RECEIVER_NOT_EXPORTED) // all protected system broadcasts
         registered = true
+        followFolds(FolioTrigger.entries.any { it.fold != null && FolioActions.actionFor(context, it) != FolioAction.NONE })
     }
 
     private fun unregister() {
         if (registered) { runCatching { context.unregisterReceiver(receiver) }; audio.unregisterAudioDeviceCallback(audioCallback) }
         registered = false
+        followFolds(false)
         knownOutputs.clear()
         lastCharging = null
     }
@@ -184,6 +196,8 @@ class IslandEvents private constructor(private val context: Context) {
         @Synchronized fun acquire(context: Context) {
             if (users++ == 0) shared = IslandEvents(context.applicationContext).also { it.register() }
         }
+        /** A fold event's action was picked or cleared. Told [any] rather than reading it back, since saving happens a little later. */
+        @Synchronized internal fun foldActionsChanged(any: Boolean) { shared?.followFolds(any) }
         @Synchronized fun release() {
             if (users > 0 && --users == 0) { shared?.unregister(); shared = null }
         }

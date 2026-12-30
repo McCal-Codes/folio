@@ -134,8 +134,8 @@ class MigrationEntriesTest {
         return eight.keys.associateWith { installer.installBuiltIn(requireNotNull(bundled.filesFor(it))) }
     }
 
-    // Written against the gates' state, not today's values: StandBy 2 opens in beta 8 on its own branch, and the
-    // Market itself (MarketFeature.RELEASED) opens at 0.7.0. Both sides must hold.
+    // Written against the gates' state, not today's values: StandBy 2 opened in beta 8 on its own, and the
+    // Market itself (MarketFeature.RELEASED) in beta 10. Both sides must hold.
     @Test fun `with every gate open, all eight install`() {
         val results = installAll { true }
         for ((id, result) in results) assertTrue("$id: $result", result is InstallResult.Installed)

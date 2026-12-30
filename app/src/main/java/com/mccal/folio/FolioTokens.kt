@@ -79,6 +79,8 @@ internal object FolioColors {
     /** StandBy's cards at night (Up Next, Now Playing). */
     val StandByNightCard = Color(Value.StandByNightCard)
     val StandByBg = Color(0xFF0C0C0E)
+    /** The metal edge of the phone drawn in settings ([PhoneView]). */
+    val PhoneEdge = Color(0xFFB9BAC0)
     val StandByCardDark = Color(0xFF1E1E22)
     val StandByNeonBlue = Color(0xFF00E5FF)
     val StandByNeonCyan = Color(0xFFE0F7FA)
@@ -319,6 +321,8 @@ internal object FolioMotion {
     val Firm = 1f to 700f
     /** A panel, island or overlay appearing or resizing: a little overshoot, unhurried. */
     val Appear = .78f to 400f
+    /** The Dynamic Island swelling out of the camera and shrinking back into it, like a drop: soft and slow. Changes in between use [Appear]. */
+    val Emerge = .86f to 130f
     /** Small controls answering a finger (switch thumbs, segments, a pressed card, a released pull): quick and a touch bouncy. */
     val Control = .75f to 1500f
     /** A value following another with no overshoot (gauges, progress). */
@@ -379,6 +383,12 @@ internal object FolioMotion {
     /** Reduce Motion's stand-in for anything that would slide or grow in: a fade where it lands, this long. */
     const val FADE_MS = 150
 
+    /**
+     * How many times a name too long for its place slides by before it rests at its start. Forever, an island notice or a paused song's
+     * title kept Home redrawing 60 times a second for as long as it showed, and a loop is against Folio's motion rules.
+     */
+    const val MARQUEE_PASSES = 2
+
     /** The shared fade: in 180 ms, out 120 ms. The outgoing side is shorter so two fades crossing never leave both half shown for long. */
     const val FADE_IN_MS = 180
     const val FADE_OUT_MS = 120
@@ -405,6 +415,10 @@ internal object FolioMotion {
     const val ISLAND_FASTER = 1.5f
     /** The most the island's step times Animation Speed may reach, so a change is never so quick it reads as a flicker (WCAG 2.3.1). */
     const val ISLAND_FASTEST = 2.2f
+    /** When the island goes away it shrinks for this long, in ms, before it starts to fade. */
+    const val ISLAND_EXIT_HOLD_MS = 220
+    /** How long the shrinking island then takes to fade into the camera, in ms. */
+    const val ISLAND_EXIT_FADE_MS = 380
     /** The shortest an island fade may be made, in ms. */
     const val ISLAND_MIN_FADE_MS = 60
 

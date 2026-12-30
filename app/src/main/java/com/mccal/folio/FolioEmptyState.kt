@@ -84,15 +84,36 @@ internal fun marketAllUnreachable(statuses: List<SourceStatus>): Boolean =
 
 /**
  * Asks for [permission]; once Android has stopped showing its dialog ("Don't ask again", or two refusals) the next tap opens this app's
- * page in Android's settings instead of doing nothing. [onResult] gets each answer.
+ * page in Android's settings instead of doing nothing. [onResult] gets each answer. That a refusal stuck is kept in [PermissionAsks], so
+ * the first tap after the screen opens again goes to settings too.
  */
 @Composable
 internal fun rememberPermissionAsker(permission: String, onResult: (Boolean) -> Unit = {}): () -> Unit {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var blocked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var blocked by androidx.compose.runtime.remember(permission) { androidx.compose.runtime.mutableStateOf(PermissionAsks.blocked(context, permission)) }
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
         blocked = !granted && context.asActivity()?.shouldShowRequestPermissionRationale(permission) == false
+        PermissionAsks.record(context, permission, refusedForGood = blocked)
         onResult(granted)
     }
-    return { if (blocked) startOrExplain(context, appDetailsIntent(context)) else launcher.launch(permission) }
+    return { if (blocked && !PermissionAsks.granted(context, permission)) startOrExplain(context, appDetailsIntent(context)) else launcher.launch(permission) }
+}
+
+/**
+ * Which permissions Android has stopped asking about. Android can't tell "never asked" from "refused for good" before a request
+ * (both give no rationale), so Folio notes the second when a request comes back that way, and forgets it once the permission is on.
+ */
+internal object PermissionAsks {
+    private const val PREFS = "permission_asks"
+    private fun prefs(context: android.content.Context) = context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+    fun granted(context: android.content.Context, permission: String) =
+        androidx.core.content.ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    fun blocked(context: android.content.Context, permission: String): Boolean {
+        // Turned on in Settings since: forget the refusal, so turning it off again later asks with Android's dialog.
+        if (granted(context, permission)) { record(context, permission, refusedForGood = false); return false }
+        return prefs(context).getBoolean(permission, false)
+    }
+    fun record(context: android.content.Context, permission: String, refusedForGood: Boolean) {
+        prefs(context).edit().apply { if (refusedForGood) putBoolean(permission, true) else remove(permission) }.apply()
+    }
 }

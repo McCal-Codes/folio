@@ -221,7 +221,7 @@ private fun decodeStrings(text: String?): Map<String, String> = runCatching {
 
 /** The pictures kept on the phone for the Discover card, and the lookups that fill them. Nothing here runs unless Feed pictures is chosen. */
 internal object NewsPictures {
-    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("folio_discover_news", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(NEWS_PREFS, Context.MODE_PRIVATE)
     private fun dir(context: Context) = File(context.applicationContext.filesDir, "discover_pictures")
     private fun keyOf(url: String) = java.lang.Long.toHexString(newsStoryKey(url))
 

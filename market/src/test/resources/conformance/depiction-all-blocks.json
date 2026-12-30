@@ -4,7 +4,7 @@
   "tint": "#0A84FF",
   "blocks": [
     { "type": "hero", "image": "assets/hero.webp" },
-    { "type": "screenshots", "images": ["assets/home-clear.webp", "assets/folio-icon.png"] },
+    { "type": "screenshots", "images": ["assets/home-clear.webp", "assets/folio-icon.png"], "videos": [{ "video": "assets/demo.mp4", "poster": "assets/home-clear.webp", "seconds": 12 }] },
     { "type": "markdown", "text": { "en": "Parser test input: every block type on one page. **Bold**, _italic_ and [a link](https://github.com/McCal-Codes/folio).", "es": "Entrada de prueba." } },
     { "type": "featureList", "items": ["Squircle icons", { "en": "Number badges", "es": "Insignias numéricas" }] },
     { "type": "compatibility", "screens": ["cover", "inner"], "notes": "Both screens." },

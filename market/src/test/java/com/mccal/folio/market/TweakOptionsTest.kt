@@ -35,10 +35,20 @@ class TweakOptionsTest {
         assertTrue(result.ignored.toString(), result.ignored.any { "ripple" in it })
     }
 
-    @Test fun `a tweak with no options of its own takes none`() {
-        val result = ok("""{"style":"deep"}""", id = "appPanels")
-        assertEquals(emptyMap<String, Any>(), result.value.tweaks.single().options)
-        assertTrue(result.ignored.any { "style" in it })
+    @Test fun `any other tweak's settings are read as words, and a switch as on or off`() {
+        val result = ok("""{"clock":"flip","upNext":false,"steady":true,"tent.bold.color":"#FF8800"}""", id = "standby2")
+        assertEquals(mapOf("clock" to "flip", "upNext" to "off", "steady" to "on", "tent.bold.color" to "#FF8800"),
+            result.value.tweaks.single().options)
+        assertTrue(result.ignored.toString(), result.ignored.isEmpty())
+    }
+
+    @Test fun `a name of another shape is skipped, and a value of another shape is refused`() {
+        val result = ok("""{"no spaces":"x","clock":"flip"}""", id = "standby2")
+        assertEquals(mapOf("clock" to "flip"), result.value.tweaks.single().options)
+        assertTrue(result.ignored.any { "no spaces" in it })
+        assertTrue(parse("""{"clock":3}""", "standby2") is ParseResult.Invalid)
+        assertTrue(parse("""{"clock":"${"x".repeat(65)}"}""", "standby2") is ParseResult.Invalid)
+        assertTrue(parse("\"flip\"", "standby2") is ParseResult.Invalid)
     }
 
     @Test fun `a bundle without options is unchanged`() {

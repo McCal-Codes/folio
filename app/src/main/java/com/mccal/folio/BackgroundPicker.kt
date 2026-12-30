@@ -134,7 +134,7 @@ internal fun BackgroundPicker(
         }
 
         // Only a photo has a second one to keep, and only a phone with a fold has a second screen to keep it for.
-        if (choice == BackgroundChoice.Photo && hasHinge(context)) {
+        if (choice == BackgroundChoice.Photo && phoneFolds(context)) {
             val separate = remember(revision) { photoCoverSeparate(context) }
             SettingsCard(null) {
                 SettingsSwitch(stringResource(R.string.cover_photo_separate), separate, controller::setSeparateCoverPhoto, "background-cover-separate-switch")

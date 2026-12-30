@@ -56,6 +56,36 @@
                   "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+$",
                   "maxLength": 200
                 }
+              },
+              "videos": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "properties": {
+                    "video": {
+                      "type": "string",
+                      "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+\\.[Mm][Pp]4$",
+                      "maxLength": 200
+                    },
+                    "poster": {
+                      "type": "string",
+                      "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+$",
+                      "maxLength": 200
+                    },
+                    "seconds": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 30
+                    }
+                  },
+                  "required": [
+                    "video",
+                    "poster",
+                    "seconds"
+                  ],
+                  "type": "object",
+                  "additionalProperties": false
+                }
               }
             },
             "required": [

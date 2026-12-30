@@ -4,6 +4,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** One HTTPS GET. Tests use a fake; the app uses [UrlHttpClient]. */
 interface HttpClient {
@@ -49,9 +51,14 @@ sealed interface HttpResult {
  * served over `adb reverse` has no certificate and can't have one. It is still only ever plain HTTP **to
  * localhost** - a redirect away from it is refused like any other, so a local source can't send Folio somewhere
  * else in the clear.
+ *
+ * Two limits, because Android's own client tries a host's addresses one after another: [connectMs] is for each address,
+ * so one that never answers costs seconds, and [timeoutMs] is for the whole wait until the host answers, and for each
+ * read after that. With one 15 second limit, a phone whose IPv6 went nowhere waited a minute on GitHub Pages.
  */
 class UrlHttpClient(
     private val timeoutMs: Int = 15_000,
+    private val connectMs: Int = 3_000,
     private val maxRedirects: Int = 3,
     private val allowLocalhost: Boolean = false,
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
@@ -78,11 +85,13 @@ class UrlHttpClient(
             } catch (e: IOException) {
                 return HttpResult.Failed("couldn't reach the source")
             }
+            // Not every connection keeps to connectTimeout (Android's HttpEngine doesn't), so the wait is ended from outside.
+            val limit = waits.schedule({ connection.disconnect() }, timeoutMs.toLong(), TimeUnit.MILLISECONDS)
             try {
                 connection.requestMethod = "GET"
                 connection.instanceFollowRedirects = false
                 connection.useCaches = false
-                connection.connectTimeout = timeoutMs
+                connection.connectTimeout = minOf(connectMs, timeoutMs)
                 connection.readTimeout = timeoutMs
                 connection.setRequestProperty("User-Agent", USER_AGENT)
                 connection.setRequestProperty("Accept-Encoding", "gzip")
@@ -92,6 +101,7 @@ class UrlHttpClient(
                 } catch (e: IOException) {
                     return HttpResult.Failed("couldn't reach the source")
                 }
+                limit.cancel(false)
                 when {
                     status == HttpURLConnection.HTTP_NOT_MODIFIED -> return HttpResult.NotModified
                     status in 300..399 -> {
@@ -103,16 +113,13 @@ class UrlHttpClient(
                 }
                 val declared = connection.getHeaderFieldLong("Content-Length", -1)
                 if (declared > maxBytes) return HttpResult.TooLarge
-                val stream = if (connection.contentEncoding.equals("gzip", ignoreCase = true)) {
-                    java.util.zip.GZIPInputStream(connection.inputStream)
-                } else {
-                    connection.inputStream
-                }
+                val stream = if (connection.contentEncoding.equals("gzip", ignoreCase = true)) unzipped(connection.inputStream) else connection.inputStream
                 val bytes = stream.use { it.readAtMost(maxBytes, declared, onProgress) } ?: return HttpResult.TooLarge
                 return HttpResult.Body(bytes, connection.getHeaderField("ETag"))
             } catch (e: IOException) {
                 return HttpResult.Failed("couldn't read from the source")
             } finally {
+                limit.cancel(false)
                 connection.disconnect()
             }
         }
@@ -126,6 +133,22 @@ class UrlHttpClient(
 
     companion object {
         const val USER_AGENT = "Folio"
+
+        /** Ends connections that wait too long for an answer. One sleeping thread for every client, and none until the first download. */
+        private val waits by lazy {
+            ScheduledThreadPoolExecutor(1) { task -> Thread(task, "folio-http-limit").apply { isDaemon = true } }.apply { removeOnCancelPolicy = true }
+        }
+
+        /** The body of a reply marked gzip. Some clients unpack it and leave the mark on, so it is unpacked only if it still is gzip. */
+        private fun unzipped(stream: InputStream): InputStream {
+            val peek = java.io.PushbackInputStream(stream, 2)
+            val start = ByteArray(2)
+            var n = 0
+            while (n < 2) { val got = peek.read(start, n, 2 - n); if (got < 0) break; n += got }
+            peek.unread(start, 0, n)
+            val packed = n == 2 && start[0] == 0x1f.toByte() && start[1] == 0x8b.toByte()
+            return if (packed) java.util.zip.GZIPInputStream(peek) else peek
+        }
 
         /** Reads up to [maxBytes], or null when there's more, so a huge or endless response can't fill memory. */
         internal fun InputStream.readAtMost(

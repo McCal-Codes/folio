@@ -18,6 +18,31 @@ data class SolarSchedule(val sunrise: ZonedDateTime?, val sunset: ZonedDateTime?
     }
 }
 
+/** Where the sun is worked out for: a latitude and a longitude. */
+internal typealias SunPlace = Pair<Double, Double>
+
+internal fun sunOn(date: LocalDate, place: SunPlace): SolarSchedule = solarSchedule(date, place.first, place.second, ZoneId.systemDefault())
+
+/**
+ * Whether the sun is up at [now], and how far it is between rising and setting (or, at night, between setting and rising), 0 to 1.
+ * Without a [sun], as if it rose at 6 and set at 18.
+ */
+internal fun sunAlong(now: LocalDateTime, sun: SolarSchedule?): Pair<Boolean, Float> {
+    val day = 24 * 60
+    val minutes = now.hour * 60 + now.minute
+    if (sun != null && sun.polar != PolarDaylight.NORMAL) return (sun.polar == PolarDaylight.DAY) to minutes / day.toFloat()
+    val rise = sun?.sunrise?.let { it.hour * 60 + it.minute } ?: (6 * 60)
+    val set = sun?.sunset?.let { it.hour * 60 + it.minute } ?: (18 * 60)
+    val light = Math.floorMod(set - rise, day).coerceIn(1, day - 1)
+    val since = Math.floorMod(minutes - rise, day)
+    return if (since <= light) true to since / light.toFloat() else false to (since - light) / (day - light).toFloat()
+}
+
+/** The next time the sun rises (true) or sets, after [now]; null where it does neither today or tomorrow. */
+internal fun nextSunTurn(now: LocalDateTime, place: SunPlace): Pair<Boolean, LocalDateTime>? = (0L..1L)
+    .flatMap { ahead -> sunOn(now.toLocalDate().plusDays(ahead), place).let { listOfNotNull(it.sunrise?.let { at -> true to at }, it.sunset?.let { at -> false to at }) } }
+    .map { (rises, at) -> rises to at.toLocalDateTime() }.filter { it.second > now }.minByOrNull { it.second }
+
 /** NOAA fractional-year approximation, using the standard 90.833° apparent sunrise zenith. */
 fun solarSchedule(date: LocalDate, latitude: Double, longitude: Double, zone: ZoneId): SolarSchedule {
     require(latitude.isFinite() && latitude in -90.0..90.0)

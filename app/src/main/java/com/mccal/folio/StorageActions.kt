@@ -3,6 +3,7 @@ package com.mccal.folio
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 
 /** The four doors the Storage page opens. Each one is somebody else's screen; Folio only knocks. */
 internal enum class StorageAction { FreeUpSpace, StorageSettings, Files, Downloads }
@@ -32,6 +33,18 @@ internal object StorageActions {
         StorageAction.Files -> listOf(IntentSpec(MAIN, APP_FILES))
         StorageAction.Downloads -> listOf(IntentSpec(VIEW_DOWNLOADS))
     }
+
+    /**
+     * The Manage card's rows, in order. Free up space falls back to Storage settings, so on a phone with no cleanup
+     * screen of its own ([MANAGE_STORAGE]) it would be a second row opening the same screen: it is left out.
+     */
+    fun manageRows(hasCleanupScreen: Boolean): List<StorageAction> =
+        StorageAction.entries.filter { hasCleanupScreen || it != StorageAction.FreeUpSpace }
+
+    /** Whether this phone has its own cleanup screen. Seen through the MANAGE_STORAGE entry in the manifest's queries. */
+    fun hasCleanupScreen(context: Context): Boolean = runCatching {
+        context.packageManager.resolveActivity(Intent(MANAGE_STORAGE), PackageManager.MATCH_DEFAULT_ONLY) != null
+    }.getOrDefault(true)
 
     /** Tries each candidate through [start] (true means it started) and stops at the first that does. Never throws. */
     fun launch(action: StorageAction, start: (IntentSpec) -> Boolean): StorageLaunch {

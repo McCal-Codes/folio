@@ -11,12 +11,12 @@ Make themes, tweaks and layouts for the Folio Market.
 | [Folio's own source](source/) | The app's real themes and tweaks as packages: the worked example |
 | [ADR 0002: signing](../adr/0002-signing.md) | Why ECDSA P-256, and how keys are pinned |
 | [Threat model](threat-model.md) | What the Market defends against, and how |
-| [Cabinet sample](examples/cabinet/) | A complete `tweakBundle` package |
+| [Cabinet sample](source/packages/cabinet/) | A complete `tweakBundle` package |
 | [Decision records](../adr/) | Why the format works this way |
 
 ## Quick start
 
-1. Copy `examples/cabinet/` and change `id`, `name` and `author` in `manifest.json`.
+1. Copy `source/packages/cabinet/` and change `id`, `name` and `author` in `manifest.json`.
 2. Add `"$schema"` to each JSON file (the sample already does). VS Code then autocompletes fields and flags mistakes as you type.
 3. Check it with the validator, which needs python3 and nothing else:
 

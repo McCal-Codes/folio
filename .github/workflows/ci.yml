@@ -37,6 +37,26 @@ jobs:
       # document cannot go on promising a list the app no longer matches (docs/standards/site.md, WEB-3).
       - name: PERMISSIONS.md lists exactly the permissions the manifest declares
         run: python3 tools/check-permissions.py
+      # Every string must exist in each language Folio ships. Android lint only reports a gap after a full Gradle run;
+      # this reads the resource files, so a missing translation fails in a second (A11Y-16).
+      - name: Every string exists in each shipped language
+        run: python3 tools/check-translations.py --all
+      # Four cheap checks on text, each from a slip that reached main (docs/standards/releases.md REL-45 to 48): a link or a
+      # rule ID pointing at nothing, a conflict marker or a held-back note, a roadmap that no longer matched the gates, and a
+      # What to Test list left on an old beta.
+      - name: Docs links and rule IDs resolve
+        run: python3 tools/check-docs.py
+      - name: No conflict markers, held-back notes or over-long store text
+        run: python3 tools/check-text.py
+      - name: The roadmap agrees with the feature gates
+        run: python3 tools/check-roadmap.py
+      - name: What to Test is for this beta and fits the page
+        run: python3 tools/check-what-to-test.py
+      # PRIVACY.md promises which servers Folio contacts (PRV-9). This reads the URLs in the app and the Market module and
+      # fails unless the page names each one, and has no row for a host the code has dropped. Its tests run in the
+      # Tool tests step below, which picks up every tools/test_*.py.
+      - name: PRIVACY.md names exactly the servers Folio's code contacts
+        run: python3 tools/check-network-hosts.py
       # Folio's own packages are the SDK's worked examples, so they have to pass the validator authors are told to
       # run. The Kotlin parser and the published schemas are separate lists, and this is what keeps them agreeing.
       - name: Folio's own packages pass the SDK validator
@@ -91,6 +111,25 @@ jobs:
       # first, so this covers both the Kotlin tests and the Java fixtures.
       - name: Instrumented tests compile
         run: ./gradlew :app:compileDebugAndroidTestJavaWithJavac
+
+  # Builds the optimized app (R8, as the release) and fails when a Folio method needs more than 256 Dalvik registers,
+  # where R8 has written moves ART rejects: a VerifyError at launch, while debug builds and every unit test pass
+  # (REL-32). Until this job it ran only on a PC, and on 23 Dec 2026 two settings rows reached main at 335 and 331.
+  # A job of its own so the R8 build runs beside the unit tests instead of after them.
+  registers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Optimized build
+        run: ./gradlew :app:assembleFast
+      # dexdump comes from the runner's Android SDK build-tools (ANDROID_HOME).
+      - name: No new Folio method over 256 registers
+        run: python3 tools/check-dex-registers.py --variant fast
 
   # The parts of the releases standard a machine can see: a change to what ships carries its own changelog line,
   # and a version bump comes on its own (docs/standards/releases.md, REL-7 and REL-13). Pull requests only, since

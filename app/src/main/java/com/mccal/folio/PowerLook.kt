@@ -75,10 +75,14 @@ internal object PowerLook {
      */
     fun forSettings(drawn: LauncherState, before: LauncherState, factor: Float, solidWithoutPower: Boolean): LauncherState {
         if (!before.followBatterySaver || factor <= 0f) return drawn
-        val own = drawn.copy(panelBlur = before.panelBlur, liquidGlass = before.liquidGlass)
-        if (solidWithoutPower) return own
-        return own.copy(widgetGlass = before.widgetGlass, glassOutline = before.glassOutline,
-            statusStyle = own.statusStyle.copy(railGlass = before.statusStyle.railGlass))
+        // One copy, not two: each LauncherState copy takes about 150 registers, and two in one method crossed 256 (check-dex-registers.py).
+        val ownGlass = !solidWithoutPower
+        return drawn.copy(
+            panelBlur = before.panelBlur, liquidGlass = before.liquidGlass,
+            widgetGlass = if (ownGlass) before.widgetGlass else drawn.widgetGlass,
+            glassOutline = if (ownGlass) before.glassOutline else drawn.glassOutline,
+            statusStyle = if (ownGlass) drawn.statusStyle.copy(railGlass = before.statusStyle.railGlass) else drawn.statusStyle,
+        )
     }
 
     /** Glass controls show as solid (the shared flag every glass surface reads) while the look's flags are on ([latch]). */

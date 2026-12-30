@@ -173,16 +173,20 @@ internal object CallControls {
             else -> null
         }
         if (direct != null) return direct
+        return n.actions.orEmpty().firstOrNull { action -> matches(kind, action.title?.toString() ?: return@firstOrNull false) }?.actionIntent
+    }
+
+    /** Whether a button's label names [kind], in English or Italian. */
+    fun matches(kind: Kind, title: String): Boolean {
         val words = when (kind) {
-            Kind.ANSWER -> listOf("answer", "accept")
-            Kind.DECLINE -> listOf("decline", "reject", "dismiss")
-            Kind.HANG_UP -> listOf("hang up", "end call", "end")
-            Kind.MUTE -> listOf("mute")
-            Kind.SPEAKER -> listOf("speaker")
+            Kind.ANSWER -> listOf("answer", "accept", "rispondi", "accetta")
+            Kind.DECLINE -> listOf("decline", "reject", "dismiss", "rifiuta")
+            Kind.HANG_UP -> listOf("hang up", "end call", "end", "riaggancia", "termina", "chiudi chiamata", "fine chiamata")
+            Kind.MUTE -> listOf("mute", "muto", "silenzia", "disattiva audio", "disattiva microfono")
+            Kind.SPEAKER -> listOf("speaker", "vivavoce", "altoparlante")
         }
-        return n.actions.orEmpty().firstOrNull { action ->
-            val label = action.title?.toString()?.lowercase()?.trim() ?: return@firstOrNull false
-            words.any { label == it || label.startsWith("$it ") }
-        }?.actionIntent
+        val label = title.lowercase().trim()
+        // "Termina e rispondi" belongs to a second, ringing call: it does not hang up the one it is on.
+        return words.any { label == it || (label.startsWith("$it ") && !label.startsWith("$it e ")) }
     }
 }

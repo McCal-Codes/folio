@@ -29,6 +29,10 @@ data class DeviceStatus(
     val chargeFullInMs: Long? = null,
     /** Plugged in at a battery-protection limit (e.g. holding at 80% without actively charging). */
     val chargeOnHold: Boolean = false,
+    /** Charging on a pad rather than by cable. */
+    val wireless: Boolean = false,
+    /** How warm the battery is, in whole degrees so it doesn't change every few seconds; null when the phone doesn't say. */
+    val batteryCelsius: Int? = null,
     val wifiConnected: Boolean = false,
     val wifiLevel: Int? = null,
     /** The joined network's name, when Android hands it over (it needs the location permission, which Folio does not ask for); null otherwise. */
@@ -54,6 +58,18 @@ internal fun wifiNameOrNull(raw: String?): String? =
  */
 internal fun isCharging(status: Int, plugged: Int): Boolean =
     plugged != 0 || status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+
+/** What the sticky battery broadcast says: charging as Home shows it ([isCharging]) and the percent, null until Android reports a level. */
+internal data class BatteryReading(val charging: Boolean, val percent: Int?)
+
+internal fun batteryReading(intent: Intent): BatteryReading {
+    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+    return BatteryReading(
+        charging = isCharging(intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1), intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)),
+        percent = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else null,
+    )
+}
 
 /** Plugged in, below 100%, and Android says not charging: battery protection holding at a limit (e.g. 80%). */
 internal fun isChargeOnHold(status: Int, plugged: Int, batteryPercent: Int?): Boolean =
@@ -147,12 +163,9 @@ class DeviceStatusMonitor(private val context: Context) : DefaultLifecycleObserv
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_BATTERY_CHANGED) {
-                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
                 val charge = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                 val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-                val pct = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else null
-                val chargingNow = isCharging(charge, plugged)
+                val (chargingNow, pct) = batteryReading(intent)
                 val onHold = isChargeOnHold(charge, plugged, pct)
                 val remainingMs = if (chargingNow && !onHold) {
                     runCatching { batteryManager?.computeChargeTimeRemaining() }.getOrNull()?.takeIf { it > 0L }
@@ -163,10 +176,11 @@ class DeviceStatusMonitor(private val context: Context) : DefaultLifecycleObserv
                         charging = chargingNow,
                         chargeFullInMs = remainingMs,
                         chargeOnHold = onHold,
+                        wireless = plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS != 0,
+                        batteryCelsius = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0).takeIf { tenths -> tenths != 0 }?.let { tenths -> Math.round(tenths / 10f) },
                     )
                 }
-            }
-            updateConnection()
+            } else updateConnection() // the battery broadcast fires often and says nothing about Wi-Fi, airplane or ringer
         }
     }
 

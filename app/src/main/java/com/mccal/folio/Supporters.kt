@@ -2,7 +2,6 @@ package com.mccal.folio
 
 import android.content.Context
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -60,11 +59,11 @@ internal object Supporters {
         val cache = File(context.filesDir, CACHE)
         if (cache.exists() && now - cache.lastModified() < REFRESH_MS) return null
         return runCatching {
-            val c = URL(URL).openConnection() as HttpURLConnection
+            val c = FolioConnections.open(context, URL(URL))
             c.setRequestProperty("User-Agent", "Folio")  // HTTP header, never shown // english-only
             c.connectTimeout = 8_000; c.readTimeout = 10_000; c.useCaches = false
             try {
-                if (c.responseCode != 200) return null
+                if (FolioConnections.responseCode(c) != 200) return null
                 val bytes = c.inputStream.use { input ->
                     val out = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(8192)

@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -44,21 +43,18 @@ internal fun foldStateOf(hasFold: Boolean, halfOpened: Boolean, foldable: Boolea
  */
 internal fun focusSignals(activity: Activity): Flow<FocusSignals> {
     val context = activity.applicationContext
-    val prefs = context.getSharedPreferences("focus_rules", 0)
-    val hinge = context.packageManager.hasSystemFeature("android.hardware.sensor.hinge_angle")
-
     val fold = WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).map { info ->
         val folds = info.displayFeatures.filterIsInstance<FoldingFeature>()
-        // Once a fold has been seen this is a foldable, even if it doesn't declare the hinge sensor.
-        if (folds.isNotEmpty()) prefs.edit().putBoolean("sawFold", true).apply()
-        foldStateOf(folds.isNotEmpty(), folds.any { it.state == FoldingFeature.State.HALF_OPENED }, hinge || prefs.getBoolean("sawFold", false))
+        // Once a fold has been seen this is a foldable, even if it doesn't declare the hinge sensor (FoldOnly.kt keeps the mark).
+        if (folds.isNotEmpty()) noteFoldSeen(context)
+        foldStateOf(folds.isNotEmpty(), folds.any { it.state == FoldingFeature.State.HALF_OPENED }, phoneFolds(context))
     }.distinctUntilChanged()
 
     // Charging means plugged in, as Home shows it (isCharging in DeviceStatus.kt). BatteryManager.isCharging is false while a
     // Samsung phone holds at its charge limit, so a charging Focus didn't turn on for anyone using battery protection (#328).
     val charging = callbackFlow {
         fun now() = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            ?.let { isCharging(it.getIntExtra(BatteryManager.EXTRA_STATUS, -1), it.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)) } == true
+            ?.let { batteryReading(it).charging } == true
         trySend(now())
         val receiver = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { trySend(now()) } }
         val filter = IntentFilter().apply {

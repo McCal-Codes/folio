@@ -9,9 +9,7 @@ import org.junit.Test
  * translated properly — moving strings out of the code in batches makes exactly that mistake easy, so it's caught here.
  */
 class TranslatableTextTest {
-    private val sources: List<File> = generateSequence(File("").absoluteFile) { it.parentFile }
-        .first { File(it, "CHANGELOG.md").exists() }
-        .let { File(it, "app/src/main/java/com/mccal/folio") }.listFiles()?.filter { it.extension == "kt" }.orEmpty()
+    private val sources: List<File> = SourceFiles.mainKotlin()
 
     @Test fun `no sentence is half a resource and half a literal`() {
         val glued = Regex("""R\.string\.\w+\)\s*\+\s*"""")

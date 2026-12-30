@@ -70,6 +70,8 @@ Animation owner: HomeTiles dock row
   Decoration alone isn't a reason.
 - **DYN-6 MUST** take springs from `FolioMotion` and apply `MotionSpeed` (new code). A new motion need gets a new named
   spring in `FolioTokens.kt` with a one-line comment on what it's for; call sites don't pick numbers.
+  Shared shapes come first: a picked row's check and fill use `SelectMark` and `selectColor` (`MotionPieces.kt`), a
+  revealed row `SettingsReveal`, and a part shown two ways `ContentSwap` (`SettingsMotion.kt`).
 - **DYN-7 SHOULD** prefer springs over `tween` for anything spatial. `tween` is for opacity, color, and fixed-length
   loops (jiggle, the offline sweep).
 - **DYN-8 MUST** be interruptible: a new target retargets the running animation. Nothing waits for an animation to
@@ -107,6 +109,8 @@ Animation owner: HomeTiles dock row
 - **DYN-19 MUST** keep touch targets stable while something moves. A magnified or jiggling icon hits where it was.
 - **DYN-20 SHOULD** be deterministic enough to test: time comes from `Ticker` or an injected clock, and the
   state-to-visual mapping is a pure function.
+- **DYN-21 MUST** give every infinite animation and marquee a rest: it runs only while visible, active and not under
+  Reduce Motion, and stops when nothing changes (`MarqueeRestsTest`, `StandBySteadyGuardTest`, `tools/idle-check.sh`).
 
 ## Acceptance checklist
 

@@ -36,7 +36,11 @@ val releaseStoreFile = releaseSigningValues["FOLIO_RELEASE_STORE_FILE"]?.let { c
     }
 }
 
-val folioVersion = "0.7.0-beta.8"
+val folioVersion = "0.7.0"
+
+// True only in the last beta of a version, its release candidate (REL-49): set in that beta's bump, back to false in the
+// stable's. FeatureGateTest then fails while a gate for the version is still shut, before the stable bump rather than in it.
+val folioReleaseCandidate = false
 
 /**
  * Bundles the changelog so Folio can show What's New after an update: CHANGELOG.md with the notes still waiting in
@@ -276,24 +280,31 @@ android {
     }
     // "fast" uses release's no-op tracing/diagnostic sources.
     sourceSets {
-        getByName("fast") { kotlin.directories.add("src/release/java"); res.directories.add("src/dev/res") }
+        getByName("fast") { kotlin.directories.add("src/release/java"); kotlin.directories.add("src/dev/java"); res.directories.add("src/dev/res") }
         // Folio Dev (debug and fast builds) gets an amber icon so it's easy to tell apart from the release.
-        getByName("debug") { res.directories.add("src/dev/res") }
+        getByName("debug") { kotlin.directories.add("src/dev/java"); res.directories.add("src/dev/res") }
         getByName("main") {
             assets.srcDir(layout.buildDirectory.dir("generated/changelog").get().asFile)
             assets.srcDir(layout.buildDirectory.dir("generated/market").get().asFile)
         }
     }
-    buildFeatures { compose = true }
+    // aidl: the one typed call Folio's Shizuku user service answers (IFolioShellService, ADR 0011).
+    buildFeatures { compose = true; aidl = true }
     // Robolectric needs the app's resources and manifest in unit tests.
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Gradle's own limit is 512 MB, and over 4,000 tests keeping a pretend Android per version ran out of it.
     // The curve parity cases, shared with the Market's tests and folio-pkg: declared so a change to them reruns the tests.
     testOptions.unitTests.all {
+        it.maxHeapSize = "1g"
         it.inputs.file(rootProject.file("docs/sdk/parity/effect-curves.json")).withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     }
     // The Mockup Lab parity tests find the lab's own clone through this (MockupLab in the unit tests says more).
     providers.gradleProperty("folio.labDir").orNull?.let { lab ->
         testOptions.unitTests.all { it.systemProperty("folio.labDir", lab) }
+    }
+    // Page effect clips (PageEffectClipsTest) are written only when asked: -Pfolio.clipsDir=<folder>.
+    providers.gradleProperty("folio.clipsDir").orNull?.let { dir ->
+        testOptions.unitTests.all { it.systemProperty("folio.clipsDir", dir) }
     }
     // The UI matrix writes its PNGs only when asked: ./gradlew :app:testDebugUnitTest --tests "*UiMatrix*" -Pfolio.captureUi
     // (CI does, and uploads them). Without it Roborazzi's capture is a no-op, so the normal run stays fast.
@@ -314,7 +325,7 @@ dependencies {
     // Installs the baseline profiles that Compose and AndroidX ship, so hot paths are compiled ahead of time.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // Named trace sections (PRF-13). Other AndroidX libraries already bring it; declared because Folio calls it.
-    implementation("androidx.tracing:tracing:1.2.0")
+    implementation("androidx.tracing:tracing:2.0.5")
     implementation(platform("androidx.compose:compose-bom:2025.06.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.1")
@@ -326,6 +337,10 @@ dependencies {
     // Images from sources the user added (Apache-2.0). Only coil3 core and the Compose binding: the bytes come from
     // Folio's own HTTPS client, so there is no second network stack in the APK and no second set of rules.
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
+    // Shizuku (Apache-2.0): the API and its provider, so a person who runs Shizuku can let Folio read one thing as the shell
+    // user (ShizukuDeviceState.kt). Nothing is asked of Shizuku unless they tap the action that uses it.
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814") // real org.json for StatusStyle round-trip tests

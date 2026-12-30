@@ -25,4 +25,10 @@ class OnboardingResumeTest {
     @Test fun `if the Home page was the last one left the last page is used`() {
         assertEquals(0, onboardingResumeIndex("home", listOf("welcome")))
     }
+
+    @Test fun `a setup saved on the old navigation or Advanced page resumes at the page after it`() {
+        val pages = listOf("welcome", "feel", "apps", "search", "home", "done")
+        assertEquals(3, onboardingResumeIndex("nav", pages))
+        assertEquals(5, onboardingResumeIndex("adv", pages))
+    }
 }

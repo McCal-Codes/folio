@@ -205,6 +205,29 @@ class NovaImportTest {
         assertEquals(mail.id, state.homeSlots.drop(HOME_CELLS).filterNotNull().single())
     }
 
+    @Test fun `a lawnchair backup is read from its launcher database, past its other entries`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = File(context.cacheDir, "fixture-launcher.db").apply { delete() }
+        SQLiteDatabase.openOrCreateDatabase(db, null).use { sql ->
+            sql.execSQL("CREATE TABLE favorites (_id INTEGER PRIMARY KEY, title TEXT, intent TEXT, container INTEGER, screen INTEGER, " +
+                "cellX INTEGER, cellY INTEGER, spanX INTEGER, spanY INTEGER, itemType INTEGER, appWidgetProvider TEXT, profileId INTEGER)")
+            rows.forEach { row -> sql.insert("favorites", null, ContentValues().apply {
+                put("_id", row.id); put("title", row.title); put("intent", row.intent); put("container", row.container); put("screen", row.screen)
+                put("cellX", row.cellX); put("cellY", row.cellY); put("spanX", row.spanX); put("spanY", row.spanY); put("itemType", row.itemType)
+                put("appWidgetProvider", row.widgetProvider); put("profileId", 0)
+            }) }
+        }
+        val zip = File(context.cacheDir, "fixture.lawnchairbackup")
+        ZipOutputStream(zip.outputStream()).use { out ->
+            out.putNextEntry(ZipEntry("info.pb")); out.write(byteArrayOf(8, 1)); out.closeEntry()
+            out.putNextEntry(ZipEntry("screenshot.png")); out.write(ByteArray(2048)); out.closeEntry()
+            out.putNextEntry(ZipEntry("launcher.db")); out.write(db.readBytes()); out.closeEntry()
+        }
+        db.delete()
+        // Lawnchair writes the owner's profile id, 0, where Nova writes none.
+        assertEquals(rows.map { it.copy(rank = 0, profileId = 0) }, NovaBackupReader.read(context, Uri.fromFile(zip)))
+    }
+
     @Test fun `a nova backup file is read and its database is deleted afterwards`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = File(context.cacheDir, "fixture-nova.db").apply { delete() }

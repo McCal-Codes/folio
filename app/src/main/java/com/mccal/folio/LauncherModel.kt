@@ -166,6 +166,8 @@ data class LauncherState(
     val standByCharging: Boolean = true,
     /** StandBy in a tent on the cover screen, off the charger too; the Fold only shows a tent past halfway. */
     val standByTent: Boolean = false,
+    /** Angles the person taught StandBy, for a stand that doesn't hold the phone on its side. */
+    val standByStands: List<StandAngle> = emptyList(),
     /** StandBy 2 tweak switch (looks, cards and night options on top of StandBy; see [STANDBY2_ID]). */
     val standBy2: Boolean = false,
     /** Spotlight sections the user turned off (names of [SpotlightSection]). */
@@ -804,7 +806,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
                         else pinHomeApp(slots, app.id, true, blockedForArrivals, old.homeAppRows)
                     }
                     val validPins = withArrivals.map { it?.takeUnless(removedIds::contains) }
-                    val validDock = dock.map { it?.takeUnless(removedIds::contains) }
+                    val validDock = dockWithoutAll(dock, removedIds::contains)
                     val reconciled = reconcileFolders(HomeLayout(validPins, validDock, old.widgetPlacements, old.folders,
                         old.widgetRestores, old.leadingSlots, old.minPages), removedIds)
                     old.copy(apps = entries, profiles = profiles, homeSlots = reconciled.slots, leadingSlots = reconciled.leadingSlots,
@@ -1095,8 +1097,18 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val installed = mutable.value.apps.mapTo(mutableSetOf()) { it.id }
         return commitLayout(com.mccal.folio.addAppsToFolder(mutable.value.layout, folderId, appIds.filter { it in installed }))
     }
+    /**
+     * What letting go of an app carried out of a folder does (LauncherScreen's finishDrag): onto a folder it goes in, anywhere else it
+     * comes out there. Null when [source] isn't from a folder, or there is no [destination] (a cancel), so the drag ends as any other.
+     */
+    internal fun finishFolderCarry(source: DragRegion, destination: DropTarget?): Boolean? = when {
+        source.folderId == null -> null
+        destination is DropTarget.Folder -> addAppToFolder(destination.id, source.appId ?: "")
+        destination != null && source.appId != null -> removeAppFromFolder(source.folderId, source.appId, destination)
+        else -> null
+    }
     fun removeAppFromFolder(folderId: String, appId: String, target: DropTarget) =
-        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.editRowsOn(screen)))
+        commitLayout(com.mccal.folio.removeAppFromFolder(mutable.value.layout, folderId, appId, target, mutable.value.editRowsOn(screen), dockCapacity))
     fun moveFolderApp(folderId: String, appId: String, index: Int) =
         commitLayout(com.mccal.folio.moveFolderApp(mutable.value.layout, folderId, appId, index))
     fun sortFolderAlphabetically(folderId: String): Boolean {
@@ -1128,7 +1140,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             old.iconActions + preview.iconActions == old.iconActions &&
             (preview.libraryOrganization == null || preview.libraryOrganization == old.libraryOrganization)) return false
         if (recovering) leaveDamagedLayout(restoring = true)
-        else if (old.layoutHistory && !old.loading) LayoutHistory.add(getApplication(), "Before restoring a backup", kept.layout)
+        // Saved even with Layout History off, like restoring a snapshot: an interrupted restore keeps the restored Home
+        // and tells the user Layout History has the one from before, so it has to be there.
+        else if (!old.loading) LayoutHistory.add(getApplication(), "Before restoring a backup", kept.layout)
         // The backup's widgets get slot numbers nothing here uses, so a stack or clock look kept for Undo stays on its own widget.
         val (restored, newSlots) = renumberRestoredWidgets(preview.layout,
             maxOf(nextWidgetSlot(), kept.widgetPlacements.maxOfOrNull { it.slot + 1 } ?: 0))
@@ -1484,6 +1498,10 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         updateSettings(soon = false) { it.copy(tweakOptions = TweakOptions.replace(it.tweakOptions, tweakId, values)) }
     fun setTweakOption(tweakId: String, optionId: String, value: String) =
         updateSettings(soon = false) { it.copy(tweakOptions = TweakOptions.set(it.tweakOptions, tweakId, optionId, value)) }
+    /** Several options of one tweak in one save, so an edit with a Done button is kept whole or not at all. */
+    fun changeTweakOptions(tweakId: String, changes: Map<String, String>) = updateSettings(soon = false) {
+        it.copy(tweakOptions = TweakOptions.change(it.tweakOptions, tweakId, changes))
+    }
     fun setFeatureScope(id: String, screen: FolioScreen, value: ScopeValue) =
         updateSettings(soon = false) { it.copy(featureScopes = FeatureScopes.set(it.featureScopes, id, screen, value)) }
     /** Tweak Library "Get": adds the tweak to Settings and turns it on. */
@@ -1498,9 +1516,17 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         updateSettings(soon = false) { it.copy(installedTweaks = it.installedTweaks - feature.id, featureScopes = it.featureScopes - feature.id, tweakOptions = it.tweakOptions - feature.id) }
     }
 
+    /** "Reset": every setting on the tweak's page goes back to how it came. Whether it is on stays. */
     internal fun resetTweak(feature: TweakFeature) {
-        feature.set(this, feature.default)
-        updateSettings(soon = false) { it.copy(featureScopes = it.featureScopes - feature.id, tweakOptions = it.tweakOptions - feature.id) }
+        updateSettings(soon = false) { it.withTweakReset(feature.id) }
+        // The rest of Duet's page keeps its settings beside the fold code, not in the saved Home.
+        if (feature.id == DUET_ID) {
+            CrackgateOwner.stop()
+            val prefs = FoldMotionOptions.prefs(getApplication())
+            FoldMotionOptions.write(prefs, FoldMotionOptions())
+            HingeDetentOptions.write(prefs, HingeDetentOptions())
+            DualFoldOptions.write(prefs, DualFoldOptions())
+        }
     }
     fun setNotificationAppRow(value: Boolean) = updateSettings(soon = false) { it.copy(notificationAppRow = value) }
     fun setPageScrub(value: Boolean) = updateSettings(soon = false) { it.copy(pageScrub = value) }
@@ -1508,8 +1534,11 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     fun setWallpaperMotion(value: Boolean) = updateSettings(soon = false) { it.copy(wallpaperMotion = value) }
     fun setLiveIcons(value: Boolean) = updateSettings(soon = false) { it.copy(liveIcons = value) }
     fun setLiveIconLook(value: String) = updateSettings(soon = false) { it.copy(liveIcons = true, liveIconLook = value) }
-    fun setTriggerAction(trigger: FolioTrigger, action: FolioAction) = updateSettings(soon = false) {
-        it.copy(triggerActions = if (action == FolioAction.NONE) it.triggerActions - trigger.name else it.triggerActions + (trigger.name to action.name))
+    fun setTriggerAction(trigger: FolioTrigger, action: FolioAction) {
+        updateSettings(soon = false) {
+            it.copy(triggerActions = if (action == FolioAction.NONE) it.triggerActions - trigger.name else it.triggerActions + (trigger.name to action.name))
+        }
+        if (trigger.fold != null) IslandEvents.foldActionsChanged(FolioTrigger.entries.any { it.fold != null && it.name in mutable.value.triggerActions })
     }
     fun addTodayWidget(id: Int, size: TodaySize): Boolean {
         if (statePayloadInvalid) return false
@@ -1561,7 +1590,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         mutable.value = old.copy(homeSlots = reconcileHomeSlots(before.slots, installed),
             pageStyles = side?.pageStyles ?: old.pageStyles, hiddenPages = side?.hiddenPages ?: old.hiddenPages, focusModes = side?.focusModes ?: old.focusModes,
             leadingSlots = before.leadingSlots.map { it?.takeIf(installed::contains) },
-            dock = trimmedDock(before.dock.map { it?.takeIf(installed::contains) }), widgetPlacements = before.widgetPlacements, folders = before.folders,
+            dock = trimmedDock(dockWithoutAll(before.dock) { it !in installed }), widgetPlacements = before.widgetPlacements, folders = before.folders,
             widgetStacks = WidgetStacks.prune(old.widgetStacks + stacksForUndo(), before.widgetPlacements.map { it.slot }.toSet()),
             bigClockStyles = old.bigClockStyles.filterKeys { slot -> slot in before.widgetPlacements.map { it.slot }.toSet() },
             widgetRestores = before.widgetRestores, compact = settings?.compact ?: old.compact,
@@ -1677,6 +1706,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     fun setStandBy(value: Boolean) = updateSettings(soon = false) { it.copy(standBy = value) }
     fun setStandByCharging(value: Boolean) = updateSettings(soon = false) { it.copy(standByCharging = value) }
     fun setStandByTent(value: Boolean) = updateSettings(soon = false) { it.copy(standByTent = value) }
+    fun setStandByStands(value: List<StandAngle>) = updateSettings(soon = false) { it.copy(standByStands = value.take(StandAngles.MAX)) }
     fun setStandBy2(value: Boolean) = updateSettings(soon = false) { it.copy(standBy2 = value) }
     fun setIconStyle(style: IconStyle, tint: Long) = updateSettings(soon = false) { it.copy(iconStyle = style, iconTint = tint) }
     fun setIconShape(shape: IconShape) = updateSettings(soon = false) { it.copy(iconShape = shape) }
@@ -1861,7 +1891,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         val installed = (mutable.value.apps.map { it.id } + layout.folders.map { it.id }).toSet()
         mutable.update { it.copy(homeSlots = reconcileHomeSlots(layout.slots, installed),
             leadingSlots = layout.slotsForPage(-1).map { id -> id?.takeIf { it in installed || isFolderId(it) } },
-            dock = trimmedDock(layout.dock.map { id -> id?.takeIf { it in installed || isFolderId(it) } }), widgetPlacements = layout.widgetPlacements,
+            dock = trimmedDock(dockWithoutAll(layout.dock) { it !in installed && !isFolderId(it) }), widgetPlacements = layout.widgetPlacements,
             folders = layout.folders, widgetRestores = layout.widgetRestores, widgetStacks = emptyMap(),
             canUndoEdit = false, editRevision = it.editRevision + 1) }
         undoLayout = null
@@ -2051,7 +2081,7 @@ internal fun encodeLauncherState(s: LauncherState): JSONObject {
         .put("statusStyle", s.statusStyle.toJson())
         .put("foldEffect", s.foldEffect).put("foldSnapshot", s.foldSnapshot).put("foldIntensity", s.foldIntensity.toDouble()).put("duet", s.duet.toJson()).put("stayAwakeOnFold", s.stayAwakeOnFold)
         .put("panelBlur", s.panelBlur.toDouble()).put("notificationClock", s.notificationClock).put("groupNotifications", s.groupNotifications).put("notificationSections", s.notificationSections)
-        .put("searchCustomUrl", s.searchCustomUrl).put("standBy", s.standBy).put("standByCharging", s.standByCharging).put("standByTent", s.standByTent).put("standBy2", s.standBy2).put("spotlightHidden", JSONArray(s.spotlightHidden.toList())).put("searchEngine", s.searchEngine)
+        .put("searchCustomUrl", s.searchCustomUrl).put("standBy", s.standBy).put("standByCharging", s.standByCharging).put("standByTent", s.standByTent).put("standBy2", s.standBy2).put("standByStands", StandAngles.toJson(s.standByStands)).put("spotlightHidden", JSONArray(s.spotlightHidden.toList())).put("searchEngine", s.searchEngine)
         .put(SettingKeys.ISLAND_EVENTS_OFF, JSONArray(s.islandEventsOff.toList())).put("libraryCategories", s.libraryCategories).put("libraryWork", s.libraryWork).put("iconStyle", s.iconStyle.name).put("iconTint", s.iconTint)
         .put("iconShape", s.iconShape.name).put("iconPack", s.iconPack ?: JSONObject.NULL).put("badgeStyle", s.badgeStyle.name).put("badgeColor", s.badgeColor.name).put("badgeLook", s.badgeLook.name).put("badgeSize", s.badgeSize.name).put("badgesWhenOpened", s.badgesWhenOpened)
         .put("badgesSeen", JSONObject().apply { s.badgesSeen.forEach { (pkg, count) -> put(pkg, count) } }).put("searchPill", s.searchPill).put("homeStrip", s.homeStrip.key).put("swipeDownHome", s.swipeDownHome).put("messagesApp", s.messagesApp ?: JSONObject.NULL).put(SettingKeys.MESSAGES_AVOID_DOUBLE, s.messagesAvoidDouble)
@@ -2265,6 +2295,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         standByCharging = j.optBoolean("standByCharging", true),
         standByTent = j.optBoolean("standByTent", false),
         standBy2 = j.optBoolean("standBy2", false),
+        standByStands = StandAngles.fromJson(j.optJSONArray("standByStands")),
         spotlightHidden = j.optJSONArray("spotlightHidden")?.let { a -> (0 until a.length()).map(a::getString).toSet() } ?: emptySet(),
         searchEngine = j.optString("searchEngine", "GOOGLE").takeIf { it == CUSTOM_SEARCH || runCatching { WebSearchTarget.valueOf(it) }.isSuccess } ?: "GOOGLE",
         searchCustomUrl = j.optString("searchCustomUrl", "").take(500),
@@ -2450,16 +2481,24 @@ internal fun LauncherState.withoutPackagedEffect(id: String): LauncherState =
 internal val LauncherState.activePackagedEffect: PackagedPageEffect?
     get() = if (pageEffect == PageEffect.NONE) null else packagedEffects.firstOrNull { it.id == packagedEffectId }
 
+/** How much of an effect Flipbook shows, from its strength setting: 1 is the effect as it was made. */
+internal fun pageEffectStrength(options: Map<String, Map<String, String>>): Float = TweakOptions.value(options, "pageEffects", "strength").toFloat() / 100f
+
 /**
  * What Home draws: nothing when effects are off, else the chosen packaged effect if it's still installed, else the
- * built-in. A packaged effect whose curves oscillate is drawn as written only if the person turned it on after the
- * warning, for these same curves; until then its curves are held one way.
+ * built-in; at Flipbook's strength. A packaged effect whose curves oscillate is drawn as written only if the person
+ * turned it on after the warning, for these same curves; until then its curves are held one way.
  */
 internal fun LauncherState.pageEffectSpec(): PageEffectSpec? {
     if (pageEffect == PageEffect.NONE) return null
-    val packaged = activePackagedEffect ?: return pageEffect.spec
-    return if (oscillationConfirmed(packaged)) packaged.spec.withCurvesAsWritten() else packaged.spec
+    val packaged = activePackagedEffect
+    val spec = if (packaged == null) pageEffect.spec else packagedEffectSpec(packaged)
+    return spec?.atStrength(pageEffectStrength(tweakOptions))
 }
+
+/** [effect] as Home and its Flipbook preview draw it: as written once allowed after the warning, else held one way. */
+internal fun LauncherState.packagedEffectSpec(effect: PackagedPageEffect): PageEffectSpec =
+    if (oscillationConfirmed(effect)) effect.spec.withCurvesAsWritten() else effect.spec
 
 /** Whether [effect] oscillates and the person turned it on anyway, for the curves it has now. */
 internal fun LauncherState.oscillationConfirmed(effect: PackagedPageEffect): Boolean =
@@ -2474,6 +2513,22 @@ internal fun LauncherState.withOscillationOk(id: String): LauncherState {
 /** Flipbook's switch: on brings back the last effect chosen, off is the flat swipe. */
 internal fun LauncherState.withPageEffectOn(on: Boolean): LauncherState =
     copy(pageEffect = if (on) lastPageEffect else PageEffect.NONE)
+
+/** The tweak [id] with its own settings as they came: its options, the screens it runs on, and Duet's look or Flipbook's effect. On or off stays. */
+internal fun LauncherState.withTweakReset(id: String): LauncherState {
+    val reset = withTweakSettingsCleared(id)
+    return when (id) {
+        DUET_ID -> reset.withDuetLookReset()
+        "pageEffects" -> reset.withPageEffectChoiceReset().withPageEffectOn(pageEffect != PageEffect.NONE)
+        else -> reset
+    }
+}
+
+// One LauncherState copy each, kept out of line in app/proguard-rules.pro: together in one method they needed 325
+// registers (over 256, where R8 has written broken moves; tools/check-dex-registers.py).
+internal fun LauncherState.withTweakSettingsCleared(id: String): LauncherState = copy(featureScopes = featureScopes - id, tweakOptions = tweakOptions - id)
+internal fun LauncherState.withDuetLookReset(): LauncherState = copy(duet = com.mccal.folio.duet.DuetOptions(), foldIntensity = 1f, foldSnapshot = false)
+internal fun LauncherState.withPageEffectChoiceReset(): LauncherState = copy(lastPageEffect = PageEffect.CUBE, packagedEffectId = null)
 
 fun LauncherState.withSolidGlass(): LauncherState =
     copy(widgetGlass = maxOf(widgetGlass, .9f), glassOutline = maxOf(glassOutline, .45f), statusStyle = statusStyle.copy(railGlass = maxOf(statusStyle.railGlass, .9f)))

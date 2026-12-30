@@ -14,8 +14,13 @@ import java.io.File
 class FeatureGateTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
 
-    private val version = Regex("""^val folioVersion = "([^"]+)"""", RegexOption.MULTILINE)
-        .find(File(root, "app/build.gradle.kts").readText())!!.groupValues[1]
+    private val buildFile = File(root, "app/build.gradle.kts").readText()
+
+    private val version = Regex("""^val folioVersion = "([^"]+)"""", RegexOption.MULTILINE).find(buildFile)!!.groupValues[1]
+
+    /** The release candidate's mark beside the version (REL-49). */
+    private val releaseCandidate = Regex("""^val folioReleaseCandidate = (true|false)$""", RegexOption.MULTILINE)
+        .find(buildFile)!!.groupValues[1].toBoolean()
 
     @Test fun `no gate is still shut in the release it was meant to open in`() {
         for (gate in FeatureGate.closed()) {
@@ -26,6 +31,20 @@ class FeatureGateTest {
                 SoftwareUpdate.isNewer(gate.opensIn, version),
             )
         }
+    }
+
+    @Test fun `a release candidate has every gate for its release open`() {
+        // On 25 Dec 2026 Weather was found shut by the 0.7.0 bump itself, too late to try it (0.7.0 retrospective, L2).
+        if (!releaseCandidate) return
+        val release = version.substringBefore('-')
+        assertTrue("This build is $version, a stable, and still marked as a release candidate. Set folioReleaseCandidate " +
+            "back to false in the stable's bump (REL-49).", version.contains('-'))
+        val shut = FeatureGate.closed().filter { it.opensIn == release }.map { it.key }
+        assertEquals(
+            "This build is $version, the release candidate for $release, so the stable ships this app unchanged (REL-4b). " +
+                "Open these gates now, or move opensIn further out and say why in the same pull request.",
+            emptyList<String>(), shut,
+        )
     }
 
     @Test fun `every gate says when it was shut and where it is going`() {
@@ -94,13 +113,14 @@ class FeatureGateTest {
         assertTrue("it is not StandBy's charger gate", FeatureGate.STANDBY_2 != FeatureGate.STANDBY_CHARGING)
     }
 
-    @Test fun `StandBy 2 and the App Library revamp open in beta 8 and the rest of 0_7_0 stays shut`() {
-        assertTrue("StandBy 2 is open to everyone", FeatureGate.STANDBY_2.open)
-        assertTrue("the App Library revamp is open to everyone", FeatureGate.LIBRARY_REVAMP.open)
-        val early = setOf(FeatureGate.STANDBY_2, FeatureGate.LIBRARY_REVAMP)
-        val sameRelease = FeatureGate.entries.filter { it.opensIn == FeatureGate.STANDBY_2.opensIn }
-        assertEquals("only those two opened early", early, sameRelease.filter { it.open }.toSet())
-        assertTrue("the rest of that release still waits", (sameRelease - early).isNotEmpty() && (sameRelease - early).none { it.open })
+    @Test fun `every 0_7_0 gate is open from beta 10, the release candidate`() {
+        // StandBy 2 and the App Library revamp opened in beta 8; the rest and the Market in beta 10 (McCal, 14 Dec 2026).
+        // Weather was meant for 0.7.0 and moved to 0.7.1 in the 0.7.0 bump, still waiting for the owner to try it.
+        val release = FeatureGate.entries.filter { it.opensIn == "0.7.0" }
+        assertTrue("the Market is among them", FeatureGate.MARKET in release)
+        assertEquals("every 0.7.0 gate is open", emptyList<FeatureGate>(), release.filter { !it.open })
+        assertEquals("Weather waits for 0.7.1", "0.7.1", FeatureGate.WEATHER_WIDGET.opensIn)
+        assertTrue("later releases still wait", FeatureGate.entries.filter { SoftwareUpdate.isNewer(it.opensIn, "0.7.0") }.none { it.open })
     }
 
     @Test fun `the Market is the gate it used to be`() {
@@ -123,7 +143,7 @@ class FeatureGateTest {
 
     @Test fun `only the Weather widget is held to Folio Dev today, and Dual-screen fold is still not open to everyone`() {
         // Dual-screen fold was Folio Dev only on 1 Dec 2026; with Home moved to the cover first, supporters on the beta may turn it on.
-        // Weather is free and open source: Folio Dev only until the owner has tried it, then opened to everyone with OPEN_IN_0_7_0.
+        // Weather is free and open source: Folio Dev only until the owner has tried it, then opened to everyone with OPEN_WEATHER.
         assertEquals(listOf(FeatureGate.WEATHER_WIDGET), FeatureGate.entries.filter { it.devOnly })
         assertFalse(FeatureGate.DUAL_SCREEN_FOLD.open)
     }

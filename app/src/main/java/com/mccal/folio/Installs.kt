@@ -86,8 +86,11 @@ internal fun installProgressFor(packageName: String): Float? {
     val all = LocalInstallProgress.current
     return androidx.compose.runtime.remember(all, packageName) { androidx.compose.runtime.derivedStateOf { all.value[packageName] } }.value
 }
-/** Packages installed recently and not opened yet: they get iOS's blue dot beside their name. */
-internal val LocalNewApps = staticCompositionLocalOf { emptySet<String>() }
+/**
+ * Packages installed recently and not opened yet: they get iOS's blue dot beside their name.
+ * Not a static local: it changes while Home is open, and a static local's change rebuilds all of Home (see LocalHomeCovered).
+ */
+internal val LocalNewApps = androidx.compose.runtime.compositionLocalOf { emptySet<String>() }
 
 /** Recently downloaded apps that haven't been opened, like the blue dot on iPhone. Stored locally; cleared on first launch. */
 internal object NewApps {

@@ -1,0 +1,2 @@
+### Changed
+- **Storage shows its numbers sooner:** Storage shows the phone's numbers first and fills in app sizes after. Each of the five biggest apps opens its App info. When the phone is nearly full, the bar turns amber and the Manage shortcuts move up under it. The page keeps its shape while it reads, Usage Access with no sizes says so, and a phone without its own Free up space screen gets one Storage settings row instead of two that open the same screen. (Storage is for supporters and Folio Dev for now.) <!-- beta 1 -->

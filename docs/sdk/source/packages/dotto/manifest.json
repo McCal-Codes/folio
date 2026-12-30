@@ -1,0 +1,29 @@
+{
+  "$schema": "https://folio.mccal.dev/schema/v1/manifest.schema.json",
+  "format": 1,
+  "id": "dev.farrigo.dotto",
+  "name": "Dotto",
+  "version": "1.1.7",
+  "author": {
+    "name": "Farrigo Di Maggio"
+  },
+  "minFolio": "0.7.0",
+  "section": "apps",
+  "icon": "assets/icons/dotto.png",
+  "kind": [
+    "externalApp"
+  ],
+  "permissions": [],
+  "screens": [
+    "cover",
+    "inner"
+  ],
+  "depiction": "depiction.json",
+  "description": "A tiny virtual pet made of dots that lives in a widget on your Home Screen.",
+  "via": [
+    {
+      "store": "playStore",
+      "id": "dev.farrigo.dotto"
+    }
+  ]
+}

@@ -97,6 +97,16 @@ This replaces the Lab's `brokenOn` manifest field: a published manifest can't kn
   requirement the app checks against the broker at install time.
 - **A source's `incompatible` list covers only its own packages**, like `revoked.json` today.
 
+## Decided for 0.7.0 (McCal, 2026-12-12)
+
+- **`slot` is refused, not honored.** Nothing switched packages in a slot, so the format accepted a rule Folio didn't
+  keep. Folio 0.7.0 reads `slot` and refuses the package on every path (`CompatCheck.Slot`, BLOCKED), and `folio-pkg`
+  reports it as an error. A package a beta already installed stays, with its settings, and says it is refused. The
+  switch (one package on per slot, the others kept installed with their settings) comes later as its own reviewed
+  feature.
+- **A `breaks` names the update to get first** when a source has one ("Update X first"). Folio never updates it for
+  the person.
+
 ## Consequences
 
 - Everyone sees one calm line by Get ("Works on this phone", or the reason), and the detail sits in Information, as the

@@ -50,4 +50,20 @@ class StorageActionsTest {
             assertTrue("$action uses standard actions only", specs.none { "samsung" in it.action.lowercase() })
         }
     }
+
+    @Test fun `with a cleanup screen Manage has all four rows, without one Free up space is left out`() {
+        assertEquals(StorageAction.entries.toList(), StorageActions.manageRows(hasCleanupScreen = true))
+        assertEquals(listOf(StorageAction.StorageSettings, StorageAction.Files, StorageAction.Downloads),
+            StorageActions.manageRows(hasCleanupScreen = false))
+    }
+
+    @Test fun `no two Manage rows open the same screen`() {
+        for (cleanup in listOf(true, false)) {
+            // What each row opens on this phone: the first candidate that exists.
+            val opens = StorageActions.manageRows(cleanup).map { action ->
+                StorageActions.candidates(action).first { cleanup || it.action != StorageActions.MANAGE_STORAGE }
+            }
+            assertEquals("cleanup=$cleanup", opens.size, opens.toSet().size)
+        }
+    }
 }

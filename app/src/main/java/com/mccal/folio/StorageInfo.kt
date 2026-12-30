@@ -68,16 +68,31 @@ internal fun storageAppLabel(applicationLabel: String?, activityLabel: String): 
 internal fun topApps(apps: List<AppSize>, limit: Int = 5): List<AppSize> =
     apps.filter { it.bytes > 0L }.sortedByDescending { it.bytes }.take(limit)
 
-/** Everything the Storage page shows, read in one go. [apps] is null while Usage Access is not granted. */
+/**
+ * The page's first, quick read: the phone and any drives. App sizes come after it ([StorageProbe.appSizes]), since
+ * Android can take seconds for each app, so the phone's numbers never wait for the slowest app.
+ */
 internal data class StorageSnapshot(
     val internal: VolumeInfo,
     val destinations: List<VolumeInfo>,
-    val apps: List<AppSize>?,
+    /** Usage Access is on, so Android will share app sizes. */
+    val appSizesAllowed: Boolean,
 )
+
+/** What the Apps card shows. */
+internal enum class AppsCard { ShowAppSizes, Measuring, NoneReported, Biggest }
+
+/** [apps] is null until the second read has finished (or while sizes are not allowed). */
+internal fun appsCard(allowed: Boolean, apps: List<AppSize>?): AppsCard = when {
+    !allowed -> AppsCard.ShowAppSizes
+    apps == null -> AppsCard.Measuring
+    apps.isEmpty() -> AppsCard.NoneReported
+    else -> AppsCard.Biggest
+}
 
 /** Reads real values from the OS. Every read is guarded: a failure becomes an unknown size, never a crash. */
 internal object StorageProbe {
-    /** Call off the main thread: it touches the disk and asks Android for per-app sizes. */
+    /** Call off the main thread: it touches the disk. */
     fun read(context: Context, internalLabel: String, removableLabel: String): StorageSnapshot {
         val stats = context.getSystemService(StorageStatsManager::class.java)
         val internal = VolumeInfo(
@@ -90,8 +105,8 @@ internal object StorageProbe {
         val others = runCatching {
             context.getSystemService(StorageManager::class.java).storageVolumes.filter { !it.isPrimary }.map { volume(context, it, removableLabel) }
         }.getOrDefault(emptyList())
-        val apps = if (runCatching { Suggestions.hasUsageAccess(context) }.getOrDefault(false)) appSizes(context, stats) else null
-        return StorageSnapshot(internal, destinationsFrom(others), apps)
+        val allowed = runCatching { Suggestions.hasUsageAccess(context) }.getOrDefault(false)
+        return StorageSnapshot(internal, destinationsFrom(others), allowed)
     }
 
     private fun volume(context: Context, v: StorageVolume, fallback: String): VolumeInfo {
@@ -108,7 +123,9 @@ internal object StorageProbe {
         )
     }
 
-    private fun appSizes(context: Context, stats: StorageStatsManager): List<AppSize> {
+    /** The five biggest apps. Call off the main thread and only with Usage Access on: Android measures each app in turn. */
+    fun appSizes(context: Context): List<AppSize> {
+        val stats = context.getSystemService(StorageStatsManager::class.java) ?: return emptyList()
         val launcherApps = context.getSystemService(LauncherApps::class.java) ?: return emptyList()
         val user = android.os.Process.myUserHandle()
         val sizes = runCatching { launcherApps.getActivityList(null, user) }.getOrDefault(emptyList())

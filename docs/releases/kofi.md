@@ -626,3 +626,70 @@ copy:**
   features it carries on or off. The Market's own settings page points here rather than offering a second box.
 - The Market is hidden entirely without a code or a dev build (`MarketFeature`), and it says so where
   someone would look for it.
+
+## 0.7.1: new prices, one-time support of your choice, and Featured (proposal, 25 Dec 2026)
+
+**Status: a proposal for McCal to decide. Nothing here is live, and the words on Ko-fi and in the app stay his
+(REL-25).** It started from a supporter on Discord (21 Dec) who had given $5 four times and asked for a one-time
+$20 or $25 tier that gives beta access, instead of paying again and again.
+
+### What McCal has said so far (25 Dec 2026)
+
+- Monthly tiers at **$5, $15 and $25**, keeping the names: **Coffee, Backer, Builder**.
+- **One-time support of any amount from $5**, as well as the tiers.
+- The more someone gives, the sooner they get new tweaks and features.
+- A supporter's own app could be **featured in the Market**, like a Featured banner, as long as it is a good app.
+- What people have **already given** should count.
+- The aim is a steady income for the work, not profit.
+
+### What other apps do
+
+- **Lawnchair** takes donations through Open Collective and GitHub Sponsors and spends them on maintainers and bug and
+  feature bounties; its smallest recurring tier is $2 a month ([Open Collective](https://opencollective.com/lawnchair/contribute)).
+- **Kvaesitso** uses GitHub Sponsors, from $1 a month ([GitHub Sponsors](https://www.github.com/sponsors/MM2-0)).
+- **Niagara Pro** is closed-source and sells both: $13.99 a year or $42.99 once, so the lifetime price is about three
+  years of the yearly one ([Niagara help](https://help.niagaralauncher.app/article/104-price-of-niagara-pro)).
+- **Nova Prime** was a one-time purchase of about $5; its new owners have talked about moving to a subscription and
+  said earlier purchases will be honored ([Android Authority](https://www.androidauthority.com/nova-lifetime-deal-before-it-ends-3641474/)).
+- App-store studies find subscriptions keep people longer and lifetime purchases are a growing minority (about 10%
+  of apps in 2025), and that offering monthly and one-time side by side catches both kinds of payer
+  ([RevenueCat, State of Subscription Apps](https://www.revenuecat.com/state-of-subscription-apps)). Those are
+  store numbers, not Ko-fi ones, so treat them as direction, not forecast.
+
+### Recommendation
+
+1. **Monthly: Coffee $5, Backer $15, Builder $25.** Every payment keeps earning a two-month code, as now, so a late
+   payment never shows as a lapse. Builder keeps the lasting Supporter badge.
+2. **One-time, any amount from $5, buys time at the Coffee rate:** $5 is one month, $10 two, $15 three, $25 six.
+   Under $5 is a thank-you with no code, as under $3 is today. Setting Ko-fi's coffee price to $5 makes one, three
+   and five coffees line up with the tiers. All of this is `tipBands` in the worker's `POOLS`; no app change.
+3. **A code that never expires, once someone's giving adds up to $40 in total**, any mix of one-time and monthly,
+   **past payments included**. That is close to Niagara's lifetime price, it answers the supporter who asked
+   (four payments of $5 plus one of $25 crosses it), and nobody has to buy a "lifetime" item to get there. The
+   badge comes with it. The number is McCal's to pick.
+4. **Earlier access by tier (roadmap 0.7.1, "Supporters get new things sooner").** A code already carries a tier
+   number (0 to 15), so 0.7.1 can open a gate to Builder first, then Backer, then Coffee, then everyone, one beta at
+   a time. Today a code with the `beta` scope sees every early feature at once. Codes already handed out keep what
+   they open now; a tier is only ever added to, never taken away.
+5. **Featured supporters' apps (roadmap 0.7.1, "Supporters' apps in Featured").** Picked by McCal for the app, never
+   sold, never a tier perk, and marked "From a supporter" on the banner. The FTC's Endorsement Guides expect a
+   financial connection to be disclosed next to the endorsement when people would not expect it
+   ([FTC](https://ftc.gov/endorsementguides)); the label also keeps "Folio has no ads" true. The app goes through the
+   same checks as every package: a source and signing key Folio trusts, and a page saying what it does.
+
+### What people have already given
+
+Count it, without anyone handing over private data:
+
+- The worker's `handled` table and Ko-fi's CSV export both have each payment's transaction ID, amount and the name
+  the payer chose. A small script run on McCal's own computer can add up each supporter's total and list who has
+  reached the $40 mark, so codes that never expire can be sent by hand. The export holds names and emails: it stays
+  on that computer, is never committed, and is never read by an assistant.
+- A name goes into the in-app Supporters list (`app/src/main/assets/supporters.json`, read from main, so 0.7.0
+  shows it without a new release) only when that person has said yes.
+
+### Still to decide
+
+- The total that earns a code that never expires ($40 suggested).
+- Which tier sees a new feature how much sooner (a beta each step is the simplest).
+- When the new prices start, and whether current members are moved to them or keep their price.

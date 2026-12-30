@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,13 +34,18 @@ import com.mccal.folio.market.InstalledPackage
 import com.mccal.folio.market.Screen
 import com.mccal.folio.market.stopsGet
 
-/** One line of the Compatibility card: how it came out, and the words for it. [args] fill the title, [detailArgs] the detail. */
+/**
+ * One line of the Compatibility card: how it came out, and the words for it. [args] fill the title, [detailArgs] the
+ * detail. A line whose title says it all has no [detail].
+ */
 internal data class CompatLine(
     val state: CompatState,
     @StringRes val title: Int,
-    @StringRes val detail: Int,
+    @StringRes val detail: Int?,
     val args: List<String> = emptyList(),
     val detailArgs: List<String> = args,
+    /** How to put a blocked line right when its [detail] doesn't already say; null otherwise. Only words: Folio has no action to run for these. */
+    @StringRes val fix: Int? = null,
 )
 
 /**
@@ -58,10 +65,10 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
         is CompatCheck.Kinds -> when {
             check.state != CompatState.BLOCKED -> null
             com.mccal.folio.market.PackageKind.SCRIPT in check.unsupported -> CompatLine(CompatState.BLOCKED, R.string.compat_no_scripts, R.string.compat_no_scripts_detail)
-            else -> CompatLine(CompatState.BLOCKED, R.string.needs_a_newer_folio, R.string.compat_kind_detail)
+            else -> CompatLine(CompatState.BLOCKED, R.string.needs_a_newer_folio, R.string.compat_kind_detail, fix = R.string.compat_fix_update_folio)
         }
         is CompatCheck.Features ->
-            if (check.state == CompatState.BLOCKED) CompatLine(CompatState.BLOCKED, R.string.needs_a_newer_folio, R.string.compat_features_detail) else null
+            if (check.state == CompatState.BLOCKED) CompatLine(CompatState.BLOCKED, R.string.needs_a_newer_folio, R.string.compat_features_detail, fix = R.string.compat_fix_update_folio) else null
         is CompatCheck.Hosts -> null
         is CompatCheck.Replaces -> check.installed?.let {
             CompatLine(CompatState.BLOCKED, R.string.compat_replaces, R.string.compat_replaces_detail, listOf(it.name))
@@ -96,7 +103,7 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
             }
             val blocked = check.state == CompatState.BLOCKED
             CompatLine(check.state, title, if (blocked) R.string.compat_android_blocked_detail else R.string.compat_android_ok_detail,
-                args, listOf(AndroidRelease.name(have)))
+                args, listOf(AndroidRelease.name(have)), fix = if (blocked) R.string.compat_fix_other_version else null)
         }
         // Only past the range: inside it, "Works with your Folio" already says enough.
         is CompatCheck.FolioRange -> check.have?.takeIf { check.state == CompatState.NOTE }?.let { have ->
@@ -106,7 +113,32 @@ internal fun compatLines(checks: List<CompatCheck>): List<CompatLine> = checks.m
         is CompatCheck.Breaks -> check.broken.firstOrNull()?.let {
             CompatLine(CompatState.BLOCKED, R.string.compat_breaks, R.string.compat_breaks_detail, listOf(it.name, it.version.toString()), listOf(it.name))
         }
+        // The same words on a listing, an install sheet and a package already on the phone: the title is the whole answer.
+        is CompatCheck.Slot -> CompatLine(CompatState.BLOCKED, R.string.compat_exclusive_slot, null, fix = R.string.compat_fix_update_folio)
     }
+}
+
+/**
+ * An installer's refusal, in the person's language where Folio has its own words for it: a package that declares an
+ * exclusive slot ([CompatCheck.Slot]). Every other refusal is the installer's own reason, as before.
+ */
+internal fun failureReason(context: android.content.Context, result: com.mccal.folio.market.InstallResult.Failed): String =
+    if (result.reason == com.mccal.folio.market.InstallResult.Reason.SLOT) context.getString(R.string.compat_exclusive_slot) else result.message
+
+/**
+ * What an installed package that is off says first. One Folio refuses now ([refused], a slot) says why in the same words
+ * as everywhere else when nothing beside it does ([explained] false, as when a newer version's checks are shown), and
+ * never that it was turned off after a crash: Try Again would only be refused.
+ */
+internal fun offTitle(installed: com.mccal.folio.market.InstalledPackage, refused: Boolean, explained: Boolean = true, needsCheck: Boolean = false): Int = when {
+    // What Folio knows about it couldn't be read: it needs checking, whatever else is true.
+    needsCheck -> R.string.market_needs_check
+    refused -> if (explained) R.string.off else R.string.compat_exclusive_slot
+    installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.PULLED -> R.string.pulled_by_its_source
+    // Not from an approved developer: Try Again can't help, only a signed copy got again.
+    installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNAPPROVED -> R.string.not_from_an_approved_developer
+    installed.offCause == com.mccal.folio.market.InstalledPackage.OffCause.UNCHECKED -> R.string.market_needs_check
+    else -> R.string.turned_off_after_a_crash
 }
 
 /** The one line a list row says about a package: why it can't be installed, or else a note worth reading. */
@@ -119,7 +151,7 @@ internal fun compatBlocked(lines: List<CompatLine>): CompatLine? = lines.firstOr
 private fun CompatLine.titleText() = stringResource(title, *args.toTypedArray())
 
 @Composable
-private fun CompatLine.detailText() = stringResource(detail, *detailArgs.toTypedArray())
+private fun CompatLine.detailText(): String? = detail?.let { stringResource(it, *detailArgs.toTypedArray()) }
 
 /** The short form for a list row, a note under the name. */
 @Composable
@@ -140,16 +172,23 @@ internal fun CompatibilityCard(lines: List<CompatLine>, modifier: Modifier = Mod
         verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp),
     ) {
         lines.forEach { line ->
-            Row(verticalAlignment = Alignment.Top) {
+            // One item for a screen reader: the state, the title, the reason and the fix are read together.
+            Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
                 val (icon, tint) = when (line.state) {
                     CompatState.OK -> Icons.Rounded.CheckCircle to FolioColors.Green
                     CompatState.NOTE -> Icons.Rounded.Info to Color.White.copy(alpha = .55f)
                     CompatState.BLOCKED -> Icons.Rounded.WarningAmber to FolioColors.Warning
                 }
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                // The icon is the pass or fail answer, so it is also said: colour and shape alone don't reach a screen reader.
+                Icon(icon, contentDescription = stringResource(when (line.state) {
+                    CompatState.OK -> R.string.compat_state_ok
+                    CompatState.NOTE -> R.string.compat_state_note
+                    CompatState.BLOCKED -> R.string.compat_state_blocked
+                }), tint = tint, modifier = Modifier.size(20.dp))
                 Column(Modifier.padding(start = FolioSpace.COMPACT.dp)) {
                     Text(line.titleText(), color = Color.White, fontSize = FolioType.SUBHEAD.sp)
-                    Text(line.detailText(), color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp)
+                    line.detailText()?.let { Text(it, color = Color.White.copy(alpha = .55f), fontSize = FolioType.FOOTNOTE.sp) }
+                    line.fix?.let { Text(stringResource(it), color = Color.White.copy(alpha = .75f), fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.testTag("compat-fix")) }
                 }
             }
         }
@@ -219,6 +258,34 @@ internal fun fromInstalledSource(entry: MarketEntry, installed: InstalledPackage
 }
 
 /**
+ * The updates that wait for a newer Folio: what the Updates list shows under "Waiting for Folio". The same listings
+ * [offeredUpdates] would count if this Folio could put them on (from the installed source, not ignored, not pulled, no
+ * name clash), one per package, the newest. They have no Update button and Update All skips them ([updateAllChanges]
+ * reads only [offeredUpdates]); the version on the phone keeps working as it is.
+ */
+internal fun waitingForFolio(
+    entries: List<MarketEntry>,
+    installed: Map<String, InstalledPackage>,
+    held: Set<String>,
+    builtInIds: Set<String>,
+    offerOf: (MarketEntry) -> UpdateOffer?,
+): List<MarketEntry> = entries.filter { entry ->
+    val from = installed[entry.id] ?: return@filter false
+    offerOf(entry) == UpdateOffer.NEEDS_NEWER_FOLIO && entry.id !in held && !entry.unavailable && entry.clash == null &&
+        fromInstalledSource(entry, from, builtInIds)
+}.groupBy { it.id }.values.map { same -> same.maxBy { it.entry.version } }
+
+/**
+ * The Folio release a version waits for, as the Updates row says it ("0.7.1"), or null when the listing doesn't say (a
+ * version this Folio can't read at all). From the same checks Get is refused on.
+ */
+internal fun folioNeeded(checks: List<CompatCheck>): String? {
+    checks.filterIsInstance<CompatCheck.Release>().firstOrNull { it.state == CompatState.BLOCKED }?.let { return it.needs.toString() }
+    return checks.filterIsInstance<CompatCheck.FolioNeeds>().firstOrNull { it.state == CompatState.BLOCKED }
+        ?.let { com.mccal.folio.market.FolioCore.floor(it.missing) }?.let(com.mccal.folio.market.FolioCore::display)
+}
+
+/**
  * What Update All puts in the Review queue: an update for each package in [offered], the newest one when two sources
  * offer the same package. The queue then runs, checks and undoes them as it does any other batch.
  */
@@ -235,7 +302,7 @@ internal fun queueUpdateAll(
 
 /**
  * Package pages read while Folio runs, by source, id and version, so an Updates row can quote what changed
- * ([updateChangelogLine]) without a download of its own. Nothing is fetched for it: a page not opened yet is not here.
+ * ([updateChangelogLine]) and the page itself opens with its own words. The Updates list reads the pages of its rows; any other is here once it was opened.
  */
 internal object MarketPagesRead {
     private const val MAX = 64

@@ -12,5 +12,10 @@
             android:exported="true"
             android:label="Folio Fold Probe"
             android:resizeableActivity="true" />
+        <!-- adb-only test commands; see docs/dev-mode.md. Only the shell holds DUMP. -->
+        <receiver
+            android:name=".DevCommands"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

@@ -200,9 +200,9 @@ internal fun WidgetContextMenu(
     Dialog(onDismissRequest = { level.parent?.let { level = it } ?: dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
+        NoSystemDim()
         LaunchedEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.let { w ->
-                w.setDimAmount(0f)
                 androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
                     systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())

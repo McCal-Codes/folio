@@ -1,0 +1,30 @@
+{
+  "$schema": "https://folio.mccal.dev/schema/v1/manifest.schema.json",
+  "format": 1,
+  "id": "com.oxprobabillity.glassdash",
+  "name": "GlassDash",
+  "version": "1.12",
+  "author": {
+    "name": "0xProbability",
+    "url": "https://oxdev.net"
+  },
+  "minFolio": "0.7.0",
+  "section": "apps",
+  "icon": "assets/icons/glassdash.png",
+  "kind": [
+    "externalApp"
+  ],
+  "permissions": [],
+  "screens": [
+    "cover",
+    "inner"
+  ],
+  "depiction": "depiction.json",
+  "description": "Turns an Android tablet or phone into a dashboard for any car: the road around you in 3D, navigation, music and a dashcam.",
+  "via": [
+    {
+      "store": "playStore",
+      "id": "com.oxprobabillity.glassdash"
+    }
+  ]
+}

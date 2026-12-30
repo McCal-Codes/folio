@@ -1,24 +1,21 @@
 package com.mccal.folio.market
 
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Who sees the Market before it ships: Folio Dev, and supporters. Nobody else, however they got their build. */
+/** Who sees the Market: since 0.7.0-beta.10 everyone, on any build, with or without a supporter's code. */
 class MarketFeatureTest {
-    @Test fun `Folio Dev shows the Market before release`() {
+    @Test fun `Folio Dev shows the Market`() {
         assertTrue(MarketFeature.isEnabled("com.mccal.folio.dev"))
     }
 
-    @Test fun `the signed release hides it until 0_7_0 ships`() {
-        assertFalse(MarketFeature.RELEASED)
-        assertFalse(MarketFeature.isEnabled("com.mccal.folio"))
+    @Test fun `the signed release shows it to everyone from 0_7_0 beta 10`() {
+        assertTrue(MarketFeature.RELEASED)
+        assertTrue(MarketFeature.isEnabled("com.mccal.folio"))
+        assertTrue(MarketFeature.isEnabled("com.mccal.folio", hasEarlyCode = false))
     }
 
-    @Test fun `a supporter's code opens it, and nothing else does`() {
+    @Test fun `a supporter's code still opens it`() {
         assertTrue(MarketFeature.isEnabled("com.mccal.folio", hasEarlyCode = true))
-        // Being on the beta channel is not a code. It used to be a way in, which made the store something anyone
-        // could switch on rather than something a supporter gets (McCal, 2026-09-19).
-        assertFalse(MarketFeature.isEnabled("com.mccal.folio", hasEarlyCode = false))
     }
 }

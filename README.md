@@ -143,6 +143,11 @@ There's a lot to this launcher, and it's fun. I hope you have as much fun with i
 - Get the ones you want from the Tweak Library, Sileo-style. Only those show up in Settings, and you can remove them any time.
 - Turn a tweak on for just the cover or just the inner screen, and Safe Mode if something crashes.
 
+**The Market (open to everyone from 0.7.0)**
+- Get tweaks, themes, wallpapers and apps like Keyd in one place, from Folio's own source or others you add by address.
+- Tweaks, themes and wallpapers work right away, with Undo. Updates show up under Installed. How it works:
+  [the user guide](docs/user-guide.md#the-market).
+
 **Themes**
 - Save your look as a theme file, import one, or share a `.json` theme straight to Folio from Files or Chrome.
 - Grab community themes (or add yours) in [`themes/`](themes/).
@@ -153,8 +158,8 @@ There's a lot to this launcher, and it's fun. I hope you have as much fun with i
 - Recent App Dots: a dot beside dock apps you used in the last hour.
 
 **Private**
-- No accounts, no ads, no analytics. Folio itself doesn't send anything anywhere unless you share a crash report or check
-  for updates (which only asks GitHub for the latest release).
+- No accounts, no ads, no analytics. Folio itself doesn't send anything anywhere unless you share a crash report, check
+  for updates (which only asks GitHub for the latest release), or open the Market (which reads the sources' files).
   Google search, Discover and widgets from other apps use those apps' own services. Every permission is optional and
   explained where it's used. Every permission is listed in [PERMISSIONS.md](PERMISSIONS.md), with what happens if you
   say no; more about data in [PRIVACY.md](PRIVACY.md).

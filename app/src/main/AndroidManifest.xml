@@ -81,6 +81,9 @@
             <category android:name="android.intent.category.APP_CALENDAR" />
         </intent>
         <intent><action android:name="android.intent.action.SHOW_ALARMS" /></intent>
+        <!-- Whether the phone has its own Free up space screen, so Storage shows that row only when it opens something
+             other than Storage settings. -->
+        <intent><action android:name="android.os.storage.action.MANAGE_STORAGE" /></intent>
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>
         <intent><action android:name="com.novalauncher.THEME" /></intent>
         <intent><action android:name="com.teslacoilsw.launcher.THEME" /></intent>
@@ -369,6 +372,16 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/report_paths" />
         </provider>
+        <!-- Shizuku's provider, as its library documents: Shizuku hands Folio its binder through it. Only Shizuku, which holds
+             INTERACT_ACROSS_USERS_FULL, can reach it, and Folio asks Shizuku for nothing until the person taps Read it with
+             Shizuku on the Your tent card (ShizukuDeviceState.kt). -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
     </application>
 </manifest>

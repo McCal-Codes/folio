@@ -13,7 +13,6 @@ import android.os.Looper
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import org.json.JSONObject
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -90,9 +89,7 @@ internal object CrackgateOwner {
         val app = context.applicationContext
         if (!FeatureGate.CRACKGATE.isOpen(app) || SafeMode.active || !SystemShadeAccessibilityService.isConnected()) return false
         if (state.value != null) return true
-        folioReduce = runCatching {
-            JSONObject(app.getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}").optBoolean("reduceMotion", false)
-        }.getOrDefault(false)
+        folioReduce = FolioSettingsBridge.reduceMotion(app)
         androidReduce = reduceMotionEnabled(app)
         val reduce = crackgateReduceMotion(folioReduce, androidReduce)
         this.reduce.value = reduce

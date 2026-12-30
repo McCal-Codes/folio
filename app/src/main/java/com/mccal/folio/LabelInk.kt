@@ -119,6 +119,8 @@ internal object LabelRegionCache {
 internal fun labelBoxes(columns: Int, rows: Int, cellX: (Int, Int) -> Float, rowTop: (Int) -> Float, cellWidth: Float, gridLeft: Float, gridTop: Float,
     iconSize: Float, labelHeight: Float, windowWidth: Float, windowHeight: Float): List<Rect> {
     if (windowWidth <= 0f || windowHeight <= 0f) return emptyList()
+    // A page beside the one shown (off the window) has no picture behind it yet: pending, not a squashed box at the edge.
+    if (gridLeft < -1f || gridLeft >= windowWidth) return emptyList()
     return (0 until rows).flatMap { row -> (0 until columns).map { column ->
         val left = gridLeft + cellX(column, row)
         val top = gridTop + rowTop(row) + iconSize + FolioSpace.TINY
@@ -187,30 +189,34 @@ internal fun matchingLabelRegions(result: LabelRegionResult?, wanted: LabelGridK
 internal fun quantizedGridTop(topDp: Float, windowHeightDp: Float): Int =
     if (windowHeightDp <= 0f) 0 else kotlin.math.round(topDp / windowHeightDp * BOX_STEPS).toInt()
 
+/** The grid's corner as steps of [BOX_STEPS] of the window, so a page swiped across is a new grid and a nudge under a step is not. */
+internal fun quantizedGridCorner(leftDp: Float, topDp: Float, windowWidthDp: Float, windowHeightDp: Float): Pair<Int, Int> =
+    (if (windowWidthDp <= 0f) 0 else kotlin.math.round(leftDp / windowWidthDp * BOX_STEPS).toInt()) to quantizedGridTop(topDp, windowHeightDp)
+
 /**
  * The stats of the picture behind each label of a grid, for Folio's own photo only ([enabled]); null for Android's wallpaper.
- * [boxesAt] gives the labels' boxes for a grid top (dp), [gridTop] reads that top without composition observing it, so a grid that
+ * [boxesAt] gives the labels' boxes for a grid corner (dp), [gridLeft] and [gridTop] read it without composition observing it, so a grid that
  * moves every frame (the edit bar's room, scrolling, the folder step-back) does not recompose the page. The stats are worked out
  * off the main thread once per photo revision and grid ([LabelRegionCache]), after the grid has stopped moving; never per frame.
  */
 @Composable
-internal fun rememberLabelRegions(boxesAt: (Float) -> List<Rect>, gridTop: () -> Float, windowAspect: Float, windowHeightDp: Float,
-    enabled: Boolean): LabelRegions? {
+internal fun rememberLabelRegions(boxesAt: (Float, Float) -> List<Rect>, gridLeft: () -> Float, gridTop: () -> Float, windowAspect: Float,
+    windowWidthDp: Float, windowHeightDp: Float, enabled: Boolean): LabelRegions? {
     val context = LocalContext.current
     val revision = LauncherBackgroundCache.revision.intValue
     val wanted = remember { mutableStateOf<LabelGridKey?>(null) }
     val result = remember { mutableStateOf<LabelRegionResult?>(null) }
     // Read in composition only when the matching result changes, not each time the wanted key moves with the grid.
     val current by remember { derivedStateOf { matchingLabelRegions(result.value, wanted.value) } }
-    LaunchedEffect(revision, windowAspect, windowHeightDp, boxesAt, enabled) {
+    LaunchedEffect(revision, windowAspect, windowWidthDp, windowHeightDp, boxesAt, enabled) {
         wanted.value = null
         if (!enabled) return@LaunchedEffect
         // SharedPreferences and a file's date: once per revision, off the main thread.
         val identity = withContext(Dispatchers.IO) { launcherBackgroundIdentity(context) } ?: return@LaunchedEffect
         val photo = "$identity#$revision"
         var first = true
-        snapshotFlow { quantizedGridTop(gridTop(), windowHeightDp) }.distinctUntilChanged().collectLatest {
-            val boxes = boxesAt(gridTop())
+        snapshotFlow { quantizedGridCorner(gridLeft(), gridTop(), windowWidthDp, windowHeightDp) }.distinctUntilChanged().collectLatest {
+            val boxes = boxesAt(gridLeft(), gridTop())
             val key = labelGridKey(photo, windowAspect, boxes)
             wanted.value = if (boxes.isEmpty()) null else key
             if (boxes.isEmpty()) return@collectLatest

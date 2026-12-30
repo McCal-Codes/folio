@@ -33,6 +33,23 @@ class ScreenMatrixTest {
             (if (maxOf(d.width, d.height) >= 800f) listOf(Screen("${d.name} split half", maxOf(d.width, d.height) / 2f, minOf(d.width, d.height))) else emptyList())
     }
 
+    /**
+     * ADP-5: every real short window (Tier B: a phone on its side, split-screen halves) and a flip's cover in both rotations shows
+     * Home's four app rows whole above the page controls (the strip over a gesture bar), no row behind them and nothing to scroll.
+     */
+    @Test fun `short real windows fit home's app rows above the controls`() {
+        val short = screens.filter { it.height < TIER_A_MIN_HEIGHT && !isMicroWindow(it.width, it.height) } +
+            listOf(Screen("Flip cover", 360f, 374f), Screen("Flip cover rotated", 374f, 360f))
+        assertTrue(short.size > 2)
+        for (s in short) {
+            val g = homeGeometry(s.width, s.height, defaultPreset(LayoutScreen.COVER), true, statusHeight = 160f, labelHeight = 22f, controlsSpace = 78f)
+            val end = g.contentTop - g.rowGap + if (g.splitColumns) maxOf(g.widgetHeight + 18f + 2f * g.rowHeight, 3f * g.rowHeight)
+                else (if (g.widgetPage) 0f else g.widgetHeight + 18f) + BASE_APP_ROWS * g.rowHeight
+            assertTrue("${s.name} ${s.width}x${s.height}: rows end at $end, controls at ${s.height - 78f}", end <= s.height - 78f + .5f)
+            assertTrue("${s.name}: row ${g.rowHeight}", g.rowHeight >= MIN_ROW_HEIGHT)
+        }
+    }
+
     @Test fun `phones and foldables draw at the system density`() {
         for (s in devices.filter { maxOf(it.width, it.height) < 1000f }) {
             assertEquals(s.name, 1f, uiScale(s.width, s.height))

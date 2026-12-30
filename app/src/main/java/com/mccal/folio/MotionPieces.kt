@@ -2,6 +2,9 @@ package com.mccal.folio
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +15,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
@@ -176,3 +183,25 @@ internal fun rememberBadgePop(pop: Boolean): State<Float> {
 }
 
 internal const val BADGE_POP_FROM = .6f
+
+/**
+ * The mark on a row you pick: a filled check circle when [on], an empty ring when not, so the shape differs and not only the
+ * color (A11Y-10). The two cross-fade on [FolioMotion.Firm], about 0.2 s with no overshoot, instead of swapping in one frame;
+ * under Reduce Motion they swap at once. [description] is read once for the pair, so TalkBack never hears both mid-fade.
+ */
+@Composable
+internal fun SelectMark(on: Boolean, offTint: Color, modifier: Modifier = Modifier, description: String? = null,
+    onTint: Color = LocalAccent.current.ink) {
+    val shown by animateFloatAsState(if (on) 1f else 0f, if (LocalReduceMotion.current) snap() else FolioMotion.spring(FolioMotion.Firm),
+        label = "select mark")
+    Box(if (description != null) modifier.semantics { contentDescription = description } else modifier, contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.RadioButtonUnchecked, null, Modifier.graphicsLayer { alpha = 1f - shown }, tint = offTint)
+        Icon(Icons.Rounded.CheckCircle, null, Modifier.graphicsLayer { alpha = shown }, tint = onTint)
+    }
+}
+
+/** A picked row's fill or outline easing to [onColor] or [offColor] on the same spring as [SelectMark], so the two move together. */
+@Composable
+internal fun selectColor(on: Boolean, onColor: Color, offColor: Color): State<Color> =
+    animateColorAsState(if (on) onColor else offColor, if (LocalReduceMotion.current) snap() else FolioMotion.spring(FolioMotion.Firm),
+        label = "select color")

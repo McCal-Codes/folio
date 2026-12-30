@@ -87,7 +87,7 @@ internal fun WallpaperTweakPanel(tweaks: () -> WallpaperTweaks, onTweaks: (Wallp
                 ) {
                     Box(
                         Modifier.fillMaxWidth().defaultMinSize(minHeight = 36.dp).clip(RoundedCornerShape(50))
-                            .background(if (selected) LocalAccent.current.fill else Color.White.copy(alpha = .16f)),
+                            .background(selectColor(selected, LocalAccent.current.fill, Color.White.copy(alpha = .16f)).value),
                         contentAlignment = Alignment.Center,
                     ) { Text(text, color = Color.White, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1) }
                 }

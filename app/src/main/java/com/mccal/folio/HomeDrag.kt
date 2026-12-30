@@ -40,8 +40,12 @@ internal class HomeDragState {
 
     /** [bounds] (root coordinates, as [regions] hold them) in the coordinates of the layer [homeOverlayLayer] marks. */
     fun inLayer(bounds: Rect): Rect = bounds.translate(-layerOrigin)
-    /** [point] (root coordinates, as [pointer] is) in that layer's coordinates: where a drag copy drawn there sits under the finger. */
-    fun inLayer(point: Offset): Offset = point - layerOrigin
+    /**
+     * [point] (root coordinates, as [pointer] is) in that layer's coordinates: where a drag copy drawn there sits under the finger.
+     * [homeScale] is the scale Home is drawn at ([FolderOpening.homeScaleNow]): root coordinates are where things show on screen, so
+     * inside a Home drawn smaller a distance from [layerOrigin] is that much longer.
+     */
+    fun inLayer(point: Offset, homeScale: Float = 1f): Offset = (point - layerOrigin) / homeScale.coerceAtLeast(.01f)
     var originPage = 0
     var moved by mutableStateOf(false)
     var activeSourceScope by mutableStateOf<String?>(null)

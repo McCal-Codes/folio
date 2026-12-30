@@ -95,9 +95,9 @@ internal const val SLIDER_TRACK_ALPHA = .34f
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 internal fun IosSlider(value: Float, onValueChange: (Float) -> Unit, valueRange: ClosedFloatingPointRange<Float>, label: String, modifier: Modifier = Modifier,
-    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null) {
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null, enabled: Boolean = true) {
     val interaction = interactionSource ?: androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Slider(value, onValueChange, modifier.semantics { contentDescription = label }, valueRange = valueRange, interactionSource = interaction,
+    Slider(value, onValueChange, modifier.semantics { contentDescription = label }, enabled = enabled, valueRange = valueRange, interactionSource = interaction,
         thumb = { Box(Modifier.size(28.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape)) },
         track = { state ->
             val span = state.valueRange.endInclusive - state.valueRange.start
@@ -131,7 +131,8 @@ internal fun IosSearchField(query: String, onQuery: (String) -> Unit, placeholde
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
                 decorationBox = { field ->
                     Box {
-                        if (query.isEmpty()) androidx.compose.material3.Text(placeholder, color = ink.copy(alpha = SEARCH_HINT_ALPHA), fontSize = FolioType.BODY.sp, maxLines = 1)
+                        // At large text sizes a long hint ends in "…" instead of stopping mid-word.
+                        if (query.isEmpty()) androidx.compose.material3.Text(placeholder, color = ink.copy(alpha = SEARCH_HINT_ALPHA), fontSize = FolioType.BODY.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         field()
                     }
                 })
@@ -235,9 +236,7 @@ internal fun reduceMotionEnabled(context: android.content.Context): Boolean =
  * For a window that is its own activity and so outside that composition.
  */
 internal fun reduceMotionPreferred(context: android.content.Context): Boolean =
-    reduceMotionEnabled(context) || runCatching {
-        org.json.JSONObject(context.getSharedPreferences(SettingKeys.PREFS, 0).getString(SettingKeys.STATE, "{}") ?: "{}").optBoolean("reduceMotion", false)
-    }.getOrDefault(false)
+    reduceMotionEnabled(context) || FolioSettingsBridge.reduceMotion(context)
 
 /**
  * iOS pop-up button row (Settings' "Menu" style): the title on the left, the current choice on the right with ⌃⌄, and a
@@ -245,7 +244,7 @@ internal fun reduceMotionPreferred(context: android.content.Context): Boolean =
  */
 @Composable
 internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier, tag: String? = null, enabled: Boolean = true) {
+    modifier: Modifier = Modifier, tag: String? = null, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null) {
     var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val current = options.firstOrNull { it.first == selected }?.second ?: ""
@@ -253,6 +252,7 @@ internal fun <T> IosMenuRow(title: String, options: List<Pair<T, String>>, selec
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.choose_1_s, title)) { open = true }
         .then(if (tag != null) Modifier.testTag(tag) else Modifier)
         .androidxAlpha(if (enabled) 1f else .4f), verticalAlignment = Alignment.CenterVertically) {
+        leading?.invoke()
         LabelValueLayout(Modifier.weight(1f), label = { androidx.compose.material3.Text(title, color = Color.White, fontSize = FolioType.BODY.sp) }) {
         Box {
             Row(verticalAlignment = Alignment.CenterVertically) {

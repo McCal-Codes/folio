@@ -136,6 +136,26 @@ internal class Fields(private val json: JSONObject, private val path: String, pr
         return LocalizedText.read(json.opt(key), maxLength) { p.errors += "${where(key)} $it" }
     }
 
+    /**
+     * A tweak's settings by name ([TweakOptions.NAME]), each a short string, or true and false for a switch ("on", "off"). A name
+     * of another shape is skipped and reported like any newer field; a value of another shape is an error.
+     */
+    fun plainOptions(key: String): Map<String, String> {
+        if (missing(key, false)) return emptyMap()
+        val all = json.opt(key) as? JSONObject ?: return emptyMap<String, String>().also { p.errors += "${where(key)} must be an object" }
+        val out = LinkedHashMap<String, String>()
+        for (name in all.keys()) {
+            val at = "${where(key)}.${name.take(60)}"
+            if (!TweakOptions.NAME.matches(name)) { p.ignored += at; continue }
+            when (val value = all.opt(name)) {
+                is Boolean -> out[name] = if (value) "on" else "off"
+                is String -> checkString(value, at, null, TweakOptions.MAX_VALUE, "")?.let { out[name] = it }
+                else -> p.errors += "$at must be a string, or true or false"
+            }
+        }
+        return out
+    }
+
     fun obj(key: String, required: Boolean, known: Set<String>): Fields? {
         if (missing(key, required)) return null
         val value = json.opt(key)

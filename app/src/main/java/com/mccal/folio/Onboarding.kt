@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
@@ -60,7 +61,8 @@ private data class OnboardingPage(
 @Composable
 internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onShadeSetup: () -> Unit,
     systemWallpaper: Boolean, onWallpaper: (Boolean) -> Unit, onFinish: () -> Unit,
-    state: LauncherState? = null, model: LauncherModel? = null, onOpenBridge: () -> Unit = {}) {
+    state: LauncherState? = null, model: LauncherModel? = null, onOpenBridge: () -> Unit = {},
+    onImportNova: () -> Unit = {}, onRestoreBackup: () -> Unit = {}, onOpenSettings: (CustomizationPage) -> Unit = {}) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("setup_experience", Context.MODE_PRIVATE) }
     val tick = rememberSetupTick().intValue
@@ -71,7 +73,6 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
     // listed in Settings › Privacy & Permissions.
     // Onboarding C (McCal, 7 Oct 2026): welcome, starting point, a navigation page only when Android is chosen, Make Folio Your
     // Home, a quiet step only when Shizuku or a root manager is already on the phone, and the last page.
-    val androidStart = state?.startingPoint() == StartingPoint.ANDROID
     val optionalAccess = remember { OptionalAccess.found { pkg -> runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess } }
     // Simple Mode's branch (SimpleSetup.kt), only where its gate is open. A restart in the middle of it comes back into it.
     val simpleOpen = remember { FeatureGate.SIMPLE_MODE.isOpen(context) }
@@ -85,7 +86,9 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
     val window = androidx.compose.ui.platform.LocalConfiguration.current
     val fitRows = remember(window.screenWidthDp, window.screenHeightDp) { estimatedHomeRows(window.screenWidthDp.toFloat(), window.screenHeightDp - 48f) }
     val picked = remember(pickedIds, homeApps, fitRows) { (pickedIds ?: state?.let { initialHomePicks(it, homeApps, firstRun = !SetupReplay.active, rows = fitRows).toList() } ?: emptyList()).toSet() }
-    val all = remember(androidStart, optionalAccess, simpleBranch, homeApps.isNotEmpty()) {
+    // What Search opens is only asked where the Google app could answer it; without it, Search opens Spotlight either way.
+    val searchChoice = remember { googleSearchAvailable(context) }
+    val all = remember(simpleBranch, homeApps.isNotEmpty(), searchChoice) {
         listOf(
             OnboardingPage("welcome", Icons.Rounded.WavingHand, 0xFF2E5E66, context.getString(R.string.welcome_to_folio),
                 context.getString(R.string.onboarding_welcome_detail),
@@ -95,11 +98,11 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                 context.getString(R.string.starting_point_detail), optional = false),
             OnboardingPage("apps", Icons.Rounded.Apps, FolioColors.Value.Blue, context.getString(R.string.home_apps_title),
                 context.getString(R.string.home_apps_detail)),
-            OnboardingPage("nav", Icons.Rounded.Navigation, FolioColors.Value.Blue, context.getString(R.string.onboarding_nav_title), "", optional = false),
+            OnboardingPage("search", Icons.Rounded.Search, FolioColors.Value.Blue, context.getString(R.string.onboarding_search_title),
+                context.getString(R.string.onboarding_search_lead, context.getString(R.string.search_app_library)), optional = false),
             OnboardingPage("home", Icons.Rounded.Home, FolioColors.Value.Blue, context.getString(R.string.make_folio_your_home),
                 context.getString(R.string.onboarding_home_detail),
                 action = context.getString(R.string.choose_home_app), done = { isDefaultHome }, onAction = onMakeDefault),
-            OnboardingPage("adv", Icons.Rounded.Tune, FolioColors.Value.Indigo, context.getString(R.string.onboarding_adv_title), "", optional = false),
             OnboardingPage("done", Icons.Rounded.CheckCircle, FolioColors.Value.Green, context.getString(R.string.youre_all_set),
                 context.getString(R.string.a_few_things_to_try), action = context.getString(R.string.get_started), optional = false),
             OnboardingPage(SimpleSetupPages.STYLE, Icons.Rounded.VolunteerActivism, FolioColors.Value.Blue, context.getString(R.string.simple_setup_style_title),
@@ -109,8 +112,8 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
             OnboardingPage(SimpleSetupPages.READY, Icons.Rounded.VolunteerActivism, FolioColors.Value.Blue, context.getString(R.string.simple_setup_ready_title),
                 "", optional = false),
         ).associateBy { it.key }.let { pages ->
-            setupPageKeys(androidStart, optionalAccess.isNotEmpty(), homeDone = pages.getValue("home").done(), simpleBranch = simpleBranch,
-                homeApps = homeApps.isNotEmpty()).map(pages::getValue)
+            setupPageKeys(homeDone = pages.getValue("home").done(), simpleBranch = simpleBranch,
+                homeApps = homeApps.isNotEmpty(), searchChoice = searchChoice).map(pages::getValue)
         }
     }
     // Resume by page key: the page list changes between versions (and skips what's already allowed), so an index
@@ -134,15 +137,6 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
         onFinish()
     }
     BackHandler(index > 0) { back() }
-    var navChoice by rememberSaveable { mutableStateOf(NavChoice.KEEP) }
-    // The navigation page's choice takes effect when it is confirmed. Folio never changes how Android navigates.
-    fun applyNavigation() {
-        when (navChoice) {
-            NavChoice.KEEP -> Unit
-            NavChoice.BIG -> { model?.setButtonBar(true); if (!SystemShadeAccessibilityService.isConnected()) onShadeSetup() }
-            NavChoice.SYSTEM -> open(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS))
-        }
-    }
     // Use Folio now: the starting point stays at its default, Home gets the starter apps if it is empty, and setup goes straight to
     // the one step that cannot wait. Everything skipped waits in Finish setting up.
     fun useFolioNow() {
@@ -158,8 +152,14 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
         if (done && !doneOnArrival && page.onAction != null) { kotlinx.coroutines.delay(700); go(index + 1) }
     }
 
-    Box(Modifier.fillMaxSize().testTag("onboarding")) {
-        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 560.dp).fillMaxSize().padding(horizontal = FolioSpace.XXL.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("onboarding")) {
+        // A sideways phone or a cover screen is short: a wide one gets two columns (below), and a short one doesn't keep an empty
+        // row under the button just to line pages up.
+        val wideScreen = maxWidth > maxHeight && maxWidth.value >= SETUP_SIDE_MIN_WIDTH_DP + FolioSpace.XXL * 2
+        val shortScreen = maxHeight.value < SETUP_SHORT_SCREEN_DP
+        androidx.compose.runtime.CompositionLocalProvider(LocalSetupCompact provides shortScreen) {
+        Column(Modifier.align(Alignment.TopCenter).widthIn(max = if (wideScreen) SETUP_WIDE_MAX_DP.dp else SETUP_MAX_DP.dp).fillMaxSize()
+            .padding(horizontal = FolioSpace.XXL.dp)) {
             // Top bar: back and skip
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (index > 0) Row(Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable { back() }.padding(FolioSpace.SMALL.dp),
@@ -182,22 +182,35 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                 val p = all[i]
                 // With big text the apps page keeps its picker in view: a smaller icon and tighter spacing above it.
                 val compactHead = p.key == "apps" && LocalDensity.current.fontScale > 1.3f
-                Column(Modifier.fillMaxSize().fadingVerticalScroll().padding(top = if (compactHead) FolioSpace.MEDIUM.dp else FolioSpace.HUGE.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    val appIcon = if (p.appIcon) remember { folioIconBitmap(context) } else null
-                    // The Simple branch's pages are one question each, with no symbol on top (the Lab's journey 0).
-                    val simplePage = p.key in SimpleSetupPages.all
-                    val headSize = if (compactHead) 56.dp else 96.dp
-                    if (appIcon != null) androidx.compose.foundation.Image(appIcon, null, Modifier.size(headSize).clip(RoundedCornerShape(22.dp)))
+                val appIcon = if (p.appIcon) remember { folioIconBitmap(context) } else null
+                // The Simple branch's pages are one question each, with no symbol on top (the Lab's journey 0).
+                val simplePage = p.key in SimpleSetupPages.all
+                val hasRest = p.uses.isNotEmpty() || p.onAction != null || p.key in SETUP_PAGES_WITH_CONTENT || simplePage
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                val room = setupRoom(maxWidth.value, maxHeight.value, hasRest)
+                // The first look to try: a wide, short screen goes sideways; otherwise the page measures (below) and takes the first look that fits.
+                val start = if (compactHead) SetupRoom.SHORT else SetupRoom.TALL
+                val head: @Composable ColumnScope.(SetupRoom) -> Unit = { look ->
+                    val headSize = look.headDp.dp
+                    val tight = look != SetupRoom.TALL
+                    if (look == SetupRoom.TALL || look == SetupRoom.SHORT || look == SetupRoom.SIDE)
+                        Spacer(Modifier.height(if (tight) FolioSpace.MEDIUM.dp else FolioSpace.HUGE.dp)) else Spacer(Modifier.height(FolioSpace.SMALL.dp))
+                    if (headSize.value == 0f) Unit
+                    else if (appIcon != null) androidx.compose.foundation.Image(appIcon, null, Modifier.size(headSize).clip(RoundedCornerShape(22.dp)))
                     else if (!simplePage) Box(Modifier.size(headSize).clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(Color(p.color)), contentAlignment = Alignment.Center) {
-                        Icon(p.icon, null, tint = Color.White, modifier = Modifier.size(if (compactHead) 32.dp else 56.dp))
+                        Icon(p.icon, null, tint = Color.White, modifier = Modifier.size(headSize * 7 / 12))
                     }
                     // 200% is the largest size Android's own Settings offers; past it (adb can set 300%) a word like "Welcome"
                     // is wider than the screen and broke in the middle, so the headline stops growing there (the body keeps scaling).
-                    Text(p.title, color = Color.White, fontSize = cappedSp(34, HEADLINE_TEXT_CAP), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                        lineHeight = cappedSp(40, HEADLINE_TEXT_CAP), modifier = Modifier.padding(top = if (simplePage) 0.dp else if (compactHead) FolioSpace.MEDIUM.dp else FolioSpace.XXL.dp))
-                    if (!simplePage || p.body.isNotEmpty()) Text(p.body, color = Color.White.copy(alpha = .7f), fontSize = FolioType.BODY.sp, textAlign = TextAlign.Center, lineHeight = 23.sp,
+                    // The barest look also sets the title at the size of a sheet's title, so a short question takes one line.
+                    val titleSp = when (look) { SetupRoom.BARE -> 22; SetupRoom.TINY -> 26; else -> 34 }
+                    Text(p.title, color = Color.White, fontSize = cappedSp(titleSp, HEADLINE_TEXT_CAP), fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center, lineHeight = cappedSp(titleSp + 6, HEADLINE_TEXT_CAP),
+                        modifier = Modifier.padding(top = if (simplePage || headSize.value == 0f) 0.dp else if (tight) FolioSpace.MEDIUM.dp else FolioSpace.XXL.dp))
+                    if (look != SetupRoom.BARE && (!simplePage || p.body.isNotEmpty())) Text(p.body, color = Color.White.copy(alpha = .7f), fontSize = FolioType.BODY.sp, textAlign = TextAlign.Center, lineHeight = 23.sp,
                         modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp))
+                }
+                val rest: @Composable ColumnScope.() -> Unit = {
                     if (p.uses.isNotEmpty()) SheetGroup(Modifier.padding(top = FolioSpace.XXL.dp)) {
                         p.uses.forEachIndexed { n, use ->
                             if (n > 0) MenuDivider()
@@ -234,14 +247,40 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                     if (p.key == SimpleSetupPages.APPS && state != null) SimpleSetupApps(state, simpleChoices)
                     if (p.key == SimpleSetupPages.READY && state != null) SimpleSetupReady(state, simpleChoices, tick)
                     if (p.key == "apps") HomeAppsPage(homeApps, picked, state?.dock.orEmpty().filterNotNull().toSet()) { id -> pickedIds = (if (id in picked) picked - id else picked + id).toList() }
-                    if (p.key == "nav") NavigationPage(navChoice, { navChoice = it }, tick)
-                    if (p.key == "adv") AdvancedStep(optionalAccess, onOpenBridge = { finish(); onOpenBridge() })
+                    // Already set up in Nova or another Folio: bring that layout instead of picking (Nova and Microsoft Launcher ask
+                    // this first). Setup moves on without applying the picks, and the restore's own review opens above it.
+                    if (p.key == "apps") BringLayout(onNova = { go(index + 1); onImportNova() }, onRestore = { go(index + 1); onRestoreBackup() })
+                    if (p.key == "search" && state != null && model != null) SearchChoicePage(state.googleSearch, model::setGoogleSearch)
                     if (p.key == "done") FinishSettingUp(tick, systemWallpaper, onWallpaper, onShadeSetup, ::open)
+                    if (p.key == "done") MoreYouCanDo(optionalAccess, ::open,
+                        onOpenBridge = { finish(); onOpenBridge() }, onOpenSettings = { page -> finish(); onOpenSettings(page) })
                     if (done && p.onAction != null) Row(Modifier.padding(top = FolioSpace.XL.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.CheckCircle, null, tint = FolioColors.Green)
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.all_set), color = FolioColors.Green, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold)
                     }
+                }
+                val sideViewport = constraints.maxHeight
+                if (room == SetupRoom.SIDE) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.XXL.dp)) {
+                    // Sideways: what the page asks on the left, its choices on the right, like Android's own setup in landscape.
+                    // The left side gives way like a stacked page (symbol, then the note) rather than running off the bottom.
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        Column(Modifier.fadingVerticalScroll()) {
+                            SetupPageFit(sideViewport, listOf(SetupRoom.SIDE, SetupRoom.TINY, SetupRoom.BARE),
+                                head = { look -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { head(look) } },
+                                rest = {})
+                        }
+                    }
+                    Column(Modifier.weight(1.2f).fillMaxHeight().fadingVerticalScroll().padding(bottom = FolioSpace.MEDIUM.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) { rest() }
+                } else {
+                    val viewport = constraints.maxHeight
+                    Column(Modifier.fillMaxSize().fadingVerticalScroll()) {
+                        SetupPageFit(viewport, SetupRoom.fitOrder.dropWhile { it != start }.ifEmpty { listOf(SetupRoom.BARE) },
+                            head = { look -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { head(look) } },
+                            rest = { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { rest() } })
+                    }
+                }
                 }
             }
             // Bottom: primary action (or Continue once done), Not Now, and progress dots.
@@ -254,12 +293,11 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                 page.key == SimpleSetupPages.READY -> context.getString(R.string.get_started)
                 else -> context.getString(R.string.continue_button)
             }
-            Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(LocalAccent.current.fill)
+            Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = SETUP_MAX_DP.dp).fillMaxWidth().heightIn(min = if (shortScreen) FolioTouch.MIN.dp else 52.dp).clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(LocalAccent.current.fill)
                 .clickable {
                     when {
                         page.key == "done" -> finish()
                         page.key == SimpleSetupPages.READY -> finishSimple()
-                        page.key == "nav" -> { applyNavigation(); go(index + 1) }
                         page.key == "apps" -> { if (state != null && model != null) applyHomePicks(model, homeApps, picked, firstRun = !SetupReplay.active); go(index + 1) }
                         page.onAction != null && !done -> page.onAction.invoke()
                         else -> go(index + 1)
@@ -267,28 +305,109 @@ internal fun Onboarding(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onSha
                 }.semantics { contentDescription = primary }.testTag("onboarding-primary"), contentAlignment = Alignment.Center) {
                 Text(primary, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
             }
-            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            val bottomLink = (page.optional && !done) || page.key == "welcome"
+            if (bottomLink || !shortScreen) Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                 if (page.optional && !done) Text(if (page.key == "home") context.getString(R.string.try_folio_first) else context.getString(R.string.set_up_later_in_settings), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable { go(index + 1) }.padding(FolioSpace.COMPACT.dp).testTag("onboarding-not-now"))
                 else if (page.key == "welcome") Text(stringResource(R.string.use_folio_now), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable(role = Role.Button) { useFolioNow() }.padding(FolioSpace.COMPACT.dp).wrapContentHeight(Alignment.CenterVertically).testTag("onboarding-use-now"))
             }
-            Row(Modifier.fillMaxWidth().padding(bottom = FolioSpace.LARGE.dp), horizontalArrangement = Arrangement.Center,
+            // A short screen keeps its room for the page: Back at the top already says you are partway through.
+            if (!shortScreen) Row(Modifier.fillMaxWidth().padding(bottom = FolioSpace.LARGE.dp), horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically) {
                 all.indices.forEach { n ->
                     Box(Modifier.padding(3.dp).size(if (n == index) 8.dp else 6.dp).clip(CircleShape)
                         .background(Color.White.copy(alpha = if (n == index) 1f else .3f)))
                 }
             }
+            else Spacer(Modifier.height(FolioSpace.SMALL.dp))
+        }
         }
     }
 }
+
+/**
+ * How much of a setup page its top (symbol, title, line under it) can take, from the room the page has (McCal, 25 Dec 2026: on
+ * a sideways phone and a Flip's cover screen the 96 dp symbol and Continue left the choices hidden behind the button). TALL is
+ * the full look; SHORT a smaller symbol; TINY none; SIDE puts the top beside the choices on a wide, short screen.
+ */
+/** A short screen (a sideways phone, a cover screen): setup's choice cards and the space above them tighten. */
+internal val LocalSetupCompact = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+internal enum class SetupRoom(val headDp: Int) {
+    TALL(96), SHORT(56), TINY(0),
+    /** No symbol and no note under the title: a cover screen, where the choices come first. */
+    BARE(0),
+    SIDE(56);
+    companion object { /** Looks a one-column page tries, largest first, until one fits its screen. */ val fitOrder = listOf(TALL, SHORT, TINY, BARE) }
+}
+
+/**
+ * A setup page in one column: measures its content once, then the top at each look in [looks] until the two fit [viewportPx], and
+ * draws that one (if none fits, the page scrolls and keeps the fullest look whose top takes at most half the screen). Measured, so it follows the real text size and translation.
+ */
+@Composable
+internal fun SetupPageFit(viewportPx: Int, looks: List<SetupRoom>, head: @Composable (SetupRoom) -> Unit, rest: @Composable () -> Unit) {
+    androidx.compose.ui.layout.SubcomposeLayout(Modifier.fillMaxWidth()) { c ->
+        val loose = androidx.compose.ui.unit.Constraints(maxWidth = c.maxWidth)
+        val restPlaced = subcompose("rest", rest).map { it.measure(loose) }
+        val restHeight = restPlaced.sumOf { it.height }
+        // Each look is composed once a pass (a slot can't be composed twice), and measured from that.
+        val measured = HashMap<SetupRoom, List<androidx.compose.ui.layout.Placeable>>()
+        fun placed(look: SetupRoom) = measured.getOrPut(look) { subcompose(look, { head(look) }).map { it.measure(loose) } }
+        fun headHeight(look: SetupRoom) = placed(look).sumOf { it.height }
+        // The first look that fits. A page too long for any of them scrolls anyway, so it keeps the fullest look whose top
+        // takes at most half the screen (its content still starts on screen), and the barest one past that.
+        val chosen = looks.firstOrNull { headHeight(it) + restHeight <= viewportPx }
+            ?: looks.firstOrNull { headHeight(it) * 2 <= viewportPx } ?: looks.last()
+        val headPlaced = placed(chosen)
+        val headHeight = headPlaced.sumOf { it.height }
+        layout(c.maxWidth, headHeight + restHeight) {
+            var y = 0
+            headPlaced.forEach { it.place(0, y); y += it.height }
+            restPlaced.forEach { it.place(0, y); y += it.height }
+        }
+    }
+}
+
+/** The top's height at each size: spacing above, symbol, gap, a two-line title and a two-line note. */
+internal fun setupHeadDp(room: SetupRoom): Float {
+    val icon = room.headDp.toFloat()
+    val above = if (room == SetupRoom.TALL) FolioSpace.HUGE else FolioSpace.MEDIUM
+    val gap = if (icon == 0f) 0 else if (room == SetupRoom.TALL) FolioSpace.XXL else FolioSpace.MEDIUM
+    val note = if (room == SetupRoom.BARE) 0f else FolioSpace.MEDIUM + SETUP_NOTE_LINES_DP
+    return above + icon + gap + SETUP_TITLE_LINES_DP + note
+}
+
+/** The biggest top that leaves the page's choices at least as much room as the top itself; two columns where it is wide enough. */
+internal fun setupRoom(widthDp: Float, heightDp: Float, hasContent: Boolean): SetupRoom {
+    fun fits(room: SetupRoom) = setupHeadDp(room) * 2 <= heightDp
+    return when {
+        fits(SetupRoom.TALL) -> SetupRoom.TALL
+        hasContent && widthDp >= SETUP_SIDE_MIN_WIDTH_DP -> SetupRoom.SIDE
+        fits(SetupRoom.SHORT) || (!hasContent && setupHeadDp(SetupRoom.SHORT) <= heightDp) -> SetupRoom.SHORT
+        else -> SetupRoom.TINY
+    }
+}
+
+/** Pages with choices or a list under the title. */
+private val SETUP_PAGES_WITH_CONTENT = setOf("feel", "apps", "search", "done")
+private const val SETUP_TITLE_LINES_DP = 80f
+private const val SETUP_NOTE_LINES_DP = 46f
+/** Two columns of at least 260 dp and the gap between them. */
+internal const val SETUP_SIDE_MIN_WIDTH_DP = 260f * 2 + FolioSpace.XXL
+internal const val SETUP_MAX_DP = 560
+private const val SETUP_WIDE_MAX_DP = 880
+/** Below this a screen is short (a sideways phone, a cover screen): no empty row under the button. */
+private const val SETUP_SHORT_SCREEN_DP = 520f
 
 private const val STEP = "onboardingStep"
 private const val STEP_KEY = "onboardingPage"
 
 /** The pages in the order setup shows them, so a saved page that is no longer in the list can be placed among the ones that are. */
-internal val ONBOARDING_ORDER = listOf("welcome", "feel", "apps", "nav", "home", "adv", "done")
+// "nav" and "adv" were pages until 25 Dec 2026; they stay here so a setup saved on one of them resumes at the page after it.
+private val RETIRED_SETUP_PAGES = setOf("nav", "adv")
+internal val ONBOARDING_ORDER = listOf("welcome", "feel", "apps", "nav", "search", "home", "adv", "done")
 
 /**
  * The page setup resumes on, from the page key saved the last time. Making Folio your Home takes the "home" page out of the list
@@ -298,7 +417,8 @@ internal val ONBOARDING_ORDER = listOf("welcome", "feel", "apps", "nav", "home",
 internal fun onboardingResumeIndex(savedKey: String?, keys: List<String>): Int {
     if (savedKey == null) return 0
     keys.indexOf(savedKey).takeIf { it >= 0 }?.let { return it }
-    if (savedKey != "home") return 0
+    // Make Folio Your Home drops out once it is done; navigation and Advanced stopped being pages (25 Dec 2026).
+    if (savedKey != "home" && savedKey !in RETIRED_SETUP_PAGES) return 0
     val after = ONBOARDING_ORDER.indexOf(savedKey)
     return keys.indexOfFirst { ONBOARDING_ORDER.indexOf(it) > after }.takeIf { it >= 0 } ?: keys.lastIndex.coerceAtLeast(0)
 }
@@ -314,7 +434,9 @@ private fun StartingPointPage(state: LauncherState, model: LauncherModel, tick: 
     // Null on a phone set up some other way: nothing is selected until the person taps one, so setup can't pretend it knows.
     val chosen = state.startingPoint()
     var both by remember { mutableStateOf(false) }
-    var navOpen by remember { mutableStateOf(false) }
+    // Navigation is a row here for both starting points (it was a page of its own for Android); Android opens it, since the
+    // Android starting point is where people come from with their own way of moving around.
+    var navOpen by remember(chosen == StartingPoint.ANDROID) { mutableStateOf(chosen == StartingPoint.ANDROID) }
     val gestures = remember(tick) { gestureNavigation(context) }
     if (both) {
         Row(Modifier.fillMaxWidth().padding(top = FolioSpace.XL.dp), horizontalArrangement = Arrangement.spacedBy(FolioSpace.LARGE.dp)) {
@@ -332,8 +454,9 @@ private fun StartingPointPage(state: LauncherState, model: LauncherModel, tick: 
         Column(Modifier.fillMaxWidth().padding(top = FolioSpace.XL.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
             StartingPoint.entries.forEach { point ->
                 val selected = chosen == point
+                val fill by selectColor(selected, Color.White.copy(alpha = .14f), Color.White.copy(alpha = .07f))
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp))
-                    .background(if (selected) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .07f))
+                    .background(fill)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = { model.setStartingPoint(point) })
                     .padding(FolioSpace.MEDIUM.dp).testTag("starting-${point.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically) {
                     StartingPointPreview(point, Modifier.width(44.dp))
@@ -341,12 +464,11 @@ private fun StartingPointPage(state: LauncherState, model: LauncherModel, tick: 
                         Text(stringResource(point.label), color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
                         Text(stringResource(point.detail), color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
                     }
-                    Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-                        tint = if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .4f))
+                    SelectMark(selected, Color.White.copy(alpha = .4f))
                 }
             }
         }
-        if (chosen != StartingPoint.ANDROID) {
+        run {
         // How you get around. Folio follows what Android is set to; these are only optional extras.
         Row(Modifier.fillMaxWidth().padding(top = FolioSpace.COMPACT.dp).clip(RoundedCornerShape(FolioRadius.CARD.dp)).background(Color.White.copy(alpha = .07f))
             .clickable { navOpen = !navOpen }.padding(FolioSpace.MEDIUM.dp).testTag("starting-navigation"), verticalAlignment = Alignment.CenterVertically) {
@@ -406,6 +528,13 @@ private fun FinishSettingUp(tick: Int, systemWallpaper: Boolean, onWallpaper: (B
             IosChip(selected = !systemWallpaper, onClick = { onWallpaper(false) }, label = { Text(stringResource(R.string.folio_dunes)) }, modifier = Modifier.weight(1f))
         }
     }
+    // Android 13 and later may refuse notification access to a copy installed from a browser or a file until it's allowed
+    // once in App Info. The panels row needs no note here: its own dialog already explains it.
+    val restricted = remember { AndroidSettingsHelp.restrictedSettingsApply(context) }
+    if (!notifications && restricted) {
+        CardNote(stringResource(R.string.restricted_settings_help), Modifier.padding(top = FolioSpace.SMALL.dp).testTag("finish-restricted"))
+        SheetGroup { IosActionRow(stringResource(R.string.app_info), "finish-app-info") { open(appDetailsIntent(context)) } }
+    }
 }
 
 @Composable
@@ -423,67 +552,105 @@ private fun FinishRow(icon: ImageVector, title: String, detail: String, tag: Str
     }
 }
 
+/** On the Home apps page: bring a layout from Nova or a Folio backup instead of picking apps. Both show a review before Home changes. */
+@Composable
+private fun BringLayout(onNova: () -> Unit, onRestore: () -> Unit) {
+    Text(stringResource(R.string.setup_bring_layout_header), Modifier.fillMaxWidth().padding(top = FolioSpace.XL.dp, bottom = FolioSpace.SMALL.dp),
+        color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
+    SheetGroup {
+        MoreRow(Icons.Rounded.Restore, stringResource(R.string.restore_from_backup), stringResource(R.string.setup_bring_layout_detail), "setup-restore", onRestore)
+        MenuDivider()
+        MoreRow(Icons.Rounded.MoveDown, stringResource(R.string.import_from_nova_launcher), stringResource(R.string.setup_bring_layout_detail), "setup-nova", onNova)
+    }
+}
+
+/**
+ * Under Finish setting up on the last page: the optional rest, each opening where it lives (McCal, 25 Dec 2026). Not counted
+ * in Finish setting up, since none of it is needed: System Bridge only where Shizuku or root is found (it was a setup page),
+ * the Market where it is open (Folio stays bare and extras are added from there), the cover screen on a phone that folds, and
+ * Android's text size, which Folio follows.
+ */
+@Composable
+private fun MoreYouCanDo(found: List<OptionalAccess>, open: (Intent?) -> Unit, onOpenBridge: () -> Unit, onOpenSettings: (CustomizationPage) -> Unit) {
+    val context = LocalContext.current
+    val market = remember { MarketAccess.isOpen(context) }
+    val folds = rememberPhoneFolds()
+    val textPercent = (LocalDensity.current.fontScale * 100).roundToInt()
+    Text(stringResource(R.string.setup_more_header), Modifier.fillMaxWidth().padding(top = FolioSpace.XL.dp, bottom = FolioSpace.SMALL.dp),
+        color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
+    SheetGroup {
+        if (market) {
+            MoreRow(Icons.Rounded.Storefront, stringResource(R.string.market), stringResource(R.string.setup_more_market_detail), "more-market") { onOpenSettings(CustomizationPage.MARKET) }
+            MenuDivider()
+        }
+        if (folds) {
+            MoreRow(Icons.Rounded.Devices, stringResource(R.string.fold_displays), stringResource(R.string.setup_more_cover_detail), "more-cover") { onOpenSettings(CustomizationPage.FOLD) }
+            MenuDivider()
+        }
+        if (found.isNotEmpty()) {
+            val lead = stringResource(when {
+                found.size > 1 -> R.string.onboarding_adv_found_both
+                found.first() == OptionalAccess.SHIZUKU -> R.string.onboarding_adv_found_shizuku
+                else -> R.string.onboarding_adv_found_root
+            }) + " " + stringResource(R.string.onboarding_adv_lead_rest)
+            MoreRow(Icons.Rounded.Tune, stringResource(R.string.system_bridge), lead, "onboarding-open-bridge", onOpenBridge)
+            MenuDivider()
+        }
+        MoreRow(Icons.Rounded.TextFields, stringResource(R.string.setup_more_text_title), stringResource(R.string.setup_more_text_detail, textPercent), "more-text") {
+            // Android 13's Display size and text page where there is one, the display settings otherwise. Tried rather than
+            // looked up: Folio declares no package query for it, so a lookup could miss it on Android 11 and later.
+            runCatching { context.startActivity(Intent("android.settings.TEXT_READING_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { open(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) }
+        }
+    }
+}
+
+/** A row that opens something, with Open where Finish setting up's rows say Set Up. */
+@Composable
+private fun MoreRow(icon: ImageVector, title: String, detail: String, tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick)
+        .padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = LocalAccent.current.ink, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f).padding(horizontal = FolioSpace.MEDIUM.dp)) {
+            Text(title, color = Color.White, fontSize = FolioType.SUBHEAD.sp)
+            Text(detail, color = Color.White.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp)
+        }
+        Text(stringResource(R.string.open), color = LocalAccent.current.ink, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 /** What setup was opened for: the first run, or a replay from Settings or What to Test on a phone that is already set up. */
 internal object SetupReplay { var active by androidx.compose.runtime.mutableStateOf(false) }
 
-internal enum class NavChoice { KEEP, BIG, SYSTEM }
 
 /**
- * Only for the Android starting point (McCal, 4 and 7 Oct 2026): Folio follows whatever navigation Android is on, and offers
- * three ways forward. It never changes system navigation itself; "Change it in Android" opens Android's own settings.
+ * What the Search button on Home opens, asked only when the Google app is on the phone (McCal, 25 Dec 2026). The pill opened
+ * Google for everyone who never found the switch in Search & App Library; now the choice is made at setup and applies at once.
  */
 @Composable
-private fun NavigationPage(choice: NavChoice, onChoice: (NavChoice) -> Unit, tick: Int) {
-    val context = LocalContext.current
-    val gestures = remember(tick) { gestureNavigation(context) }
-    Text(stringResource(R.string.onboarding_nav_lead, stringResource(if (gestures) R.string.navigation_gestures else R.string.navigation_buttons)),
-        color = Color.White.copy(alpha = .7f), fontSize = FolioType.BODY.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp))
-    Column(Modifier.fillMaxWidth().padding(top = FolioSpace.XL.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
-        listOf(
-            Triple(NavChoice.KEEP, R.string.onboarding_nav_keep_title, R.string.onboarding_nav_keep_detail),
-            Triple(NavChoice.BIG, R.string.onboarding_nav_big_title, R.string.onboarding_nav_big_detail),
-            Triple(NavChoice.SYSTEM, R.string.onboarding_nav_system_title, R.string.onboarding_nav_system_detail),
-        ).forEach { (option, title, detail) ->
-            val selected = choice == option
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp))
-                .background(if (selected) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .07f))
-                .selectable(selected = selected, role = Role.RadioButton, onClick = { onChoice(option) })
-                .padding(FolioSpace.MEDIUM.dp).testTag("navigation-${option.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(title), color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(detail), color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
-                }
-                Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-                    tint = if (selected) LocalAccent.current.ink else Color.White.copy(alpha = .4f))
-            }
-        }
+private fun SearchChoicePage(google: Boolean, onGoogle: (Boolean) -> Unit) {
+    val compact = LocalSetupCompact.current
+    Column(Modifier.fillMaxWidth().padding(top = if (compact) FolioSpace.MEDIUM.dp else FolioSpace.XL.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) FolioSpace.SMALL.dp else FolioSpace.COMPACT.dp)) {
+        SetupChoiceRow(stringResource(R.string.spotlight), stringResource(R.string.onboarding_search_spotlight_detail), !google, "search-choice-spotlight") { onGoogle(false) }
+        SetupChoiceRow(stringResource(R.string.onboarding_search_google_title), stringResource(R.string.onboarding_search_google_detail), google, "search-choice-google") { onGoogle(true) }
     }
 }
 
-/**
- * Shown only when Shizuku or a root manager is already on the phone. It names what was found, says everything works without
- * it, and points at System Bridge, where it is turned on and tested. Setup itself asks for nothing and runs nothing.
- */
+/** One choice on a setup page: a card that reads as a radio button, with its title, a line under it, and a check when picked. */
 @Composable
-private fun AdvancedStep(found: List<OptionalAccess>, onOpenBridge: () -> Unit) {
-    val lead = stringResource(when {
-        found.size > 1 -> R.string.onboarding_adv_found_both
-        found.firstOrNull() == OptionalAccess.SHIZUKU -> R.string.onboarding_adv_found_shizuku
-        else -> R.string.onboarding_adv_found_root
-    }) + " " + stringResource(R.string.onboarding_adv_lead_rest)
-    Text(lead, color = Color.White.copy(alpha = .7f), fontSize = FolioType.BODY.sp, textAlign = TextAlign.Center, lineHeight = 23.sp, modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp))
-    SheetGroup(Modifier.padding(top = FolioSpace.XL.dp)) {
-        found.forEachIndexed { n, access ->
-            if (n > 0) MenuDivider()
-            Column(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.MEDIUM.dp)) {
-                Text(stringResource(if (access == OptionalAccess.SHIZUKU) R.string.onboarding_adv_shizuku_name else R.string.onboarding_adv_root_name), color = Color.White, fontSize = FolioType.BODY.sp)
-                Text(stringResource(if (access == OptionalAccess.SHIZUKU) R.string.onboarding_adv_shizuku_detail else R.string.onboarding_adv_root_detail),
-                    color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
-            }
+private fun SetupChoiceRow(title: String, detail: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val fill by selectColor(selected, Color.White.copy(alpha = .14f), Color.White.copy(alpha = .07f))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.CARD.dp))
+        .background(fill)
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = if (LocalSetupCompact.current) FolioSpace.SMALL.dp else FolioSpace.MEDIUM.dp)
+        .testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = Color.White.copy(alpha = .7f), fontSize = FolioType.SUBHEAD.sp)
         }
+        SelectMark(selected, Color.White.copy(alpha = .4f))
     }
-    Text(stringResource(R.string.onboarding_adv_reassure), color = Color.White.copy(alpha = .7f), fontSize = FolioType.FOOTNOTE.sp, textAlign = TextAlign.Center,
-        modifier = Modifier.padding(top = FolioSpace.MEDIUM.dp))
-    Text(stringResource(R.string.onboarding_adv_open_bridge), color = LocalAccent.current.ink, fontSize = FolioType.BODY.sp,
-        modifier = Modifier.padding(top = FolioSpace.SMALL.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).clickable(onClick = onOpenBridge).padding(FolioSpace.COMPACT.dp).testTag("onboarding-open-bridge"))
 }
+

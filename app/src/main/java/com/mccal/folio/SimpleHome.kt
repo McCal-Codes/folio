@@ -194,17 +194,18 @@ internal fun relocksOnHomeRequest(request: Int, seen: Int) = request > seen
  * are always in sight (a call that fails has a visible reason), with Simple's content padded below it.
  */
 @Composable
-private fun SimpleWindow(content: @Composable () -> Unit) {
+internal fun SimpleWindow(content: @Composable () -> Unit) {
     Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false,
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         val dark = LocalDuoPalette.current == DarkDuoPalette
+        // Opaque, but still no dim of Android's own for its first frames, as every Folio window (NoSystemDim).
+        NoSystemDim()
         LaunchedEffect(view, dark) {
             // After Simple's first frame: its opaque surface covers Folio before the status bar comes back and moves
             // anything under it.
             androidx.compose.runtime.withFrameNanos { }
             (view.parent as? DialogWindowProvider)?.window?.let { w ->
-                w.setDimAmount(0f)
                 w.setWindowAnimations(0)
                 androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
                     show(androidx.core.view.WindowInsetsCompat.Type.statusBars())

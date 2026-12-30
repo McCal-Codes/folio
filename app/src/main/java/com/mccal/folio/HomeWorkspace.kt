@@ -293,6 +293,8 @@ internal fun HomePagePane(
     /** A tap on the message Home shows when apps or the layout couldn't be loaded. */
     onProblem: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The part of the page this pager page draws: its widget rows or its app rows alone on a window too short for both. */
+    band: HomeBand = HomeBand.ALL,
 ) {
     val homeOptionsLabel = stringResource(R.string.home_options)
     val homeScroll = rememberScrollState()
@@ -357,9 +359,11 @@ internal fun HomePagePane(
         val besideGrid = jiggleBarBesideGrid(geometry.horizontalDock, geometry.dockBesideRail, geometry.homeWidth, geometry.gridWidth, LocalDensity.current.fontScale)
         val editRoom by animateDpAsState(if (roomWanted) jiggleBarRoom(((if (geometry.expanded) JIGGLE_BAR_BOTTOM_UNFOLDED + (JIGGLE_BAR_LIFT - edit.barLift) else JIGGLE_BAR_BOTTOM) + edit.barExtra).value, geometry.contentTop, besideGrid).dp else 0.dp, label = "jiggle room")
         // The page was pushed down by the edit room, so its last row would sit under the page controls at rest. The page gets that much
-        // more height (the controls below are small in edit mode), instead of a bottom row cut off until you scroll.
+        // more height (the controls below are small in edit mode, and drop to make way), instead of a bottom row cut off until you scroll.
+        // Not on a page that scrolls (a phone held sideways): its controls stay put on their shelf, so the extra height ran the last row
+        // under them (emulator pass, beta 10). There the row is reached by scrolling, inside the page.
         Column(Modifier.layout { measurable, constraints ->
-                val extra = if (constraints.hasBoundedHeight) editRoom.roundToPx() else 0
+                val extra = if (constraints.hasBoundedHeight && !geometry.controlShelf) editRoom.roundToPx() else 0
                 val placeable = measurable.measure(constraints.copy(minHeight = constraints.minHeight + extra, maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + extra else constraints.maxHeight))
                 // Report the size the parent allows: a taller one is clamped, and Compose then re-centers the content on the clamp, which
                 // lifted the whole grid by half the room (the edit bar kept overlapping the first row). The page still draws its extra height.
@@ -376,12 +380,13 @@ internal fun HomePagePane(
             }
             .padding(top = geometry.contentTop.dp + editRoom)) {
             val (pageIcon, pageLabels) = (state.pageStyles[page] ?: PageStyle()).apply(geometry, state.labels)
+            // A short window hides the names to fit its rows (HomeGeometry.labelsShown), whatever this page asks for.
             SharedHomeGrid(page, state.homeSlots, state.leadingSlots, previewSlots, previewLeadingSlots, previewWidgetPlacements,
-                appsById, geometry.copy(iconSize = pageIcon), pageLabels, widgets, drag, target,
+                appsById, geometry.copy(iconSize = pageIcon), pageLabels && geometry.labelsShown, widgets, drag, target,
                 folders = state.folders, onLaunch = onLaunch, onActions = onActions, onWidget = onWidget,
                 onFolder = onFolder, onEmptyWidget = onEmptyWidget, onMove = onMove,
                 onEmptyDoubleTap = if (doubleTapAction == FolioAction.NONE) null else ({ FolioActions.run(context, doubleTapAction) }),
-                tabletop = TweakOptions.on(state.tweakOptions, DUET_ID, "tabletop"))
+                tabletop = TweakOptions.on(state.tweakOptions, DUET_ID, "tabletop"), band = band)
             if (!state.homeReady) LinearProgressIndicator(Modifier.fillMaxWidth().padding(FolioSpace.LARGE.dp))
             if (state.error != null) Text(state.error, color = Color.White,
                 modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.fix_saved_layout), onClick = onProblem)
@@ -433,6 +438,8 @@ internal fun SharedHomeGrid(
     /** The Double Tap action, for empty cells: each cell takes its own taps, so the page behind never sees them. */
     onEmptyDoubleTap: (() -> Unit)? = null,
     tabletop: Boolean = false,
+    /** Only the widget rows (0 and 1) or only the app rows, drawn from the top: see [HomeBand]. Rows left out take no drops. */
+    band: HomeBand = HomeBand.ALL,
 ) {
     val rowHeight = geometry.rowHeight
     val edit = LocalHomeEdit.current
@@ -471,6 +478,10 @@ internal fun SharedHomeGrid(
     val renderedRows = maxOf(shownRows, widgetRows.maxOfOrNull { it.first + it.second } ?: 0)
     // Stacked, or two columns side by side in a short, wide window (see HomeCellLayout).
     val cells = remember(geometry, widgetRows) { HomeCellLayout.forPage(geometry, widgetRows) }
+    fun inBand(row: Int) = when (band) { HomeBand.ALL -> true; HomeBand.WIDGETS -> row < 2; HomeBand.APPS -> row >= 2 }
+    // The app rows of a page whose widget rows are drawn apart start at the top: everything moves up by the widget rows' height.
+    val bandTop = if (band == HomeBand.APPS) cells.y(2) else 0f
+    val bandHeight = when (band) { HomeBand.ALL -> cells.height(renderedRows); HomeBand.WIDGETS -> cells.y(2); HomeBand.APPS -> cells.height(renderedRows) - bandTop }
     // Half folded like a laptop (phone upright): rows that would sit in the fold spring down past it, like iPhone Duo.
     val hinge = LocalHinge.current?.takeIf { it.active && !it.vertical }
     val density = LocalDensity.current
@@ -495,19 +506,20 @@ internal fun SharedHomeGrid(
     val iconSize by animateFloatAsState(geometry.iconSize,
         if (layoutSettling) FolioMotion.spring<Float>(FolioMotion.Snap) else androidx.compose.animation.core.snap<Float>(), label = "home icon size")
     var gridTopDp by remember { mutableFloatStateOf(0f) }
+    var gridLeftDp by remember { mutableFloatStateOf(0f) }
     // Over Folio's own photo each label reads the patch of it behind the label (LabelInk), worked out off the main thread per photo and
-    // grid. The grid's left edge is estimated (centered in the window, or the left pane when unfolded); Android's wallpaper has none.
+    // grid, from where the grid really sits in the window: unfolded, a page can be either pane. Android's wallpaper has none.
     val windowConfig = androidx.compose.ui.platform.LocalConfiguration.current
     val windowWidthDp = windowConfig.screenWidthDp.toFloat(); val windowHeightDp = windowConfig.screenHeightDp.toFloat()
     val labelLineDp = LocalLabelSize.current.lineSp
-    // The grid's top moves every frame while the edit bar's room animates or the page scrolls, so it is read through a lambda
-    // inside the label work, never here in composition.
-    val labelBoxesAt = remember(cells, shownRows, geometry, windowWidthDp, windowHeightDp, labelLineDp) {
-        val left = if (geometry.expanded) expandedLeftPaneOrigin(windowWidthDp, geometry.homeWidth, geometry.gridWidth) else (windowWidthDp - geometry.gridWidth) / 2f
-        { top: Float -> labelBoxes(GRID_COLUMNS, shownRows, { column, row -> cells.x(column, row) },
-            { row -> cells.y(row) }, cells.cellWidth, left, top, geometry.iconSize, labelLineDp, windowWidthDp, windowHeightDp) }
+    // The grid's corner moves every frame while the edit bar's room animates, a page is swiped or the page scrolls, so it is read
+    // through lambdas inside the label work, never here in composition.
+    val labelBoxesAt = remember(cells, shownRows, geometry, windowWidthDp, windowHeightDp, labelLineDp, bandTop) {
+        { left: Float, top: Float -> labelBoxes(GRID_COLUMNS, shownRows, { column, row -> cells.x(column, row) },
+            { row -> cells.y(row) - bandTop }, cells.cellWidth, left, top, geometry.iconSize, labelLineDp, windowWidthDp, windowHeightDp) }
     }
-    val labelRegions = if (labels) rememberLabelRegions(labelBoxesAt, { gridTopDp }, windowWidthDp / windowHeightDp.coerceAtLeast(1f), windowHeightDp,
+    val labelRegions = if (labels) rememberLabelRegions(labelBoxesAt, { gridLeftDp }, { gridTopDp }, windowWidthDp / windowHeightDp.coerceAtLeast(1f),
+        windowWidthDp, windowHeightDp,
         !LocalWallpaperTone.current.fromAndroid) else null
     val darkening = LocalHomeDarkening.current
     // Null while pending; the dim is taken in 20ths so its fade does not hand every label a new region each frame.
@@ -524,12 +536,14 @@ internal fun SharedHomeGrid(
     val tabletopExtra = if (tabletopOn && fold != null) 24f else 0f
     val foldShift by animateFloatAsState((fold?.second ?: 0f) + tabletopExtra, FolioMotion.spring(.85f to 380f), label = "fold shift")
     val foldRow = fold?.first ?: Int.MAX_VALUE
-    fun rowTop(row: Int) = cells.y(row) + if (row >= foldRow) foldShift else 0f
+    fun rowTop(row: Int) = cells.y(row) - bandTop + if (row >= foldRow) foldShift else 0f
     CompositionLocalProvider(LocalHomeIconSize provides geometry.iconSize) {
-    Box(Modifier.fillMaxWidth().height((cells.height(renderedRows) + foldShift).dp)
-        .onGloballyPositioned { gridTopDp = with(density) { it.boundsInWindow().top.toDp().value } }) {
+    Box(Modifier.fillMaxWidth().height((bandHeight + foldShift).dp)
+        .onGloballyPositioned { val bounds = it.boundsInWindow(); with(density) { gridTopDp = bounds.top.toDp().value; gridLeftDp = bounds.left.toDp().value } }) {
         val cellWidth = cells.cellWidth.dp
         fun cellX(column: Int, row: Int) = cells.x(column, row).dp
+        // What an icon's remove target may take outside it in edit mode (JiggleRemoveButton); a widget's is worked out from its frame.
+        val iconRoom = homeIconRemoveRoom(cells.cellWidth, iconSize, geometry.rowGap)
 
         repeat(shownRows * GRID_COLUMNS) { localIndex ->
             val globalIndex = pageStart + localIndex
@@ -543,7 +557,7 @@ internal fun SharedHomeGrid(
             val gap = hiddenIndex == globalIndex
             val row = localIndex / GRID_COLUMNS
             val cellHeight = cells.spanHeight(row, 1)
-            Box(Modifier.offset(x = cellX(localIndex % GRID_COLUMNS, row), y = rowTop(row).dp)
+            if (inBand(row)) Box(Modifier.offset(x = cellX(localIndex % GRID_COLUMNS, row), y = rowTop(row).dp)
                 .width(cellWidth).height(cellHeight.dp).testTag("home-cell-$globalIndex")
                 .dropRegion(drag, cell, savedApp?.id ?: savedFolder?.id, page)
                 // Keyboard and switch focus goes to the app or folder itself, not the empty cell behind it.
@@ -571,6 +585,7 @@ internal fun SharedHomeGrid(
             val previewIndex = previewIndexOf(id)
             val renderIndex = previewIndex?.takeIf { it in pageRange } ?: savedIndex?.takeIf { it in pageRange } ?: return@forEach
             val app = appsById[id] ?: return@forEach
+            if (!inBand((renderIndex - pageStart) / GRID_COLUMNS)) return@forEach
             key(id) {
                 val localIndex = renderIndex - pageStart
                 val row = localIndex / GRID_COLUMNS
@@ -599,6 +614,7 @@ internal fun SharedHomeGrid(
                     if (visible) CompositionLocalProvider(LocalLabelInk provides labelInk) { AppTile(app, iconSize, labels,
                         onClick = { if (!edit.active) onLaunch(app, it) }, onLongClick = { onActions(app) },
                         onRemove = if (edit.active && savedIndex != null) {{ edit.onRemove(DropTarget.Home(savedIndex)) }} else null,
+                        removeRoom = iconRoom,
                         plate = if (plateOn || plateGrowth > .001f) ({ plateGrowth }) else null) }
                 }
             }
@@ -607,6 +623,7 @@ internal fun SharedHomeGrid(
             val savedIndex = savedIndexOf(folder.id)
             val previewIndex = previewIndexOf(folder.id)
             val renderIndex = previewIndex?.takeIf { it in pageRange } ?: savedIndex?.takeIf { it in pageRange } ?: return@forEach
+            if (!inBand((renderIndex - pageStart) / GRID_COLUMNS)) return@forEach
             key(folder.id) {
                 val localIndex = renderIndex - pageStart
                 val row = localIndex / GRID_COLUMNS
@@ -625,10 +642,12 @@ internal fun SharedHomeGrid(
                         .moveActions(folder.id, page, onMove).testTag("home-folder-${folder.id}"),
                     onLaunchApp = { onLaunch(it, null) },
                     onRemove = if (edit.active && savedIndex != null) {{ edit.onRemove(DropTarget.Home(savedIndex)) }} else null,
+                    removeRoom = iconRoom,
                     onClick = { onFolder(folder.id) }) }
             }
         }
         pageWidgets.forEach { placement ->
+            if (!inBand(displayRow(placement.row))) return@forEach
             key("widget-${placement.slot}") {
                 val row = displayRow(placement.row)
                 // A freely placed widget drifts part of a cell from the cells it keeps; the two-column and half-folded
@@ -654,7 +673,8 @@ internal fun SharedHomeGrid(
                         }
                     }
                 } else MovableWidget(placement.id, placement.slot, widgets, drag, target,
-                    Modifier.offset(x = x, y = y.dp).width(width).height(height.dp), page = page) { onWidget(placement.slot) }
+                    Modifier.offset(x = x, y = y.dp).width(width).height(height.dp), page = page,
+                    removeRoom = widgetRemoveRoom(frame, cells.x(placement.column, row), rowTop(row), geometry.rowGap)) { onWidget(placement.slot) }
             }
         }
     }

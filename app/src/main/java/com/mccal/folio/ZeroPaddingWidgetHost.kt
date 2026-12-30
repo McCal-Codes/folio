@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import android.util.SizeF
 import android.view.MotionEvent
@@ -111,9 +112,29 @@ internal fun exactWidgetSizeOptions(widthDp: Float, heightDp: Float) = Bundle().
     putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, arrayListOf(SizeF(width, height)))
 }
 
+/** Samsung's own widgets (Calendar, Weather, Clock) read the layout to draw from this option; other widgets ignore it. */
+private const val OPTION_SAMSUNG_WIDGET_SIZE = "semWidgetSize"
+private const val SAMSUNG_SIZE_UNSET = 0
+private const val SAMSUNG_SIZE_LARGE = 16
+private const val SAMSUNG_SIZE_EXTRA_LARGE = 32
+
+/**
+ * The layout a Samsung widget should use, or 0 to let it work that out from its size. Left alone it wants 268 dp of width for the full
+ * layout in portrait but 345 dp in landscape, so on an unfolded screen a full-width widget between the two dropped to the reduced one
+ * (Calendar lost its month, Weather its days). In that range it is told what the same size gets in portrait.
+ */
+internal fun samsungWidgetSize(widthDp: Float, heightDp: Float, landscape: Boolean): Int = when {
+    !landscape || widthDp < 268f || widthDp >= 345f || heightDp < 131f -> SAMSUNG_SIZE_UNSET
+    heightDp >= 354f -> SAMSUNG_SIZE_EXTRA_LARGE
+    else -> SAMSUNG_SIZE_LARGE
+}
+
 private fun publishExactWidgetSize(view: AppWidgetHostView, widthDp: Float, heightDp: Float) {
     if (view.appWidgetId < 0) return
     val options = exactWidgetSizeOptions(widthDp, heightDp)
+    // Always written, 0 included: options are merged, so a value from the unfolded screen would otherwise outlive it.
+    options.putInt(OPTION_SAMSUNG_WIDGET_SIZE, samsungWidgetSize(widthDp, heightDp,
+        view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE))
     val current = runCatching { AppWidgetManager.getInstance(view.context).getAppWidgetOptions(view.appWidgetId) }.getOrNull() ?: return
     val sameBounds = listOf(
         AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,
@@ -123,5 +144,6 @@ private fun publishExactWidgetSize(view: AppWidgetHostView, widthDp: Float, heig
     ).all { current.getInt(it) == options.getInt(it) }
     val currentSizes = current.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
     val nextSizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
-    if (!sameBounds || currentSizes != nextSizes) runCatching { view.updateAppWidgetOptions(options) }
+    val sameSamsungSize = current.getInt(OPTION_SAMSUNG_WIDGET_SIZE) == options.getInt(OPTION_SAMSUNG_WIDGET_SIZE)
+    if (!sameBounds || currentSizes != nextSizes || !sameSamsungSize) runCatching { view.updateAppWidgetOptions(options) }
 }

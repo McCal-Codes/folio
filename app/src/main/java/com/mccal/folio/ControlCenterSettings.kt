@@ -139,7 +139,7 @@ internal fun ControlCenterSettingsCards(state: LauncherState, model: LauncherMod
         CardNote(stringResource(R.string.cc_look_note))
         // Side by side puts Control Center on the right itself, and a card sits under its own corner, so only Full screen can centre it.
         if (state.ncLayout == NcLayout.FULL_SCREEN) CcSideChoice(state, model)
-        CardNote(stringResource(R.string.to_restyle_samsungs_own_pull_down_colors))
+        if (samsungMaker()) CardNote(stringResource(R.string.to_restyle_samsungs_own_pull_down_colors))
     }
     SettingsCard(stringResource(R.string.cc_pages_title)) {
         SettingsSwitch(stringResource(R.string.cc_media_page), options.mediaPage, { set(options.copy(mediaPage = it)) }, "cc-media-page-switch")
@@ -152,9 +152,9 @@ internal fun ControlCenterSettingsCards(state: LauncherState, model: LauncherMod
     // The network's name needs precise location from Android (it can reveal where the phone is); Folio only reads the name for the rail and the Connectivity page.
     val nameContext = androidx.compose.ui.platform.LocalContext.current
     var nameAllowed by remember { mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(nameContext, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
-    val askName = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { nameAllowed = it }
+    val askName = rememberPermissionAsker(android.Manifest.permission.ACCESS_FINE_LOCATION) { nameAllowed = it }
     if (!nameAllowed) SettingsCard(null) {
-        IosActionRow(stringResource(R.string.cc_wifi_name), "cc-wifi-name") { runCatching { askName.launch(android.Manifest.permission.ACCESS_FINE_LOCATION) } }
+        IosActionRow(stringResource(R.string.cc_wifi_name), "cc-wifi-name") { askName() }
         CardNote(stringResource(R.string.cc_wifi_name_note))
     }
     SettingsCard(stringResource(R.string.cc_sliders_title)) {
@@ -187,3 +187,6 @@ internal fun ControlCenterSettingsCards(state: LauncherState, model: LauncherMod
 internal fun CcSizeNote() {
     if (!androidx.compose.ui.platform.LocalConfiguration.current.fitsRegularHomeLayout()) CardNote(stringResource(R.string.cc_size_note))
 }
+
+/** Whether the phone is a Samsung, so a note about One UI's own pull-down (Good Lock) shows only where there is one to restyle. */
+internal fun samsungMaker(manufacturer: String = android.os.Build.MANUFACTURER): Boolean = manufacturer.equals("samsung", ignoreCase = true)

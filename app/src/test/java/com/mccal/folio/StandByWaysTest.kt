@@ -16,6 +16,18 @@ class StandByWaysTest {
     }
 
     // iPhone's rule: on the charger, on its side, and set down.
+    @Test fun `a phone leaning back like a laptop is half open once it is set down`() {
+        assertFalse("still moving", leaningHalfOpen(before = false, hingeHalfway = true, still = false))
+        assertTrue(leaningHalfOpen(before = false, hingeHalfway = true, still = true))
+        assertTrue("a bump doesn't end it", leaningHalfOpen(before = true, hingeHalfway = true, still = false))
+        assertFalse("opening or closing it does", leaningHalfOpen(before = true, hingeHalfway = false, still = true))
+    }
+
+    @Test fun `the hinge is halfway at its middle step, not flat, shut or unknown`() {
+        assertTrue(hingeIsHalfway(90f))
+        for (angle in listOf(0f, 180f, null)) assertFalse("$angle", hingeIsHalfway(angle))
+    }
+
     @Test fun `charging needs the cable, the side and stillness`() {
         assertEquals(StandByWay.CHARGING, standByWay(all, onStand))
         assertNull("unplugged", standByWay(all.copy(tent = false), onStand.copy(plugged = false)))
@@ -72,6 +84,19 @@ class StandByWaysTest {
         assertNull("upright", standByWay(offWays, unplugged.copy(sideways = false)))
         // Off-charger disabled blocks unplugged StandBy
         assertNull("offCharger false", standByWay(all.copy(tent = false), unplugged))
+    }
+
+    // A Fold without a hinge sensor whose device state names nothing: the tent the person taught stands in for the hinge.
+    @Test fun `a taught tent counts where the phone does not say`() {
+        val tent = StandBySignals(sideways = true, still = true, onCover = true, tentTaught = true)
+        assertEquals(StandByWay.TENT, standByWay(all, tent))
+        assertEquals("no charger needed", StandByWay.TENT, standByWay(all.copy(charging = false), tent))
+        assertNull("held in the air", standByWay(all, tent.copy(still = false)))
+        assertNull("not on its side", standByWay(all, tent.copy(sideways = false)))
+        assertEquals("upright on a Flip", StandByWay.TENT, standByWay(all, tent.copy(sideways = false, flip = true)))
+        assertNull("the phone says it is not a tent", standByWay(all, tent.copy(tentState = false)))
+        assertNull("off by default", standByWay(all.copy(tent = false), tent))
+        assertNull("not taught", standByWay(all, tent.copy(tentTaught = false)))
     }
 }
 

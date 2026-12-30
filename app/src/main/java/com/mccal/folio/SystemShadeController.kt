@@ -79,6 +79,18 @@ class SystemShadeAccessibilityService : AccessibilityService() {
         /** See [snapshot]. With no service the answer is null at once. */
         internal fun takeBackdrop(onResult: (android.graphics.Bitmap?) -> Unit) { instance.get()?.snapshot(onResult) ?: onResult(null) }
 
+        /**
+         * Puts [view] in a window above everything, Android's pop-ups included, and returns what takes it down again. Null when the
+         * service isn't running or Android refuses the window.
+         */
+        internal fun drawOnTop(view: (Context) -> android.view.View): (() -> Unit)? {
+            val service = instance.get() ?: return null
+            val wm = service.getSystemService(android.view.WindowManager::class.java) ?: return null
+            val drawn = view(service)
+            if (runCatching { wm.addView(drawn, standByOnTopParams()) }.isFailure) return null
+            return { runCatching { wm.removeViewImmediate(drawn) } }
+        }
+
         /** Screenshot, lock screen, power menu… through the gestures service; false when it isn't running. */
         internal fun global(action: Int): Boolean = instance.get()?.performGlobalAction(action) == true
 

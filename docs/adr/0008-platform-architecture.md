@@ -59,6 +59,8 @@ host is core, a GitHub complication is a package.
 A feature can use several tiers: Home gestures are A0, global gestures A2. Authority is not compatibility: root makes
 an operation *allowed*, not *stable*, so each privileged operation is probed, executed, read back and can be rolled
 back. Official LSPosed support currently ends at Android 14, so A5 is a research lane with no release number.
+*23 Dec 2026: LSPosed's v2.x line now supports Android 9 to 18 Beta 2 (its README). A5 stays a research lane:
+it still needs an unlocked bootloader and root, which trip Play Integrity, banking apps and Knox.*
 
 ### Capabilities, not permissions
 

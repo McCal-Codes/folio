@@ -231,8 +231,11 @@ internal fun systemPackages(context: Context, packages: Set<String>): Set<String
     return packages.filterTo(mutableSetOf()) { pkg -> shippedWithPhone(pm, pkg) == true }
 }
 
-/** Swapped apps by package, each with its stand-in, for what Home draws by package rather than by app (widgets). */
-internal val LocalSwappedApps = androidx.compose.runtime.staticCompositionLocalOf { emptyMap<String, AppEntry>() }
+/**
+ * Swapped apps by package, each with its stand-in, for what Home draws by package rather than by app (widgets).
+ * Not a static local: it changes while Home is open, and a static local's change rebuilds all of Home (see LocalHomeCovered).
+ */
+internal val LocalSwappedApps = androidx.compose.runtime.compositionLocalOf { emptyMap<String, AppEntry>() }
 
 internal fun swappedByPackage(apps: List<AppEntry>): Map<String, AppEntry> =
     apps.mapNotNull { app -> app.iconFrom?.let { app.packageName to it } }.toMap()

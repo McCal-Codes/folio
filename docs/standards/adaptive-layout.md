@@ -33,7 +33,14 @@ makes that enforceable, and it's why Folio can be ready for tri-folds and flip c
 - **ADP-5 MUST** work across the envelope:
   - **Tier A** (≥ 320 wide, ≥ 480 high): the full experience, and the Home page fits without scrolling at text
     scale ≤ 1.3.
-  - **Tier B** (≥ 320 wide, 320 to 479 high): everything works, reflowed (split columns); content may scroll.
+  - **Tier B** (≥ 320 wide, 320 to 479 high): everything works, reflowed (split columns), and the Home page fits
+    without scrolling or an edge fade, sized from the room. When the widget row and four app rows don't fit, they give
+    way in order: the space between rows, the app names (once icons would go under 48 dp beside them), icons down to
+    40 dp (rows stay at least 48 dp), the widget row down to 88 dp. Still too short (a flip's cover), each page's
+    widget rows move to a pager page of their own before its app rows (`HomeGeometry.widgetPage`, `HomeBands`). The
+    Preview bar shown before Folio is the Home app is the one exception below about 350 dp high. A Side Bar dock about to
+    end short of its four places first narrows the gap under the status and its spare space below; the edit bar takes
+    a compact one-row form (Done as a check, slim margins) before it wraps.
   - **Tier C** (< 320 wide, or a micro cover): focused `MicroHome` mode.
   - **600+**: the adaptive large layout.
 - **ADP-6 MUST** add boundary and sweep cases to `ScreenCoverageTest` / `ScreenMatrixTest` for any layout change, not
@@ -62,6 +69,9 @@ makes that enforceable, and it's why Folio can be ready for tri-folds and flip c
 - **ADP-14 MUST** treat postures as adaptations, never as the only place a feature exists. StandBy is an extra, not
   the one way to see the clock.
 - **ADP-15 MUST** keep the layout correct when fold information is missing: use window geometry alone.
+- **ADP-15a MUST** ask `phoneFolds` (FoldOnly.kt) whether a phone folds: a hinge sensor, a fold Android has reported, or a timed
+  unfold. **MUST NOT** hide a fold feature on the hinge sensor alone (`hasHinge`) unless it reads the hinge's angle, as the tent
+  does. An Oppo Find N lists no sensor and lost every fold row in 0.7.0.
 
 ### Insets
 

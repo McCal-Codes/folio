@@ -128,7 +128,9 @@ class MarketUpdatesListTest {
 
     @Test fun `removing a package by any route forgets its hold`() {
         val session = app("MarketSession.kt")
-        assertTrue(session.contains("private fun forgetRemovedHolds() = prefs.dropHoldsExcept(installed().map { it.id }.toSet())"))
+        val forgets = session.substringAfter("private fun forgetRemovedHolds() {").substringBefore("\n    }")
+        assertTrue(forgets.contains("val ids = installed().map { it.id }.toSet()"))
+        assertTrue("and its beta choice with it", forgets.contains("prefs.dropHoldsExcept(ids)") && forgets.contains("prefs.dropBetasExcept(ids)"))
         // Remove, Remove with Undo, and a batch's removals.
         assertEquals(3, Regex("""^\s+(if \(plan\.removing\.isNotEmpty\(\)\) )?forgetRemovedHolds\(\)$""", RegexOption.MULTILINE).findAll(session).count())
     }

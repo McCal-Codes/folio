@@ -41,6 +41,9 @@ off-by-default tier.
 
 - Phase A (this record plus `CapabilityBroker.kt` and its tests) changes no behavior. The broker is not yet wired into
   any feature; the first user is the Capability Viewer, then a read-only Shizuku probe behind a Dev Mode flag.
+- **27 Dec 2026:** the first Shizuku (A3) provider exists, a read-only one: `ShizukuDeviceStateProvider` reads the device
+  state's names once through a Folio-owned UserService (`IFolioShellService`, one typed call), when the person taps Read
+  it with Shizuku on the Your tent card. It goes through the broker, so the switch and Safe Mode stop it.
 - The threat model gains T20 to T26 and its "compromised phone: root" exclusion is narrowed.
 - Folio Studio, the Control Center composer and the shared media surface are configuration models rendered by Folio
   first. They do not need privilege and are not blocked by this record.

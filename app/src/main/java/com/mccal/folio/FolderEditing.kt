@@ -14,7 +14,7 @@ fun isFolderId(id: String) = id.startsWith(FOLDER_PREFIX) &&
 private fun HomeLayout.withoutShortcut(id: String) = copy(
     slots = slots.map { it?.takeUnless(id::equals) }.dropLastWhile { it == null },
     leadingSlots = leadingSlots.map { it?.takeUnless(id::equals) },
-    dock = dock.map { it?.takeUnless(id::equals) },
+    dock = dockWithout(dock, id),
 )
 
 fun createFolder(
@@ -96,7 +96,8 @@ fun reorderFolder(layout: HomeLayout, folderId: String, appIds: List<String>): H
     return layout.copy(folders = layout.folders.map { if (it.id == folderId) it.copy(appIds = appIds) else it })
 }
 
-fun removeAppFromFolder(layout: HomeLayout, folderId: String, appId: String, target: DropTarget, appRows: Int = MAX_APP_ROWS): HomeLayout {
+fun removeAppFromFolder(layout: HomeLayout, folderId: String, appId: String, target: DropTarget, appRows: Int = MAX_APP_ROWS,
+    dockCapacity: Int = STANDARD_DOCK_SLOTS): HomeLayout {
     val folder = layout.folder(folderId) ?: return layout
     if (appId !in folder.appIds || target is DropTarget.Widget || target is DropTarget.Library) return layout
     val folderCell = layout.indexOfShortcut(folderId)
@@ -109,8 +110,27 @@ fun removeAppFromFolder(layout: HomeLayout, folderId: String, appId: String, tar
     }
     if (target == DropTarget.Remove) return next
     if (target is DropTarget.Home && target.index == folderCell) return layout
-    val placed = dropApp(next, appId, target, appRows)
+    val placed = dropApp(next, appId, target, appRows, dockCapacity)
     return if (placed == next) layout else placed
+}
+
+/**
+ * Where everything is if the app being carried is let go on [target]: out of [folderId] when it was picked up in a folder, else
+ * by [dropApp]. The live preview asks this, so the apps that make room are the ones the drop then moves.
+ */
+fun carriedLayout(layout: HomeLayout, appId: String, folderId: String?, target: DropTarget, appRows: Int, dockCapacity: Int): HomeLayout =
+    if (folderId != null) removeAppFromFolder(layout, folderId, appId, target, appRows, dockCapacity)
+    else dropApp(layout, appId, target, appRows, dockCapacity)
+
+/**
+ * Why the dock turns away the app being carried, or null when it takes it: [dockRefusal] asked of the layout the drop starts from,
+ * which for an app carried out of [folderId] is the layout with the app already out of it (as [removeAppFromFolder] places it).
+ * "Dock full" while dragging and the drop itself then give the same answer, a dock that can still grow included.
+ */
+fun carriedDockRefusal(layout: HomeLayout, appId: String, folderId: String?, capacity: Int): DockRefusal? {
+    val from = if (folderId == null) layout
+        else layout.copy(folders = layout.folders.map { if (it.id == folderId) it.copy(appIds = it.appIds - appId) else it })
+    return dockRefusal(from, appId, capacity)
 }
 
 /**

@@ -202,9 +202,8 @@ internal fun Modifier.onePageGestures(
                                 dragPositions = channel
                                 dragSlopOffset = sign(distance.x) * viewConfiguration.touchSlop
                                 motionJob = launch(start = CoroutineStart.UNDISPATCHED) {
-                                    fun stride() = (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing).toFloat().coerceAtLeast(1f)
                                     fun position() = pager.currentPage + pager.currentPageOffsetFraction
-                                    fun visualOffset() = currentMotion?.offset(position()) ?: position() * stride()
+                                    fun visualOffset() = currentMotion?.offset(position()) ?: position() * pager.stride()
                                     limits.holdStretch = false
                                     try {
                                         pager.scroll(MutatePriority.UserInput) {
@@ -212,9 +211,9 @@ internal fun Modifier.onePageGestures(
                                             fun moveBy(pixels: Float) {
                                                 val current = position()
                                                 val requested = currentMotion?.positionAfterVisualDelta(current, pixels)
-                                                    ?: (current + pixels / stride())
+                                                    ?: (current + pixels / pager.stride())
                                                 val allowed = boundedPagePosition(requested, anchor, pager.pageCount, limits.minPage)
-                                                scrollBy((allowed - current) * stride())
+                                                scrollBy((allowed - current) * pager.stride())
                                             }
                                             val dragStartVisualOffset = visualOffset()
                                             // A caught stretch carries on from where it was, without a jump.
@@ -239,7 +238,7 @@ internal fun Modifier.onePageGestures(
                                             }
                                             val adjacent = (anchor + releaseDirection).coerceIn(limits.minPage.coerceAtMost(pager.pageCount - 1), pager.pageCount - 1)
                                             val releaseStride = currentMotion?.stride(anchor, adjacent)
-                                                ?.takeIf { it > 0f } ?: stride()
+                                                ?.takeIf { it > 0f } ?: pager.stride()
                                             val target = if (canceled) position().roundToInt() else releasePage(
                                                 position(), anchor, pager.pageCount, velocity, 250f * density,
                                                 distanceThreshold = minOf(.2f, 72f * density / releaseStride), minPage = limits.minPage
@@ -252,9 +251,9 @@ internal fun Modifier.onePageGestures(
                                                 return@scroll
                                             }
                                             val startVisualOffset = visualOffset()
-                                            val targetVisualOffset = currentMotion?.offset(target.toFloat()) ?: target * stride()
+                                            val targetVisualOffset = currentMotion?.offset(target.toFloat()) ?: target * pager.stride()
                                             val distanceToPage = targetVisualOffset - startVisualOffset
-                                            animate(0f, distanceToPage, initialVelocity = (-velocity).coerceIn(-stride() * 5f, stride() * 5f)) { value, _ ->
+                                            animate(0f, distanceToPage, initialVelocity = (-velocity).coerceIn(-pager.stride() * 5f, pager.stride() * 5f)) { value, _ ->
                                                 // Springs can overshoot the one-page bound. Base every
                                                 // frame on the pager's actual position so a rejected delta
                                                 // cannot become a persistent settling offset.
@@ -346,15 +345,14 @@ private fun ScrollScope.placeFeel(pager: PagerState, motion: WorkspacePageMotion
  */
 private suspend fun ScrollScope.settleFeel(pager: PagerState, motion: WorkspacePageMotion?, limits: PageGestureLimits,
     target: Int, velocity: Float, width: Float, stretchy: Boolean, spring: Pair<Float, Float>?) {
-    fun stride() = (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing).toFloat().coerceAtLeast(1f)
-    fun visualAt(position: Float) = motion?.offset(position) ?: (position * stride())
-    fun positionAt(visual: Float) = motion?.position(visual) ?: (visual / stride())
+    fun visualAt(position: Float) = motion?.offset(position) ?: (position * pager.stride())
+    fun positionAt(visual: Float) = motion?.position(visual) ?: (visual / pager.stride())
     val first = PagerFeel.firstPage(pager.pageCount, limits.minPage).toFloat()
     val last = PagerFeel.lastPage(pager.pageCount).toFloat()
     val start = visualAt(pager.currentPage + pager.currentPageOffsetFraction) + PagerFeel.excessFor(limits.stretch, width)
     val startPosition = positionAt(start)
     val targetVisual = visualAt(target.toFloat())
-    val initialVelocity = (-velocity).coerceIn(-stride() * 5f, stride() * 5f)
+    val initialVelocity = (-velocity).coerceIn(-pager.stride() * 5f, pager.stride() * 5f)
     val frame: (Float, Float) -> Unit = { value, _ ->
         val shown = PagerFeel.settlePosition(positionAt(start + value), startPosition, target, pager.pageCount, limits.minPage)
         placeFeel(pager, motion, limits, visualAt(shown), width, stretchy) { it.coerceIn(first, last) }
@@ -364,3 +362,6 @@ private suspend fun ScrollScope.settleFeel(pager: PagerState, motion: WorkspaceP
     limits.stretch = 0f
     placeFeel(pager, motion, limits, targetVisual, width, stretchy = false) { it.coerceIn(first, last) }
 }
+
+/** One page's width plus the gap after it, in pixels, never 0: how far a whole page moves. */
+private fun PagerState.stride(): Float = (layoutInfo.pageSize + layoutInfo.pageSpacing).toFloat().coerceAtLeast(1f)

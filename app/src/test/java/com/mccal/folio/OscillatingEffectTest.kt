@@ -103,8 +103,10 @@ class OscillatingEffectTest {
         val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "CHANGELOG.md").exists() }
         fun source(name: String) = java.io.File(root, "app/src/main/java/com/mccal/folio/$name").readText()
         assertTrue("Safe Mode sets effects to None", "pageEffect = PageEffect.NONE)" in source("CrashLog.kt").substringAfter("fun effective("))
-        assertTrue("Reduce Motion is checked before the spec is read",
-            Regex("""!LocalReduceMotion\.current[^\n]*\n\s+state\.pageEffectSpec\(\)""").containsMatchIn(source("LauncherScreen.kt")))
+        // Home works the spec out once per state (chosenEffect) and draws it only past the Reduce Motion check.
+        assertTrue("Reduce Motion is checked before the spec is used",
+            Regex("""!LocalReduceMotion\.current[^\n]*\n\s+chosenEffect else""").containsMatchIn(source("LauncherScreen.kt")))
+        assertTrue("remember(state) { state.pageEffectSpec() }" in source("LauncherScreen.kt"))
     }
 
     // Compatibility: no effect Folio ships, built in or as an example package, changes because of the check.

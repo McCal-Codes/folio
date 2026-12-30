@@ -17,6 +17,9 @@ internal data class MarketProgress(
     val now: Long = 0,
 ) {
     enum class Phase {
+        /** Started, and no byte has arrived yet: the source is being asked, which can take a while on a slow connection. */
+        CONNECTING,
+
         /** Bytes are arriving, so there is something real to measure. */
         DOWNLOADING,
 
@@ -38,7 +41,9 @@ internal data class MarketProgress(
     val wording: Wording?
         get() {
             if (phase == Phase.APPLYING) return Wording.Applying
-            val remaining = remainingSeconds ?: return sizeSoFar
+            // A step that waits on something says what, and for how long once it is past a few seconds; earlier it is just starting.
+            if (phase == Phase.CONNECTING) return waitedSeconds?.let { Wording.WaitingForSource(it) }
+            val remaining = remainingSeconds ?: return sizeSoFar ?: if (bytes > 0) waitedSeconds?.let { Wording.Downloading(it) } else null
             return when {
                 remaining <= 2 -> Wording.NearlyDone
                 remaining < 10 -> Wording.AFewSeconds
@@ -46,6 +51,13 @@ internal data class MarketProgress(
                 else -> Wording.Minutes(((remaining + 30) / 60).toInt())
             }
         }
+
+    /** The progress as of [clock] (milliseconds), for a line that counts seconds. */
+    fun at(clock: Long) = copy(now = clock)
+
+    /** Whole seconds since [startedAt] once that is [WAIT_SHOWN_MS] or more, else null: a wait of a moment says nothing. */
+    private val waitedSeconds: Int?
+        get() = (now - startedAt).takeIf { startedAt > 0 && it >= WAIT_SHOWN_MS }?.let { (it / 1000).toInt() }
 
     /** Megabytes, while there's no estimate worth making yet. */
     private val sizeSoFar: Wording?
@@ -63,6 +75,12 @@ internal data class MarketProgress(
         data class Seconds(val seconds: Long) : Wording
         data class Minutes(val minutes: Int) : Wording
         data class Megabytes(val soFar: String, val total: String) : Wording
+
+        /** Waiting for the source to start sending, for [seconds]. */
+        data class WaitingForSource(val seconds: Int) : Wording
+
+        /** Bytes are arriving but the source did not say how many, so there is no estimate: only how long it has been. */
+        data class Downloading(val seconds: Int) : Wording
     }
 
     /**
@@ -77,6 +95,8 @@ internal data class MarketProgress(
             if (rate <= 0) return null
             return (((total - bytes) / rate) / 1000).toLong().coerceAtLeast(0)
         }
+
+    private companion object { const val WAIT_SHOWN_MS = 3_000L }
 
     private fun mb(value: Long) = String.format("%.1f", value / 1_048_576.0)
 }

@@ -10,7 +10,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
@@ -62,6 +65,7 @@ private object DisplayAidsText {
     const val OPEN_ANDROID = "Open Android Developer options" // english-only
     const val OTHERS = "Show taps, Pointer location, Don't keep activities, Layout bounds, Force RTL and Smallest width are changed in Android's own page: an app cannot change them." // english-only
     const val IN_ANDROID = "Change it in Android Developer options." // english-only
+    const val SAME_GRANT = "Needs the same grant as above." // english-only
     fun grant(command: String) = "Needs one grant, run once from a computer: $command" // english-only
 }
 
@@ -78,6 +82,8 @@ internal fun DisplayAidsCard() {
         onDispose { lifecycle.removeObserver(observer) }
     }
     SettingsCard(DisplayAidsText.GROUP) {
+        // Null once the grant is given (or every switch is Android's own): then no switch needs it, and first {} would throw.
+        val firstGrant = remember(tick) { DisplayAid.entries.firstOrNull { DisplayAids.access(context, it) == AidAccess.NEEDS_SECURE_GRANT } }
         DisplayAid.entries.forEach { aid ->
             val access = remember(tick) { DisplayAids.access(context, aid) }
             val on = remember(tick) { DisplayAids.isOn(context, aid) }
@@ -85,7 +91,15 @@ internal fun DisplayAidsCard() {
             when (access) {
                 AidAccess.WRITABLE -> CardNote(aid.note)
                 AidAccess.ANDROID_ONLY -> CardNote("${aid.note} ${DisplayAidsText.IN_ANDROID}")
-                AidAccess.NEEDS_SECURE_GRANT -> CardNote(DisplayAidsText.grant(secureGrantCommand(context.packageName)))
+                AidAccess.NEEDS_SECURE_GRANT -> {
+                    // The same one command unlocks every protected switch, so it is written out, with its Copy button and maker
+                    // note, under the first of them only; the rest point back to it.
+                    if (aid == firstGrant) {
+                        val command = secureGrantCommand(context.packageName)
+                        CardNote(DisplayAidsText.grant(command))
+                        AdbCommandExtras(command, stringResource(R.string.bridge_grant_copy), "display-aid-copy")
+                    } else CardNote(DisplayAidsText.SAME_GRANT, Modifier.testTag("display-aid-same-grant"))
+                }
             }
         }
         IosActionRow(DisplayAidsText.OPEN_ANDROID, "display-aids-android") {

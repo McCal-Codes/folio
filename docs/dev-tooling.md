@@ -101,6 +101,19 @@ lint. Installing it puts a wrapper in the shared git directory, so it affects ev
 next push; that is why `install-hooks.sh` is a step you run, not something a build does. Skip it once with
 `FOLIO_SKIP_PREPUSH=1 git push`; remove it with `bash tools/install-hooks.sh --remove`.
 
+## Page effect clips
+
+A Market page for a page effect should show it moving. This makes a looping GIF and its numbered PNG frames for the
+four built-in effects and Tilt, with no phone and no extra tools:
+
+```
+./gradlew :app:testDebugUnitTest --tests "com.mccal.folio.PageEffectClipsTest" -Pfolio.clipsDir=<folder>
+```
+
+The frames come from the same `PageEffectSpec` Home draws with, so a clip can't show a turn Home would not do. They are
+drawn on the JVM with stand-in pages; they show an effect, they don't measure one. Keep a clip under 1.5 MB, the most
+Folio plays, and never speed one up: the test holds each effect under WCAG 2.3.1's three flashes a second.
+
 ## Worktree sprawl
 
 ```bash

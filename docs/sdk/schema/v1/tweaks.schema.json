@@ -55,49 +55,8 @@
             }
           },
           "options": {
-            "description": "The tweak's own settings. Only Duet takes options today; Folio ignores options it does not know.",
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "style": {
-                "enum": [
-                  "clip",
-                  "iphone",
-                  "duo",
-                  "classic",
-                  "deep",
-                  "subtle",
-                  "minimal"
-                ]
-              },
-              "direction": {
-                "enum": [
-                  "both",
-                  "opening",
-                  "closing"
-                ]
-              },
-              "intensity": {
-                "type": "number",
-                "minimum": 0.3,
-                "maximum": 1.5
-              },
-              "frost": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 2
-              },
-              "darkening": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 2
-              },
-              "perspective": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 1.33
-              }
-            }
+            "description": "The tweak's own settings, by the names in format-v1.md. Folio ignores ones it does not know.",
+            "type": "object"
           }
         },
         "if": {
@@ -110,10 +69,70 @@
             "id"
           ]
         },
+        "then": {
+          "properties": {
+            "options": {
+              "additionalProperties": false,
+              "properties": {
+                "style": {
+                  "enum": [
+                    "clip",
+                    "iphone",
+                    "duo",
+                    "classic",
+                    "deep",
+                    "subtle",
+                    "minimal"
+                  ]
+                },
+                "direction": {
+                  "enum": [
+                    "both",
+                    "opening",
+                    "closing"
+                  ]
+                },
+                "intensity": {
+                  "type": "number",
+                  "minimum": 0.3,
+                  "maximum": 1.5
+                },
+                "frost": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                "darkening": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                "perspective": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1.33
+                }
+              }
+            }
+          }
+        },
         "else": {
           "properties": {
             "options": {
-              "maxProperties": 0
+              "propertyNames": {
+                "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,40}(\\.[a-zA-Z][a-zA-Z0-9]{0,40}){0,2}$"
+              },
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                ]
+              }
             }
           }
         }

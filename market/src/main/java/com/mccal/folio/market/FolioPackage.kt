@@ -22,13 +22,17 @@ data class TweakBundle(val tweaks: List<TweakSetting>) {
                     enabled = enabled ?: false,
                     cover = screens?.bool("cover", false) ?: true,
                     inner = screens?.bool("inner", false) ?: true,
-                    options = id?.let { readOptions(t, it) }.orEmpty(),
+                    options = when (id) {
+                        null -> emptyMap()
+                        TweakId.DUET -> readOptions(t, id)
+                        else -> t.plainOptions("options")
+                    },
                 )
             }
             return p.result { TweakBundle(tweaks!!) }
         }
 
-        /** `options`, checked against [TweakOptions] for that tweak. A tweak with no options listed takes none. */
+        /** Duet's `options`, checked against [TweakOptions]. Every other tweak's are [Fields.plainOptions]. */
         private fun readOptions(t: Fields, id: TweakId): Map<String, Any> {
             val specs = TweakOptions.forTweak(id)
             // Keys this Folio doesn't know are skipped and reported, like every other newer field.
@@ -44,8 +48,10 @@ data class TweakBundle(val tweaks: List<TweakSetting>) {
 }
 
 /**
- * [options] are the tweak's own settings, already checked: a [String] for a choice, a [Double] for a number. Folio
- * clamps them again when it applies them, because a record can come back from an older backup.
+ * [options] are the tweak's own settings. Duet's are already checked: a [String] for a choice, a [Double] for a number.
+ * Any other tweak's are [String]s under the names its Settings page saves, "on" and "off" for a switch. The launcher knows
+ * which exist and skips the rest, so a package can name one only a newer Folio has. Folio checks them again when it
+ * applies them, because a record can come back from an older backup.
  */
 data class TweakSetting(val id: TweakId, val enabled: Boolean, val cover: Boolean = true, val inner: Boolean = true,
     val options: Map<String, Any> = emptyMap())
@@ -70,6 +76,10 @@ object TweakOptions {
     )
 
     fun forTweak(id: TweakId): Map<String, Spec> = if (id == TweakId.DUET) DUET else emptyMap()
+
+    /** A saved setting's name: `clock`, or `tent.bold.color` for one that belongs to a posture. */
+    val NAME = Regex("^[a-zA-Z][a-zA-Z0-9]{0,40}(\\.[a-zA-Z][a-zA-Z0-9]{0,40}){0,2}$")
+    const val MAX_VALUE = 64
 }
 
 /** The built-in tweaks a package can configure. The ids match `TweakFeatures` in the launcher. */

@@ -59,10 +59,26 @@ bar at the top if you can't find something.
 - **Home Screen & Dock**, **Icons & Side Bar**: grid, dock, icon style, badges and the status bar.
 - **Notifications & Control Center**, **Dynamic Island**, **Search & App Library**, **Today View**.
 - **Gestures & Actions**, **Side Key**, **Fold & Displays**, **Lock Cover**.
-- **Tweaks**: extras inspired by jailbreak tweaks. Get the ones you want from the **Tweak Library**; only those show up here. Most can be on for just one screen.
+- **Tweaks**: extras inspired by jailbreak tweaks. Get the ones you want from the **Tweak Library** or the [Market](#the-market); only those show up here. Most can be on for just one screen.
 - **Privacy & Permissions**: every permission Folio can use, what it's for, and a switch to turn it off.
 - **Backup**: **Save Backup…** saves your layout to Download/Folio (you can name it), **Save Backup to Files…** lets you pick where, and **Restore from Backup…** brings one back. Photos aren't included.
 - **Help**: What's New, Software Update, the Roadmap, Report a Bug, the setup checklist, and Safe Mode & crash reports.
+
+## The Market
+
+Open it from **Folio Settings › Tweaks › Market**. A package is something you add to Folio from there: a **tweak**
+that changes how Folio works (like Duet's fold animation or StandBy 2's clocks), a **theme or wallpaper** that changes
+how it looks, or an **app** such as Keyd, which Android asks about before it installs, as it does for any app.
+
+- **Get** adds a package. Tweaks, themes and wallpapers work right away; nothing restarts.
+- If a package needs another one first, the Market names it before anything installs.
+- Packages come from **sources**. Folio's own is built in, and you can add others by their address.
+- Newer versions show up under **Installed**. Folio can check once a day, and updates for you only if you turn that on.
+- Getting or updating a tweak, theme or wallpaper comes with **Undo**, and **Remove** takes a package off. If Folio
+  crashes twice within a minute of a change, that package starts turned off.
+- Your packages are part of a Layout Backup, so a restore brings them back.
+
+The first time you open it, a short guide explains the same, with a page for people coming from iOS.
 
 ## If something breaks
 

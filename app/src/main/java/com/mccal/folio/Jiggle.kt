@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -129,8 +129,13 @@ internal fun ProvideJiggle(edit: HomeEditMode, homeHidden: () -> Boolean = { fal
         }
     }
     val clock = if (edit.active && !reduceMotion) phase else null
-    CompositionLocalProvider(LocalHomeEdit provides edit, LocalJiggle provides clock, content = content)
+    // When this edit session began, so a page swiped to later shows its badges at once instead of fading them in again.
+    val since = remember(edit.active) { android.os.SystemClock.uptimeMillis() }
+    CompositionLocalProvider(LocalHomeEdit provides edit, LocalJiggle provides clock, LocalEditMarksSince provides since, content = content)
 }
+
+/** When Home's edit session began (uptime ms), for [editMarkIn]; null outside Home, where every mark fades in as it appears. */
+internal val LocalEditMarksSince = compositionLocalOf<Long?> { null }
 
 /** Wiggle this element while jiggling; [key] staggers the phase so neighbors don't move in sync. */
 @Composable
@@ -146,21 +151,125 @@ internal fun Modifier.jiggle(key: Any, amount: Float = 1f): Modifier {
     }
 }
 
-/** The gray "–" in an icon's corner while jiggling. */
+/**
+ * The gray "–" centered on an item's top-start corner while jiggling, or [inset] in from it (as iPhone keeps it inside the dock; a
+ * negative inset pushes it out). Its touch target ([removeSpan]) holds the badge and reaches out past the item's corner only into [room], the free
+ * space beside the item (width) and above it (height) that no neighbor takes: up to 48 dp (the accessibility size) where there is room,
+ * never past it. Where the room leaves it short of 24 dp (WCAG 2.5.8) the rest comes inward over the badge's own corner, never to the
+ * item's middle. Beta 9: a 44 dp target centered on the badge reached to a folder's middle, and a fixed 48 dp one reached over the app
+ * above in a packed side dock; either way a tap took the wrong thing off. Laid out over the item, so the target knows the item's size.
+ * The badge stays centered on the corner as it was before beta 9: drawn 11 dp further in, it sat over a small dock icon's middle, so a
+ * tap there removed the app, and the target reached up past the badge into the row gap, under the label of the row above.
+ */
 @Composable
-internal fun BoxScope.JiggleRemoveButton(label: String, inset: Dp = 0.dp, insetX: Dp = inset, onRemove: () -> Unit) {
+internal fun BoxScope.JiggleRemoveButton(label: String, room: androidx.compose.ui.unit.DpSize, inset: Dp = 0.dp, insetX: Dp = inset,
+    onRemove: () -> Unit) {
     val haptic = LocalHapticFeedback.current
-    // 44dp touch target (accessibility minimum) around a 22dp visual, centered on the corner; [inset] pulls it in so it
-    // stays inside a tight container like the side dock, as iPhone keeps it inside the dock.
-    Box(Modifier.align(Alignment.TopStart).offset((-11).dp + insetX, (-11).dp + inset).size(44.dp)
-        .clickable(role = Role.Button, onClickLabel = label, interactionSource = null, indication = null) {
+    androidx.compose.ui.layout.Layout(content = {
+        Box(Modifier.clickable(role = Role.Button, onClickLabel = label, interactionSource = null, indication = null) {
             haptic.perform(FolioHaptic.Refuse); onRemove()
-        }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(22.dp).shadow(2.dp, CircleShape).background(Color(0xFFD1D1D6), CircleShape), contentAlignment = Alignment.Center) {
+        }.semantics { contentDescription = label })
+        Box(Modifier.testTag(REMOVE_BADGE_TAG).editMarkIn().shadow(2.dp, CircleShape).background(Color(0xFFD1D1D6), CircleShape), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Remove, null, tint = FolioColors.SecondaryBackground, modifier = Modifier.size(15.dp))
+        }
+    }, modifier = Modifier.matchParentSize()) { measurables, constraints ->
+        val x = removeSpan(insetX, room.width, constraints.maxWidth.toDp())
+        val y = removeSpan(inset, room.height, constraints.maxHeight.toDp())
+        val target = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(x.size.roundToPx(), y.size.roundToPx()))
+        val badgePx = REMOVE_BADGE_DP.dp.roundToPx()
+        val badge = measurables[1].measure(androidx.compose.ui.unit.Constraints.fixed(badgePx, badgePx))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // Relative, so in a right-to-left layout the badge and its target are in the top-right corner, reaching out to the right.
+            target.placeRelative(x.start.roundToPx(), y.start.roundToPx())
+            badge.placeRelative((insetX - REMOVE_BADGE_DP.dp / 2).roundToPx(), (inset - REMOVE_BADGE_DP.dp / 2).roundToPx())
         }
     }
 }
+
+/**
+ * An edit-mode mark (a remove badge, a free place, a resize handle) fading in as editing starts, instead of being drawn in full in
+ * one frame. Only a fade: the jiggle is the one thing that moves then. With Reduce Motion it is there at once, and so is one that appears
+ * later in the same edit session.
+ */
+@Composable
+internal fun Modifier.editMarkIn(): Modifier {
+    val reduce = LocalReduceMotion.current
+    // Only as editing starts: a mark that appears later in the same session (another page, an app dropped in) is there at once.
+    val since = LocalEditMarksSince.current
+    val late = since != null && android.os.SystemClock.uptimeMillis() - since > FolioMotion.fadeMs(FolioMotion.FADE_IN_MS)
+    val shown = remember { androidx.compose.animation.core.Animatable(if (reduce || late) 1f else 0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, FolioMotion.fade(reduce)) }
+    return graphicsLayer { alpha = shown.value }
+}
+
+/** The remove badge's size in dp; it is centered on the item's top-left corner (or its inset), [JiggleRemoveButton]'s target reaching out from there. */
+internal const val REMOVE_BADGE_DP = 22
+
+/** The drawn badge's test tag, so a test can find where it really sits. */
+internal const val REMOVE_BADGE_TAG = "remove-badge"
+
+/** The smallest the remove target gets, badge included, where neighbors leave little room: WCAG 2.5.8's 24 dp. */
+internal const val REMOVE_TARGET_MIN_DP = 24
+
+/** Where the remove target runs along one axis, from the item's start or top edge (negative is outside the item), and how far. */
+internal data class RemoveSpan(val start: Dp, val size: Dp) { val end: Dp get() = start + size }
+
+/**
+ * The remove target along one axis, for a badge centered [inset] from the item's edge, [room] free beyond that edge and an item [item]
+ * long: the whole badge, and out from it up to 48 dp in all, never past the room; short of 24 dp, the rest comes inward over the badge's
+ * inner side, never past the item's middle (Home's items are at least 48 dp, so that always reaches 24 dp).
+ */
+internal fun removeSpan(inset: Dp, room: Dp, item: Dp): RemoveSpan {
+    val badgeStart = inset - REMOVE_BADGE_DP.dp / 2
+    val badgeEnd = inset + REMOVE_BADGE_DP.dp / 2
+    val start = minOf(badgeStart, maxOf(badgeEnd - FolioTouch.MIN.dp, 0.dp - room.coerceAtLeast(0.dp)))
+    val end = maxOf(badgeEnd, minOf(start + REMOVE_TARGET_MIN_DP.dp, item / 2))
+    return RemoveSpan(start, end - start)
+}
+
+/**
+ * How far in a dock icon's badge sits (width: from the start edge, height: from the top), given the free [room] in the icon's own place:
+ * on the corner, like Home's, wherever that fits. Toward the next app it may stand into the gap between the two icons but never over the
+ * other icon (the Side Bar packs them a few dp apart, so there it comes down); toward the dock's edge, which clips, it and its shadow
+ * stay inside. Never on both axes so far in that the badge reaches the icon's middle, so a tap there always opens the app.
+ */
+internal fun dockRemoveInset(room: androidx.compose.ui.unit.DpSize, horizontal: Boolean, iconSize: Float): androidx.compose.ui.unit.DpSize {
+    val half = REMOVE_BADGE_DP / 2f
+    fun towardApp(free: Float) = (half - 2f * free).coerceAtLeast(0f)
+    fun towardEdge(free: Float) = (half + REMOVE_BADGE_SHADOW_DP - free).coerceAtLeast(0f)
+    var x = if (horizontal) towardApp(room.width.value) else towardEdge(room.width.value)
+    var y = if (horizontal) towardEdge(room.height.value) else towardApp(room.height.value)
+    val short = (iconSize / 2f - half - 1f).coerceAtLeast(0f)
+    if (x > short && y > short) { if (x <= y) x = short else y = short }
+    return androidx.compose.ui.unit.DpSize(x.dp, y.dp)
+}
+
+private const val REMOVE_BADGE_SHADOW_DP = 2f
+
+/** A widget's or Today card's badge sits just inside its rounded corner (its middle 5 dp in), clear of the neighbor beside it. */
+internal const val WIDGET_REMOVE_INSET_DP = 5
+
+/**
+ * What a Home icon's remove target may take outside it: the icon sits centered at the top of its cell, so beside it the half of the
+ * cell it leaves, and above it the lower half of the row gap (see [homeRowRoom]).
+ */
+internal fun homeIconRemoveRoom(cellWidth: Float, iconSize: Float, rowGap: Float) =
+    androidx.compose.ui.unit.DpSize(((cellWidth - iconSize) / 2f).coerceAtLeast(0f).dp, homeRowRoom(rowGap).dp)
+
+/**
+ * And a Home widget's, from its [frame] on its cells ([cellX], [rowTop]): its own side margin and the room above its row, less whatever
+ * a free offset moved it into (it never takes more, since a neighbor may sit right past its margin).
+ */
+internal fun widgetRemoveRoom(frame: WidgetFrame, cellX: Float, rowTop: Float, rowGap: Float) = androidx.compose.ui.unit.DpSize(
+    (WIDGET_SIDE_MARGIN + minOf(0f, frame.x - cellX - WIDGET_SIDE_MARGIN)).coerceAtLeast(0f).dp,
+    (homeRowRoom(rowGap) + minOf(0f, frame.y - rowTop)).coerceAtLeast(0f).dp)
+
+/**
+ * The room above a Home item: the lower half of the row gap. The row above (an app's label, or a widget's bottom margin) leaves the gap
+ * free, but a tap in its upper half reads as on that row: beta 9's recheck at row gap 0, which Duo spacing still opens to about 8 dp
+ * on the emulator, removed the icon below with a tap just under the label above. The badge itself is always in the target.
+ */
+private fun homeRowRoom(rowGap: Float) = minOf(rowGap / 2f, WIDGET_BOTTOM_MARGIN).coerceAtLeast(0f)
 
 /** Glass capsule button for the jiggle-mode bar ("+", "Edit", "Done"). */
 @Composable
@@ -222,6 +331,16 @@ internal val JIGGLE_BAR_BOTTOM_UNFOLDED = 44.dp - 26.dp
 internal val JIGGLE_BAR_SPAN = 300.dp
 /** The air between the island pill and the bar's pills on either side of it. */
 internal val JIGGLE_BAR_ISLAND_SIDE_GAP = 8.dp
+/** The least room Done needs at the default text size: its label in a pill, never squeezed to a bare circle. */
+internal val JIGGLE_DONE_PILL_MIN = 88.dp
+
+/**
+ * Whether Done fits to the right of the island on the unfolded edit bar, from the bar's right end, the island's right edge and the gap
+ * beside it. An open card (a ringing call) reaches nearly to the window's edge and left Done a sliver (dev Fold, beta 10 RC), so Done
+ * then stands with the other pills on the island's left.
+ */
+internal fun doneFitsRightOfIsland(barRightPx: Float, islandRightPx: Float, gapPx: Float, donePx: Float): Boolean =
+    barRightPx - (islandRightPx + gapPx) >= donePx
 /** How far Home's bottom controls drop in edit mode on the unfolded screen, so the last row's labels keep clear of them. */
 internal val JIGGLE_BAR_CONTROLS_DROP = 22.dp
 /**

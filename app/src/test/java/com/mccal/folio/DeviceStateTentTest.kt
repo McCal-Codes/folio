@@ -47,4 +47,54 @@ class DeviceStateTentTest {
         assertTrue(DeviceStateTent.invoke({}, me, "toString", null).toString().isNotEmpty())
         assertFalse(DeviceStateTent.invoke({}, me, "equals", null) == true)
     }
+
+    @Test fun `the supported list names a tent or not, and bare numbers say nothing`() {
+        assertEquals(true, DeviceStateTent.listsTent(listOf(state(0, "CLOSED"), state(1, "TENT"), state(3, "OPENED"))))
+        assertEquals(false, DeviceStateTent.listsTent(listOf(state(0, "CLOSED"), state(3, "OPENED"))))
+        assertNull("Android 14 and earlier", DeviceStateTent.listsTent(intArrayOf(0, 1, 2, 3)))
+        assertNull(DeviceStateTent.listsTent(emptyList<Any>()))
+        assertNull(DeviceStateTent.listsTent(listOf(state(0, "CLOSED"), "nonsense")))
+        assertNull(DeviceStateTent.listsTent("DeviceState{name='TENT'}"))
+        assertNull(DeviceStateTent.listsTent(null))
+    }
+
+    @Test fun `the callback reports the supported list`() {
+        val listed = mutableListOf<Boolean?>()
+        val me = Any()
+        DeviceStateTent.invoke({}, me, "onSupportedStatesChanged", arrayOf(listOf(state(1, "TENT"))), onListed = { listed += it })
+        DeviceStateTent.invoke({}, me, "onSupportedStatesChanged", arrayOf(intArrayOf(0, 1)), onListed = { listed += it })
+        assertEquals(listOf(true, null), listed)
+    }
+
+    @Test fun `a bare number is a tent only against the ids Shizuku saved`() {
+        val seen = mutableListOf<Boolean?>()
+        val me = Any()
+        DeviceStateTent.invoke({ seen += it }, me, "onStateChanged", arrayOf<Any?>(2), tentIds = setOf(2))
+        DeviceStateTent.invoke({ seen += it }, me, "onStateChanged", arrayOf<Any?>(3), tentIds = setOf(2))
+        DeviceStateTent.invoke({ seen += it }, me, "onStateChanged", arrayOf<Any?>("2"), tentIds = setOf(2))
+        DeviceStateTent.invoke({ seen += it }, me, "onStateChanged", null, tentIds = setOf(2))
+        assertEquals(listOf(true, false), seen)
+    }
+
+    @Test fun `with no saved ids a bare number says nothing at all`() {
+        val seen = mutableListOf<Boolean?>()
+        assertNull(DeviceStateTent.invoke({ seen += it }, Any(), "onStateChanged", arrayOf<Any?>(1)))
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test fun `saved ids leave the named callback as it was`() {
+        val seen = mutableListOf<Boolean?>()
+        DeviceStateTent.invoke({ seen += it }, Any(), "onDeviceStateChanged", arrayOf(state(3, "OPENED")), tentIds = setOf(3))
+        assertEquals(listOf<Boolean?>(false), seen)
+    }
+
+    @Test fun `the watcher and the Shizuku read agree on every name`() {
+        // A name with a digit was unreadable live but readable through Shizuku; both now take any quoted name.
+        assertEquals("REAR_DISPLAY_2", DeviceStateTent.name(state(7, "REAR_DISPLAY_2")))
+        assertEquals("REAR_DISPLAY_2", DeviceStateNames.parse(state(7, "REAR_DISPLAY_2"))[7])
+        for (name in listOf("TENT", "tent", "TENTED", "HALF_OPENED", "")) {
+            assertEquals(name, DeviceStateTent.isTentName(name), DeviceStateNames.tentIds(mapOf(1 to name)).isNotEmpty())
+        }
+        assertFalse(DeviceStateTent.isTentName(null))
+    }
 }

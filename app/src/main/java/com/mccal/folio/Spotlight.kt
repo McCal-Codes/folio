@@ -81,8 +81,21 @@ private const val FOLIO_SETTING_ROWS = 3
 /** Below this much room above the keyboard Spotlight uses its compact chrome so the first result shows whole. */
 private val SPOTLIGHT_TIGHT_ABOVE_KEYBOARD = 320.dp
 
-/** Below this the field plus one compact result row no longer fits, so the top hit moves into the field. */
-private val SPOTLIGHT_INLINE_HIT_ABOVE_KEYBOARD = 170.dp
+/**
+ * The room the field and one compact Top Hit row need above the keyboard, below the status bar: the tight chrome's top padding,
+ * the field, the gap, and the row (a 48 dp + button or the app's two lines, whichever is taller, in 4 dp padding). With less,
+ * the top hit moves into the field. A fixed 170 dp did that on a phone held sideways (about 150 dp above the keyboard) though a
+ * row fitted with room to spare, leaving an empty band under the field (emulator pass, beta 10). Text size grows the lines.
+ */
+internal fun inlineTopHitNeededDp(fontScale: Float): Float {
+    val field = maxOf(FolioTouch.MIN.toFloat(), SPOTLIGHT_FIELD_LINE_DP * fontScale)
+    val row = maxOf(FolioTouch.MIN.toFloat(), TOP_HIT_LINES_DP * fontScale) + FolioSpace.TINY * 2f
+    return FolioSpace.SMALL * 2f + field + row
+}
+
+/** The field's 18 sp line with its padding, and a Top Hit's name and kind lines (17 sp and 13 sp), at text size 1. */
+private const val SPOTLIGHT_FIELD_LINE_DP = 26f
+private const val TOP_HIT_LINES_DP = 40f
 
 /**
  * Below this the field plus one row of suggestion icons no longer fits above the keyboard (the 48 dp field, the gaps around it
@@ -161,8 +174,13 @@ internal fun SpotlightOverlay(visible: Boolean, progress: () -> Float, state: La
     val lift = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.toPx() }
     // Reduce Motion: the card only fades (the Lab's "Spotlight summon"), no lift and no scale; the back swipe does not preview either.
     val still = LocalReduceMotion.current
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress() }.background(FolioGlass.scrim)
-        .then(if (visible) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClose) else Modifier))
+    // Home's blurred picture (or the frosted stand-in until it arrives) sits under the scrim and fades with it, so Home is not blurred
+    // again on every frame of the open and the close (PNL-8). With no picture, Home's live blur is behind and only the scrim is drawn.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress() }
+        .then(if (visible) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClose) else Modifier)) {
+        ShadeBackdropPicture(LocalShadeBackdropImage.current, LocalShadeBackdropPending.current)
+        Box(Modifier.fillMaxSize().background(FolioGlass.scrim))
+    }
     Box(Modifier.fillMaxSize().graphicsLayer {
         val p = progress()
         // Moves with the back swipe's preview, fades only as it closes (OverlayBack).
@@ -268,7 +286,9 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
         with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.imeAnimationTarget.getBottom(this).toDp() }
     val tight = aboveKeyboard < SPOTLIGHT_TIGHT_ABOVE_KEYBOARD
     // Not even one compact row fits: the top hit rides in the field (below) and no row is drawn for the keyboard to cut in half.
-    val inlineHit = tight && aboveKeyboard < SPOTLIGHT_INLINE_HIT_ABOVE_KEYBOARD && appHits.isNotEmpty()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val belowStatus = aboveKeyboard - with(density) { WindowInsets.folioSafeTop.getTop(this).toDp() }
+    val inlineHit = tight && belowStatus.value < inlineTopHitNeededDp(density.fontScale) && appHits.isNotEmpty()
     // The phone's settings index (about 30 strings, each normalized) is only searched once something is typed, so it is built
     // off the main thread after Spotlight opens instead of in its first frame. Typing before that waits for the same build.
     val shortcuts = remember(context, configuration) { lazy { systemSettingShortcuts(context) } }
@@ -422,10 +442,10 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                         Section(stringResource(R.string.contacts)) { contacts.forEach { c ->
                             ResultRow(Icons.Rounded.Person, c.name, c.address, trailing = c.address?.let { address -> {
                                 // iPhone-style quick actions: message (default texting app or OpenBubbles) and call.
-                                if (!address.contains('@')) SpotlightRoundAction(Icons.Rounded.Call, "Call ${c.name}") {
+                                if (!address.contains('@')) SpotlightRoundAction(Icons.Rounded.Call, stringResource(R.string.simple_call_person, c.name)) {
                                     start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", address, null)))
                                 }
-                                SpotlightRoundAction(Icons.Rounded.ChatBubble, "Message ${c.name}") {
+                                SpotlightRoundAction(Icons.Rounded.ChatBubble, stringResource(R.string.spotlight_message_person, c.name)) {
                                     Messaging.conversationIntent(context, state.messagesApp, address)?.let(start)
                                 }
                             } }) { start(Intent(Intent.ACTION_VIEW, c.uri)) }
@@ -440,7 +460,7 @@ private fun SpotlightContent(state: LauncherState, active: Boolean, onClose: () 
                             WebSearchChips(WebSearchTarget.chips(state.searchEngine)) { target -> onClose(); openWebSearch(context, target, q) }
                         }
                     }
-                    if (math == null && clock == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty()) item("none") {
+                    if (math == null && clock == null && appHits.isEmpty() && contacts.isEmpty() && settingHits.isEmpty() && folioHits.isEmpty()) item("none") {
                         // Two sentences, each whole in strings.xml, so each translates on its own.
                         Column(Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.no_results_on_this_phone), color = Color.White.copy(alpha = .6f), fontSize = FolioType.FOOTNOTE.sp,

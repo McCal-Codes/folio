@@ -10,3 +10,6 @@ internal fun googleSearchIntent() = Intent(SearchManager.INTENT_ACTION_GLOBAL_SE
     .putExtra(SearchManager.QUERY, "")
     .putExtra(SearchManager.APP_DATA, Bundle().apply { putString("source", "launcher-search") })
 
+/** Whether the Google app answers Folio's search hand-off, so setup only asks what Search opens where there is a choice to make. */
+internal fun googleSearchAvailable(context: android.content.Context): Boolean =
+    runCatching { context.packageManager.resolveActivity(googleSearchIntent(), 0) != null }.getOrDefault(false)

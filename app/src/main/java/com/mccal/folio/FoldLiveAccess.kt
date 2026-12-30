@@ -18,9 +18,10 @@ internal data class TrustedApp(val packageName: String, val certificateSha256: S
  * (someone building both) is let in too, as the signature permission did before.
  */
 internal object FoldLiveAccess {
-    val TRUSTED = listOf(
-        TrustedApp("org.foldlive", "77BF4F5E1C2F6725DC982DF9D5A90914844F3466367E72066D9785F2866B06F8"),
-    )
+    /** Fold Live by 3n1r0pia, as its GitHub releases are signed. The Market installs it by the same certificate. */
+    val FOLD_LIVE = TrustedApp("org.foldlive", "77BF4F5E1C2F6725DC982DF9D5A90914844F3466367E72066D9785F2866B06F8")
+
+    val TRUSTED = listOf(FOLD_LIVE)
 
     /** The rule alone, apart from Android, for [packageName] as Android reports it for the caller. */
     fun trusted(

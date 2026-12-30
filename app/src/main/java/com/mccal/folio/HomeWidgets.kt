@@ -251,7 +251,9 @@ internal fun widgetLabel(context: android.content.Context, id: Int, controller: 
 
 @Composable
 internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, drag: HomeDragState,
-    target: DropTarget?, modifier: Modifier, page: Int, onAdd: () -> Unit) {
+    target: DropTarget?, modifier: Modifier, page: Int,
+    /** The free space left of and above the widget that the minus's target may take (see [JiggleRemoveButton]). */
+    removeRoom: androidx.compose.ui.unit.DpSize = androidx.compose.ui.unit.DpSize.Zero, onAdd: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val cell = DropTarget.Widget(slot)
     val edit = LocalHomeEdit.current
@@ -278,7 +280,7 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
             .semantics { onLongClick(context.getString(R.string.move_or_replace_widget)) { onAdd(); true } }
         if (cards.size > 1) SmartStack(cards, slot, controller, chrome, onAdd)
         else WidgetSlot(id, slot, controller, chrome, onAdd) { BuiltinWidgetCard(id, slot, opensApp = true, onAdd = onAdd) }
-    if (edit.active && id != EMPTY_WIDGET && id != INFO_WIDGET) JiggleRemoveButton(stringResource(R.string.remove_widget), inset = (-6).dp) { edit.onRemove(cell) }
+    if (edit.active && id != EMPTY_WIDGET && id != INFO_WIDGET) JiggleRemoveButton(stringResource(R.string.remove_widget), removeRoom, inset = WIDGET_REMOVE_INSET_DP.dp) { edit.onRemove(cell) }
     }
 }
 

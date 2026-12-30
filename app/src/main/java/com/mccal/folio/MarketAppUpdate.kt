@@ -42,9 +42,12 @@ internal object MarketAppUpdate {
         WRONG_SIGNER,
     }
 
-    /** A version in dpkg's order with semantic-version pre-releases, or null when it isn't one. */
+    /**
+     * A version in dpkg's order with semantic-version pre-releases, or null when it isn't one. Words after a space are a
+     * label, not part of it: Fold Live 1.2.1 calls itself "1.2.1 Folio edition", and was never offered an update.
+     */
     fun version(text: String?): DebVersion? {
-        val trimmed = text?.trim()?.removePrefix("v")?.substringBefore('+')?.takeIf { it.isNotEmpty() } ?: return null
+        val trimmed = text?.trim()?.substringBefore(' ')?.removePrefix("v")?.substringBefore('+')?.takeIf { it.isNotEmpty() } ?: return null
         return DebVersion.parse(trimmed.replaceFirst('-', '~'))
     }
 

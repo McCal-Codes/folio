@@ -213,20 +213,34 @@ internal data class TintOptions(
     val mediaIsland: Boolean = true,
     val appMenu: Boolean = true,
     val islandNotifications: Boolean = true,
+    /** Palette's strength, as a multiple of what it was before it had a setting, and the packages it leaves alone. */
+    val palette: Float = 1f,
+    val plain: Set<String> = emptySet(),
+    /** The colors picked for an app by its package, in place of its icon's. */
+    val own: Map<String, Int> = emptyMap(),
+    val album: AlbumTint = AlbumTint(),
+    val mediaCabinet: Boolean = true,
 )
 internal val LocalTintOptions = androidx.compose.runtime.staticCompositionLocalOf { TintOptions() }
 
 /** The tint choices for the screen a window of this size is: Home and the panels drawn over other apps read them the same way. */
 internal fun tintOptionsFor(state: LauncherState, wide: Boolean): TintOptions {
     val screen = screenFor(wide)
-    val paletteOn = FeatureScopes.on(state.featureScopes, "tintNotifications", state.tintNotifications, screen)
+    val options = state.tweakOptions
+    val paletteOn = FeatureScopes.on(state.featureScopes, PALETTE_ID, state.tintNotifications, screen)
+    val afterglowOn = FeatureScopes.on(state.featureScopes, AFTERGLOW_ID, state.tintMedia, screen)
     return TintOptions(
-        notifications = paletteOn,
-        media = FeatureScopes.on(state.featureScopes, "tintMedia", state.tintMedia, screen) && TweakOptions.on(state.tweakOptions, "tintMedia", "card"),
+        notifications = paletteOn && TweakOptions.on(options, PALETTE_ID, "cards"),
+        media = afterglowOn && TweakOptions.on(options, AFTERGLOW_ID, "card"),
         notificationAppRow = FeatureScopes.on(state.featureScopes, "notificationAppRow", state.notificationAppRow, screen),
-        mediaIsland = FeatureScopes.on(state.featureScopes, "tintMedia", state.tintMedia, screen) && TweakOptions.on(state.tweakOptions, "tintMedia", "island"),
-        appMenu = paletteOn && TweakOptions.on(state.tweakOptions, "tintNotifications", "appMenu"),
-        islandNotifications = paletteOn && TweakOptions.on(state.tweakOptions, "tintNotifications", "island"),
+        mediaIsland = afterglowOn && TweakOptions.on(options, AFTERGLOW_ID, "island"),
+        appMenu = paletteOn && TweakOptions.on(options, PALETTE_ID, "appMenu"),
+        islandNotifications = paletteOn && TweakOptions.on(options, PALETTE_ID, "island"),
+        palette = paletteStrength(options),
+        plain = TweakOptions.apps(options, PALETTE_ID, "plain"),
+        own = TweakOptions.appColors(TweakOptions.value(options, PALETTE_ID, "colors")),
+        album = albumTint(options),
+        mediaCabinet = afterglowOn && TweakOptions.on(options, AFTERGLOW_ID, "cabinet"),
     )
 }
 

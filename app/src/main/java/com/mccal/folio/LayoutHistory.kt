@@ -112,5 +112,8 @@ internal object RecentUse {
     }.getOrDefault(emptySet())
 }
 
-/** Packages to mark with a dot in the dock (empty when the Beta is off). */
-internal val LocalRecentPackages = androidx.compose.runtime.staticCompositionLocalOf { emptySet<String>() }
+/**
+ * Packages to mark with a dot in the dock (empty when the Beta is off). Refreshed each minute and on coming back to Home.
+ * Not a static local: it changes while Home is open, and a static local's change rebuilds all of Home (see LocalHomeCovered).
+ */
+internal val LocalRecentPackages = androidx.compose.runtime.compositionLocalOf { emptySet<String>() }

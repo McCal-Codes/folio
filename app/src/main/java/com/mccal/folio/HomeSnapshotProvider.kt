@@ -17,6 +17,8 @@ import java.io.FileNotFoundException
  *   when there is none), so Fold Live knows when to ask for the picture again.
  * - a query on `corner`: one row, columns `enabled` (1 when Home's rounded screen corners are on) and `radius_dp`, so Fold Live
  *   rounds its animated windows the same way.
+ * - a query on `standby`: one row, column `standby2` (1 while the StandBy 2 tweak is installed, open and switched on), so Fold Live
+ *   keeps its animation from running on and on while StandBy 2 holds the screen.
  * Exported with no permission: every request checks the calling app itself ([FoldLiveAccess], package name and signing
  * certificate), and is refused unless Fold Live is the chosen fold animation. Files opened read-only; no writes.
  */
@@ -63,6 +65,13 @@ class HomeSnapshotProvider : ContentProvider() {
             val on = state.optBoolean("roundedCorners", false)
             val dp = state.optDouble("cornerRadius", 40.0).toFloat().takeIf { it.isFinite() } ?: 40f
             return MatrixCursor(arrayOf("enabled", "radius_dp")).apply { addRow(arrayOf<Any>(if (on) 1 else 0, dp)) }
+        }
+        if (segments.size == 1 && segments[0] == "standby") {
+            val state = savedState(context)
+            val installed = state.optJSONArray("installedTweaks")
+            val on = installed != null && (0 until installed.length()).any { installed.optString(it) == STANDBY2_ID } &&
+                state.optBoolean("standBy2", false) && FeatureGate.STANDBY_2.isOpen(context)
+            return MatrixCursor(arrayOf("standby2")).apply { addRow(arrayOf<Any>(if (on) 1 else 0)) }
         }
         if (segments.size != 2 || segments[0] != "wallpaper" || segments[1] != "identity") return null
         return MatrixCursor(arrayOf("identity")).apply { addRow(arrayOf(FolioHomeSnapshots.wallpaperIdentity(context).orEmpty())) }

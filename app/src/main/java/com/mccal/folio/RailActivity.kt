@@ -93,7 +93,7 @@ internal fun RailLiveActivity(activity: IslandActivity?, width: androidx.compose
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
             when (current) {
                 is IslandActivity.Media -> {
-                    val accent = rememberAccent(current.art)?.let { mixColor(it, Color.White, .25f) } ?: IslandGreen
+                    val accent = musicAccent(current.art)
                     // Artwork with corners concentric to the capsule; in the expanded rail it opens the app.
                     (current.art ?: current.icon)?.let {
                         androidx.compose.foundation.Image(it.asImageBitmap(), current.title,
@@ -146,9 +146,9 @@ internal fun RailNowPlaying(media: IslandActivity.Media, accent: Color, width: a
         // Too narrow for a full title: it scrolls, like a marquee on the island.
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp)) {
             Text(media.title, color = Color.White, fontSize = FolioType.CAPTION.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900))
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 900))
             media.subtitle?.let { Text(it, color = Color.White.copy(alpha = .6f), fontSize = 10.sp, maxLines = 1,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1400)) }
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().basicMarquee(iterations = FolioMotion.MARQUEE_PASSES, initialDelayMillis = 1400)) }
         }
         val progressText = if (duration != null && position != null) stringResource(R.string.progress_of, formatClock(position), formatClock(duration)) else ""
         if (duration != null && position != null) Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = .22f))
@@ -233,7 +233,7 @@ internal fun VerticalIsland(content: IslandContent, camera: android.graphics.Rec
         val padFar = if (grown) 22.dp else 7.dp
         val padTop = if (growUp) padFar else 7.dp
         val padBottom = if (growUp) 7.dp else padFar
-        val accent = media?.let { rememberAccent(it.art)?.let { a -> mixColor(a, Color.White, .25f) } } ?: IslandGreen
+        val accent = musicAccent(media?.art)
         val pressed = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val isPressed by pressed.collectIsPressedAsState()
         val scale by androidx.compose.animation.core.animateFloatAsState(if (isPressed) .95f else 1f,
@@ -362,7 +362,7 @@ private fun RailCallButtons(call: IslandActivity.Call) {
         } else {
             if (call.canMute) RailCallButton(Icons.Rounded.MicOff, stringResource(R.string.mute), grey) { act(CallControls.Kind.MUTE) }
             if (call.canSpeaker) RailCallButton(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.speaker), grey) { act(CallControls.Kind.SPEAKER) }
-            if (call.canHangUp) RailCallButton(Icons.Rounded.CallEnd, "End", red) { act(CallControls.Kind.HANG_UP) }
+            if (call.canHangUp) RailCallButton(Icons.Rounded.CallEnd, stringResource(R.string.end_call), red) { act(CallControls.Kind.HANG_UP) }
         }
     }
 }
@@ -388,17 +388,24 @@ internal fun rememberSideIslandInsets(enabled: Boolean): androidx.compose.founda
     val view = androidx.compose.ui.platform.LocalView.current
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    var layoutTick by remember { mutableIntStateOf(0) }
-    DisposableEffect(view) {
-        val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener { layoutTick++ }
+    // Read again after each layout, but kept as values: Home rebuilds only when the camera or the window really changes. A counter bumped
+    // on every layout made each rebuild ask for another, and on a folded Fold with the island on, Home redrew 60 times a second for good.
+    fun findCamera() = view.rootWindowInsets?.displayCutout?.boundingRects?.filter { !it.isEmpty }?.minByOrNull { it.top }
+        ?: CameraArea.hiddenCamera(view.display)
+    var cameraNow by remember(config.orientation, config.screenWidthDp) { mutableStateOf(findCamera()) }
+    var w by remember { mutableIntStateOf(view.rootView.width) }
+    var h by remember { mutableIntStateOf(view.rootView.height) }
+    DisposableEffect(view, config.orientation, config.screenWidthDp) {
+        val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            cameraNow = findCamera()
+            w = view.rootView.width
+            h = view.rootView.height
+        }
         view.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        listener.onGlobalLayout()
         onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
     }
-    val camera = remember(layoutTick, config.orientation, config.screenWidthDp) {
-        view.rootWindowInsets?.displayCutout?.boundingRects?.filter { !it.isEmpty }?.minByOrNull { it.top }
-            ?: CameraArea.hiddenCamera(view.display)
-    }
-    val w = view.rootView.width; val h = view.rootView.height
+    val camera = cameraNow
     val side = if (enabled) cameraSideEdge(camera, w, h) else null
     return remember(side, camera, w, h) {
         if (side == null || camera == null) androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)

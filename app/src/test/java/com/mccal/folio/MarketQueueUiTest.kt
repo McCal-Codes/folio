@@ -103,6 +103,25 @@ class MarketQueueUiTest {
         assertSame(plan, confirmed)
     }
 
+    @Test fun `taking a change out shrinks its row away, then takes it out of the queue once`() {
+        var queue by androidx.compose.runtime.mutableStateOf(MarketQueue().add(change(MarketQueue.Op.INSTALL, "dev.a.dock")).add(change(MarketQueue.Op.INSTALL, "dev.a.blur")))
+        val takenOut = mutableListOf<String>()
+        compose.setContent {
+            MarketReviewSheet(queue, DependencyPlan.Ready(listOf(step("dev.a.dock"), step("dev.a.blur"))), emptyList(), emptyMap(), versionOf = { "1.0" },
+                onTakeOut = { id -> takenOut += id; queue = MarketQueue().add(change(MarketQueue.Op.INSTALL, "dev.a.blur")) }, onClear = {}, onConfirm = {})
+        }
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Take Dock out of the queue").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        // Still leaving: the queue keeps it until the row has shrunk away.
+        assertTrue(takenOut.isEmpty())
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(listOf("dev.a.dock"), takenOut)
+        compose.onAllNodesWithContentDescription("Take Dock out of the queue").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Take Blur out of the queue").assertIsDisplayed()
+    }
+
     @Test fun `a blocked plan says why first and Confirm stays off`() {
         val queue = MarketQueue().add(change(MarketQueue.Op.INSTALL, "dev.a.dock"))
         val plan = DependencyPlan.Blocked(listOf(PlanProblem.Conflict("Dock", "Solid Dock")))
@@ -128,6 +147,12 @@ class MarketQueueUiTest {
         )
         assertEquals("That's more than 16 packages at once. Confirm fewer", say(PlanProblem.TooMany))
         assertEquals("Blur Kit, Dock need each other, so Folio can't tell which goes on first", say(PlanProblem.Cycle(listOf("dev.a.blur", "Dock", "dev.a.blur"))))
+        assertEquals("Update Blur Kit first. The installed version doesn't work with Dock.", say(PlanProblem.UpdateFirst("Blur Kit", "Dock")))
+        val slot = com.mccal.folio.market.CompatCheck.Slot(com.mccal.folio.market.Capability.THEME)
+        assertEquals(
+            "This package requires exclusive-slot support, which this version of Folio doesn't support yet.",
+            say(PlanProblem.CannotInstall("dev.a.dock", "Dock", com.mccal.folio.market.CompatVerdict.CannotInstall(com.mccal.folio.market.CompatReason.EXCLUSIVE_SLOT, slot))),
+        )
     }
 
     @Test fun `the install sheet names what comes along before Get, and Get says how many`() {

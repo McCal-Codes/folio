@@ -100,4 +100,13 @@ class StorageInfoTest {
         assertEquals("Folio Notification Shade", storageAppLabel(null, "Folio Notification Shade"))
         assertEquals("Camera", storageAppLabel("  ", "Camera"))
     }
+
+    @Test fun `the Apps card asks for Usage Access, then measures, then lists or says none were reported`() {
+        val one = listOf(AppSize("a", "A", 10L))
+        assertEquals(AppsCard.ShowAppSizes, appsCard(allowed = false, apps = null))
+        assertEquals(AppsCard.ShowAppSizes, appsCard(allowed = false, apps = one)) // access taken away: old sizes go
+        assertEquals(AppsCard.Measuring, appsCard(allowed = true, apps = null))
+        assertEquals(AppsCard.NoneReported, appsCard(allowed = true, apps = emptyList()))
+        assertEquals(AppsCard.Biggest, appsCard(allowed = true, apps = one))
+    }
 }

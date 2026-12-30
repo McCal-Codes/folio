@@ -82,7 +82,7 @@ internal val SETUP_STATE_KEYS = setOf(
     "tintNotifications", "tintMedia", "appPanels", "folioPanels",
     // Tweaks, fold and StandBy
     "installedTweaks", "featureScopes", "tweakOptions", "foldEffect", "foldSnapshot", "foldIntensity", "duet",
-    "stayAwakeOnFold", "lockCover", "standBy", "standByCharging", "standByTent", "standBy2",
+    "stayAwakeOnFold", "lockCover", "standBy", "standByCharging", "standByTent", "standByStands", "standBy2",
     // Search, apps and Focus
     "searchEngine", "searchCustomUrl", "libraryCategories", "libraryWork", "messagesApp", SettingKeys.MESSAGES_AVOID_DOUBLE,
     "focusModes",

@@ -327,7 +327,7 @@ internal fun CcSlotGrid(
         }
         // The free places, as faint circles, so it is plain where a control can be dropped (as iOS).
         if (editing) ccFreeCells(layout, cols, rows).forEach { (c, r) ->
-            Box(Modifier.offset(step * c, step * r).size(cell).padding(cell * .08f).clip(CircleShape).background(Color.White.copy(alpha = .07f)))
+            Box(Modifier.offset(step * c, step * r).size(cell).editMarkIn().padding(cell * .08f).clip(CircleShape).background(Color.White.copy(alpha = .07f)))
         }
         // The place the held control would take: where it lands if it were let go now.
         dropPreview?.landing?.let { g ->
@@ -424,7 +424,7 @@ internal fun CcSlotGrid(
                             // Small and the same on a big tile as on a small one; drawn at the box's inner corner, only a little past the tile's own corner,
                             // so it is not cut off at the top of a page that scrolls. The box around it is the tap target.
                             val badge = (cell * .4f).coerceIn(16.dp, 20.dp)
-                            Box(Modifier.offset((-4).dp, (-4).dp).size(badge).clip(CircleShape).background(Color.White.copy(alpha = .92f)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.offset((-4).dp, (-4).dp).size(badge).editMarkIn().clip(CircleShape).background(Color.White.copy(alpha = .92f)), contentAlignment = Alignment.Center) {
                                 Box(Modifier.size(badge * .45f, 2.dp).background(Color.Black.copy(alpha = .75f)))
                             }
                         }
@@ -449,7 +449,7 @@ internal fun CcSlotGrid(
                             // A curved handle that follows the control's own corner, as iOS draws it, instead of a dot on the corner.
                             // The touch box sits further out and smaller than before (so the middle of a one-cell tile reaches the move drag), and the arc is drawn
                             // back where it was, hugging the corner.
-                            Canvas(Modifier.offset(7.dp - handleOut - (30.dp - handleBox) / 2, 7.dp - handleOut - (30.dp - handleBox) / 2).size(30.dp)) {
+                            Canvas(Modifier.offset(7.dp - handleOut - (30.dp - handleBox) / 2, 7.dp - handleOut - (30.dp - handleBox) / 2).size(30.dp).editMarkIn()) {
                                 val stroke = 4.dp.toPx()
                                 val r = 26.dp.toPx()
                                 val color = Color.White.copy(alpha = if (live) 1f else .85f)

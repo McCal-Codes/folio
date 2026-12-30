@@ -1,0 +1,37 @@
+{
+  "$schema": "https://folio.mccal.dev/schema/v1/depiction.schema.json",
+  "format": 1,
+  "tint": "#7B66D2",
+  "blocks": [
+    {
+      "type": "hero",
+      "image": "assets/heroes/dotto.webp"
+    },
+    {
+      "type": "featureList",
+      "items": [
+        "Hatch an egg and look after your pet",
+        "Widgets in two sizes, and one with no frame",
+        "Small games, and berries to spend",
+        "Sleeps when you sleep, and can be paused"
+      ]
+    },
+    {
+      "type": "screenshots",
+      "images": [
+        "assets/screenshots/dotto-pet.webp",
+        "assets/screenshots/dotto-widgets.webp",
+        "assets/screenshots/dotto-play.webp"
+      ]
+    },
+    {
+      "type": "markdown",
+      "text": "Farrigo Di Maggio makes Dotto. It is a paid app: Google Play shows the price before you buy. Its maker says it has no ads, no in-app purchases and no account, and doesn't use the internet.\n\nGet opens it on Google Play, where Android installs it. Folio does not install it, change it, or share anything with it.\n\nOnce you have it, add one of its widgets to your Home Screen."
+    },
+    {
+      "type": "link",
+      "title": "Dotto on Google Play",
+      "url": "https://play.google.com/store/apps/details?id=dev.farrigo.dotto"
+    }
+  ]
+}

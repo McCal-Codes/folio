@@ -333,6 +333,18 @@ internal object IslandStyle {
     fun scaledMs(ms: Int, multiplier: Float, floorMs: Int = FolioMotion.ISLAND_MIN_FADE_MS): Int =
         if (multiplier == 1f) ms else (ms / multiplier).roundToInt().coerceAtLeast(minOf(ms, floorMs))
 
+    /** How long the island stays up after its last content has gone, to shrink back into the camera: exactly as long as [exitFade] takes. */
+    fun exitMs(multiplier: Float): Long =
+        (scaledMs(FolioMotion.ISLAND_EXIT_HOLD_MS, multiplier, 0) + scaledMs(FolioMotion.ISLAND_EXIT_FADE_MS, multiplier)).toLong()
+
+    /** The island's fade: late and slow on the way out, and at once when something new arrives while it was leaving. */
+    fun exitFade(exiting: Boolean, reduceMotion: Boolean, multiplier: Float): androidx.compose.animation.core.FiniteAnimationSpec<Float> = when {
+        reduceMotion -> androidx.compose.animation.core.snap()
+        exiting -> androidx.compose.animation.core.tween(scaledMs(FolioMotion.ISLAND_EXIT_FADE_MS, multiplier),
+            delayMillis = scaledMs(FolioMotion.ISLAND_EXIT_HOLD_MS, multiplier, 0))
+        else -> androidx.compose.animation.core.tween(scaledMs(FolioMotion.FADE_MS, multiplier))
+    }
+
     // ---- Haptics ----------------------------------------------------------------------------------------------------
 
     /** What the island buzzes at: nothing at all when the system's touch feedback is off, whatever was chosen. */
