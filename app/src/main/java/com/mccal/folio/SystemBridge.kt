@@ -31,7 +31,7 @@ internal object SystemBridge {
         val app = context.applicationContext
         return CapabilityBroker(
             providers = { listOf(HingeSensorProvider(app), NotificationAccessProvider(app), AccessibilityProvider(), RootHingeProvider { RootHingeStore.state(app) }, SecureSettingsGrantProvider { SecureSettingsGrant.isGranted(app) },
-                AirPodsBatteryProvider({ FeatureGate.AIRPODS_ROOT.isOpen(app) }) { RootHingeStore.state(app) }, ShizukuDeviceStateProvider()) },
+                AirPodsBatteryProvider({ FeatureGate.AIRPODS_ROOT.isOpen(app) && RootTools.active(app) }) { RootHingeStore.state(app) }, ShizukuDeviceStateProvider()) },
             integrationOff = { isOff(app) },
             safeMode = { SafeMode.active },
             audit = ::record,

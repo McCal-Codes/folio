@@ -91,7 +91,8 @@ enum class TweakId(val id: String, val capability: Capability) {
     TINT_MEDIA("tintMedia", Capability.TINT_MEDIA),
     PAGE_EFFECTS("pageEffects", Capability.PAGE_EFFECTS),
     DUET("duet", Capability.FOLD_TRANSITION),
-    STANDBY_2("standby2", Capability.STANDBY_2);
+    STANDBY_2("standby2", Capability.STANDBY_2),
+    ROOT_TOOLS("rootTools", Capability.ROOT_TOOLS);
 
     companion object {
         fun from(id: String) = entries.firstOrNull { it.id == id }

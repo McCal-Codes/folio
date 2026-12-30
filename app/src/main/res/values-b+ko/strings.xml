@@ -2945,6 +2945,11 @@
     <string name="crackgate_glitchy">약간의 글리치</string>
     <string name="crackgate_joke_note">그냥 농담입니다. Folio 제스처를 켜야 하며 다른 앱 위에서만 나타납니다. Folio 홈 화면에는 그려지지 않습니다. 폰을 흔들면 사라지고, 10분 뒤나 화면이 꺼질 때도 사라지며 저장되지 않습니다. 약간의 글리치는 천천히 몇 번 변합니다. 동작 줄이기를 켜면 변하지 않습니다.</string>
     <string name="tweak_standby2_detail">StandBy 위에 스타일, 보기, 카드, 알림 색상을 더합니다.</string>
+    <string name="tweak_root_tools_detail">루트 힌지로 더 부드러운 접기, 루트로 읽는 AirPods 배터리, 루트 설정 권한 부여를 제공하며, 각각 직접 켜기 전까지 꺼져 있습니다.</string>
+    <string name="tweak_root_tools_credit">루팅된 휴대전화가 필요하며, 먼저 시스템 브리지에서 루트를 테스트합니다.</string>
+    <string name="root_tools_switches_where">스위치는 설정 › 고급 › 시스템 브리지의 고급 옵션에 있습니다.</string>
+    <string name="tweak_made_by_folio">Folio에서 제작</string>
+    <string name="bridge_root_tools_note">루트 힌지, 루트로 읽는 AirPods, 루트 설정 권한 부여는 Root tools에 있습니다. 사용하려면 트윅 보관함에서 받으세요.</string>
     <string name="standby2_clock">시계</string>
     <string name="standby2_clock_thin">얇게</string>
     <string name="standby2_clock_bold">굵게</string>

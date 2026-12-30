@@ -46,7 +46,8 @@ find out.
   reads READY; UNKNOWN or DENIED read "needs your permission", LOST reads lost. The broker already turns A3 and up off for
   the system access switch and Safe Mode. A later A3 provider (Shizuku, or a one-time `pm grant ... DUMP`) would win
   automatically, because the broker picks the lowest tier that is available.
-- **Who may run it** (`AirPodsRoot.allowed`): gate open, system access on, no Safe Mode, Advanced options on, root test
+- **Who may run it** (`AirPodsRoot.allowed`): gate open, Root tools active once its gate opens in 0.7.1 (ADR 0012,
+  29 Dec amendment), system access on, no Safe Mode, Advanced options on, root test
   READY with a remembered `su` path. Every read also goes through `broker.perform`, so it shows in Recent calls.
 - **Command**: `su -c "dumpsys bluetooth_manager"`, fixed text, nothing variable in it.
 - **When it runs**: only when the person taps Refresh (and Bluetooth headphones are connected), or when the headphones card

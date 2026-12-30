@@ -1223,7 +1223,7 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                 CustomizationPage.TWEAK_LIBRARY -> TweakLibraryPage(state, model) { tweakId = it.id; onPage(CustomizationPage.LIBRARY_TWEAK) }
                 CustomizationPage.SOFTWARE_UPDATE -> SoftwareUpdatePage(onBackup = onSaveLayoutToFolder) { onPage(CustomizationPage.SUPPORTER) }
                 CustomizationPage.SUPPORTER -> SupporterPage(onSoftwareUpdate = { onPage(CustomizationPage.SOFTWARE_UPDATE) })
-                CustomizationPage.SYSTEM_BRIDGE -> SystemBridgePage()
+                CustomizationPage.SYSTEM_BRIDGE -> SystemBridgePage(rootToolsMissing(state)) { TweakFeatures.firstOrNull { it.id == ROOT_TOOLS_ID }?.let(openTweak) }
                 // The model's apps, not the sheet's state: Home's state is disguised while Screenshot Mode is on.
                 CustomizationPage.SCREENSHOT_SWAP -> ScreenshotSwapPage(model.state.collectAsStateWithLifecycle().value.apps)
                 // The real apps for the same reason: in Screenshot Mode the editor should name the apps it changes.
@@ -2104,6 +2104,10 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
 @Composable private fun tweakCredit(tweak: TweakFeature) =
     tweak.credit?.let { stringResource(it) } ?: stringResource(R.string.inspired_by_re_created_from_scratch_no_t, tweak.inspiredBy)
 
+/** The line under a tweak's name: what it is inspired by, or Made by Folio for Folio's own, which has no [TweakFeature.inspiredBy]. */
+@Composable private fun tweakInspiredLine(tweak: TweakFeature, names: String = tweak.inspiredBy) =
+    if (tweak.inspiredBy.isEmpty()) stringResource(R.string.tweak_made_by_folio) else stringResource(R.string.inspired_by_1, names)
+
 /** Icon and what it is inspired by: the top of every tweak page, whether or not it is installed. The name is the page title above it. */
 @Composable private fun TweakPageHeader(tweak: TweakFeature) {
     Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.LARGE.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
@@ -2111,7 +2115,7 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
         Spacer(Modifier.width(12.dp))
         // As tall as the tile at least, so one line sits beside it and a wrapped one at large text still starts at its top.
         Box(Modifier.weight(1f).heightIn(min = 40.dp), contentAlignment = Alignment.CenterStart) {
-            Text(stringResource(R.string.inspired_by_1, tweak.inspiredBy), fontSize = FolioType.FOOTNOTE.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .6f))
+            Text(tweakInspiredLine(tweak), fontSize = FolioType.FOOTNOTE.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .6f))
         }
     }
 }
@@ -2147,8 +2151,10 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
     val on = tweak.get(state)
     val dim by rememberTweakDim(on)
     SettingsCard(tweak.name) {
-        SettingsSwitch(stringResource(R.string.enabled), on, { tweak.set(model, it) }, "tweak-enabled-${tweak.id}")
+        // Root tools is on while installed; its three switches are on System Bridge.
+        if (tweak.id != ROOT_TOOLS_ID) SettingsSwitch(stringResource(R.string.enabled), on, { tweak.set(model, it) }, "tweak-enabled-${tweak.id}")
         CardNote(stringResource(tweak.description))
+        if (tweak.id == ROOT_TOOLS_ID) CardNote(stringResource(R.string.root_tools_switches_where))
     }
     if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect) { model.setTweakOption("pageEffects", "strength", it) }
     // Duet's look, only while it's on, like the fold settings always were.
@@ -2164,7 +2170,7 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
     // Flipbook's strength is above its effects (FlipbookEffects).
     else if (tweak.id != CABINET_ID && tweak.id != "pageEffects") TweakOptionsCard(tweak, state, model, on)
     // One screen has nothing to choose between, unless a backup from a phone with two brought a choice along.
-    if (rememberHasInnerScreen() || FolioScreen.entries.any { FeatureScopes.value(state.featureScopes, tweak.id, it) != ScopeValue.DEFAULT }) SettingsCard(stringResource(R.string.use_on)) {
+    if (tweak.id != ROOT_TOOLS_ID && (rememberHasInnerScreen() || FolioScreen.entries.any { FeatureScopes.value(state.featureScopes, tweak.id, it) != ScopeValue.DEFAULT })) SettingsCard(stringResource(R.string.use_on)) {
         Column(Modifier.graphicsLayer { alpha = dim }) {
             FolioScreen.entries.forEach { screen ->
                 SettingsSwitch(stringResource(screen.label), FeatureScopes.value(state.featureScopes, tweak.id, screen) != ScopeValue.OFF,
@@ -3487,7 +3493,7 @@ internal fun tweaksLeftToGet(offered: Int, added: Int): Int? = (offered - added)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(tweak.name, fontSize = FolioType.CALLOUT.sp, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.inspired_by_1, tweak.inspiredNames), fontSize = FolioType.FOOTNOTE.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .6f), maxLines = 1)
+                    Text(tweakInspiredLine(tweak, tweak.inspiredNames), fontSize = FolioType.FOOTNOTE.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .6f), maxLines = 1)
                 }
                 // Sileo's pill: Get in blue; once installed it reads Open and goes to the tweak's settings.
                 val actionLabel = stringResource(if (installed) R.string.open_tweak else R.string.get_tweak, tweak.name)
@@ -3757,9 +3763,23 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
     return out.toByteArray()
 }
 
+/** With the Root tools gate open and the tweak not installed, System Bridge offers Root tools in place of its root controls. */
+@Composable private fun rootToolsMissing(state: LauncherState): Boolean =
+    rememberGateOpen(FeatureGate.ROOT_TOOLS) && ROOT_TOOLS_ID !in state.installedTweaks
+
+/** The one row that stands in for the root controls until Root tools is installed: it opens Root tools in the Tweak Library. */
+@Composable private fun RootToolsOffer(onOpen: () -> Unit) {
+    // The tweak's own name, a proper noun in every language, so it is written once (FeatureScopes).
+    val name = TweakFeatures.first { it.id == ROOT_TOOLS_ID }.name
+    SettingsCard(name) {
+        CardNote(stringResource(R.string.bridge_root_tools_note))
+        CardAction(stringResource(R.string.get_tweak, name), Modifier.fillMaxWidth().testTag("bridge-root-tools"), onClick = onOpen)
+    }
+}
+
 /** Advanced › System Bridge (ADR 0011): the ways Folio can reach more of the system, what each lets it do, and the one switch that turns the extra ones off. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable private fun SystemBridgePage() {
+@Composable private fun SystemBridgePage(rootToolsMissing: Boolean = false, onOpenRootTools: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var off by remember { mutableStateOf(SystemBridge.isOff(context)) }
     val safe = SafeMode.active
@@ -3804,7 +3824,8 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
         val cd = stringResource(R.string.bridge_details_adv_cd)
         CardAction(stringResource(R.string.bridge_details), Modifier.fillMaxWidth().semantics { contentDescription = cd }.testTag("bridge-details-adv"), onClick = { dialog = "details-adv" })
     }
-    if (advanced) {
+    if (advanced && rootToolsMissing) RootToolsOffer(onOpenRootTools)
+    if (advanced && !rootToolsMissing) {
         SettingsCard(stringResource(R.string.bridge_root_title)) {
             CardNote(stringResource(R.string.bridge_root_note))
             SystemBridge.pausedNote(off, safe)?.let { CardNote(stringResource(it), Modifier.testTag("bridge-root-paused")) }
@@ -3845,6 +3866,8 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
             CardAction(stringResource(R.string.bridge_details), Modifier.fillMaxWidth().semantics { contentDescription = cdRoot }.testTag("bridge-details-root"), onClick = { dialog = "details-root" })
         }
         if (airPodsOpen) AirPodsBridgeCard(off, safe, rootState)
+    }
+    if (advanced) {
         SettingsCard(stringResource(R.string.bridge_grant_title)) {
             CardNote(stringResource(R.string.bridge_grant_note))
             SystemBridge.pausedNote(off, safe)?.let { CardNote(stringResource(it), Modifier.testTag("bridge-grant-paused")) }
@@ -3868,7 +3891,7 @@ internal fun readCapped(input: java.io.InputStream, limit: Int): ByteArray? {
                 AdbCommandExtras(command, stringResource(if (granted) R.string.bridge_grant_copy_revoke else R.string.bridge_grant_copy), "bridge-grant-copy")
             }
             // With root working, the owner may let Folio do the same command itself. Off until they turn it on, and only a button press runs it.
-            if (rootState == RootState.READY) {
+            if (rootState == RootState.READY && !rootToolsMissing) {
                 var allow by remember { mutableStateOf(RootHingeStore.allowRootGrant(context)) }
                 SettingsSwitch(stringResource(R.string.bridge_rootgrant_allow), allow, { on -> allow = on; RootHingeStore.setAllowRootGrant(context, on) }, "bridge-rootgrant-allow")
                 CardNote(stringResource(R.string.bridge_rootgrant_note))

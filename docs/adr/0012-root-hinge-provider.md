@@ -85,3 +85,17 @@ while Folio is in front, stops when Folio goes behind another app, and starts ag
   the same kill switch and Safe Mode turn it off.
 - **Why the manifest declares the permission.** `pm grant` ignores a permission an app has not declared. Declaring it is a visible change
   (PERMISSIONS.md, row 15), made on purpose: nothing uses the permission yet.
+
+## Amendment, 29 Dec 2026: Root tools holds the root features
+
+- **One tweak.** The root hinge feed, AirPods battery with root and the root grant above are one built-in tweak, Root tools
+  (`rootTools`, capability `tweaks.rootTools`, needs Standard: root is never a package tier). Each stays off until turned on,
+  and root is still tested and approved on System Bridge.
+- **Behind a gate.** `FeatureGate.ROOT_TOOLS` opens in 0.7.1. While it is shut nothing changes. Once open, every place root
+  runs (the hinge feed in FoldTransition, `AirPodsRoot.allowed`, `RootSettingsGrantTester.allowed`) also asks
+  `RootTools.active`, which is true only while Root tools is installed. LauncherModel copies "installed" into the System
+  Bridge preferences, which the hinge feed already listens to, so removing Root tools stops the feed at once.
+- **Nobody loses a feature.** At each start, someone with the root hinge, AirPods on the card or the root grant switch on gets
+  Root tools installed, settings kept (`withRootToolsMigrated`). Removing Root tools turns those three off, so it stays removed.
+- **The page.** While the gate is open and Root tools isn't installed, System Bridge shows one Root tools row in place of the
+  root controls. The clearer page is the next change.

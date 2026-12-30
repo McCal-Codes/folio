@@ -834,7 +834,10 @@
           "color": "#FF9F0A",
           "title": "Root tools and a clearer System Bridge",
           "detail": "Root, Shizuku and System integration get one clearer page that says what each needs. Root tools become an optional Market package.",
-          "status": "planned"
+          "status": "building",
+          "gates": [
+            "rootTools"
+          ]
         },
         {
           "icon": "grid",

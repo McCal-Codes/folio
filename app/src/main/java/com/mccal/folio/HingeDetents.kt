@@ -150,7 +150,7 @@ internal fun HingeDetentsCard(folioHaptics: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val options by rememberHingeDetentOptions(context)
     val prefs = remember { FoldMotionOptions.prefs(context) }
-    val onRoot = remember { RootHingeStore.useInFold(context) && hingeSource(SystemBridge.broker(context)) == HingeSource.ROOT_HELPER }
+    val onRoot = remember { RootHingeStore.useInFold(context) && RootTools.active(context) && hingeSource(SystemBridge.broker(context)) == HingeSource.ROOT_HELPER }
     val active = options.on && folioHaptics
     var angle by remember { androidx.compose.runtime.mutableFloatStateOf(100f) }
     SettingsCard(androidx.compose.ui.res.stringResource(R.string.hinge_detents)) {

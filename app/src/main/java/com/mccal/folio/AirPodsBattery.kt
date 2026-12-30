@@ -422,9 +422,9 @@ internal object AirPodsRoot {
     fun showOnCard(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("card", false)
     fun setShowOnCard(context: Context, on: Boolean) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("card", on).apply() }
 
-    /** Every condition for running root here: the gate, system access on, no Safe Mode, advanced options on, root tested and working. */
+    /** Every condition for running root here: the gate, Root tools active, system access on, no Safe Mode, advanced options on, root tested and working. */
     fun allowed(context: Context, gateOpen: Boolean = FeatureGate.AIRPODS_ROOT.isOpen(context), safe: Boolean = SafeMode.active): Boolean =
-        gateOpen && !SystemBridge.isOff(context) && !safe && RootHingeStore.advanced(context) &&
+        gateOpen && RootTools.active(context) && !SystemBridge.isOff(context) && !safe && RootHingeStore.advanced(context) &&
             RootHingeStore.state(context) == RootState.READY && RootHingeStore.suPath(context) != null
 
     /** The connected Bluetooth headphones' name from Android's audio list (no permission), "" when unnamed, null when none. */

@@ -331,7 +331,15 @@ internal enum class FeatureGate(
      * their bug reports ([FoldLog]). It waits a release longer than the rest: flip [OPEN_IN_0_7_1] to open it to everyone. While
      * shut, or with its switch off, nothing asks for the cover and the fold plays as before.
      */
-    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 });
+    DUAL_SCREEN_FOLD("dualScreenFold", closedSince = "2026-12-01", opensIn = "0.7.1", { OPEN_IN_0_7_1 }),
+
+    /**
+     * Root tools (McCal, 29 Dec 2026): the root hinge, AirPods battery with root and the root settings grant become one built-in
+     * tweak ([ROOT_TOOLS_ID]). While shut, Folio behaves as before: those three work from System Bridge with no tweak. Once open,
+     * they run only while Root tools is installed ([RootTools.active]); people already using one get it installed for them
+     * ([withRootToolsMigrated]). Supporters and Folio Dev try it first; flip [OPEN_IN_0_7_1] to open it to everyone.
+     */
+    ROOT_TOOLS("rootTools", closedSince = "2026-12-29", opensIn = "0.7.1", { OPEN_IN_0_7_1 });
 
     /** True once the feature ships to everyone and the gate stops mattering. */
     val open: Boolean get() = openToEveryone()

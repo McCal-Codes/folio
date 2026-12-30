@@ -402,6 +402,7 @@
               "tweaks.foldTransition",
               "tweaks.standby2",
               "tweaks.standby2.quietStart",
+              "tweaks.rootTools",
               "link.homeSnapshot",
               "island.messages",
               "focus.modes",

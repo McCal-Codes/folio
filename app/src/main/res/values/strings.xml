@@ -3001,6 +3001,11 @@
     <string name="crackgate_glitchy">A little glitchy</string>
     <string name="crackgate_joke_note">Just a joke. It needs Folio&#8217;s gestures turned on, and shows over other apps only; over Folio&#8217;s own Home nothing is drawn. Shake the phone to clear it. It also clears after 10 minutes or when the screen turns off, and is never saved. A little glitchy adds a few slow changes; none with Reduce Motion.</string>
     <string name="tweak_standby2_detail">Looks, views, cards and notification colors on top of StandBy.</string>
+    <string name="tweak_root_tools_detail">The smoother fold from the root hinge, AirPods battery with root and the root settings grant, each off until you turn it on.</string>
+    <string name="tweak_root_tools_credit">It needs a rooted phone, and root is tested on System Bridge first.</string>
+    <string name="root_tools_switches_where">Its switches are in Settings › Advanced › System Bridge, under Advanced options.</string>
+    <string name="tweak_made_by_folio">Made by Folio</string>
+    <string name="bridge_root_tools_note">The root hinge, AirPods with root and the root settings grant are in Root tools. Get it from the Tweak Library to use them.</string>
     <string name="standby2_clock">Clock</string>
     <string name="standby2_clock_thin">Thin</string>
     <string name="standby2_clock_bold">Bold</string>

@@ -391,6 +391,12 @@ enum class Capability(val id: String, val needs: PackageAccess, val betterWith: 
      */
     STANDBY_2_QUIET_START("tweaks.standby2.quietStart", PackageAccess.STANDARD),
     /**
+     * Root tools (0.7.1): the root hinge, AirPods battery with root and the root settings grant. Root is never a package tier
+     * ([PackageAccess]), so this needs Standard: installing it only unlocks those switches, and root itself is tested and
+     * approved on System Bridge.
+     */
+    ROOT_TOOLS("tweaks.rootTools", PackageAccess.STANDARD),
+    /**
      * The Home picture link (0.7.0 beta 9): HomeSnapshotProvider at `<app id>.homesnapshot`, which hands an app signed
      * with Folio's key pictures of the settled Home and its wallpaper (Fold Live). An `externalApp` listing that hooks in
      * there requires it, so an older Folio says "Needs a newer Folio" instead of installing an app with nothing to read.

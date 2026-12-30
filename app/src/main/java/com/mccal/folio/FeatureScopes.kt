@@ -98,7 +98,16 @@ internal val TweakFeatures = listOf(
         androidx.compose.material.icons.Icons.Rounded.Bedtime, FolioColors.Value.RedLight,
         { it.standBy2 }, { m, v -> m.setStandBy2(v) }, true, FeatureGate.STANDBY_2,
         keywords = R.string.settings_keywords_standby),
+    // Folio's own root extras in one place. Installed is on: it has no switch of its own, since each of the three is off
+    // until turned on in System Bridge. Removing it (set off) turns all three off, so the migration can't bring it back.
+    // Nothing inspired it, so no inspiredBy: its page says Made by Folio.
+    TweakFeature(ROOT_TOOLS_ID, "Root tools", "", // english-only
+        R.string.tweak_root_tools_detail,
+        androidx.compose.material.icons.Icons.Rounded.Build, FolioColors.Value.Orange,
+        { ROOT_TOOLS_ID in it.installedTweaks }, { m, v -> if (!v) m.turnOffRootTools() }, false, FeatureGate.ROOT_TOOLS,
+        credit = R.string.tweak_root_tools_credit),
 )
 
 internal const val DUET_ID = "duet"
 internal const val STANDBY2_ID = "standby2"
+internal const val ROOT_TOOLS_ID = "rootTools"

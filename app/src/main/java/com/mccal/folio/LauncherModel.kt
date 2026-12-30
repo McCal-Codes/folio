@@ -651,7 +651,16 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     init {
         launcherApps.registerCallback(callback); refresh()
         if (!readOnly) FolioSettingsBridge.liveModel = java.lang.ref.WeakReference(this)
+        mirrorRootTools(mutable.value)
     }
+
+    /** Copies whether Root tools is installed to where the root code reads it ([RootTools.active]); not for a save it couldn't read. */
+    private fun mirrorRootTools(s: LauncherState) {
+        if (!readOnly && !statePayloadInvalid) RootTools.setInstalled(getApplication(), ROOT_TOOLS_ID in s.installedTweaks)
+    }
+
+    /** Root tools removed: its three switches go off ([RootTools.turnOff]). */
+    internal fun turnOffRootTools() = RootTools.turnOff(getApplication())
 
     /** Settings › Refresh Icons: for a theme app that changes icons without telling launchers (#19). */
     fun reloadIcons() { iconsStale = true; IconPacks.clear(); refresh() }
@@ -1962,6 +1971,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         // main thread (see LatestWinsSaver), so a drop or resize no longer waits for them.
         saver.submit(mutable.value)
         savedThisRun = true
+        mirrorRootTools(mutable.value)
     }
 
     /** Whether this run has handed a state to [saver]; see the dock check in refresh. */
@@ -2005,6 +2015,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
 
     private fun load(): LauncherState = traced("Folio.decodeState") { runCatching {
         decodeLauncherState(prefs.getString("state", "{}") ?: "{}", legacyRaw, prefs.getString(DOCK_MIRROR_KEY, null))
+            .withRootToolsMigrated(RootTools.inUse(getApplication()))
     }.getOrElse { failure ->
         statePayloadInvalid = legacyRaw != null
         // Counts and types only: the saved text itself holds app names and must stay out of the trail.

@@ -51,10 +51,10 @@ internal object RootSettingsGrantTester {
     val status: kotlinx.coroutines.flow.StateFlow<Status> = _status
 
     /**
-     * Only with system access on and Folio out of Safe Mode, advanced options on, root tested and working, and the owner's
+     * Only with Root tools active ([RootTools.active]), system access on and Folio out of Safe Mode, advanced options on, root tested and working, and the owner's
      * approval switch on; anything else is a refusal. The page hides the button in the same cases, and this says so again.
      */
-    fun allowed(context: Context, safe: Boolean = SafeMode.active) = !SystemBridge.isOff(context) && !safe &&
+    fun allowed(context: Context, safe: Boolean = SafeMode.active) = RootTools.active(context) && !SystemBridge.isOff(context) && !safe &&
         RootHingeStore.advanced(context) && RootHingeStore.allowRootGrant(context) && RootHingeStore.state(context) == RootState.READY
 
     fun start(context: Context, grant: Boolean) {
