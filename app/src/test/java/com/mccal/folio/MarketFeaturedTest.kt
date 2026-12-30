@@ -2,7 +2,11 @@ package com.mccal.folio
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import com.mccal.folio.market.DebVersion
 import com.mccal.folio.market.FeaturedItem
@@ -91,6 +95,34 @@ class MarketFeaturedTest {
         compose.waitForIdle()
         assertTrue("the first banner stays", compose.onAllNodesWithTextSafe("dev.one.a").isNotEmpty())
         assertTrue("the second never comes round by itself", compose.onAllNodesWithTextSafe("dev.two.b").isEmpty())
+    }
+
+    // A banner whose picture couldn't be drawn was an empty card on the main Fold (30 Dec 2026).
+    @Test fun `a banner whose picture can't be drawn shows its name instead`() {
+        val (pkg, item) = entry("dev.one.a", "One")
+        compose.setContent {
+            MarketFeatured(
+                featured = listOf(item.copy(image = "assets/gone.webp")), packages = listOf(pkg), calm = false, onOpen = {},
+                picture = { _, modifier -> androidx.compose.foundation.layout.Box(modifier.testTag("banner-picture")) },
+                hasPicture = { false },
+            )
+        }
+        compose.onNodeWithText("dev.one.a").assertIsDisplayed()
+        // The banner is one tap target, so its parts are only in the unmerged tree.
+        compose.onAllNodesWithTag("banner-picture", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun `a banner whose picture draws shows only the picture`() {
+        val (pkg, item) = entry("dev.one.a", "One")
+        compose.setContent {
+            MarketFeatured(
+                featured = listOf(item.copy(image = "assets/here.webp")), packages = listOf(pkg), calm = false, onOpen = {},
+                picture = { _, modifier -> androidx.compose.foundation.layout.Box(modifier.testTag("banner-picture")) },
+                hasPicture = { it == "assets/here.webp" },
+            )
+        }
+        compose.onNodeWithTag("banner-picture", useUnmergedTree = true).assertExists()
+        assertTrue("the picture carries its own words", compose.onAllNodesWithTextSafe("dev.one.a").isEmpty())
     }
 }
 

@@ -815,7 +815,8 @@ internal fun CustomizationSheet(state: LauncherState, initiallyWide: Boolean, mo
                             } else model.setFoldEffect(false)
                         }
                         if (engine == FoldEngine.DUET) {
-                            IosNavRow("Duet", stringResource(state.duet.look.name), // english-only
+                            // Duet is the choice just above, so the row names what its page holds: the style and its sliders.
+                            IosNavRow(stringResource(R.string.duet_style), stringResource(state.duet.look.name),
                                 { tweakId = DUET_ID; onPage(CustomizationPage.FOLD_TWEAK) }, "fold-duet")
                             CardNote(stringResource(R.string.duet_moved_note))
                         }
