@@ -53,6 +53,8 @@ class FoldTimelineRootGateTest {
         context.getSharedPreferences("root_hinge", Context.MODE_PRIVATE).edit()
             .putString("state", RootState.READY.name).putString("su", RootHingeRunner.SU_CANDIDATES.first())
             .putBoolean("advanced", true).putBoolean("use", true).commit()
+        // Tests run as Folio Dev, which opens the Root tools gate, so root needs the tweak installed (RootToolsTest).
+        RootTools.setInstalled(context, true)
     }
 
     @After fun stop() { timeline?.stop() }
