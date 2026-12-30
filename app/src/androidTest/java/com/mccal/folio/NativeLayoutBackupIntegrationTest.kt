@@ -134,7 +134,7 @@ class NativeLayoutBackupIntegrationTest {
     }
 
     @Test fun realSafSaveRestoreCancelApplyAndUndoPreserveLayoutAndBindings() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         val previousAttach = LiveDiscover.attachNativeFeed
         val previousHome = shell("cmd role get-role-holders android.app.role.HOME").lineSequence().firstOrNull().orEmpty()
         var before: LauncherState? = null

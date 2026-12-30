@@ -13,7 +13,7 @@ class EmulatorClockRecoveryIntegrationTest {
     @Test fun replaceDanglingAnalogClockBinding() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("duoRecoverClock") == "true")
-        assumeTrue(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val model = ViewModelProvider(activity)[LauncherModel::class.java]

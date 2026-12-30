@@ -79,7 +79,7 @@ class LiveDiscoverIntegrationTest {
     }
 
     @Test fun liveFeedTracksHeldEntryExitAndReversalWithoutReplacingHost() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish")) { "Native gesture test runs only on an emulator" }
+        assumeEmulator("Native gesture test runs only on an emulator")
         LiveDiscover.attachNativeFeed = true
         val previousHome = shell("cmd role get-role-holders android.app.role.HOME").lineSequence().firstOrNull().orEmpty()
         shell("cmd role add-role-holder android.app.role.HOME com.mccal.folio 0")

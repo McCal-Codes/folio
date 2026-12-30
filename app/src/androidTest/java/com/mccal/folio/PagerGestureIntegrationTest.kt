@@ -25,7 +25,7 @@ class PagerGestureIntegrationTest {
     @get:Rule val rules = org.junit.rules.RuleChain.outerRule(WithoutNativeFeed()).around(compose)
     private fun pager() = compose.onNodeWithTag("app-pager")
     private fun ready() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         compose.waitUntil(15000) { !ViewModelProvider(compose.activity)[LauncherModel::class.java].state.value.loading }
         // Starting at the library also works when the saved workspace has several home pages.
         compose.onNodeWithTag("library-page-link").performClick()

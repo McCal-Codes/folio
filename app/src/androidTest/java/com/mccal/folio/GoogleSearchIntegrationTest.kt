@@ -27,7 +27,7 @@ class GoogleSearchIntegrationTest {
         while (!predicate()) { check(SystemClock.uptimeMillis() < deadline) { "Google search UI timed out" }; SystemClock.sleep(100) }
     }
     @Test fun searchButtonOpensEmptyGoogleSearchAndBackRestoresHome() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         shell("input touchscreen motionevent CANCEL 0 0")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var preferences: String? = null

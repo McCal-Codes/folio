@@ -33,7 +33,7 @@ class LeadingWidgetInteractionIntegrationTest {
         instrumentation.uiAutomation.executeShellCommand(command)
     ).bufferedReader().use { it.readText().trim() }
     private fun ready() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         compose.waitUntil(15_000) { !model().state.value.loading }
     }
     private fun provider() = controller().personalProviders().single {

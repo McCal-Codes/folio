@@ -93,9 +93,7 @@ class HomeReturnIntegrationTest {
     }
 
     @Test fun systemHomeKeepsTheSelectedHomePageAndReturnsOtherSurfacesToIt() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish")) {
-            "Home return instrumentation only runs on an emulator"
-        }
+        assumeEmulator("Home return instrumentation only runs on an emulator")
         LiveDiscover.attachNativeFeed = true
         val previousHome = shell("cmd role get-role-holders android.app.role.HOME")
             .lineSequence().firstOrNull().orEmpty()

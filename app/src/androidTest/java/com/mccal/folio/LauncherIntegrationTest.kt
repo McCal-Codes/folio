@@ -51,7 +51,7 @@ class LauncherIntegrationTest {
     }
 
     @Test fun libraryQueryPinsDockAndWidgetsSurviveCoverInnerCoverResize() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish")) { "Resize test only runs on an emulator" }
+        assumeEmulator("Resize test only runs on an emulator")
         ready()
         val originalSize = Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
         val prior = model().state.value
@@ -90,7 +90,7 @@ class LauncherIntegrationTest {
     }
 
     @Test fun keyboardSearchKeepsAllFourDockTargetsVisible() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish")) { "IME setting changes only run on an emulator" }
+        assumeEmulator("IME setting changes only run on an emulator")
         ready()
         val priorImeSetting = shell("settings get secure show_ime_with_hard_keyboard").trim()
         val priorHandwritingSetting = shell("settings get secure stylus_handwriting_enabled").trim()
@@ -156,7 +156,8 @@ class LauncherIntegrationTest {
         compose.onNodeWithTag("library-search").performTextInput("zzzz-no-such-app-123")
         compose.onNodeWithText("No apps found").assertIsDisplayed()
         compose.onNodeWithContentDescription("Clear search").performClick()
-        compose.onNodeWithText("No apps found").assertDoesNotExist()
+        // The empty message fades out with the list coming back, so it is gone a moment after the tap, not at once.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("No apps found").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun normalAllAppsUsesFullWidthRowsWithoutPinsOrNumberedDockActions() {
