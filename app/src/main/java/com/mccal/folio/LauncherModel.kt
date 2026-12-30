@@ -603,8 +603,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     @Volatile private var savedIconsChecked = false
     /** Icons loaded in this refresh, saved once its list is shown. */
     private val unsavedIcons = java.util.Collections.synchronizedList(mutableListOf<SavedIcons.Saved>())
+    /** Which install of Folio drew the saved icons: Folio Dev builds and betas share a versionCode, so the install time is part of it. */
     private val folioVersionCode by lazy {
-        runCatching { getApplication<Application>().let { it.packageManager.getPackageInfo(it.packageName, 0).longVersionCode } }.getOrDefault(0L)
+        runCatching { getApplication<Application>().let { it.packageManager.getPackageInfo(it.packageName, 0) }.let { "${it.longVersionCode}.${it.lastUpdateTime}" } }.getOrDefault("0")
     }
     internal var completedRefreshes = 0
         private set

@@ -2,6 +2,7 @@ import java.io.ByteArrayOutputStream
 import java.time.OffsetDateTime
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
+import com.android.build.api.variant.BuildConfigField
 
 plugins {
     id("com.android.application")
@@ -37,6 +38,44 @@ val releaseStoreFile = releaseSigningValues["FOLIO_RELEASE_STORE_FILE"]?.let { c
 }
 
 val folioVersion = "0.7.0"
+
+/** versionCode = (MAJOR * 10000 + MINOR * 100 + PATCH) * 10 + HOTFIX (REL-12); a pre-release and build metadata don't count. */
+fun folioVersionCode(name: String): Int = name.substringBefore('+').substringBefore('-').split('.').map(String::toInt).let { parts ->
+    require(parts.size in 3..4) { "a Folio version needs MAJOR.MINOR.PATCH, and may add .HOTFIX: was $name" }
+    val hotfix = parts.getOrElse(3) { 0 }
+    // 9 is reserved for a rollback build (REL-34), so a hotfix runs 1 to 8.
+    require(hotfix in 1..8 || parts.size == 3) { "the hotfix digit runs 1 to 8: was $name" }
+    (parts[0] * 10000 + parts[1] * 100 + parts[2]) * 10 + hotfix
+}
+
+/** One line of git output, or null when git is missing or the command fails. providers.exec keeps the configuration cache honest. */
+fun gitLine(vararg args: String): String? = runCatching {
+    val run = providers.exec { commandLine(listOf("git") + args); workingDir = rootDir; isIgnoreExitValue = true }
+    if (run.result.get().exitValue == 0) run.standardOutput.asText.get().trim().takeIf { it.isNotEmpty() } else null
+}.getOrNull()
+
+/**
+ * The build number (REL-11): the commits on HEAD, the same number Folio Dev's New build page shows. Null in a shallow clone
+ * (the count would be wrong) or without git, and then no build shows one.
+ */
+val folioBuildNumber: Int? = if (gitLine("rev-parse", "--is-shallow-repository") != "false") null
+    else gitLine("rev-list", "--count", "HEAD")?.toIntOrNull()
+
+/**
+ * The version Folio Dev is working toward (REL-11). folioVersion until its tag exists and HEAD has moved past it; then the next
+ * beta of a beta, or the first beta of the version CHANGELOG.md holds as Unreleased (patch + 1 when it holds none).
+ */
+val folioDevVersion: String = run {
+    val tag = gitLine("rev-parse", "-q", "--verify", "refs/tags/v$folioVersion^{commit}")
+    if (tag == null || tag == gitLine("rev-parse", "HEAD")) return@run folioVersion
+    Regex("""^(.*-beta\.)(\d+)$""").matchEntire(folioVersion)?.let { return@run it.groupValues[1] + (it.groupValues[2].toInt() + 1) }
+    val core = folioVersion.substringBefore('-')
+    val changelog = providers.fileContents(rootProject.layout.projectDirectory.file("CHANGELOG.md")).asText.getOrElse("")
+    val unreleased = Regex("""^## \[(\d+\.\d+\.\d+(?:\.\d+)?)[^\]]*] - Unreleased""", RegexOption.MULTILINE).find(changelog)?.groupValues?.get(1)
+    val next = unreleased?.takeIf { folioVersionCode(it) > folioVersionCode(core) }
+        ?: core.split('.').let { "${it[0]}.${it[1]}.${it[2].toInt() + 1}" }
+    "$next-beta.1"
+}
 
 // True only in the last beta of a version, its release candidate (REL-49): set in that beta's bump, back to false in the
 // stable's. FeatureGateTest then fails while a gate for the version is still shut, before the stable bump rather than in it.
@@ -129,6 +168,10 @@ abstract class DevBuildInfoTask @Inject constructor(private val exec: ExecOperat
     @get:Internal abstract val repoDir: DirectoryProperty
     @get:Internal abstract val notesFile: RegularFileProperty
     @get:Internal abstract val changelogFile: RegularFileProperty
+    /** The build number (folioBuildNumber), absent in a shallow clone. */
+    @get:Internal abstract val buildNumber: Property<Int>
+    /** Folio Dev's versionName, so tools/dev-builds.py names a kept build for the version it holds. */
+    @get:Internal abstract val versionName: Property<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     private fun git(vararg args: String): String = runCatching {
@@ -175,7 +218,8 @@ abstract class DevBuildInfoTask @Inject constructor(private val exec: ExecOperat
             append("{")
             append("\"branch\":").append(q(git("rev-parse", "--abbrev-ref", "HEAD").ifEmpty { "unknown" })).append(",")
             append("\"sha\":").append(q(git("rev-parse", "--short=8", "HEAD").ifEmpty { "unknown" })).append(",")
-            append("\"build\":").append(git("rev-list", "--count", "HEAD").toIntOrNull() ?: 0).append(",")
+            append("\"build\":").append(buildNumber.getOrElse(0)).append(",")
+            append("\"version\":").append(q(versionName.get())).append(",")
             append("\"dirty\":").append(git("status", "--porcelain", "--untracked-files=no").isNotEmpty()).append(",")
             append("\"builtAt\":").append(q(OffsetDateTime.now().toString())).append(",")
             append("\"commits\":[").append(commits.joinToString(",") { "{\"sha\":${q(it.first)},\"subject\":${q(it.second)}}" }).append("],")
@@ -189,6 +233,8 @@ abstract class DevBuildInfoTask @Inject constructor(private val exec: ExecOperat
 }
 val generateDevBuildInfo = tasks.register<DevBuildInfoTask>("generateDevBuildInfo") {
     repoDir.set(rootProject.layout.projectDirectory)
+    folioBuildNumber?.let { buildNumber.set(it) }
+    versionName.set(folioDevVersion + (folioBuildNumber?.let { "+$it" } ?: ""))
     notesFile.set(rootProject.layout.projectDirectory.file("docs/dev-notes.md"))
     // The bundled changelog, with the notes waiting in changelog.d/ folded in (ADR 0014). CHANGELOG.md alone holds none of
     // the current beta's lines, so the page showed no "In beta" list at all.
@@ -216,7 +262,15 @@ androidComponents {
         // variant API so everything that reads assets (merge, lint) depends on the task that writes it.
         if (variant.buildType == "debug" || variant.buildType == "fast") {
             variant.sources.assets?.addGeneratedSourceDirectory(generateDevBuildInfo, DevBuildInfoTask::outputDir)
+            // Named for the version it is working toward, with the build number as SemVer build metadata: 0.7.1-beta.1+1425
+            // (REL-11). A release keeps folioVersion exactly.
+            variant.outputs.forEach { output ->
+                output.versionName.set(generateDevBuildInfo.flatMap { it.versionName })
+                output.versionCode.set(folioVersionCode(folioDevVersion))
+            }
         }
+        // Every build knows its number, a release too, for Settings › Software Update: "0.7.1-beta.1 (1425)". 0 when unknown.
+        variant.buildConfigFields?.put("FOLIO_BUILD", BuildConfigField("int", (folioBuildNumber ?: 0).toString(), "Commits on HEAD when built (REL-11), 0 when unknown"))
         if (variant.buildType == "nonMinifiedRelease" || variant.buildType == "benchmarkRelease") {
             variant.applicationId.set("com.mccal.folio.profile")
         }
@@ -237,14 +291,9 @@ android {
         // A pre-release (0.7.0-beta.1) shares its release's code, and the release installs over it because
         // SoftwareUpdate.isNewer orders by the version name. Codes only ever rise, so the older formula's 607 is
         // still below this one's 6070.
+        // Folio Dev (debug and fast) is renamed per variant in androidComponents above (REL-11).
         versionName = folioVersion
-        versionCode = folioVersion.substringBefore('-').split('.').map(String::toInt).let { parts ->
-            require(parts.size in 3..4) { "folioVersion needs MAJOR.MINOR.PATCH, and may add .HOTFIX: was $folioVersion" }
-            val hotfix = parts.getOrElse(3) { 0 }
-            // 9 is reserved for a rollback build (REL-34), so a hotfix runs 1 to 8.
-            require(hotfix in 1..8 || parts.size == 3) { "the hotfix digit runs 1 to 8: was $folioVersion" }
-            (parts[0] * 10000 + parts[1] * 100 + parts[2]) * 10 + hotfix
-        }
+        versionCode = folioVersionCode(folioVersion)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -299,8 +348,8 @@ android {
             assets.srcDir(layout.buildDirectory.dir("generated/market").get().asFile)
         }
     }
-    // aidl: the one typed call Folio's Shizuku user service answers (IFolioShellService, ADR 0011).
-    buildFeatures { compose = true; aidl = true }
+    // aidl: the one typed call Folio's Shizuku user service answers (IFolioShellService, ADR 0011). buildConfig: FOLIO_BUILD only.
+    buildFeatures { compose = true; aidl = true; buildConfig = true }
     // Robolectric needs the app's resources and manifest in unit tests.
     testOptions.unitTests.isIncludeAndroidResources = true
     // Gradle's own limit is 512 MB, and over 4,000 tests keeping a pretend Android per version ran out of it.

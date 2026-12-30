@@ -102,6 +102,20 @@ class SoftwareUpdateTest {
         assertFalse(SoftwareUpdate.isNewer("0.7.0-beta.2", "0.7.0"))
     }
 
+    @Test fun `build metadata never counts, so Folio Dev's 0_7_1-beta_1+1425 is 0_7_1-beta_1 (REL-11)`() {
+        assertFalse(SoftwareUpdate.isNewer("0.7.1-beta.1+1500", "0.7.1-beta.1+1425"))
+        assertFalse(SoftwareUpdate.isNewer("0.7.1-beta.1", "0.7.1-beta.1+1425"))
+        assertTrue(SoftwareUpdate.isNewer("0.7.1-beta.1", "0.7.0+1425"))
+        assertTrue(SoftwareUpdate.isNewer("0.7.1", "0.7.1-beta.1+1425"))
+        assertEquals(7010, SoftwareUpdate.versionCodeOf("0.7.1-beta.1+1425"))
+        assertEquals(7000, SoftwareUpdate.versionCodeOf("0.7.0+1425"))
+        assertEquals("0.6.9", SoftwareUpdate.rollbackBase("0.6.9-rollback.1+1425"))
+        assertTrue(SoftwareUpdate.offerable("0.7.1-beta.2", "0.7.1-beta.1+1425", 7010))
+        assertFalse(SoftwareUpdate.offerable("0.7.1-beta.1", "0.7.1-beta.1+1425", 7010))
+        assertEquals("0.7.1-beta.1 (1425)", SoftwareUpdate.displayVersion("0.7.1-beta.1", 1425))
+        assertEquals("0.7.0", SoftwareUpdate.displayVersion("0.7.0", 0))
+    }
+
     @Test fun `newer versions compare part by part, not as text`() {
         assertTrue(SoftwareUpdate.isNewer("0.6.0", "0.5.0"))
         assertTrue(SoftwareUpdate.isNewer("v0.10.0", "0.9.9"))

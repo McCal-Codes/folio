@@ -262,8 +262,16 @@ internal object SoftwareUpdate {
         manager.createNotificationChannel(android.app.NotificationChannel(CHANNEL, context.getString(R.string.software_updates_channel), android.app.NotificationManager.IMPORTANCE_DEFAULT)
             .apply { description = context.getString(R.string.new_versions_of_folio) })
 
+    /** The installed versionName without its build metadata: Folio Dev's `0.7.1-beta.1+1425` is `0.7.1-beta.1` (REL-11). */
     fun installedVersion(context: Context): String =
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
+        withoutBuild(runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0")
+
+    /** A version name without SemVer build metadata (`+1425`), which never counts when versions are compared. */
+    internal fun withoutBuild(version: String) = version.substringBefore('+')
+
+    /** The version as Settings shows it, with the build number when the build knows one: "0.7.1-beta.1 (1425)". */
+    fun displayVersion(context: Context): String = displayVersion(installedVersion(context), BuildConfig.FOLIO_BUILD)
+    internal fun displayVersion(version: String, build: Int) = if (build > 0) "$version ($build)" else version
 
     /** 1.10.0 is newer than 1.9.2: numeric comparison part by part. */
     /**
@@ -271,7 +279,7 @@ internal object SoftwareUpdate {
      * (0.7.0-beta.1 < 0.7.0-beta.2 < 0.7.0).
      */
     fun isNewer(candidate: String, installed: String): Boolean {
-        fun split(v: String) = v.removePrefix("v").split('-', limit = 2).let { it[0].split('.').map { n -> n.toIntOrNull() ?: 0 } to it.getOrNull(1) }
+        fun split(v: String) = withoutBuild(v.removePrefix("v")).split('-', limit = 2).let { it[0].split('.').map { n -> n.toIntOrNull() ?: 0 } to it.getOrNull(1) }
         val (coreA, preA) = split(candidate); val (coreB, preB) = split(installed)
         for (i in 0 until maxOf(coreA.size, coreB.size)) {
             val x = coreA.getOrElse(i) { 0 }; val y = coreB.getOrElse(i) { 0 }
@@ -324,7 +332,7 @@ internal object SoftwareUpdate {
 
     /** A rollback build is tagged like v0.6.9-rollback.1: the old version's code under a higher versionCode (REL-34). */
     internal fun isRollbackVersion(version: String) = "-rollback." in version
-    internal fun rollbackBase(version: String) = version.removePrefix("v").substringBefore("-rollback.")
+    internal fun rollbackBase(version: String) = withoutBuild(version.removePrefix("v")).substringBefore("-rollback.")
 
     /**
      * The older versions this phone can go back to: rollback builds whose version is below the one installed, newest

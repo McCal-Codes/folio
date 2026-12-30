@@ -133,7 +133,7 @@ def listing_version(base: str, built_at: str, sha: str) -> str:
     is installed; a "+dev" suffix sorts after the plain name, and the time keeps a later build above an earlier one.
     """
     stamp = re.sub(r"[^0-9]", "", built_at)[:14] or "0"
-    return f"{base}+dev.{stamp}.{sha[:8]}"
+    return f"{base.split('+')[0]}+dev.{stamp}.{sha[:8]}"
 
 
 def version_code(version: str) -> int:
@@ -226,7 +226,7 @@ def keep(apk: pathlib.Path) -> dict:
     shutil.copyfile(apk, target)
     subject = info["commits"][0]["subject"] if info.get("commits") else ""
     entry = {"name": name, "branch": info["branch"], "sha": info["sha"], "dirty": bool(info.get("dirty")), "builtAt": info.get("builtAt", ""),
-             "subject": subject, "version": folio_version(), "size": target.stat().st_size, "sha256": sha256_of(target)}
+             "subject": subject, "version": info.get("version") or folio_version(), "size": target.stat().st_size, "sha256": sha256_of(target)}
     index = load_index()
     index["builds"] = [b for b in index["builds"] if b["name"] != name] + [entry]
     index["builds"].sort(key=lambda b: b["builtAt"])

@@ -75,3 +75,21 @@ can hold a feature back, not to keep a secret.
   it is safe, but the numbers stop being readable as `MINOR * 100 + PATCH` at a glance.
 - **Bad:** it puts more weight on the changelog's `Unreleased` section, since that is now the only record of what a
   stable will contain. [REL-7](../standards/releases.md)'s CI check is what keeps that honest.
+
+## Amendment, 29 Dec 2026: builds after a release are named for the next one
+
+After 0.7.0 shipped, every build from `main` still said 0.7.0, Folio Dev included, though it held 0.7.1 work. Only the
+New build page showed a build number. So [REL-11](../standards/releases.md) now names builds as common release practice
+does:
+
+- `folioVersion` keeps meaning the version last cut and still moves only in a release's bump commit (REL-13). A release
+  build's `versionName` is exactly `folioVersion`, and the `versionCode` formula (REL-12) is unchanged.
+- Folio Dev (debug and `fast`) is named for the next version, with the build number as SemVer build metadata:
+  `0.7.1-beta.1+1425`. Once tag `v<folioVersion>` exists and HEAD has moved past it, a beta's next is its next beta, and a
+  stable's or hotfix's is the version CHANGELOG.md holds as `Unreleased` (patch + 1 without one) as beta 1. Its
+  `versionCode` comes from that name, so it is never below the release it follows.
+- The build number is the commit count of HEAD, the same on the New build page and in Settings > Software Update, where
+  every build shows it: "0.7.1-beta.1 (1425)". A shallow clone has no reliable count, so it shows none.
+- Build metadata never orders versions: everything that compares a `versionName` drops the `+` part first.
+- The What to Test list shows only for its own build or the next beta (REL-48), and the saved icons are keyed on the
+  install time as well as the `versionCode`, since dev builds and betas share a code.

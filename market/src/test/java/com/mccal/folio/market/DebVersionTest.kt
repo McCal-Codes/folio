@@ -73,6 +73,7 @@ class DebVersionTest {
         assertTrue(FolioVersion.parse("0.10.0")!! > FolioVersion.parse("0.9.9")!!)
         assertEquals(FolioVersion(0, 7, 0), FolioVersion.fromAppVersion("0.7.0-beta2"))
         assertEquals(FolioVersion(0, 7, 0), FolioVersion.fromAppVersion("0.7.0.dev"))
+        assertEquals(FolioVersion(0, 7, 1), FolioVersion.fromAppVersion("0.7.1-beta.1+1425"))
         assertNull(FolioVersion.fromAppVersion("0.7"))
         assertNull(FolioVersion.fromAppVersion("0.7.0123456789"))
         for (bad in listOf("0.7", "0.7.0.1", "v0.7.0", "0.7.0\n", "1234567890.0.0")) assertNull(bad, FolioVersion.parse(bad))

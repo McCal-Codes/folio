@@ -36,6 +36,8 @@ class DevBuildsTest(unittest.TestCase):
             self.assertRegex(v, VERSION)
             self.assertTrue(v.startswith("0.6.8-beta.6+dev."))
         self.assertLess(early.split("+dev.")[1], late.split("+dev.")[1])
+        # Folio Dev's own build number (0.7.1-beta.1+1425, REL-11) gives way to the listing's.
+        self.assertTrue(db.listing_version("0.7.1-beta.1+1425", "2026-12-29T10:00:00-05:00", "0cd4fce6").startswith("0.7.1-beta.1+dev."))
 
     def test_builds_over_the_market_size_cap_are_split_off(self):
         small = {"name": "a", "size": 5_000_000}

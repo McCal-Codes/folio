@@ -1,6 +1,6 @@
 # Folio Dev notes: steps to try in this build
 
-Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Settings > General > Tips > This build). The build number is the branch's commit count, so a higher number is always the newer build. Only lines added since the last release tag show there, so a released version's steps drop off by themselves; delete them here when you cut the next beta.
+Optional. Each "- " line becomes a checkbox on Folio Dev's "New build" page (Settings > General > Tips > This build). The build number is the branch's commit count, so a higher number is always the newer build. Only lines added since the last release tag show there, so a released version's steps drop off by themselves; delete them here when you cut the next beta. The version name is the version this build works toward plus that number, such as 0.7.1-beta.1+1425 (REL-11); Settings > Software Update shows it as 0.7.1-beta.1 (1425).
 
 - Storage numbers first: Settings > General > Storage. The phone's numbers show at once and app sizes fill in after, without the page changing shape. Tap one of the five biggest apps: its App info opens. When the phone is nearly full, the bar turns amber and Manage moves up under it.
 - Help with Android's own settings: turn on Don't keep activities in Developer options, then open Settings > Privacy & Permissions. A row should flag it. Turn it back off afterwards.

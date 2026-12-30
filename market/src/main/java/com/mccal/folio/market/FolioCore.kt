@@ -23,7 +23,8 @@ object FolioCore {
      * is `0.7.0~dev`. A hotfix such as `0.6.9.2` stays as it is.
      */
     fun version(versionName: String): DebVersion? {
-        val name = versionName.trim()
+        // Build metadata (Folio Dev's `0.7.1-beta.1+1425`, REL-11) never orders versions, as in SemVer.
+        val name = versionName.trim().substringBefore('+')
         val debian = DEV.matchEntire(name)?.let { "${it.groupValues[1]}~dev${it.groupValues[2]}" } ?: name.replaceFirst('-', '~')
         return DebVersion.parse(debian)
     }
