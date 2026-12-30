@@ -111,7 +111,9 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   current `versionName` or the next beta (so the list can be prepared ahead), never an earlier one. A stable keeps its
   last beta's list, since REL-4b ships that beta's app unchanged. The bump commit to a
   beta updates the list to that beta's changes, within the page's item cap, and rewrites `docs/dev-notes.md` for the work
-  since the last beta. The words are the owner's to edit (REL-25). `tools/check-what-to-test.py` checks the release, the
+  since the last beta. Folio Dev's New build page shows only the dev notes added since the last release tag, and its beta
+  lines come with `changelog.d/` folded in, so neither goes stale between a stable and the next beta. The words are the
+  owner's to edit (REL-25). `tools/check-what-to-test.py` checks the release, the
   cap and empty titles in CI. On 24 Dec 2026 the list still said beta 8, and beta 9 shipped with it.
 - **REL-11 MUST** follow semver in `folioVersion`, and derive `versionCode` from it rather than writing it by hand,
   with REL-12's formula. Every new code must be larger than the last, whatever the formula was when the last one

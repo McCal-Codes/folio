@@ -162,7 +162,15 @@ abstract class DevBuildInfoTask @Inject constructor(private val exec: ExecOperat
     @TaskAction fun write() {
         val (beta, betaLines) = betaLines(changelogFile.get().asFile.takeIf { it.isFile }?.readLines().orEmpty())
         val commits = git("log", "-15", "--abbrev=8", "--format=%h%x09%s").lines().filter { it.contains('\t') }.map { it.substringBefore('\t') to it.substringAfter('\t') }
-        val notes = notesFile.get().asFile.takeIf { it.isFile }?.readLines().orEmpty().map { it.trim() }.filter { it.startsWith("- ") }.map { it.removePrefix("- ").trim() }
+        val written = notesFile.get().asFile.takeIf { it.isFile }?.readLines().orEmpty().map { it.trim() }.filter { it.startsWith("- ") }.map { it.removePrefix("- ").trim() }
+        // Only the steps added since the release this build comes from, so a released version's list drops off by itself:
+        // after 0.7.0 the page kept offering its 27 steps. With no tag to compare with (a shallow clone), every line shows.
+        val lastRelease = git("describe", "--tags", "--abbrev=0", "--match", "v*")
+        val notesPath = notesFile.get().asFile.relativeTo(repoDir.get().asFile).invariantSeparatorsPath
+        val notes = if (lastRelease.isEmpty()) written else {
+            val added = git("diff", "--unified=0", lastRelease, "--", notesPath).lines().filter { it.startsWith("+- ") }.map { it.removePrefix("+- ").trim() }.toSet()
+            written.filter { it in added }
+        }
         val json = buildString {
             append("{")
             append("\"branch\":").append(q(git("rev-parse", "--abbrev-ref", "HEAD").ifEmpty { "unknown" })).append(",")
@@ -182,7 +190,10 @@ abstract class DevBuildInfoTask @Inject constructor(private val exec: ExecOperat
 val generateDevBuildInfo = tasks.register<DevBuildInfoTask>("generateDevBuildInfo") {
     repoDir.set(rootProject.layout.projectDirectory)
     notesFile.set(rootProject.layout.projectDirectory.file("docs/dev-notes.md"))
-    changelogFile.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
+    // The bundled changelog, with the notes waiting in changelog.d/ folded in (ADR 0014). CHANGELOG.md alone holds none of
+    // the current beta's lines, so the page showed no "In beta" list at all.
+    changelogFile.set(bundleChangelog.flatMap { it.outputDir.file("CHANGELOG.md") })
+    dependsOn(bundleChangelog)
     outputDir.set(layout.buildDirectory.dir("generated/devbuild"))
 }
 /**
