@@ -1169,6 +1169,9 @@
     <string name="ios">iOS</string>
     <string name="classic">Classic</string>
     <string name="banking_apps_note">Some banking apps refuse to open while any accessibility service is on, including Folio\'s gestures service. That is their check, not something Folio can change. Everything except the pull-down panels and the dock and island over other apps works without it, so you can turn it off in Android\'s Accessibility settings and keep using Folio.</string>
+    <string name="turn_off_dont_keep_activities">Turn off Don\'t keep activities</string>
+    <string name="dont_keep_activities_detail">Don\'t keep activities is on in Developer options, so Android closes Folio whenever you open an app and Home starts over each time you come back.</string>
+    <string name="restricted_settings_help">If a setting is grayed out, or you see “App was denied access” or “Restricted setting”, tap App Info below, open the ⋮ menu (top right), choose “Allow restricted settings” and confirm, then come back and turn it on. Android does this for apps installed from a browser or file; it\'s a one-time step.</string>
     <string name="gauge">Gauge</string>
     <string name="code_added_thank_you">Code added. Thank you.</string>
     <string name="that_link_doesn_t_carry_a_folio_code">That link doesn\'t carry a Folio code.</string>

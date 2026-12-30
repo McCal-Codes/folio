@@ -2044,11 +2044,10 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
 /** Every permission Folio can use, whether it's allowed, and which features rely on it (shared ownership). */
 @Composable private fun PermissionsPage(isDefaultHome: Boolean, onMakeDefault: () -> Unit, onShadeSetup: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { tick++ } }
+    // The setup list's tick: besides each resume it moves when Android's settings change while Settings is open beside Folio.
+    val tick = rememberSetupTick().intValue
     fun open(intent: android.content.Intent) { runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-    val appSettings = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
+    val appSettings = appDetailsIntent(context)
     data class Perm(val name: String, val usedBy: String, val allowed: Boolean, val action: () -> Unit)
     val perms = remember(tick, isDefaultHome) { listOf(
         Perm(context.getString(R.string.home_app), context.getString(R.string.home_button_folding_gestures), isDefaultHome, onMakeDefault),
@@ -2071,6 +2070,11 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
         Perm(context.getString(R.string.nearby_devices), context.getString(R.string.airpods_root_title), AirPodsBle.hasPermission(context)) { open(appSettings) }
             .takeIf { FeatureGate.AIRPODS_BLE.isOpen(context) },
     ) }
+    // Android's own settings that get in Folio's way, each with the screen that changes it. Folio never changes them itself.
+    if (remember(tick) { AndroidSettingsHelp.dontKeepActivities(context) }) {
+        CardNote(stringResource(R.string.dont_keep_activities_detail), Modifier.padding(horizontal = FolioSpace.TINY.dp).testTag("permissions-dont-keep"))
+        SheetGroup { IosActionRow(stringResource(R.string.developer_options), "permissions-developer-options") { open(AndroidSettingsHelp.developerOptionsIntent()) } }
+    }
     CardNote(stringResource(R.string.everything_stays_on_your_phone_folio_has), Modifier.padding(horizontal = FolioSpace.TINY.dp))
     SheetGroup {
         perms.forEachIndexed { index, perm ->
@@ -2086,6 +2090,15 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
                 Icon(Icons.Rounded.ChevronRight, null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = .3f), modifier = Modifier.mirroredForRtl())
             }
         }
+    }
+    // Android 13 and later restrict two of the rows above for a copy installed from a browser or a file, and Android 15 usage
+    // access too, until the person allows it once in App Info. Shown only for such a copy, and only while one is still off.
+    val restricted = remember(tick) { AndroidSettingsHelp.restrictedSettingsApply(context) &&
+        (!IslandListenerService.hasAccess(context) || !SystemShadeAccessibilityService.isConnected() ||
+            (AndroidSettingsHelp.usageAccessRestricted() && !Suggestions.hasUsageAccess(context))) }
+    if (restricted) {
+        CardNote(stringResource(R.string.restricted_settings_help), Modifier.padding(horizontal = FolioSpace.TINY.dp).testTag("permissions-restricted"))
+        SheetGroup { IosActionRow(stringResource(R.string.app_info), "permissions-app-info") { open(appSettings) } }
     }
     // Some banking apps refuse to run while any accessibility service is on, Folio's included (reported on
     // r/GalaxyFold, 18 Sep 2026). Nothing Folio can do from its side, so say so before someone is caught out.

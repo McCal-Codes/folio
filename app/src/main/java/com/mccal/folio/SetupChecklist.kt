@@ -61,6 +61,7 @@ internal fun rememberSetupTick(): MutableIntState {
         listOf("enabled_notification_listeners", "enabled_accessibility_services").forEach {
             context.contentResolver.registerContentObserver(Settings.Secure.getUriFor(it), false, observer)
         }
+        context.contentResolver.registerContentObserver(AndroidSettingsHelp.dontKeepActivitiesUri(), false, observer)
         onDispose { context.contentResolver.unregisterContentObserver(observer) }
     }
     return tick
@@ -81,6 +82,11 @@ internal fun rememberSetupSteps(isDefaultHome: Boolean, onMakeDefault: () -> Uni
         listOfNotNull(
             SetupStep(Icons.Rounded.Home, context.getString(R.string.make_folio_your_home_app), context.getString(R.string.so_home_gestures_and_the_fold_effect_are),
                 isDefaultHome, true, context.getString(R.string.set)) { onMakeDefault() },
+            // Listed only while it's on: Developer options' Don't keep activities closes Home whenever an app opens.
+            if (AndroidSettingsHelp.dontKeepActivities(context)) SetupStep(Icons.Rounded.DeveloperMode, context.getString(R.string.turn_off_dont_keep_activities),
+                context.getString(R.string.dont_keep_activities_detail), false, true, context.getString(R.string.open)) {
+                open(AndroidSettingsHelp.developerOptionsIntent())
+            } else null,
             SetupStep(Icons.Rounded.Notifications, context.getString(R.string.notification_access),
                 context.getString(R.string.powers_the_dynamic_island_and_notificati),
                 IslandListenerService.hasAccess(context), true, context.getString(R.string.allow)) { open(IslandListenerService.accessSettingsIntent(context)) },

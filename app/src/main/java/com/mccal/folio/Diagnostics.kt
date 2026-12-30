@@ -191,6 +191,8 @@ internal object Diagnostics {
             "density ${metrics.densityDpi} (default ${android.util.DisplayMetrics.DENSITY_DEVICE_STABLE})",
             "font ${config.fontScale}×",
             "animations ${scale}×",
+            // Developer options' Don't keep activities makes Home start over after every app, which reads like a Folio bug.
+            "don't keep activities ${if (AndroidSettingsHelp.dontKeepActivities(context)) "on" else "off"}",
             "left page ${state?.optString("leftPage", "TODAY") ?: "?"}",
             "wallpaper ${if (state?.optBoolean("systemWallpaper", false) == true) "Android" else "Folio"}",
             "fold effect ${if (state?.optBoolean("foldEffect", true) != false) "on" else "off"}" +
