@@ -1172,6 +1172,9 @@
     <string name="ios">iOS</string>
     <string name="classic">클래식</string>
     <string name="banking_apps_note">일부 금융 앱은 Folio 제스처 서비스를 포함한 접근성 서비스가 켜져 있으면 실행을 거부합니다. 이는 해당 앱의 검사 방식이며 Folio에서 변경할 수 없습니다. 쓸어내려 여는 패널과 다른 앱 위의 Dock 및 Dynamic Island를 제외한 모든 기능은 접근성 서비스 없이도 작동합니다. Android 접근성 설정에서 서비스를 끄고 Folio를 계속 사용할 수 있습니다.</string>
+    <string name="turn_off_dont_keep_activities">활동 유지 안함 끄기</string>
+    <string name="dont_keep_activities_detail">개발자 옵션에서 활동 유지 안함이 켜져 있어 앱을 열 때마다 Android가 Folio를 닫으므로, 돌아올 때마다 홈이 처음부터 다시 시작됩니다.</string>
+    <string name="restricted_settings_help">설정이 회색으로 비활성화되어 있거나 앱의 액세스가 거부되었다거나 제한된 설정이라고 나오면, 아래 앱 정보를 누르고 오른쪽 위의 ⋮ 메뉴에서 “제한된 설정 허용”을 선택해 확인한 뒤, 돌아와서 켜세요. 브라우저나 파일로 설치한 앱에 Android가 적용하는 것으로, 한 번만 하면 됩니다.</string>
     <string name="gauge">게이지</string>
     <string name="code_added_thank_you">코드가 추가되었습니다. 감사합니다.</string>
     <string name="that_link_doesn_t_carry_a_folio_code">이 링크에는 Folio 코드가 없습니다.</string>

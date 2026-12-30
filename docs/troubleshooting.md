@@ -24,6 +24,19 @@ Accessibility settings. Folio never turns it on by itself. If it just started, s
 - Top left opens Notification Center, top right opens Control Center, lower on Home opens Spotlight.
 - A dock that's already scrolled keeps the downward swipe for itself.
 
+## Android says a setting is restricted
+
+Android 13 and later hold back notification access and the gestures service, and Android 15 and later usage access too,
+from an app installed from a browser or a file, until you allow it once. Try to turn the setting on first, then
+open **Settings › Apps › Folio**, tap
+the ⋮ menu at the top right, choose **Allow restricted settings** and confirm. Come back and turn the setting on.
+**Folio Settings › Privacy & Permissions** has an **App Info** button for this while one of them is still off.
+
+## Home starts over every time I leave an app
+
+Look in **Settings › Developer options** for **Don't keep activities**. While it's on, Android closes Folio each time you
+open an app, so Home loads again when you come back. Folio lists it under **Finish Setting Up Folio** until it's off.
+
 ## Xiaomi, HyperOS and other phones that restrict other launchers
 
 Some phone makers set their own rules for an app that replaces their launcher. These come from reports by people using

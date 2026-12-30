@@ -1173,6 +1173,9 @@
     <string name="ios">iOS</string>
     <string name="classic">经典</string>
     <string name="banking_apps_note">有些银行 App 在任何无障碍服务开启时都拒绝打开，包括 Folio 的手势服务。这是它们自己的检查，Folio 无法改变。除了下拉面板以及在其他 App 上方显示的程序坞和灵动岛，其他一切都不需要它，所以你可以在 Android 的无障碍设置中关闭它，并继续使用 Folio。</string>
+    <string name="turn_off_dont_keep_activities">关闭“不保留活动”</string>
+    <string name="dont_keep_activities_detail">开发者选项中开启了“不保留活动”，所以每次打开应用时 Android 都会关闭 Folio，每次返回时主屏幕都要从头开始。</string>
+    <string name="restricted_settings_help">如果某项设置是灰色的，或提示应用被拒绝访问或受限制的设置，请点按下方的“应用信息”，打开右上角的 ⋮ 菜单，选择“允许受限制的设置”并确认，然后返回再开启。从浏览器或文件安装的应用，Android 都会这样处理，只需操作一次。</string>
     <string name="gauge">仪表</string>
     <string name="code_added_thank_you">已添加代码。谢谢你。</string>
     <string name="that_link_doesn_t_carry_a_folio_code">那个链接不包含 Folio 代码。</string>

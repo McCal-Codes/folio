@@ -528,6 +528,13 @@ private fun FinishSettingUp(tick: Int, systemWallpaper: Boolean, onWallpaper: (B
             IosChip(selected = !systemWallpaper, onClick = { onWallpaper(false) }, label = { Text(stringResource(R.string.folio_dunes)) }, modifier = Modifier.weight(1f))
         }
     }
+    // Android 13 and later may refuse notification access to a copy installed from a browser or a file until it's allowed
+    // once in App Info. The panels row needs no note here: its own dialog already explains it.
+    val restricted = remember { AndroidSettingsHelp.restrictedSettingsApply(context) }
+    if (!notifications && restricted) {
+        CardNote(stringResource(R.string.restricted_settings_help), Modifier.padding(top = FolioSpace.SMALL.dp).testTag("finish-restricted"))
+        SheetGroup { IosActionRow(stringResource(R.string.app_info), "finish-app-info") { open(appDetailsIntent(context)) } }
+    }
 }
 
 @Composable
