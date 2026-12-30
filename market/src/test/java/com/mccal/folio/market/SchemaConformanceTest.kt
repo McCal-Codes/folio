@@ -109,7 +109,7 @@ class SchemaConformanceTest {
         )) assertEquals(text, null, agree(tweaksSchema, text, TweakBundle::parse))
     }
 
-    // effect.json: the Tilt example, and channels and icons (format 0.7.0) in general. One rule the parser applies that a
+    // effect.json: the Tilt example, and channels and icons (format 0.7.1) in general. One rule the parser applies that a
     // schema can't state is left out of these cases on purpose: every key's `at` comes after the one before it.
     @Test fun `page effects, with and without channels, get the same answer from the schema and the parser`() {
         val tilt = File(root, "docs/sdk/examples/page-effect-tilt/effect.json").readText()

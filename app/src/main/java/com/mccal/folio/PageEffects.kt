@@ -237,7 +237,7 @@ internal fun GraphicsLayerScope.applyPageEffect(
  * exactly what it drew before they existed; with them, each channel replaces the one thing it names and every
  * channel left out still comes from the four numbers.
  *
- * [icons] (format 0.7.0) move each icon on the page as well, on top of the page's own transform ([IconEffect]).
+ * [icons] (format 0.7.1) move each icon on the page as well, on top of the page's own transform ([IconEffect]).
  */
 data class PageEffectSpec(
     /** Degrees around the vertical axis at one full page out. */

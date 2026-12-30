@@ -203,10 +203,10 @@ class BannersTest(unittest.TestCase):
 
 
 class IconEffectTest(unittest.TestCase):
-    """effect.json's icons (0.7.0 beta 10): the schema's shape, the values Folio clamps, and the capability they need."""
+    """effect.json's icons (0.7.1): the schema's shape, the values Folio clamps, and the capability they need."""
 
     BASE = {"maxRotation": 0, "pivot": "center", "shrink": 0, "cameraWidths": 3}
-    MANIFEST = {"minFolio": "0.7.0", "requires": {"features": ["tweaks.pageEffects", "tweaks.pageEffects.icons"]}}
+    MANIFEST = {"minFolio": "0.7.1", "requires": {"features": ["tweaks.pageEffects", "tweaks.pageEffects.icons"]}}
 
     def check(self, icons, man=MANIFEST):
         report = pkg.Report()
@@ -223,8 +223,9 @@ class IconEffectTest(unittest.TestCase):
 
     def test_icons_need_their_own_capability_and_a_new_enough_folio(self):
         spin = {"rotationZ": {"keys": [{"at": 1, "value": 360}], "ease": "inOut"}}
-        self.assertEqual(len(self.check(spin, {"minFolio": "0.7.0", "requires": {"features": ["tweaks.pageEffects"]}}).errors), 1)
-        self.assertEqual(len(self.check(spin, dict(self.MANIFEST, minFolio="0.6.8")).errors), 1)
+        self.assertEqual(len(self.check(spin, {"minFolio": "0.7.1", "requires": {"features": ["tweaks.pageEffects"]}}).errors), 1)
+        # 0.7.0 shipped without icon effects, so it is too old for them.
+        self.assertEqual(len(self.check(spin, dict(self.MANIFEST, minFolio="0.7.0")).errors), 1)
 
     def test_broken_shapes_are_errors(self):
         for icons in ({}, {"stagger": 0.4}, {"spin": {"keys": [{"at": 1, "value": 1}]}}, [],
@@ -302,7 +303,7 @@ class CurveParityTest(unittest.TestCase):
     Folio would, and refuse exactly what the Market refuses."""
 
     CASES = json.loads((ROOT / "docs/sdk/parity/effect-curves.json").read_text(encoding="utf-8"))["cases"]
-    MANIFEST = {"minFolio": "0.7.0", "requires": {"features": [
+    MANIFEST = {"minFolio": "0.7.1", "requires": {"features": [
         "tweaks.pageEffects", "tweaks.pageEffects.channels", "tweaks.pageEffects.icons"]}}
     BASE = {"maxRotation": 0, "pivot": "center", "shrink": 0, "cameraWidths": 3}
     WARNED = "this effect can pulse or flash"

@@ -152,7 +152,7 @@ sealed interface PackageChange {
          */
         val channels: String? = null,
         /**
-         * The `icons` object (format 0.7.0) as checked JSON text, in Folio's own words like [channels]. Null when the
+         * The `icons` object (format 0.7.1) as checked JSON text, in Folio's own words like [channels]. Null when the
          * effect leaves the icons still. The app clamps and bakes it too.
          */
         val icons: String? = null,

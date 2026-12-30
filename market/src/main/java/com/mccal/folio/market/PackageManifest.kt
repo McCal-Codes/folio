@@ -382,7 +382,7 @@ enum class Capability(val id: String, val needs: PackageAccess, val betterWith: 
      */
     PAGE_EFFECT_CHANNELS("tweaks.pageEffects.channels", PackageAccess.STANDARD),
     /**
-     * Icon effects (format 0.7.0): curves for each icon in `effect.json`'s `icons`. Its own id so a Folio from before
+     * Icon effects (format 0.7.1): curves for each icon in `effect.json`'s `icons`. Its own id so a Folio from before
      * icon effects says "Needs a newer Folio" instead of turning the page and leaving the icons still.
      */
     PAGE_EFFECT_ICONS("tweaks.pageEffects.icons", PackageAccess.STANDARD),

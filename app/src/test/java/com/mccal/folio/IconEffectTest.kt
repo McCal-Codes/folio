@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Icon effects (format 0.7.0): what each icon on a Home page does as the page goes by ([IconEffect], [applyIconEffect]),
+ * Icon effects (format 0.7.1): what each icon on a Home page does as the page goes by ([IconEffect], [applyIconEffect]),
  * and the two built-ins that use them, Spin and Wave.
  */
 class IconEffectTest {

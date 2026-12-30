@@ -16,7 +16,7 @@ import org.json.JSONObject
 import kotlin.math.abs
 
 /**
- * Icon effects (format 0.7.0): what each icon on a Home page does while the page goes by, on top of the page's own
+ * Icon effects (format 0.7.1): what each icon on a Home page does while the page goes by, on top of the page's own
  * transform. Icons spinning, sinking column by column, fading: the kind of thing Cylinder's scripts did, re-created
  * here as numbers from how they look. Cylinder has no license, so nothing of its code or scripts is used.
  *

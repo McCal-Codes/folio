@@ -446,7 +446,7 @@ ICON_CURVES = {
 }
 ICON_REST = {"scale": 1, "alpha": 1}
 ICONS_FEATURE = "tweaks.pageEffects.icons"
-ICONS_SINCE = (0, 7, 0)
+ICONS_SINCE = (0, 7, 1)
 MAX_STAGGER = 0.6
 
 
@@ -458,7 +458,7 @@ def check_effect(effect, where: str, report: Report, schemas: SchemaSet | None =
     """A page effect, as Folio reads it: the schema for its shape, then what a schema can't say. Out of range is
     clamped, so only a warning; anything Folio can't read at all, starting with an effect that isn't an object, is an
     error. With [manifest], channels also need tweaks.pageEffects.channels and minFolio 0.7.0, or an older Folio would
-    install the effect and draw only its four numbers; icons need tweaks.pageEffects.icons and minFolio 0.7.0 the same
+    install the effect and draw only its four numbers; icons need tweaks.pageEffects.icons and minFolio 0.7.1 the same
     way."""
     if not isinstance(effect, dict):
         report.error(f"{where}: must be a JSON object with maxRotation, pivot, shrink and cameraWidths")

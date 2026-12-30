@@ -82,7 +82,7 @@
       }
     },
     "icons": {
-      "description": "Since 0.7.0: curves for each app and folder on the page, on top of the page's own movement. Widgets keep the page's movement only. A package using it needs tweaks.pageEffects.icons in requires.features and minFolio 0.7.0, so an older Folio says it needs a newer Folio instead of leaving the icons still.",
+      "description": "Since 0.7.1: curves for each app and folder on the page, on top of the page's own movement. Widgets keep the page's movement only. A package using it needs tweaks.pageEffects.icons in requires.features and minFolio 0.7.0, so an older Folio says it needs a newer Folio instead of leaving the icons still.",
       "type": "object",
       "additionalProperties": false,
       "anyOf": [
