@@ -105,6 +105,19 @@ def openssl_path() -> str:
     return tool("openssl", git / "mingw64" / "bin", git / "usr" / "bin")
 
 
+# A versionName as Folio's builds write it: 0.7.0, 0.7.0.1, 0.7.1-beta.1, 0.7.1-beta.1+1425. Nothing that could leave a folder.
+VERSION_NAME = re.compile(r"\d+\.\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?(?:\+[0-9A-Za-z.]+)?")
+
+
+def kept_version(info: dict) -> str:
+    """The version a build's dev-build.json names (REL-11), or this checkout's when it names none or an odd one.
+
+    The name ends up in Drive file names, so a doctored APK must not be able to steer them.
+    """
+    version = str(info.get("version") or "")
+    return version if VERSION_NAME.fullmatch(version) else folio_version()
+
+
 def folio_version(repo: pathlib.Path = REPO) -> str:
     """The versionName every build of this checkout carries (folioVersion in app/build.gradle.kts)."""
     text = (repo / "app/build.gradle.kts").read_text(encoding="utf-8")
@@ -138,13 +151,13 @@ def listing_version(base: str, built_at: str, sha: str) -> str:
 
 def version_code(version: str) -> int:
     """Android's versionCode for a versionName, by the same rule as app/build.gradle.kts: 0.6.9-beta.2 is 6090."""
-    parts = [int(p) for p in version.split("-")[0].split(".")]
+    parts = [int(p) for p in version.split("+")[0].split("-")[0].split(".")]
     return (parts[0] * 10000 + parts[1] * 100 + parts[2]) * 10 + (parts[3] if len(parts) > 3 else 0)
 
 
 def version_line(version: str) -> str:
     """The Dev Builds folder a version goes in: 0.6.9-beta.2 and 0.6.9.1 both go in 0.6.9."""
-    return ".".join(version.split("-")[0].split(".")[:3])
+    return ".".join(version.split("+")[0].split("-")[0].split(".")[:3])
 
 
 def drive_stem(build: dict, day: str) -> str:
@@ -226,7 +239,7 @@ def keep(apk: pathlib.Path) -> dict:
     shutil.copyfile(apk, target)
     subject = info["commits"][0]["subject"] if info.get("commits") else ""
     entry = {"name": name, "branch": info["branch"], "sha": info["sha"], "dirty": bool(info.get("dirty")), "builtAt": info.get("builtAt", ""),
-             "subject": subject, "version": info.get("version") or folio_version(), "size": target.stat().st_size, "sha256": sha256_of(target)}
+             "subject": subject, "version": kept_version(info), "size": target.stat().st_size, "sha256": sha256_of(target)}
     index = load_index()
     index["builds"] = [b for b in index["builds"] if b["name"] != name] + [entry]
     index["builds"].sort(key=lambda b: b["builtAt"])
@@ -485,6 +498,8 @@ def cmd_drive(args) -> int:
     folder = root / version_line(build["version"])
     stem = drive_stem(build, datetime.date.today().isoformat())
     target, note = folder / f"{stem}.apk", folder / f"{stem}.txt"
+    if not all(p.resolve().is_relative_to(root.resolve()) for p in (target, note)):
+        sys.exit(f"{build['name']} names a place outside the Dev Builds folder; nothing was copied.")
     text = drive_note(build, args.by or "<--by>", test or "<--test>", args.pr)
     taken = [p.name for p in (target, note) if p.exists()]
     if taken:
