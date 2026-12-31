@@ -25,7 +25,7 @@ class RailPagerGestureIntegrationTest {
     @get:Rule val rules = org.junit.rules.RuleChain.outerRule(WithoutNativeFeed()).around(compose)
 
     private fun readyOnLastHomePage(): String {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         compose.waitUntil(15_000) {
             !ViewModelProvider(compose.activity)[LauncherModel::class.java].state.value.loading
         }

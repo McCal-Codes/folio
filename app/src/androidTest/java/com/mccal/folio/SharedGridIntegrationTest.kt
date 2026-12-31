@@ -127,7 +127,7 @@ class SharedGridIntegrationTest {
     }
 
     @Test fun realWidgetResizesReportsSizeSurvivesRecreationAndRemoveUndoKeepsBinding() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         ready(); val before = model().state.value.layout
         val host = AppWidgetHost(compose.activity, 1024)
         val manager = AppWidgetManager.getInstance(compose.activity)
@@ -173,7 +173,7 @@ class SharedGridIntegrationTest {
     }
 
     @Test fun nativeWidgetUsesTheExactEmptyAnchorInsteadOfSearchingElsewhere() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         ready(); val before = model().state.value.layout
         val manager = AppWidgetManager.getInstance(compose.activity)
         val controller = MainActivity::class.java.getDeclaredField("widgets").apply { isAccessible = true }
@@ -241,6 +241,7 @@ class SharedGridIntegrationTest {
 
     @Test fun settingsManagesAWidgetByItsCurrentPageAndStableSlot() {
         ready(); val before = model().state.value.layout
+        val strip = compose.runOnIdle { model().showPageDots() }
         try {
             val moved = requireNotNull(before.placement(0)).copy(page = 1, column = 0, row = 0)
             compose.runOnIdle { assertTrue(model().placeWidget(moved)) }
@@ -256,7 +257,7 @@ class SharedGridIntegrationTest {
             assertNotNull("A different stable slot on page 1 is untouched", model().placement(1))
             compose.runOnIdle { assertTrue(model().undoEdit()) }
             assertEquals(moved, model().placement(moved.slot))
-        } finally { compose.runOnIdle { model().restoreLayout(before) } }
+        } finally { compose.runOnIdle { model().restoreLayout(before); model().setHomeStrip(strip) } }
     }
 
     @Test fun folderAnchorAndMembersSurviveAuthoritativeRefreshAndActivityRecreation() {
@@ -548,9 +549,11 @@ class SharedGridIntegrationTest {
             base().put("widgets", JSONArray().put(widget(slot = -1))),
             base().put("widgets", JSONArray().put(widget(page = -2))),
             base().put("widgets", JSONArray().put(widget(spanX = 0))),
-            base().put("widgets", JSONArray().put(widget(spanY = 7))),
+            // Taller than a Home page. A schema 6 payload's first six rows keep their place in the 9-row grid (migrateLegacyWidgetPlacement).
+            base().put("widgets", JSONArray().put(widget(spanY = GRID_ROWS + 1))),
             base().put("widgets", JSONArray().put(widget(column = 3, spanX = 2))),
-            base().put("widgets", JSONArray().put(widget(row = 5, spanY = 2))),
+            // Runs one row past the bottom of the page.
+            base().put("widgets", JSONArray().put(widget(row = 5, spanY = GRID_ROWS - 4))),
             base().put("widgets", JSONArray().put(widget(slot = 4, page = 1, row = 6, spanX = 4, spanY = 4))),
             base().put("widgets", JSONArray().put(widget(slot = 5, page = 0, row = 6, spanX = 4, spanY = 4))),
             base().put("widgets", JSONArray().put(widget(slot = 5, page = 1, column = 1, row = 6, spanX = 3, spanY = 4))),
@@ -587,16 +590,18 @@ class SharedGridIntegrationTest {
                 base().put("widgets", JSONArray()) to emptyList(),
                 base().put("widgets", JSONArray().put(widget(slot = 2, id = 9, page = -1, spanX = 4, spanY = 6))) to
                     listOf(WidgetPlacement(2, 9, -1, 0, 0, 4, 6)),
+                // An overflow widget under schema 6's six rows moves down with them, to just under the 9-row page.
                 base().put("widgets", JSONArray().put(widget(slot = 5, id = 9, page = 1, row = 6, spanX = 4, spanY = 4))) to
-                    listOf(WidgetPlacement(5, 9, 1, 0, 6, 4, 4)),
+                    listOf(WidgetPlacement(5, 9, 1, 0, GRID_ROWS, 4, 4)),
             )
             positive.forEachIndexed { index, (json, placements) ->
                 if (index == 0) prefs.edit().remove("state_v6_backup").commit()
                 val raw = json.toString()
                 val (candidate, store) = load(raw, "valid-schema6-$index")
                 try {
+                    // Saved again in the schema this build writes for it.
                     compose.waitUntil(15_000) { !candidate.state.value.loading &&
-                        JSONObject(prefs.getString("state", "{}")!!).optInt("schema") == 8 }
+                        JSONObject(prefs.getString("state", "{}")!!).optInt("schema") == stateSchemaFor(candidate.state.value) }
                     assertNull(candidate.state.value.error)
                     assertTrue(candidate.canPruneWidgetIds)
                     assertEquals(placements, candidate.state.value.widgetPlacements)

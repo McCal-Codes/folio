@@ -54,7 +54,9 @@ class FolderIntegrationTest {
             compose.onNode(hasAnyAncestor(hasTestTag("home-app-${first.id}")) and hasContentDescription(first.label),
                 useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.OnLongClick)
-            compose.onNodeWithText("Create folder").performClick()
+            // The folder row is under More, and says Add to Folder once Home has a folder (AppContextMenu).
+            compose.onNodeWithTag("menu-more").performClick()
+            compose.onNodeWithTag("menu-folder").performClick()
             compose.onNodeWithTag("folder-app-${second.id}").performScrollTo().performClick()
             compose.waitUntil(5_000) { model().state.value.folders.size == fixture.folders.size + 1 }
             val folder = model().state.value.folders.first { it.id !in before.folders.map(FolderEntry::id) }

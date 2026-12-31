@@ -69,7 +69,9 @@ class BackupCancellationIntegrationTest {
             provider("release", "2")
             compose.waitUntil(20_000) { compose.activity.backups.preview != null }
             assertEquals("preview", pending.getString("operation", null))
-            assertNotNull(pending.getString("preview", null))
+            // The backup's text is kept in a file beside the record, not in the preferences (BackupController.keepPayload).
+            assertTrue("the replacement's preview is kept for a restart",
+                java.io.File(java.io.File(context.filesDir, "layout-backup-pending"), "preview.json").isFile)
         } finally {
             provider("release", "1")
             provider("release", "2")

@@ -144,7 +144,7 @@ class NativeWidgetLifecycleIntegrationTest {
     }
 
     @Test fun mandatoryConfigurationReturnsToMainPersistsAndDiscoverStillWorks() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         LiveDiscover.attachNativeFeed = true
         val previousHome = shell("cmd role get-role-holders android.app.role.HOME").lineSequence().firstOrNull().orEmpty()
         val hadBindGrant = shell("dumpsys appwidget").lineSequence().any {

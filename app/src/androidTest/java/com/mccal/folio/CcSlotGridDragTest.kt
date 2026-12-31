@@ -279,11 +279,12 @@ class CcSlotGridDragTest {
         assertEquals(resources.getString(R.string.cc_tile_place, 2, 3, 1, 1), said)
     }
 
-    @Test fun heldAtThePageTopForAMomentCarriesTheControlToTheNextPage() {
+    // The bottom edge leads to the next page and the top edge to the one before, the way a swipe turns the pages (ccCarryStep).
+    @Test fun heldAtThePageBottomForAMomentCarriesTheControlToTheNextPage() {
         pagedHost(listOf(one("a", 0, 0), one("b", 3, 3)))
         hold("a")
-        // The control's middle is 40 dp down the page; 30 dp up puts the finger 10 dp from the page's top edge, inside its 36 dp edge.
-        moveFinger("a", 0.dp, (-30).dp, settle = false)
+        // Row 0, 40 dp down; 3 rows of 92 dp is the page, so 3 rows down puts the finger past its bottom edge.
+        moveFinger("a", 0.dp, step * 3 - 40.dp, settle = false)
         compose.mainClock.advanceTimeBy(900)
         assertEquals("a is on the next page, in its first free place", one("a", 0, 3), changes.last().first { it.id == "a" })
         assertEquals(1, pageShown)
@@ -291,11 +292,11 @@ class CcSlotGridDragTest {
         assertEquals("letting go afterwards changes nothing more", one("a", 0, 3), changes.last().first { it.id == "a" })
     }
 
-    @Test fun heldAtThePageBottomForAMomentCarriesTheControlToThePageBefore() {
+    @Test fun heldAtThePageTopForAMomentCarriesTheControlToThePageBefore() {
         pagedHost(listOf(one("a", 0, 3), one("b", 3, 0)), startPage = 1)
         hold("a")
-        // Row 0 of this page, 40 dp down; 3 rows of 92 dp is the page, so 3 rows down puts the finger past its bottom edge.
-        moveFinger("a", 0.dp, step * 3 - 40.dp, settle = false)
+        // The control's middle is 40 dp down the page; 30 dp up puts the finger 10 dp from the page's top edge, inside its 36 dp edge.
+        moveFinger("a", 0.dp, (-30).dp, settle = false)
         compose.mainClock.advanceTimeBy(900)
         assertEquals("a is on the page before, at its end", one("a", 0, 2), changes.last().first { it.id == "a" })
         assertEquals(0, pageShown)
@@ -304,21 +305,22 @@ class CcSlotGridDragTest {
 
     @Test fun theBottomEdgeIsTheGridsEvenWhenTheWindowIsTallerThanThePage() {
         // A page that holds fewer rows than the window has its edge under its last row, not at the bottom of the empty window.
-        pagedHost(listOf(one("a", 0, 3), one("b", 3, 0)), startPage = 1, windowSpare = 300.dp)
+        pagedHost(listOf(one("a", 0, 0), one("b", 3, 3)), windowSpare = 300.dp)
         hold("a")
         moveFinger("a", 0.dp, step * 3 - 40.dp, settle = false)
         compose.mainClock.advanceTimeBy(900)
-        assertEquals("a is on the page before, at its end", one("a", 0, 2), changes.last().first { it.id == "a" })
-        assertEquals(0, pageShown)
+        assertEquals("a is on the next page, in its first free place", one("a", 0, 3), changes.last().first { it.id == "a" })
+        assertEquals(1, pageShown)
         release("a")
     }
 
     @Test fun passingTheEdgeWithoutStayingCarriesNothing() {
         pagedHost(listOf(one("a", 0, 0)))
         hold("a")
-        moveFinger("a", 0.dp, (-30).dp, settle = false)
+        // To the bottom edge, the way to the next page, and straight back.
+        moveFinger("a", 0.dp, step * 3 - 40.dp, settle = false)
         compose.mainClock.advanceTimeBy(150)
-        moveFinger("a", 0.dp, 30.dp, settle = false)
+        moveFinger("a", 0.dp, -(step * 3 - 40.dp), settle = false)
         compose.mainClock.advanceTimeBy(900)
         assertEquals(0, pageShown)
         assertTrue("nothing was committed while the finger was in motion", changes.isEmpty())
@@ -330,10 +332,12 @@ class CcSlotGridDragTest {
         val full = (3 until 6).flatMap { r -> (0 until 4).map { c -> one("f$r$c", c, r) } }
         pagedHost(listOf(one("a", 0, 0)) + full)
         hold("a")
-        moveFinger("a", 0.dp, (-30).dp, settle = false)
+        moveFinger("a", 0.dp, step * 3 - 40.dp, settle = false)
         compose.mainClock.advanceTimeBy(900)
         assertEquals(0, pageShown)
         assertTrue(changes.isEmpty())
+        // The bottom edge is over the last row, a real place to drop, so go back to the start before letting go.
+        moveFinger("a", 0.dp, -(step * 3 - 40.dp), settle = false)
         release("a")
         assertTrue("the control went home and nothing changed", changes.isEmpty())
     }

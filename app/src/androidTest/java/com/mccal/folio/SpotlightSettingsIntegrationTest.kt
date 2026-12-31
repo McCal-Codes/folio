@@ -34,7 +34,7 @@ class SpotlightSettingsIntegrationTest {
     private val onboarding = object : ExternalResource() {
         private val saved = mutableMapOf<Pair<String, String>, Any?>()
         override fun before() {
-            check(Build.HARDWARE in listOf("ranchu", "goldfish")) { "Only run on a disposable emulator" }
+            assumeEmulator("Only run on a disposable emulator")
             val context = instrumentation.targetContext
             for ((file, keys) in mapOf("setup_experience" to listOf("finished"),
                 "whats_new" to listOf("seen_version"), "dev_build" to listOf("seen_sha", "seen_branch"))) {

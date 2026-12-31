@@ -108,6 +108,7 @@ class SpecialWidgetReplacementIntegrationTest {
         ready()
         val before = model().state.value.layout
         val idsBefore = controller().host.appWidgetIds.toSet()
+        val strip = compose.runOnIdle { model().showPageDots() }
         try {
             val provider = requireNotNull(controller().personalProviders().firstOrNull {
                 it.provider.packageName == FolioTestPackages.test &&
@@ -127,7 +128,7 @@ class SpecialWidgetReplacementIntegrationTest {
 
             exerciseReplacement(overflow, provider, idsBefore)
         } finally {
-            compose.runOnIdle { model().restoreLayout(before) }
+            compose.runOnIdle { model().restoreLayout(before); model().setHomeStrip(strip) }
             controller().host.appWidgetIds.filter { it !in idsBefore }.forEach(controller().host::deleteAppWidgetId)
             assertEquals(before, model().state.value.layout)
             assertEquals(idsBefore, controller().host.appWidgetIds.toSet())

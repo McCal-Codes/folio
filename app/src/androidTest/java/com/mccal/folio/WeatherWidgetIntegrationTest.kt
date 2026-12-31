@@ -163,7 +163,7 @@ class WeatherWidgetIntegrationTest {
     }
 
     @Test fun weatherCatalogBindsBothProvidersAtTheirActualSizesAndPersists() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish")); LiveDiscover.attachNativeFeed = true
+        assumeEmulator(); LiveDiscover.attachNativeFeed = true
         val previousHome = shell("cmd role get-role-holders android.app.role.HOME").lineSequence().firstOrNull().orEmpty()
         shell("cmd role add-role-holder android.app.role.HOME com.mccal.folio 0"); shell("input keyevent KEYCODE_HOME")
         var before: HomeLayout? = null; var idsBefore = emptySet<Int>()

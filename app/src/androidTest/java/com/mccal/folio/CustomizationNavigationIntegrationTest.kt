@@ -15,11 +15,14 @@ class CustomizationNavigationIntegrationTest {
     @get:Rule val rules = org.junit.rules.RuleChain.outerRule(WithoutNativeFeed()).around(compose)
 
     private fun model() = ViewModelProvider(compose.activity)[LauncherModel::class.java]
+    private var strip: HomeStrip? = null
     private fun ready() {
         compose.waitUntil(15_000) { !model().state.value.loading }
+        if (strip == null) strip = compose.runOnIdle { model().showPageDots() }
         compose.onNodeWithContentDescription("Home page 1").performClick()
         compose.waitForIdle()
     }
+    @org.junit.After fun putTheStripBack() { strip?.let { choice -> compose.runOnIdle { model().setHomeStrip(choice) } } }
 
 
     @Test fun systemBackReturnsFromSubpageToOverviewThenHome() {

@@ -124,7 +124,7 @@ class SystemShadeIntegrationTest {
     }
 
     @Test fun disabledGestureExplainsSetupOnlyWhenInvokedAndCancelPreservesHome() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         val saved = baseline()
         val model = ViewModelProvider(compose.activity)[LauncherModel::class.java]
         compose.waitUntil(15_000) { !model.state.value.loading }
@@ -165,7 +165,7 @@ class SystemShadeIntegrationTest {
     }
 
     @Test fun enabledServiceOpensNotificationsAndExpandedQuickSettings() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         val saved = baseline()
         var stage = "enable"
         var actionResult: ShadeOpenResult? = null

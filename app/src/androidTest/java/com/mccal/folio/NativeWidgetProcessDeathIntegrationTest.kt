@@ -32,7 +32,7 @@ class NativeWidgetProcessDeathIntegrationTest {
     private fun requireSafeHarness() {
         assumeTrue("Run only through the explicit process-death harness",
             InstrumentationRegistry.getArguments().getString("duoWidgetProcessDeath") == "true")
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         assertTrue("Harness must make Folio the default Home",
             instrumentation.targetContext.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME))
     }

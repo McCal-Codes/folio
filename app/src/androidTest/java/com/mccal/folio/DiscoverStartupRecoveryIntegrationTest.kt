@@ -47,7 +47,7 @@ class DiscoverStartupRecoveryIntegrationTest {
     @Test fun twoSkippedLaunchesExposeRetryAndExplicitRetryRecovers() = verifyRecovery(blockBothAttempts = true)
 
     private fun verifyRecovery(blockBothAttempts: Boolean) {
-        assumeTrue(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         assumeTrue(DiscoverBounds.available)
         val attachNativeFeed = LiveDiscover.attachNativeFeed
         LiveDiscover.attachNativeFeed = true

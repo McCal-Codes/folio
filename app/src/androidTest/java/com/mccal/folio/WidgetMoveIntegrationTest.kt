@@ -29,7 +29,7 @@ class WidgetMoveIntegrationTest {
     private fun page() = compose.onNodeWithTag("app-pager").fetchSemanticsNode()
         .config[SemanticsProperties.StateDescription]
     private fun ready() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         compose.waitUntil(15_000) { !model().state.value.loading }
     }
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(

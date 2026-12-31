@@ -14,7 +14,7 @@ class LeadingWorkspaceIntegrationTest {
     @get:Rule val rules = org.junit.rules.RuleChain.outerRule(WithoutNativeFeed()).around(compose)
 
     private fun ready() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         val model = ViewModelProvider(compose.activity)[LauncherModel::class.java]
         compose.waitUntil(15_000) { !model.state.value.loading }
         val density = compose.activity.resources.displayMetrics.density

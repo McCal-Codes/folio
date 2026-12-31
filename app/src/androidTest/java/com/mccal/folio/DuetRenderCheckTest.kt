@@ -29,8 +29,11 @@ import kotlin.math.abs
  * also proves the shader compiles there, which no JVM test can.
  *
  * The references live in androidTest/assets/duet-golden. With one missing, the test saves what it drew to the app's
- * files (duet-golden/) and fails, so a new or changed style is recorded on purpose:
- * `adb exec-out run-as com.mccal.folio.dev cat files/duet-golden/<style>.png > app/src/androidTest/assets/duet-golden/<style>.png`
+ * external files (Android/data/<package>/files/duet-golden/), which adb can read, and fails, so a new or changed style is
+ * recorded on purpose:
+ * `adb pull /sdcard/Android/data/com.mccal.folio.dev/files/duet-golden/<style>.png app/src/androidTest/assets/duet-golden/`
+ * A phone that can blur draws Duo Clip's covered half frosted where an emulator draws it black, so a style may also have a
+ * reference in duet-golden/blur/ (recorded on a Fold, 30 Dec 2026); a render that matches either one passes.
  */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 33)
@@ -85,10 +88,15 @@ class DuetRenderCheckTest {
         return sum / (w * h * 3.0)
     }
 
+    /** A reference picture from androidTest/assets/duet-golden, or null when there is none. */
+    private fun reference(path: String) = runCatching {
+        InstrumentationRegistry.getInstrumentation().context.assets.open("duet-golden/$path").use(BitmapFactory::decodeStream)
+    }.getOrNull()
+
     @Test fun everyStyleMatchesItsReference() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
-        val out = File(app.filesDir, "duet-golden").apply { mkdirs() }
+        val out = requireNotNull(app.getExternalFilesDir("duet-golden"))
         val recorded = mutableListOf<String>()
         val problems = mutableListOf<String>()
         for (style in DuetStyles.all) {
@@ -100,7 +108,7 @@ class DuetRenderCheckTest {
                 recorded += name
                 continue
             }
-            val d = difference(drawn, golden)
+            val d = minOf(difference(drawn, golden).toDouble(), reference("blur/$name")?.let { difference(drawn, it).toDouble() } ?: Double.MAX_VALUE)
             if (d > 2.0) {
                 File(out, "changed-$name").outputStream().use { drawn.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 problems += "${style.id} differs from its reference by ${"%.2f".format(d)}/255"
@@ -111,22 +119,23 @@ class DuetRenderCheckTest {
         for ((a, b) in renders.keys.toList().let { ids -> ids.flatMap { x -> ids.filter { it > x }.map { x to it } } }) {
             assertTrue("$a and $b look the same", difference(renders.getValue(a), renders.getValue(b)) > .5)
         }
-        if (recorded.isNotEmpty()) fail("No reference yet for ${recorded.joinToString()}: saved in files/duet-golden; copy them into androidTest/assets/duet-golden")
+        if (recorded.isNotEmpty()) fail("No reference yet for ${recorded.joinToString()}: saved in the app's external files (duet-golden); copy them into androidTest/assets/duet-golden")
         if (problems.isNotEmpty()) fail(problems.joinToString("\n"))
     }
 
     /** Duo Clip on the cover screen is the inside's look with the whole screen as the moving half, so it has its own reference. */
     @Test fun duoClipCoverMatchesItsReference() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val out = File(instrumentation.targetContext.filesDir, "duet-golden").apply { mkdirs() }
+        val out = requireNotNull(instrumentation.targetContext.getExternalFilesDir("duet-golden"))
         val drawn = render(DuetStyles.CLIP, m = .6f, cover = true)
         assertTrue("the cover should differ from the inside", difference(drawn, render(DuetStyles.CLIP, .6f)) > .5)
         val golden = runCatching { instrumentation.context.assets.open("duet-golden/clip-cover.png").use(BitmapFactory::decodeStream) }.getOrNull()
         if (golden == null) {
             File(out, "clip-cover.png").outputStream().use { drawn.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            fail("No reference yet for clip-cover.png: saved in files/duet-golden; copy it into androidTest/assets/duet-golden")
+            fail("No reference yet for clip-cover.png: saved in the app's external files (duet-golden); copy it into androidTest/assets/duet-golden")
         }
-        val d = difference(drawn, golden!!)
+        val d = minOf(difference(drawn, golden!!).toDouble(),
+            reference("blur/clip-cover.png")?.let { difference(drawn, it).toDouble() } ?: Double.MAX_VALUE)
         if (d > 2.0) {
             File(out, "changed-clip-cover.png").outputStream().use { drawn.compress(Bitmap.CompressFormat.PNG, 100, it) }
             fail("clip cover differs from its reference by ${"%.2f".format(d)}/255")

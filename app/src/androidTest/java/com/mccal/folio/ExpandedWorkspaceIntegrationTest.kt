@@ -32,7 +32,7 @@ class ExpandedWorkspaceIntegrationTest {
     private fun preferences() = compose.activity.getSharedPreferences("launcher", 0).getString("state", null)
 
     private fun ready() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish")) { "Expanded workspace tests only run on an emulator" }
+        assumeEmulator("Expanded workspace tests only run on an emulator")
         compose.waitUntil(15000) { !model().state.value.loading }
         val density = compose.activity.resources.displayMetrics.density
         check(compose.activity.windowManager.currentWindowMetrics.bounds.width() / density >= 650f) {

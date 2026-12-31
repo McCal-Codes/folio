@@ -72,7 +72,7 @@ class WorkspaceIntegrationTest {
     }
 
     @Test fun draggingAFilteredAppDismissesTheKeyboardBeforePlacement() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         ready(); val before = model().state.value.layout
         fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
@@ -197,7 +197,7 @@ class WorkspaceIntegrationTest {
     }
 
     @Test fun androidWidgetKeepsItsBindingWhenDraggedRemovedAndUndone() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         ready(); val before = model().state.value.layout
         val host = android.appwidget.AppWidgetHost(compose.activity, 1024)
         val manager = android.appwidget.AppWidgetManager.getInstance(compose.activity)

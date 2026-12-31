@@ -105,7 +105,7 @@ class NativeWidgetHomeBehaviorIntegrationTest {
     }
 
     @Test fun homeDuringRequiredConfigurationReturnsToLiveLauncherAndResolvesOneId() {
-        check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator()
         val args = InstrumentationRegistry.getArguments()
         val variant = args.getString("duoWidgetHomeVariant", "unspecified")
             .replace(Regex("[^A-Za-z0-9_.-]"), "_")

@@ -149,7 +149,8 @@ class WidgetPickerE2ETest {
             assertEquals("A 4 × 2 provider preview must retain its footprint aspect ratio",
                 2f, (previewBounds.right - previewBounds.left).value / previewHeight.value, .08f)
             compose.onNodeWithText("Forecast Canvas 4 by 2").assertIsDisplayed()
-            compose.onNodeWithText("${compose.activity.getString(R.string.medium)} · 4 × 2")
+            // The size keeps its left-to-right marks, as the picker writes it (widgetSizeLabel).
+            compose.onNodeWithText("${compose.activity.getString(R.string.medium)} · ${widgetSizeLabel(WidgetSpan(4, 2))}")
                 .performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag(providerTag("LegacyResizableWidgetProvider"), useUnmergedTree = true)
                 .assertDoesNotExist()

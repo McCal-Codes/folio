@@ -127,8 +127,7 @@ class NativeAppearanceLocationIntegrationTest {
     }
 
     @Test fun explicitDeviceLocationDenialReturnsToUsableHomeWithoutChangingState() {
-        assumeTrue("Native permission coverage runs only on the ephemeral emulator",
-            Build.HARDWARE in listOf("ranchu", "goldfish"))
+        assumeEmulator("Native permission coverage runs only on the ephemeral emulator")
         assumeTrue("This test's guarded permission commands require the emulator primary user",
             shell("am get-current-user") == "0")
 

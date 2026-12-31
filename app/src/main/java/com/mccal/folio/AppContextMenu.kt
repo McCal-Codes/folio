@@ -315,9 +315,9 @@ internal fun AppContextMenu(
                 }
                 }
                 // iOS keeps context menus short: the less common actions sit behind "More".
-                if (!more) MenuRow(stringResource(R.string.more), Icons.Rounded.MoreHoriz) { more = true }
+                if (!more) MenuRow(stringResource(R.string.more), Icons.Rounded.MoreHoriz, tag = "menu-more") { more = true }
                 else {
-                    if (lockedBy == null) MenuRow(if (hasFolders) stringResource(R.string.add_to_folder) else stringResource(R.string.create_folder), Icons.Rounded.CreateNewFolder) { onCreateFolder() }
+                    if (lockedBy == null) MenuRow(if (hasFolders) stringResource(R.string.add_to_folder) else stringResource(R.string.create_folder), Icons.Rounded.CreateNewFolder, tag = "menu-folder") { onCreateFolder() }
                     onWidgets?.let { MenuDivider(); MenuRow(stringResource(R.string.widgets), Icons.Rounded.Widgets) { it() } }
                     onStack?.let { MenuDivider(); MenuRow(stringResource(R.string.stack_apps), Icons.Rounded.Layers) { it() } }
                     // Screenshot Mode: Rename and Edit Icon would change the real app under the stand-in's name.
