@@ -1569,7 +1569,8 @@ fun LauncherScreen(
                             val stripNow = stripView(state.homeStrip, atRest, nothingOpen)
                             androidx.compose.animation.AnimatedContent(stripNow, label = "search pill",
                                 // Cover screen only: unfolded, Home already shows two pages side by side.
-                                modifier = if (geometry.expanded || homePages < 2 || !state.pageScrub) Modifier else Modifier.onGloballyPositioned { scrubberBounds = it.boundsInRoot() }.pointerInput(homePages) {
+                                // The strip takes what Discover and All apps page leave, so the page control can grow to its width.
+                                modifier = Modifier.weight(1f, fill = false).then(if (geometry.expanded || homePages < 2 || !state.pageScrub) Modifier else Modifier.onGloballyPositioned { scrubberBounds = it.boundsInRoot() }.pointerInput(homePages) {
                                     var startPage = 0
                                     var travel = 0f
                                     detectHorizontalDragGestures(
@@ -1584,7 +1585,8 @@ fun LauncherScreen(
                                             scope.launch { pager.scrollToPage(page) }
                                         }
                                     }
-                                }.description(R.string.page_scrubber),
+                                    // The page control names itself, with its state; a second name here would be a second TalkBack stop.
+                                }.then(if (stripNow == StripView.DOTS && visibleHomePages <= 6) Modifier else Modifier.description(R.string.page_scrubber))),
                                 transitionSpec = { androidx.compose.animation.fadeIn(FolioMotion.fadeInSpec(reduceStripMotion)) togetherWith
                                     androidx.compose.animation.fadeOut(FolioMotion.fadeOutSpec(reduceStripMotion)) },
                                 contentAlignment = Alignment.Center) { view ->
@@ -1592,20 +1594,21 @@ fun LauncherScreen(
                                 // Nothing at rest, but the strip keeps its height and width so Home never shifts and dragging
                                 // along it still moves between pages.
                                 else if (view == StripView.EMPTY) Box(Modifier.height(FolioTouch.MIN.dp).widthIn(min = 120.dp))
-                                // iOS's page control: the dots stay small and the strip around them takes the tap, so a
-                                // finger has 48 dp of height without the dots spacing apart (A11Y-1).
-                                else Box(Modifier.height(FolioTouch.MIN.dp), contentAlignment = Alignment.Center) {
+                                // iOS's page control: the dots stay small and one strip around them takes the taps, a step
+                                // left or right of the current dot, so a finger has 48 dp of height without the dots spacing apart (A11Y-1).
+                                else {
+                                    val pageDots: @Composable () -> Unit = {
                                     // With the new motion on, the active dot is a worm drawn over the resting dots: it stretches toward the next
                                     // page as the finger moves, read when drawing so a swipe recomposes nothing. Off, or with Reduce Motion, it is the dot it was.
                                     val dotWorm = FolioMotion.v2 && !LocalReduceMotion.current && visibleHomePages <= 6
                                     val dotDensity = LocalDensity.current
                                     val dotInk = LocalHomeInk.current
                                     Row(Modifier.heightIn(min = 30.dp).background(if (scrubbing) Color.White.copy(alpha = .18f) else Color.Transparent, CircleShape)
-                                        .then(if (dotWorm) Modifier.dotWorm({ pager.position }, homePages, dotInk.primary, with(dotDensity) { 28.dp.toPx() },
+                                        .then(if (dotWorm) Modifier.dotWorm({ pager.position }, homePages, dotInk.primary, with(dotDensity) { PAGE_DOT_PITCH.dp.toPx() },
                                             with(dotDensity) { (if (scrubbing) FolioSpace.SNUG.dp else 0.dp).toPx() }, with(dotDensity) { 3.dp.toPx() }) else Modifier)
                                         .padding(horizontal = if (scrubbing) FolioSpace.SNUG.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (visibleHomePages <= 6) repeat(visibleHomePages) { index ->
-                                        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                        Box(Modifier.size(PAGE_DOT_PITCH.dp), contentAlignment = Alignment.Center) {
                                             if (index == homePages) Icon(Icons.Rounded.Add, null, tint = dotInk.primary, modifier = Modifier.size(14.dp))
                                             else if (dotWorm) Box(Modifier.size(4.dp).background(dotInk.faint, CircleShape))
                                             else Box(Modifier.size(if (index == pager.currentPage) 6.dp else 4.dp).background(if (index == pager.currentPage) LocalHomeInk.current.primary else LocalHomeInk.current.faint, CircleShape))
@@ -1625,34 +1628,15 @@ fun LauncherScreen(
                                         }
                                     }
                                     }
-                                    // The taps live here, a slice per dot, the full height of the strip. Each slice keeps its
-                                    // own name, so TalkBack still reads and activates one page at a time.
-                                    if (visibleHomePages <= 6) Row(Modifier.matchParentSize()
-                                        .padding(horizontal = if (scrubbing) FolioSpace.SNUG.dp else 0.dp)) {
-                                        repeat(visibleHomePages) { index ->
-                                            val dotLabel = if (index == homePages) stringResource(R.string.new_home_page) else stringResource(R.string.home_page, index + 1)
-                                            Box(Modifier.width(28.dp).fillMaxHeight()
-                                                .combinedClickable(
-                                                    role = Role.Button,
-                                                    onClickLabel = dotLabel,
-                                                    onClick = {
-                                                        if (index == pager.currentPage && index > 0) {
-                                                            haptic.perform(FolioHaptic.Step)
-                                                            scope.launch { pager.animateScrollToPage(0) }
-                                                        } else {
-                                                            scope.launch { pager.animateScrollToPage(index) }
-                                                        }
-                                                    },
-                                                    onLongClickLabel = stringResource(R.string.page_overview),
-                                                    onLongClick = {
-                                                        // Already jiggling, a long press here did nothing; now it opens the Page overview.
-                                                        haptic.perform(FolioHaptic.PickedUp)
-                                                        if (homeEdit.active || focusLock?.mode != null) openPageOverview() else homeEdit.start()
-                                                    }
-                                                )
-                                                .semantics { contentDescription = dotLabel }.testTag("home-page-dot-$index"))
-                                        }
                                     }
+                                    if (visibleHomePages <= 6) HomePageControl(visibleHomePages, homePages, pager.currentPage,
+                                        onPage = { scope.launch { pager.animateScrollToPage(it) } },
+                                        onLongPress = {
+                                            // Already jiggling, a long press here did nothing; now it opens the Page overview.
+                                            haptic.perform(FolioHaptic.PickedUp)
+                                            if (homeEdit.active || focusLock?.mode != null) openPageOverview() else homeEdit.start()
+                                        }, dots = pageDots)
+                                    else Box(Modifier.height(FolioTouch.MIN.dp), contentAlignment = Alignment.Center) { pageDots() }
                                 }
                             }
                             IconButton(onClick = openLibrary, Modifier.size(FolioTouch.MIN.dp).testTag("library-page-link")) {
