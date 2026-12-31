@@ -1130,7 +1130,7 @@ fun LauncherScreen(
             val contentWidth = maxWidth
             val panelWidth = maxWidth - geometry.homeWidth.dp
             // A phone-sized screen keeps the status Side Bar beside Home even with the dock at the bottom.
-            val pagerWidth = if (geometry.horizontalDock && !geometry.dockBesideRail) maxWidth else maxWidth - preset.dockWidth.dp - 28.dp
+            val pagerWidth = if (geometry.horizontalDock && !geometry.dockBesideRail) maxWidth else maxWidth - geometry.dockWidth.dp - 28.dp
             // DUO_PANE_GAP: flat, the left page sits closer to the right one so the two halves read as one Home; partly folded
             // (a vertical book hinge that is active), it springs back to the middle of the left half to clear the crease.
             val duoPaneGap = state.unfoldedSeamlessGap
@@ -1332,7 +1332,7 @@ fun LauncherScreen(
                                 .pageEffect(pageEffect, nativePager, physicalPage)
                                 .graphicsLayer { val b = libraryBack; scaleX = 1f - .14f * b; scaleY = scaleX; alpha = 1f - .35f * b; translationX = size.width * .08f * b }
                                 .padding(top = FolioSpace.LARGE.dp, bottom = bottomSpace)
-                                .padding(libraryEdges(geometry.horizontalDock && !geometry.dockBesideRail && state.verticalStatus, preset.dockWidth, state.leftHanded,
+                                .padding(libraryEdges(geometry.horizontalDock && !geometry.dockBesideRail && state.verticalStatus, geometry.dockWidth, state.leftHanded,
                                     spansWindow = geometry.horizontalDock && !geometry.dockBesideRail)).testTag("library-page"),
                             drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = { model.turnOnWork(it) }, onRetryApps = { model.refresh() }, place = libraryPlace)
                     } else {
@@ -1365,7 +1365,7 @@ fun LauncherScreen(
             } }
             if (state.verticalStatus) StatusRail(deviceStatus,
                 Modifier.align(railTop(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset).offset(y = statusTopShown.dp)
-                    .width(preset.dockWidth.dp).onSizeChanged {
+                    .width(geometry.dockWidth.dp).onSizeChanged {
                         // The whole rail, location slot included: the dock goes below all of it.
                         statusHeight = with(density) { it.height.toDp().value }
                     },
@@ -1377,7 +1377,7 @@ fun LauncherScreen(
                 // Live activities grow the rail under the status; the dock below moves with the measured height.
                 island = if (state.island && state.railActivities) ({
                     RailLiveActivity(IslandListenerService.activity.collectAsStateWithLifecycle().value
-                        ?.takeUnless { it is IslandActivity.Call && "CALL" in state.islandEventsOff }, preset.dockWidth.dp)
+                        ?.takeUnless { it is IslandActivity.Call && "CALL" in state.islandEventsOff }, geometry.dockWidth.dp)
                 }) else null)
             // Background and border without clipping, so Harbor-style magnified icons can grow past the rail.
             // Portrait unfolded (iPhone Duo): a horizontal dock bar centered along the bottom, above the page controls.
@@ -1447,7 +1447,7 @@ fun LauncherScreen(
                 val downLabel = stringResource(R.string.move_dock_down)
                 Box(Modifier.align(railTop(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset)
                     // Under the dock, but never lower than a touch target above the bottom of the window.
-                    .offset(y = minOf(dockTopShown + dockHeightShown + 4f, boxHeightDp - FolioTouch.MIN - 8f).dp).width(preset.dockWidth.dp).height(FolioTouch.MIN.dp)
+                    .offset(y = minOf(dockTopShown + dockHeightShown + 4f, boxHeightDp - FolioTouch.MIN - 8f).dp).width(geometry.dockWidth.dp).height(FolioTouch.MIN.dp)
                     .onGloballyPositioned { grabberBounds = it.boundsInRoot(); grabberTop = it.positionInWindow().y }
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(onDragStart = { offset -> dragStartCenter = centerDp; dragged = 0f; dragStartY = grabberTop + offset.y }) { change, _ ->
@@ -1478,7 +1478,7 @@ fun LauncherScreen(
                     .padding(bottom = controlsSpace + FolioSpace.SMALL.dp + caseFitInset)
                     .width(dockBarWidthShown).height(geometry.dockBarHeight.dp)
                 else Modifier.align(railTop(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset).offset(y = dockTopShown.dp)
-                    .width(preset.dockWidth.dp).height(dockRailHeightShown.dp)).graphicsLayer {
+                    .width(geometry.dockWidth.dp).height(dockRailHeightShown.dp)).graphicsLayer {
                     translationX = dockShake.value * this.density
                     if (dockStepsAsideForToday) {
                         // Read here, not in composition, so following the swipe doesn't recompose the screen.
@@ -1506,7 +1506,7 @@ fun LauncherScreen(
                         leftHanded = state.leftHanded, horizontal = geometry.horizontalDock) }
                 }
                 if (dockSlide != null && dockSlideGrows && TweakOptions.on(state.tweakOptions, "dockMagnify", "name")) DockNameBubble(dockSlide,
-                    previewLayout.dock.map { id -> id?.let(appsById::get)?.label }, geometry.dockIcon, if (geometry.horizontalDock) geometry.dockBarHeight else preset.dockWidth,
+                    previewLayout.dock.map { id -> id?.let(appsById::get)?.label }, geometry.dockIcon, if (geometry.horizontalDock) geometry.dockBarHeight else geometry.dockWidth,
                     geometry.horizontalDock, state.leftHanded)
             } }
             // Unfolded, the pager carries the extra left page beside Home, so a row centred on the whole pager lands
@@ -1807,7 +1807,7 @@ fun LauncherScreen(
                 }
             }
             if (!inLibrary && !drag.active) OwnMethod { Column(Modifier.align(railBottom(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset).padding(bottom = FolioSpace.SNUG.dp)
-                .width(preset.dockWidth.dp).onGloballyPositioned {
+                .width(geometry.dockWidth.dp).onGloballyPositioned {
                     val bounds = it.boundsInWindow()
                     if (bounds != discoverRailBounds.value) { discoverRailBounds.value = bounds; prepareDiscoverFrame() }
                 }, horizontalAlignment = Alignment.CenterHorizontally,

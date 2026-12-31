@@ -88,7 +88,7 @@ data class LayoutPreset(
     fun sanitized() = copy(
         iconSize = iconSize.coerceIn(40f, 68f),
         rowGap = rowGap.coerceIn(0f, 28f),
-        dockWidth = dockWidth.coerceIn(56f, MAX_DOCK_WIDTH),
+        dockWidth = dockWidth.coerceIn(MIN_DOCK_WIDTH, MAX_DOCK_WIDTH),
         dockPosition = dockPosition.coerceIn(0f, 1f),
         statusPosition = statusPosition.coerceIn(0f, 1f),
         columnGap = columnGap.takeIf { it.isFinite() }?.coerceIn(8f, 40f) ?: DEFAULT_COLUMN_GAP,
@@ -102,12 +102,17 @@ data class LayoutPreset(
 /** The least a Side Bar dock place may measure: 48 dp is the comfortable touch target, 40 dp is what Fit more dock apps allows. */
 const val STANDARD_DOCK_PITCH = 48f
 const val COMPACT_DOCK_PITCH = 40f
+const val MIN_DOCK_WIDTH = 56f
 const val MAX_DOCK_WIDTH = 104f
+/** The narrowest a Home page's grid gets. */
+const val MIN_HOME_GRID = 192f
+/** What a Home page keeps beside its grid next to a Side Bar dock: the page's margins and the dock's distance from the edge. */
+const val DOCK_GRID_MARGIN = 44f
 const val MIN_DOCK_SIZE = .8f
 const val MAX_DOCK_SIZE = 1.6f
 
 /** The dock's width for a Size: Folio's 68 dp at 100%, then as much wider or narrower as the dock's apps (about 47 dp) are. */
-fun dockWidthForSize(size: Float): Float = (68f + 47.3f * (size - 1f)).coerceIn(56f, MAX_DOCK_WIDTH)
+fun dockWidthForSize(size: Float): Float = (68f + 47.3f * (size - 1f)).coerceIn(MIN_DOCK_WIDTH, MAX_DOCK_WIDTH)
 
 const val DEFAULT_COLUMN_GAP = 16f
 /** Narrowest column (dp) when app names show, so common names fit on one line. */
@@ -270,6 +275,8 @@ data class HomeGeometry(
     val dockBarRoom: Float = 0f,
     /** The size of the apps in the dock (and the bar). Equal to [dockIconSize] unless DUO_SPACING made them larger. */
     val dockIcon: Float = dockIconSize(iconSize),
+    /** The Side Bar's width in this window: Dock › Width, or less where that would cut off the page's last column (see [homeGeometry]). */
+    val dockWidth: Float = 68f,
     /**
      * How many of the dock's places the Side Bar shows whole: as many as stack at 48 dp in the room it has (never fewer than four).
      * A dock holding more shows its first places and keeps the rest saved, like the iPhone's dock, which never shows half an icon.
@@ -499,15 +506,21 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
     val homeWidth = if (expanded) minOf(460f, width * 0.56f, if (foldAtCenter) width / 2f else Float.MAX_VALUE) else width
     val dockBarHeight = if (horizontalDock) dockIconSize(p.iconSize) * p.dockSize + 28f else 0f
     val homeBottomSpace = bottomSpaceIn + if (horizontalDock) dockBarHeight + 16f else 0f
+    // The Side Bar's width as laid out. Unfolded, where the pager leaves the Side Bar its strip, a wide Dock › Width
+    // beside a narrow page (the fold at the center of a 650 to 679 dp window) would leave the grid under its
+    // narrowest and cut off the page's last column, so there the Side Bar is only as wide as the page allows.
+    // Its apps keep their size, and the setting keeps its value for wider windows.
+    val dockWidth = if (expanded && !(horizontalDock && !dockBesideRail))
+        minOf(p.dockWidth, homeWidth - DOCK_GRID_MARGIN - MIN_HOME_GRID).coerceAtLeast(MIN_DOCK_WIDTH) else p.dockWidth
     // Columns about as wide as an icon and its breathing room, centered, instead of stretching across a big screen.
     // Status sits in the top-right corner, so the same margin is kept on both sides and the grid stays centered.
     // Portrait (horizontal dock): the four columns spread across the screen between equal margins, like iPad mini's
     // Home, rather than sitting in a narrow block when Display size / Screen zoom gives the screen more room (issue #10).
     // Upright with a Side Bar dock: the same centered spread, beside the dock.
     var gridWidth = if (tallRegular && horizontalDock) minOf(width - 2f * (p.dockWidth + 56f), 4f * p.iconSize * 2.6f).coerceAtLeast(4f * (p.iconSize + 16f))
-        else if (tallRegular) minOf(width - p.dockWidth - 44f, 4f * p.iconSize * 2.6f).coerceAtLeast(192f)
-        else if (fullWidth) (homeWidth - 32f).coerceAtLeast(192f)
-        else (homeWidth - p.dockWidth - 44f).coerceAtLeast(192f)
+        else if (tallRegular) minOf(width - p.dockWidth - DOCK_GRID_MARGIN, 4f * p.iconSize * 2.6f).coerceAtLeast(MIN_HOME_GRID)
+        else if (fullWidth) (homeWidth - 32f).coerceAtLeast(MIN_HOME_GRID)
+        else (homeWidth - dockWidth - DOCK_GRID_MARGIN).coerceAtLeast(MIN_HOME_GRID)
     // Keep the same icon rhythm when labels are hidden; allow larger system text to fit.
     var labelSpace = if (labels) maxOf(20f, labelHeight) else 20f
     var labelsShown = labels
@@ -726,7 +739,7 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
         .coerceIn(dockTopLimit, maxOf(dockTopLimit, height - homeDockHeight - dockHomeReserve))
     val dockTop = homeDockTop.coerceIn(dockTopLimit, maxOf(dockTopLimit, height - dockHeight - dockBottomReserve))
     // Bottom bar: the spacing widens each app's slot, but the bar still fits its window (beside the Side Bar, or the whole width).
-    val barRoom = (if (dockBesideRail) width - p.dockWidth - 12f else width) - 32f
+    val barRoom = (if (dockBesideRail) width - dockWidth - 12f else width) - 32f
     // DUO_SPACING dock apps: never smaller than today's, larger only while the pill, the row (or the bar, and its room)
     // still holds them with margin, so every fit rule keeps working.
     val oldDockIcon = dockIconSize(icon, legible = tierB)
@@ -750,7 +763,7 @@ fun homeGeometry(width: Float, height: Float, preset: LayoutPreset, labels: Bool
         horizontalDock = horizontalDock, dockBarHeight = dockBarHeight, dockBesideRail = dockBesideRail, statusTop = statusTop,
         appRows = rows, fitAppRows = if (splitColumns) BASE_APP_ROWS else fitRows, rowGap = gap, columnsInset = columnsInset, dockPitch = dockPitch,
         // barRoom keeps a 32 dp margin for spacing the apps out; the bar itself may use the whole room beside the Side Bar.
-        dockBarRoom = (barRoom + 32f).coerceAtLeast(0f), dockIcon = dockIcon, dockShownSlots = shownSlots.toInt(),
+        dockBarRoom = (barRoom + 32f).coerceAtLeast(0f), dockIcon = dockIcon, dockWidth = dockWidth, dockShownSlots = shownSlots.toInt(),
         controlGlyph = pageControlGlyph(legible = tierB), controlShelf = tierB, labelsShown = labelsShown, widgetPage = widgetPage)
     // The page controls take more than the space this was measured for, and the usual four rows would end under them:
     // lay the window out again for the real space (once), so no row of a short window is clipped.
