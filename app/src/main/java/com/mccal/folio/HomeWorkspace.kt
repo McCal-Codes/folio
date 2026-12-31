@@ -91,6 +91,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -184,15 +185,23 @@ internal fun ExpandedWorkspace(
     // as it reaches the margin and, once only the margin holds it, is moved out of reach so a touch there cannot land on it.
     // Only between Home pages: past the last one, the App Library pushes the pages off the edge as they were there. Faded by
     // where they had been pushed to, they faded out in the margin on the way, a ghost at the left edge as the library settled.
+    // A window too narrow for the grid beside a wide dock (650 to 680 dp unfolded) lays the last page out past the pager's edge,
+    // so the pager alone left a strip of it beside the library once it stopped: what would still show there slides that much
+    // farther, a share at a time, and is gone as the library stops. Right to left the panes are mirrored but a layer's
+    // translation is not, so both moves go the way the pages leave.
     val marginPx = (initialHomeOrigin - stride).coerceAtLeast(0f)
     val marginFadePx = with(density) { 96.dp.toPx() }
     val lastHomePosition = (firstHome + visibleHomePages - 1).toFloat()
+    val libraryScroll = motion.offset(lastHomePosition + 1f)
+    val leave = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
     val clearOfMargin: Modifier.(Float) -> Modifier = { x ->
         graphicsLayer {
             val physicalPosition = nativePager.currentPage + nativePager.currentPageOffsetFraction
             val right = x - motion.offset(minOf(physicalPosition, lastHomePosition)) + homePaneWidth
             val hidden = right <= marginPx
-            translationX = if (hidden) -2f * homePaneWidth else 0f
+            val pastLast = (physicalPosition - lastHomePosition).coerceIn(0f, 1f)
+            val showingAtRest = (x - libraryScroll + homePaneWidth).coerceAtLeast(0f)
+            translationX = leave * (if (hidden) 2f * homePaneWidth else pastLast * showingAtRest)
             alpha = ((right - marginPx) / marginFadePx).coerceIn(0f, 1f)
         }
     }
