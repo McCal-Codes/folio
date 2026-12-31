@@ -1647,6 +1647,7 @@ private fun MarketList(
                     calm = style == FeaturedStyle.CALM,
                     onOpen = onOpen,
                     picture = { path, modifier -> MarketImage(session, session.builtIn, path, modifier, framed = false) },
+                    hasPicture = { path -> MarketImages.bundled(session.source::asset, path) != null },
                 )
             }
         }

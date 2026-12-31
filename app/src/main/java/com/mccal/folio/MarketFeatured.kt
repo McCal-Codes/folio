@@ -52,6 +52,8 @@ internal fun MarketFeatured(
     onOpen: (String) -> Unit,
     /** Draws one of the index's pictures (a path on the source) to fill the modifier. Folio's own index, so its own files. */
     picture: @Composable (String, Modifier) -> Unit = { _, _ -> },
+    /** Whether [picture] can draw that path. One that is missing or won't decode gets the words instead of an empty card. */
+    hasPicture: (String) -> Boolean = { false },
 ) {
     val banners = featured.mapNotNull { item -> packages.firstOrNull { it.id == item.packageId }?.let { item to it } }
     if (banners.isEmpty()) return
@@ -115,7 +117,8 @@ internal fun MarketFeatured(
         val name = entry.manifest?.name?.english ?: entry.id
         val openLabel = stringResource(R.string.open_1_s, name)
         val image = item.image
-        if (image != null) {
+        val drawn = remember(image) { image != null && hasPicture(image) }
+        if (image != null && drawn) {
             // The picture is the banner and carries its own words, so nothing is written over it; TalkBack gets them here.
             val said = listOfNotNull(item.label?.english, name).joinToString(", ")
             Box(
