@@ -1180,6 +1180,9 @@ fun LauncherScreen(
             val dockScroll = rememberScrollState()
             var gestureOriginInRoot by remember { mutableStateOf(Offset.Zero) }
             var gestureOriginInWindow by remember { mutableStateOf(Offset.Zero) }
+            // Where the pager's left edge is in the window, without New motion's rubber band. The App Library stops there, so it is
+            // laid out for the fold from it, not from where it is drawn as it slides. Read as the library is placed, not by Home.
+            var pagerLeft by remember { mutableFloatStateOf(0f) }
             var scrubberBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
             // The edit-mode dock grabber, so a downward drag on it moves the dock instead of opening Spotlight or the shade (#326).
             var grabberBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
@@ -1264,8 +1267,9 @@ fun LauncherScreen(
                 .discoverSwipe(discoverMode && firstHome == 0 && pager.currentPage == 0 && !drag.active && sheet.isEmpty() &&
                     !showFirstRun && overlays.menu == null, onDiscover)
                 .onGloballyPositioned {
+                    val bounds = it.boundsInWindow()
+                    pagerLeft = bounds.left
                     if (firstHome > 0 && !todayMode) {
-                        val bounds = it.boundsInWindow()
                         LiveDiscover.pagerOrigin = bounds.topLeft
                         discoverPagerBounds.value = bounds
                         prepareDiscoverFrame()
@@ -1275,8 +1279,8 @@ fun LauncherScreen(
                     // Polite: TalkBack says the new page when a swipe lands, without cutting off what it was reading (A11Y-7).
                     liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
                 // New motion's rubber band at the first and last page: the pages slide as a drawn layer, read only
-                // while drawing, so a stretch never relayouts Home. It comes after the bounds Discover's frame is measured from, so
-                // a stretch does not move that frame.
+                // while drawing, so a stretch never relayouts Home. It comes after the bounds Discover's frame and the App Library's
+                // stop are measured from, so a stretch moves neither.
                 .then(if (FolioMotion.v2) Modifier.graphicsLayer { translationX = -pageGestures.stretch } else Modifier)
             OwnMethod { if (geometry.expanded) {
                 Box(pagerModifier) {
@@ -1300,7 +1304,7 @@ fun LauncherScreen(
                         onEmptyWidget = onEmptyLongPress,
                         onMove = { id, offset -> if (focusLock != null) lockNotice++ else model.move(id, offset) },
                         onProblem = onProblem,
-                        libraryBack = { libraryBack }, libraryPlace = libraryPlace,
+                        libraryBack = { libraryBack }, libraryPlace = libraryPlace, windowLeft = { pagerLeft },
                         leftPageContent = leftPageContent,
                         besideContent = if (todayBeside) todayBesideContent else null,
                     )
@@ -1323,18 +1327,22 @@ fun LauncherScreen(
                         // a cube, and this is the page on Home's left.
                         leftPageContent(Modifier.fillMaxSize().pageEffect(pageEffect, nativePager, physicalPage))
                     } else if (page == visibleHomePages) {
+                        // Unfolded portrait: the Side Bar's status capsule sits in the top corner, so the library keeps
+                        // the same side margin Home does instead of running underneath it.
+                        val edges = libraryEdges(geometry.horizontalDock && !geometry.dockBesideRail && state.verticalStatus, preset.dockWidth, state.leftHanded,
+                            spansWindow = geometry.horizontalDock && !geometry.dockBesideRail)
+                        val edgeLeft = with(density) { edges.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current).toPx() }
                         AppLibrary(state, libraryQuery, { libraryQuery = it }, onLaunch, model::setPinned,
-                            // Unfolded portrait: the Side Bar's status capsule sits in the top corner, so the library keeps
-                            // the same side margin Home does instead of running underneath it.
                             onActions = { overlays.menu = it.id; overlays.libraryMenu = it.id }, modifier = Modifier.fillMaxSize()
                                 // The page effect turns the whole page, so it goes outside the library's own layer:
                                 // that one pushes the library back as Home returns, and the two stack rather than fight.
                                 .pageEffect(pageEffect, nativePager, physicalPage)
                                 .graphicsLayer { val b = libraryBack; scaleX = 1f - .14f * b; scaleY = scaleX; alpha = 1f - .35f * b; translationX = size.width * .08f * b }
                                 .padding(top = FolioSpace.LARGE.dp, bottom = bottomSpace)
-                                .padding(libraryEdges(geometry.horizontalDock && !geometry.dockBesideRail && state.verticalStatus, preset.dockWidth, state.leftHanded,
-                                    spansWindow = geometry.horizontalDock && !geometry.dockBesideRail)).testTag("library-page"),
-                            drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = { model.turnOnWork(it) }, onRetryApps = { model.refresh() }, place = libraryPlace)
+                                .padding(edges).testTag("library-page"),
+                            drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = { model.turnOnWork(it) }, onRetryApps = { model.refresh() }, place = libraryPlace,
+                            // The page stops at the pager's edge, inside its side margin.
+                            restLeft = { pagerLeft + edgeLeft })
                     } else {
                         // Centered beside the rail when the grid is narrower than the space (short, wide windows).
                         // Page Effects turn the page as it goes by, and only here, where one page fills the window.

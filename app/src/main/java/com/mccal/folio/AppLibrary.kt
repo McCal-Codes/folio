@@ -44,7 +44,9 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInParent
@@ -70,6 +72,12 @@ internal fun AppLibrary(
     onRetryApps: () -> Unit = {},
     /** Held by Home so a fold or an unfold, which builds this again for the other layout, keeps the place (LibraryPlace). */
     place: LibraryPlace? = null,
+    /**
+     * Where the panel's left edge stops in the window, in px, read as the library is placed. Home slides the library in and out,
+     * stretches it past the last page and eases it back for Back, so where it is drawn is not where it stays: the panes are split
+     * on the fold from here. Null: from where it is drawn.
+     */
+    restLeft: (() -> Float)? = null,
 ) {
     val ownPlace = remember { LibraryPlace() }
     val kept = place ?: ownPlace
@@ -153,7 +161,11 @@ internal fun AppLibrary(
     val density = androidx.compose.ui.platform.LocalDensity.current
     // The space under the search field, measured, so "wide" follows the library's real width and the split follows the real fold.
     var libraryWidth by remember { mutableStateOf(360.dp) }
+    // Where it starts in the window: from where the panel stops ([restLeft]) when Home says, so sliding in, the library is already laid
+    // out as it will rest. Measured from where it was drawn, the fold crossed it at another place every frame: it came in as two even
+    // halves and rearranged itself into its panes as it stopped.
     var libraryLeft by remember { mutableFloatStateOf(0f) }
+    val panel = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val hinge = LocalHinge.current
     val split = if (!revamp || editing || !state.libraryCategories) null else with(density) {
         val left = libraryLeft
@@ -260,7 +272,8 @@ internal fun AppLibrary(
     }
     /** Where each section's heading lands in a list with [lead] other items first, for the index. */
     fun sectionStarts(lead: Int): List<Int> = groups.values.runningFold(lead) { at, entries -> at + 1 + entries.size }.dropLast(1)
-    Surface(if (liquid != null) modifier.liquidGlassRim(LiquidSurface.LIBRARY, FolioRadius.PANEL * androidx.compose.ui.platform.LocalDensity.current.density) else modifier,
+    val panelModifier = modifier.onPlaced { panel[0] = it }
+    Surface(if (liquid != null) panelModifier.liquidGlassRim(LiquidSurface.LIBRARY, FolioRadius.PANEL * androidx.compose.ui.platform.LocalDensity.current.density) else panelModifier,
         shape = RoundedCornerShape(FolioRadius.PANEL.dp),
         color = liquid ?: if (glass) libraryPanelColor(Glass, solid) else MaterialTheme.colorScheme.surface,
         contentColor = ink,
@@ -341,7 +354,9 @@ internal fun AppLibrary(
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
-                libraryWidth = with(density) { it.size.width.toDp() }; libraryLeft = it.boundsInWindow().left
+                libraryWidth = with(density) { it.size.width.toDp() }
+                val stop = panel[0]?.takeIf { p -> p.isAttached }
+                libraryLeft = if (restLeft != null && stop != null) restLeft() + stop.localPositionOf(it, Offset.Zero).x else it.boundsInWindow().left
             }) {
                 val paneWidth = { px: Float -> with(density) { px.toDp() } }
                 when {
