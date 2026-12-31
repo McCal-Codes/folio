@@ -2400,9 +2400,10 @@ fun LauncherScreen(
             if (drag.moved && drag.source?.target !is DropTarget.Library &&
                 drag.source?.appId?.let(::isFolderId) != true) Surface(
                 // Keep removal in the right-side control area that is vacated during a drag.
-                // A centered target overlaps the expanded workspace's right-hand first cell.
+                // A centered target overlaps the expanded workspace's right-hand first cell. It is as wide as the
+                // Side Bar it covers, which can be narrower than Dock › Width in a narrow unfolded window.
                 Modifier.align(railBottom(state.leftHanded)).navigationBarsPadding().railEdge(state.leftHanded, 12.dp + caseFitInset).padding(bottom = FolioSpace.MEDIUM.dp)
-                    .width((if (expandedWorkspace) state.expanded else state.compact).dockWidth.dp).height(64.dp)
+                    .width(geometry.dockWidth.dp).height(64.dp)
                     .dropRegion(drag, DropTarget.Remove).testTag("remove-drop-target"),
                 color = if (target == DropTarget.Remove) Color(0xFFB33B3B) else Glass.copy(alpha = .96f), shape = RoundedCornerShape(FolioRadius.PANEL.dp)) {
                 Column(Modifier.fillMaxSize().padding(vertical = FolioSpace.SNUG.dp), verticalArrangement = Arrangement.Center,
