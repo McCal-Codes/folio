@@ -5,6 +5,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -73,15 +76,50 @@ internal fun IosSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, mod
 /** How much wider the switch thumb gets while pressed or moving. */
 internal const val SWITCH_SQUISH = 1.15f
 
-/** iOS-style choice pill (a drop-in for the settings' FilterChips): white when selected, frosted when not. */
+/** How tall a chip's pill is drawn; its touch target is [FolioTouch.MIN] around it (A11Y-1). */
+internal const val CHIP_HEIGHT = 36
+/** An unselected chip's fill and outline: the surface's ink at these strengths over the surface. */
+internal const val CHIP_FILL_ALPHA = .08f
+internal const val CHIP_RING_ALPHA = .5f
+
+/**
+ * Folio's choice chip: one of a group, read by TalkBack as a radio button. Drawn in the surface's text color [ink]
+ * (LocalContentColor, which every Folio surface sets): a faint fill and outline of it, filled with it when selected.
+ * A chip that runs an action instead is an [IosChipButton].
+ */
 @Composable
-internal fun IosChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier) {
-    val background by animateColorAsState(if (selected) Color.White else Color.White.copy(alpha = .1f), label = "chip")
-    Box(modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(background)
-        .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.SMALL.dp),
-        contentAlignment = Alignment.Center) {
-        androidx.compose.material3.ProvideTextStyle(TextStyle(color = if (selected) Color.Black else Color.White, fontSize = FolioType.COMPACT.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)) { label() }
+internal fun IosChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier,
+    ink: Color = androidx.compose.material3.LocalContentColor.current) {
+    val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    ChipPill(selected, ink, null, source, modifier.selectable(selected, interactionSource = source, indication = null, role = Role.RadioButton, onClick = onClick), label)
+}
+
+/** A chip that does something (Choose Picture, Done) rather than choosing: read as a button, never selected. [filled] marks the main action. */
+@Composable
+internal fun IosChipButton(onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null, ink: Color = androidx.compose.material3.LocalContentColor.current) {
+    val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    ChipPill(filled, ink, icon, source, modifier.clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick), label)
+}
+
+/** The pill both chips draw, centered in a 48 dp target; the ripple stays on the pill. A weight or width given to the chip reaches the pill. */
+@Composable
+private fun ChipPill(filled: Boolean, ink: Color, icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    source: androidx.compose.foundation.interaction.MutableInteractionSource, modifier: Modifier, label: @Composable () -> Unit) {
+    val text = if (ink.luminance() < .5f) Color.White else Color.Black
+    val background by animateColorAsState(if (filled) ink else ink.copy(alpha = CHIP_FILL_ALPHA), label = "chip")
+    val ring by animateColorAsState(if (filled) ink.copy(alpha = 0f) else ink.copy(alpha = CHIP_RING_ALPHA), label = "chip ring")
+    val content by animateColorAsState(if (filled) text else ink, label = "chip text")
+    val shape = RoundedCornerShape(FolioRadius.CONTROL.dp)
+    Box(modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center, propagateMinConstraints = true) {
+        Row(Modifier.heightIn(min = CHIP_HEIGHT.dp).clip(shape).background(background).border(1.dp, ring, shape)
+            .indication(source, androidx.compose.foundation.LocalIndication.current)
+            .padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.SMALL.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp, Alignment.CenterHorizontally)) {
+            icon?.let { androidx.compose.material3.Icon(it, null, Modifier.size(16.dp), tint = content) }
+            androidx.compose.material3.ProvideTextStyle(TextStyle(color = content, fontSize = FolioType.COMPACT.sp,
+                fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal)) { label() }
+        }
     }
 }
 

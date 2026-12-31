@@ -577,6 +577,8 @@ internal fun ClockEditBar(
     val tint = sample?.wallpaperTint()
     val dots = remember(sample) { sample?.colorDots() ?: emptyList() }
     val maxHeight = with(density) { (window.height * .5f).toDp() }
+    // The bar is dark wherever it sits on Home, so its chips take white as their ink, as its own text does.
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
     Column(modifier.padding(horizontal = FolioSpace.MEDIUM.dp).fillMaxWidth()
         .graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 56.dp.toPx() * (if (enterFromTop) -1f else 1f) }
         .heightIn(max = maxHeight)
@@ -674,11 +676,12 @@ internal fun ClockEditBar(
           }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
-            IosChip(selected = false, onClick = { fine = !fine }, label = { Text(stringResource(if (fine) R.string.hide_fine_tune else R.string.fine_tune)) })
-            if (fine) IosChip(selected = false, onClick = { s = BigClockStyle(); onStyle(null) }, label = { Text(stringResource(R.string.reset_style)) })
+            IosChipButton(onClick = { fine = !fine }, label = { Text(stringResource(if (fine) R.string.hide_fine_tune else R.string.fine_tune)) })
+            if (fine) IosChipButton(onClick = { s = BigClockStyle(); onStyle(null) }, label = { Text(stringResource(R.string.reset_style)) })
             Box(Modifier.weight(1f))
-            IosChip(selected = true, onClick = close, label = { Text(stringResource(R.string.done)) })
+            IosChipButton(onClick = close, label = { Text(stringResource(R.string.done)) }, filled = true)
         }
+    }
     }
 }
 
