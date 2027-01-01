@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.onSizeChanged
@@ -90,6 +91,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -141,6 +143,11 @@ internal fun ExpandedWorkspace(
     libraryBack: () -> Float = { 0f },
     /** Where the App Library was left, kept by Home across a fold or an unfold. */
     libraryPlace: LibraryPlace? = null,
+    /**
+     * Where this workspace's left edge is in the window, in px, without New motion's rubber band: where the App Library stops, so
+     * it is laid out for the fold as it will rest while it slides. Read as the library is placed. Null: where it is drawn.
+     */
+    windowLeft: (() -> Float)? = null,
     /** A tap on the message Home shows when apps or the layout couldn't be loaded. */
     onProblem: () -> Unit,
 ) {
@@ -176,14 +183,25 @@ internal fun ExpandedWorkspace(
     // A pane that has slid off to the left leaves its last stretch in the margin before the first grid column (the panes
     // start 259 px in, so the one before is not gone when the next arrives). That edge is not a page to look at: it fades out
     // as it reaches the margin and, once only the margin holds it, is moved out of reach so a touch there cannot land on it.
+    // Only between Home pages: past the last one, the App Library pushes the pages off the edge as they were there. Faded by
+    // where they had been pushed to, they faded out in the margin on the way, a ghost at the left edge as the library settled.
+    // A window too narrow for the grid beside a wide dock (650 to 680 dp unfolded) lays the last page out past the pager's edge,
+    // so the pager alone left a strip of it beside the library once it stopped: what would still show there slides that much
+    // farther, a share at a time, and is gone as the library stops. Right to left the panes are mirrored but a layer's
+    // translation is not, so both moves go the way the pages leave.
     val marginPx = (initialHomeOrigin - stride).coerceAtLeast(0f)
     val marginFadePx = with(density) { 96.dp.toPx() }
+    val lastHomePosition = (firstHome + visibleHomePages - 1).toFloat()
+    val libraryScroll = motion.offset(lastHomePosition + 1f)
+    val leave = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
     val clearOfMargin: Modifier.(Float) -> Modifier = { x ->
         graphicsLayer {
             val physicalPosition = nativePager.currentPage + nativePager.currentPageOffsetFraction
-            val right = x - motion.offset(physicalPosition) + homePaneWidth
+            val right = x - motion.offset(minOf(physicalPosition, lastHomePosition)) + homePaneWidth
             val hidden = right <= marginPx
-            translationX = if (hidden) -2f * homePaneWidth else 0f
+            val pastLast = (physicalPosition - lastHomePosition).coerceIn(0f, 1f)
+            val showingAtRest = (x - libraryScroll + homePaneWidth).coerceAtLeast(0f)
+            translationX = leave * (if (hidden) 2f * homePaneWidth else pastLast * showingAtRest)
             alpha = ((right - marginPx) / marginFadePx).coerceIn(0f, 1f)
         }
     }
@@ -253,14 +271,18 @@ internal fun ExpandedWorkspace(
 
         if (showLibrary) {
             key("library-pane") {
+                val libraryPadding = PaddingValues(start = FolioSpace.LARGE.dp, top = FolioSpace.LARGE.dp, bottom = bottomSpace)
+                val paddingLeft = with(density) { libraryPadding.calculateLeftPadding(LocalLayoutDirection.current).toPx() }
                 Box(Modifier.place((visibleHomePages - 1) * stride + viewportWidth).fillMaxSize()) {
                     AppLibrary(state, libraryQuery, onLibraryQuery, onLaunch, onPinned,
                         onActions = onLibraryActions,
                         modifier = Modifier.fillMaxSize()
                             .graphicsLayer { val b = libraryBack(); scaleX = 1f - .14f * b; scaleY = scaleX; alpha = 1f - .35f * b; translationX = size.width * .08f * b }
-                            .padding(start = FolioSpace.LARGE.dp, top = FolioSpace.LARGE.dp, bottom = bottomSpace)
+                            .padding(libraryPadding)
                             .testTag("library-page"),
-                        drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = onTurnOnWork, onRetryApps = onRetryApps, place = libraryPlace)
+                        drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = onTurnOnWork, onRetryApps = onRetryApps, place = libraryPlace,
+                        // Once it stops, it is at the workspace's own edge, inside its padding.
+                        restLeft = windowLeft?.let { left -> { left() + paddingLeft } })
                 }
             }
         }
