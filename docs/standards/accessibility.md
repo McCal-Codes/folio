@@ -74,7 +74,7 @@ guidelines, WCAG 2.2 AA and Apple's HIG.
 
 Good:
 
-- 48dp rows and dock minimums (`LayoutModel.kt`; Dock › Fit more dock apps is the one opt-in exception, off by default and down to 40 dp a place, with a note that places get harder to tap), 44dp jiggle remove, `minimumInteractiveComponentSize` in 7 files.
+- 48dp rows and dock minimums (`LayoutModel.kt`; Dock › Fit more dock apps is the one opt-in exception, off by default and down to 40 dp a place, with a note that places get harder to tap), 44dp jiggle remove, `minimumInteractiveComponentSize` in 8 files, every chip included (`IosChip`).
 - 77 content descriptions, 62 semantics blocks, custom move actions mirrored on the keyboard.
 - `LocalReduceMotion` and `LocalSolidGlass` exist and are used.
 - `getRecommendedTimeoutMillis` for Market notices and for everything the island shows for a moment.
@@ -84,7 +84,7 @@ Not yet:
 - Two targets are fixed: the widget options close draws a 32 dp circle inside a 48 dp tap, and the search field's
   clear is as wide as the row is tall (40 x 48), since that row's height is fixed by design. `FolioTouch.MIN` names the minimum.
 - All six are fixed, in two shapes. Where a row of small things would space apart, the strip takes the tap and the
-  things keep their size and spacing: the page dots (a 48 dp strip, one 28 dp slice per dot) and the folder swatches
+  things keep their size and spacing: the page dots (one 48 dp strip up to 240 dp wide, a tap beside the current dot stepping a page, as on iPhone) and the folder swatches
   (40 x 48 each, the gap counted in). Where one control stands alone, it draws the same circle inside a 48 dp box:
   the widget options close, the picker's close and the media transport.
 - What it cost in layout: Home's page-indicator row grew from 32 to 48 dp, the folder panel's swatch row from 30 to
@@ -108,6 +108,6 @@ Not yet:
 | 2 | A `secondaryLabel` token that meets 4.5:1 over bright wallpapers | S |
 | 3 | 200% font scale: ~~text in fixed-height rows~~ (done: seven rows are a minimum height now, the same at the normal size). Left: the 68 `maxLines = 1` labels that end in "…", and the rows in `CustomizationSheet.kt` and `MarketScreen.kt`, open in other pull requests | M |
 | 4 | ~~Live regions for island notices and page changes~~ (done) | S |
-| 5 | ~~TalkBack labels for the editor~~ (done: every jiggle-mode pill has one; Today View's "Add widget" was hard-coded English and is a string now; the page dots have one per slice since #144) | S |
+| 5 | ~~TalkBack labels for the editor~~ (done: every jiggle-mode pill has one; Today View's "Add widget" was hard-coded English and is a string now; the page dots are one adjustable stop, "Page scrubber, Home page 2 of 4", since 0.7.1) | S |
 | 6 | `enableAccessibilityChecks()` in Compose UI tests. Blocked: Compose BOM 2025.06.01 has it on `createAndroidComposeRule()` (`ui-test-junit4-accessibility`), but under Robolectric 4.17 it passed a 20 dp unlabeled button (1 Dec 2026), so it checks nothing there; needs `roborazzi-accessibility-check` or an emulator job | S |
 | 7 | RTL: ~~back and disclosure chevrons~~ (done: `Modifier.mirroredForRtl()`). Left: the six chevrons in `CustomizationSheet.kt` and `MarketScreen.kt` (open in other pull requests), and a product decision: whether Home's page order (Discover and Today View to the left) flips in a right-to-left language the way iOS's does. The Home page arrows and Discover's arrow follow that order, so they stay as they are until it is decided | M |

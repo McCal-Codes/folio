@@ -44,7 +44,9 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInParent
@@ -70,6 +72,12 @@ internal fun AppLibrary(
     onRetryApps: () -> Unit = {},
     /** Held by Home so a fold or an unfold, which builds this again for the other layout, keeps the place (LibraryPlace). */
     place: LibraryPlace? = null,
+    /**
+     * Where the panel's left edge stops in the window, in px, read as the library is placed. Home slides the library in and out,
+     * stretches it past the last page and eases it back for Back, so where it is drawn is not where it stays: the panes are split
+     * on the fold from here. Null: from where it is drawn.
+     */
+    restLeft: (() -> Float)? = null,
 ) {
     val ownPlace = remember { LibraryPlace() }
     val kept = place ?: ownPlace
@@ -153,7 +161,11 @@ internal fun AppLibrary(
     val density = androidx.compose.ui.platform.LocalDensity.current
     // The space under the search field, measured, so "wide" follows the library's real width and the split follows the real fold.
     var libraryWidth by remember { mutableStateOf(360.dp) }
+    // Where it starts in the window: from where the panel stops ([restLeft]) when Home says, so sliding in, the library is already laid
+    // out as it will rest. Measured from where it was drawn, the fold crossed it at another place every frame: it came in as two even
+    // halves and rearranged itself into its panes as it stopped.
     var libraryLeft by remember { mutableFloatStateOf(0f) }
+    val panel = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val hinge = LocalHinge.current
     val split = if (!revamp || editing || !state.libraryCategories) null else with(density) {
         val left = libraryLeft
@@ -260,7 +272,8 @@ internal fun AppLibrary(
     }
     /** Where each section's heading lands in a list with [lead] other items first, for the index. */
     fun sectionStarts(lead: Int): List<Int> = groups.values.runningFold(lead) { at, entries -> at + 1 + entries.size }.dropLast(1)
-    Surface(if (liquid != null) modifier.liquidGlassRim(LiquidSurface.LIBRARY, FolioRadius.PANEL * androidx.compose.ui.platform.LocalDensity.current.density) else modifier,
+    val panelModifier = modifier.onPlaced { panel[0] = it }
+    Surface(if (liquid != null) panelModifier.liquidGlassRim(LiquidSurface.LIBRARY, FolioRadius.PANEL * androidx.compose.ui.platform.LocalDensity.current.density) else panelModifier,
         shape = RoundedCornerShape(FolioRadius.PANEL.dp),
         color = liquid ?: if (glass) libraryPanelColor(Glass, solid) else MaterialTheme.colorScheme.surface,
         contentColor = ink,
@@ -288,8 +301,9 @@ internal fun AppLibrary(
                     Text(stringResource(R.string.cancel), color = ink, fontSize = FolioType.CALLOUT.sp, maxLines = 1)
                 }
             }
+            val workPaused = showWork && selectedProfile?.available == false
             val listTop: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-                if (showWork && selectedProfile?.available == false) item("work-paused") {
+                if (workPaused) item("work-paused") {
                     Column(Modifier.fillMaxWidth().padding(vertical = FolioSpace.XL.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (selectedProfile.quiet) stringResource(R.string.work_apps_are_paused) else stringResource(R.string.work_profile_is_unavailable))
                         if (selectedProfile.quiet) FolioButton(stringResource(R.string.turn_on_work_apps), { onTurnOnWork(selectedProfile.userSerial) },
@@ -302,7 +316,7 @@ internal fun AppLibrary(
                 }
             }
             // Items above the A to Z rows: the paused-work note, and Downloading or the web search row.
-            val lead = libraryLeadRows(workPaused = showWork && selectedProfile?.available == false, editing = editing, searching = query.isNotBlank(), downloading = downloading)
+            val lead = libraryLeadRows(workPaused = workPaused, editing = editing, searching = query.isNotBlank(), downloading = downloading)
             val tiles: androidx.compose.foundation.lazy.LazyListScope.(Float) -> Unit = { widthDp ->
                 // Tiles stay iPhone-sized: more columns on the wide inner screen instead of giant tiles.
                 val columns = libraryColumns(widthDp)
@@ -325,29 +339,35 @@ internal fun AppLibrary(
             }
             // A search that found nothing here can be tried among the Work apps, when that profile is on.
             val offerWork = workSwitch && !showWork && state.profiles.firstOrNull { it.isWork }?.available == true
+            // Every empty list says so the same way, centered in the library's ink: still loading, could not load, or nothing here. A
+            // paused Work profile with nothing in it to browse says no more than its note above, which already says why.
             val empty: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-                item {
-                    if (libraryEmptyKind(state.loading, state.error, state.apps.size) == LibraryEmpty.FAILED)
-                        FolioEmptyState(stringResource(R.string.apps_could_not_be_loaded), Modifier.padding(vertical = FolioSpace.XL.dp), primary = ink, secondary = ink.copy(alpha = .75f),
+                val kind = libraryEmptyKind(state.loading, state.error, state.apps.size)
+                if (kind != LibraryEmpty.NONE || query.isNotBlank() || !workPaused) item {
+                    val note = Modifier.padding(vertical = FolioSpace.XL.dp)
+                    val dim = ink.copy(alpha = .75f)
+                    when {
+                        kind == LibraryEmpty.FAILED -> FolioEmptyState(stringResource(R.string.apps_could_not_be_loaded), note, primary = ink, secondary = dim,
                             action = { FolioButton(stringResource(R.string.retry), onRetryApps, tag = "library-retry") })
-                    else if (state.loading || query.isBlank())
-                        Text(if (state.loading) stringResource(R.string.loading_apps) else stringResource(R.string.no_apps_found), Modifier.padding(vertical = FolioSpace.XL.dp))
-                    else Column(Modifier.fillMaxWidth().padding(vertical = FolioSpace.XL.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
-                        Text(stringResource(R.string.no_apps_found))
-                        if (offerWork) FolioButton(stringResource(R.string.search_work_apps), { showWork = true; keepTyping() }, tag = "library-search-work")
-                        FolioButton(stringResource(R.string.clear_search), { onQuery(""); keepTyping() }, tag = "library-search-clear")
+                        kind == LibraryEmpty.LOADING || query.isBlank() ->
+                            FolioEmptyState(stringResource(if (kind == LibraryEmpty.LOADING) R.string.loading_apps else R.string.no_apps_found), note, primary = ink, secondary = dim)
+                        else -> FolioEmptyState(stringResource(R.string.no_apps_found), note, primary = ink, secondary = dim) {
+                            if (offerWork) FolioButton(stringResource(R.string.search_work_apps), { showWork = true; keepTyping() }, tag = "library-search-work")
+                            FolioButton(stringResource(R.string.clear_search), { onQuery(""); keepTyping() }, tag = "library-search-clear")
+                        }
                     }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
-                libraryWidth = with(density) { it.size.width.toDp() }; libraryLeft = it.boundsInWindow().left
+                libraryWidth = with(density) { it.size.width.toDp() }
+                val stop = panel[0]?.takeIf { p -> p.isAttached }
+                libraryLeft = if (restLeft != null && stop != null) restLeft() + stop.localPositionOf(it, Offset.Zero).x else it.boundsInWindow().left
             }) {
                 val paneWidth = { px: Float -> with(density) { px.toDp() } }
                 when {
                     // Wide, browsing: the categories on one side and A to Z with its index on the other, split on the fold.
                     split != null && query.isBlank() -> Row(Modifier.fillMaxSize()) {
-                        LazyColumn(Modifier.width(paneWidth(split.start)).fillMaxHeight().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
+                        LazyColumn(Modifier.width(paneWidth(split.start)).fillMaxHeight().clearOfKeyboard().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
                             contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) {
                             listTop()
                             if (browsing && categorized.isNotEmpty()) tiles(paneWidth(split.start).value)
@@ -361,7 +381,7 @@ internal fun AppLibrary(
                     split != null -> {
                         val columns = resultColumns(libraryWidth.value, LIBRARY_RESULT_DP, split, folded)
                         val ordered = remember(groups) { groups.values.flatten() }
-                        LazyColumn(Modifier.fillMaxSize().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) {
+                        LazyColumn(Modifier.fillMaxSize().clearOfKeyboard().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) {
                             listTop()
                             if (ordered.isEmpty()) empty()
                             items(ordered.chunked(columns), key = { "results-" + it.first().id }) { cells ->
@@ -389,7 +409,7 @@ internal fun AppLibrary(
                         // A to Z on a tap in the empty field is a list of its own, new each time it shows: it opens at its top however far
                         // the tiles were scrolled (sharing their place, it opened that far down), and the tiles keep theirs for Cancel.
                         if (indexed) IndexedList(if (tappedAz) rememberLazyListState() else listState, sections, sectionStarts(lead), ink, Modifier.fillMaxSize().testTag("all-apps-list"), content)
-                        else LazyColumn(Modifier.fillMaxSize().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
+                        else LazyColumn(Modifier.fillMaxSize().clearOfKeyboard().edgeFade(listState, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(listState, LIBRARY_FADE_DP.dp).testTag("all-apps-list"), state = listState,
                             contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp)) { content() }
                     }
                 }
@@ -469,22 +489,31 @@ private fun WordFitLine(text: String, color: Color, size: Float, modifier: Modif
 }
 
 /**
- * An A to Z list with its letter index down its end edge (the right, or the left in right-to-left). The list keeps the
- * index's width clear, so no row runs under it. [content] adds the rows and says where each section's heading is.
+ * Home does not resize for the keyboard, so each library list makes its own room: it ends where the keyboard will, and its last
+ * rows can still be scrolled up clear of the keys. One change when the keyboard starts to move, not one a frame.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun IndexedList(state: androidx.compose.foundation.lazy.LazyListState, sections: List<String>, starts: List<Int>, ink: Color, modifier: Modifier,
-    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    // Home does not resize for the keyboard, so the list makes its own room: it ends where the keyboard will, and the index fits its
-    // letters into what is left instead of running under the keys. One change when the keyboard starts to move, not one a frame.
+private fun Modifier.clearOfKeyboard(): Modifier {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val keyboard = WindowInsets.imeAnimationTarget.getBottom(density)
     val windowHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
     var bottom by remember { mutableFloatStateOf(0f) }
-    val covered = with(density) { keyboardCoverPx(bottom, windowHeight, keyboard).toDp() }
+    // Where the list ends is read only while a keyboard is up: with none, a list that moves is not composed again each frame.
+    val covered = if (keyboard <= 0) 0.dp else with(density) { keyboardCoverPx(bottom, windowHeight, keyboard).toDp() }
+    return onGloballyPositioned { bottom = it.boundsInWindow().bottom }.padding(bottom = covered)
+}
+
+/**
+ * An A to Z list with its letter index down its end edge (the right, or the left in right-to-left). The list keeps the
+ * index's width clear, so no row runs under it. [content] adds the rows and says where each section's heading is.
+ */
+@Composable
+private fun IndexedList(state: androidx.compose.foundation.lazy.LazyListState, sections: List<String>, starts: List<Int>, ink: Color, modifier: Modifier,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    // Clear of the keyboard, the index fits its letters into what is left instead of running under the keys.
     // The end edge: the right, and the left in right-to-left, where the Row puts it by itself.
-    Row(modifier.onGloballyPositioned { bottom = it.boundsInWindow().bottom }.padding(bottom = covered)) {
+    Row(modifier.clearOfKeyboard()) {
         LazyColumn(Modifier.weight(1f).fillMaxHeight().edgeFade(state, LIBRARY_FADE_DP.dp, fadeTop = false).topEdgeBlur(state, LIBRARY_FADE_DP.dp), state = state, contentPadding = PaddingValues(bottom = LIBRARY_BOTTOM_DP.dp), content = content)
         LetterIndex(sections, starts, state, ink)
     }
@@ -619,14 +648,10 @@ private fun WebSearchRow(query: String, engine: String, folioChips: Boolean, ink
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
             WebSearchTarget.chips(engine).forEach { target ->
-                // The revamp ([FeatureGate.LIBRARY_REVAMP]) draws Folio's own chip, as the Personal and Work switch above does, at a 48 dp target.
-                if (folioChips) Row(Modifier.heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(Color.White.copy(alpha = .1f))
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { onSearch(target) }.padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.SMALL.dp)
-                    .testTag("web-search-${target.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp)) {
-                    Icon(if (target.ai) Icons.Rounded.AutoAwesome else Icons.Rounded.Public, null, Modifier.size(16.dp), tint = ink)
-                    Text(target.label, color = ink, fontSize = FolioType.COMPACT.sp, maxLines = 1)
-                } else AssistChip(onClick = { onSearch(target) }, label = { Text(target.label) },
+                // The revamp ([FeatureGate.LIBRARY_REVAMP]) draws Folio's own chip, the one the Personal and Work switch above uses, in the library's ink.
+                if (folioChips) IosChipButton({ onSearch(target) }, { Text(target.label, maxLines = 1) }, Modifier.testTag("web-search-${target.name.lowercase()}"),
+                    icon = if (target.ai) Icons.Rounded.AutoAwesome else Icons.Rounded.Public, ink = ink)
+                else AssistChip(onClick = { onSearch(target) }, label = { Text(target.label) },
                     leadingIcon = { Icon(if (target.ai) Icons.Rounded.AutoAwesome else Icons.Rounded.Public,
                         null, Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("web-search-${target.name.lowercase()}"))
