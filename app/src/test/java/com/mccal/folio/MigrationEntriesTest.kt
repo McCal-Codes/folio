@@ -61,7 +61,8 @@ class MigrationEntriesTest {
         val index = requireNotNull(bundled.index())
         val tweaks = index.packages.filter { it.manifest?.section == Section.TWEAKS }.map { it.id }.toSet()
         assertEquals(eight.keys, tweaks)
-        assertEquals("the Tweak Library has exactly these eight", eight.values.toSet(), TweakFeatures.map { it.id }.toSet())
+        // Root tools (0.7.1) is in the Tweak Library before its package is bundled: that waits on its artwork in folio-tweaks.
+        assertEquals("the Tweak Library has exactly these eight, and Root tools", eight.values.toSet() + ROOT_TOOLS_ID, TweakFeatures.map { it.id }.toSet())
         for ((packageId, tweakId) in eight) {
             val files = requireNotNull(bundled.filesFor(packageId)) { "$packageId isn't bundled" }
             val manifest = JSONObject(files.getValue(PackageArchive.MANIFEST).decodeToString())

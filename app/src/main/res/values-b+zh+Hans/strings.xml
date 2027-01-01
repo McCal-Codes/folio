@@ -2926,6 +2926,11 @@
     <string name="crackgate_glitchy">带一点故障感</string>
     <string name="crackgate_joke_note">只是个玩笑。需要开启 Folio 手势，且只显示在其他应用上方，在 Folio 自己的主屏幕上不会绘制。摇一摇手机即可清除；10 分钟后或屏幕关闭时也会清除，并且不会保存。“带一点故障感”会缓慢地变化几次；开启“减弱动态效果”时不变化。</string>
     <string name="tweak_standby2_detail">在待机显示之上提供外观、视图、卡片与通知颜色。</string>
+    <string name="tweak_root_tools_detail">通过 root 铰链让折叠更顺滑、用 root 读取 AirPods 电量、用 root 授予设置权限，每项在你打开前都保持关闭。</string>
+    <string name="tweak_root_tools_credit">需要已 root 的手机，并先在系统桥接中测试 root。</string>
+    <string name="root_tools_switches_where">它的开关在“设置 › 高级 › 系统桥接”的高级选项中。</string>
+    <string name="tweak_made_by_folio">由 Folio 制作</string>
+    <string name="bridge_root_tools_note">root 铰链、用 root 读取 AirPods 和 root 设置授权都在 Root tools 中。从插件库获取后即可使用。</string>
     <string name="standby2_clock">时钟</string>
     <string name="standby2_clock_thin">纤细</string>
     <string name="standby2_clock_bold">粗体</string>

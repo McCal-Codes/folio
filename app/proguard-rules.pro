@@ -42,6 +42,10 @@
     com.mccal.folio.LauncherState withPageEffectChoiceReset(com.mccal.folio.LauncherState);
     com.mccal.folio.LauncherState withPageEffectOn(com.mccal.folio.LauncherState, boolean);
 }
+# The Root tools migration (RootTools.kt), one copy called from LauncherModel.load.
+-keepclassmembers,allowobfuscation,allowshrinking class com.mccal.folio.RootToolsKt {
+    com.mccal.folio.LauncherState withRootToolsMigrated(com.mccal.folio.LauncherState, boolean);
+}
 
 # Folio's Shizuku user service (ShizukuDeviceState.kt) is started by Shizuku in a process of its own, by the class name
 # Folio passes and through its no-argument constructor, so nothing in the app constructs it and R8 would remove it.

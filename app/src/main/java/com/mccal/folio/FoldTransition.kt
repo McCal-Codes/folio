@@ -565,7 +565,7 @@ internal class FoldTimeline(private val context: Context, private val suLauncher
     }
 
     /** Whether the root hinge feed may run right now: the owner's options and the System Bridge switch. */
-    private fun rootAllowed() = RootHingeStore.advanced(context) && RootHingeStore.useInFold(context) &&
+    private fun rootAllowed() = RootHingeStore.advanced(context) && RootHingeStore.useInFold(context) && RootTools.active(context) &&
         hingeSource(SystemBridge.broker(context)) == HingeSource.ROOT_HELPER
 
     private val rootGate = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->

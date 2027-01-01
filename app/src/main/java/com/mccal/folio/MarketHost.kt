@@ -457,6 +457,7 @@ internal class MarketHost(
             Capability.FOLD_TRANSITION,
             Capability.STANDBY_2,
             Capability.STANDBY_2_QUIET_START,
+            Capability.ROOT_TOOLS,
             Capability.LINK_HOME_SNAPSHOT,
         )
 
@@ -464,6 +465,7 @@ internal class MarketHost(
         fun gateFor(capability: Capability): FeatureGate? = when (capability) {
             Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS -> FeatureGate.PAGE_EFFECTS
             Capability.STANDBY_2, Capability.STANDBY_2_QUIET_START -> FeatureGate.STANDBY_2
+            Capability.ROOT_TOOLS -> FeatureGate.ROOT_TOOLS
             else -> null
         }
 

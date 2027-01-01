@@ -75,6 +75,9 @@ class RootSettingsGrantTest {
         RootHingeStore.setAllowRootGrant(context, true)
         assertFalse("advanced is off", RootSettingsGrantTester.allowed(context))
         RootHingeStore.setAdvanced(context, true)
+        // Tests run as Folio Dev, which opens the Root tools gate: root waits for the tweak.
+        assertFalse("Root tools is not installed", RootSettingsGrantTester.allowed(context))
+        RootTools.setInstalled(context, true)
         assertTrue(RootSettingsGrantTester.allowed(context))
         RootHingeStore.setAllowRootGrant(context, false)
         assertFalse("the approval is off", RootSettingsGrantTester.allowed(context))
@@ -84,7 +87,7 @@ class RootSettingsGrantTest {
         RootHingeStore.clear(context)
         val ready = RootTestReport(RootTestReport.Outcome.MOVING, RootState.READY, "su", "3.3.0:KernelSU", 124, 80, 0f, 179f, "")
         RootHingeStore.save(context, ready, ready.text("SM-F971U", "17", "0.6.9"))
-        RootHingeStore.setAdvanced(context, true); RootHingeStore.setAllowRootGrant(context, true)
+        RootHingeStore.setAdvanced(context, true); RootHingeStore.setAllowRootGrant(context, true); RootTools.setInstalled(context, true)
         assertTrue(RootSettingsGrantTester.allowed(context, safe = false))
         assertFalse("Safe Mode is on", RootSettingsGrantTester.allowed(context, safe = true))
         SystemBridge.setOff(context, true)

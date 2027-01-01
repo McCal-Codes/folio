@@ -290,13 +290,16 @@ class AirPodsBatteryTest {
         assertEquals("2026-10-27", gate.closedSince); assertEquals("0.7.0", gate.opensIn); assertTrue(gate.open)
     }
 
-    @Test fun `root may run only with the gate, system access, no Safe Mode, advanced options and a working root test`() {
+    @Test fun `root may run only with the gate, system access, no Safe Mode, advanced options, a working root test and Root tools`() {
         RootHingeStore.clear(context); SystemBridge.setOff(context, false)
         assertFalse("root not tested", AirPodsRoot.allowed(context, gateOpen = true, safe = false))
         val ready = RootTestReport(RootTestReport.Outcome.MOVING, RootState.READY, "su", "3.3.0:KernelSU", 124, 80, 0f, 179f, "")
         RootHingeStore.save(context, ready, "ok")
         assertFalse("advanced options off", AirPodsRoot.allowed(context, gateOpen = true, safe = false))
         RootHingeStore.setAdvanced(context, true)
+        // Tests run as Folio Dev, which opens the Root tools gate: root waits for the tweak.
+        assertFalse("Root tools not installed", AirPodsRoot.allowed(context, gateOpen = true, safe = false))
+        RootTools.setInstalled(context, true)
         assertTrue(AirPodsRoot.allowed(context, gateOpen = true, safe = false))
         assertFalse("gate closed", AirPodsRoot.allowed(context, gateOpen = false, safe = false))
         assertFalse("Safe Mode", AirPodsRoot.allowed(context, gateOpen = true, safe = true))

@@ -36,7 +36,8 @@
               "tintMedia",
               "pageEffects",
               "duet",
-              "standby2"
+              "standby2",
+              "rootTools"
             ]
           },
           "enabled": {
