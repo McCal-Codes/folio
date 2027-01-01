@@ -48,9 +48,9 @@ import kotlinx.coroutines.launch
  * goes to the same two ways to report a bug as Help does, with the item's name added. The ticks stay on the phone.
  */
 @Composable
-internal fun WhatToTestPage(onOpenSetup: () -> Unit) {
+internal fun WhatToTestPage(onOpenSetup: () -> Unit, shipped: TestList? = null) {
     val context = LocalContext.current
-    val list = remember { WhatToTest.load(context) }
+    val list = remember { shipped ?: WhatToTest.forThisBuild(context) }
     if (list == null) {
         CardNote(stringResource(R.string.what_to_test_none), Modifier.padding(horizontal = FolioSpace.LARGE.dp))
         return

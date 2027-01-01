@@ -52,4 +52,13 @@ class WhatToTestTest {
         assertTrue(WhatToTest.available("0.6.8", "com.mccal.folio.dev"))
         assertTrue(!WhatToTest.available("0.6.8", "com.mccal.folio"))
     }
+
+    @Test fun `a list shows only for its own build or the next beta, so it never goes stale (REL-48)`() {
+        assertTrue(WhatToTest.fresh("0.7.1-beta.1", "0.7.1-beta.1"))
+        assertTrue(WhatToTest.fresh("0.7.1-beta.1", "0.7.1-beta.1+1425"))
+        assertTrue("prepared ahead for the next beta", WhatToTest.fresh("0.7.1-beta.2", "0.7.1-beta.1+1425"))
+        assertTrue(!WhatToTest.fresh("0.7.0-beta.10", "0.7.1-beta.1+1425"))
+        assertTrue(!WhatToTest.fresh("0.7.0-beta.10", "0.7.0"))
+        assertTrue(!WhatToTest.fresh("0.7.1-beta.3", "0.7.1-beta.1"))
+    }
 }

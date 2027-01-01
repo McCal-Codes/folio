@@ -186,7 +186,7 @@ internal object WhatsNew {
     private val BETA_TAG = Regex("""\s*<!--\s*beta\s+(\d+)\s*-->\s*$""")
 
     /** The beta number in a version name ("0.7.0-beta.5" is 5); null for a release or a dev build. */
-    fun betaNumber(versionName: String): Int? = Regex("""-beta\.(\d+)$""").find(versionName)?.groupValues?.get(1)?.toInt()
+    fun betaNumber(versionName: String): Int? = Regex("""-beta\.(\d+)$""").find(SoftwareUpdate.withoutBuild(versionName))?.groupValues?.get(1)?.toInt()
 
     private const val PREFS = "whats_new"
     private const val SEEN = "seen_version"
@@ -222,8 +222,9 @@ internal object WhatsNew {
     fun notes(context: Context): List<ReleaseNotes> =
         runCatching { context.assets.open("CHANGELOG.md").bufferedReader().use { parse(it.readText()) } }.getOrDefault(emptyList())
 
+    /** The versionName without build metadata (REL-11): every build of one Folio Dev version shares its notes. */
     fun currentVersion(context: Context): String =
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
+        SoftwareUpdate.withoutBuild(runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "")
 
     /**
      * The release this build belongs to: [currentVersion] without a pre-release suffix.

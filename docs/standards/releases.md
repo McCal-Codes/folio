@@ -111,11 +111,21 @@ what they were testing. Every rule below is aimed at that shape of mistake.
   current `versionName` or the next beta (so the list can be prepared ahead), never an earlier one. A stable keeps its
   last beta's list, since REL-4b ships that beta's app unchanged. The bump commit to a
   beta updates the list to that beta's changes, within the page's item cap, and rewrites `docs/dev-notes.md` for the work
-  since the last beta. The words are the owner's to edit (REL-25). `tools/check-what-to-test.py` checks the release, the
-  cap and empty titles in CI. On 24 Dec 2026 the list still said beta 8, and beta 9 shipped with it.
+  since the last beta. Folio Dev's New build page shows only the dev notes added since the last release tag, and its beta
+  lines come with `changelog.d/` folded in, so neither goes stale between a stable and the next beta. The words are the
+  owner's to edit (REL-25). `tools/check-what-to-test.py` checks the release, the
+  cap and empty titles in CI. On 24 Dec 2026 the list still said beta 8, and beta 9 shipped with it. The app shows the
+  list only when its `release` is the build's `versionName` without build metadata, or the next beta; any other list is
+  treated as none (`WhatToTest.fresh`), so Folio Dev at `0.7.1-beta.1+1425` never shows 0.7.0 beta 10's list.
 - **REL-11 MUST** follow semver in `folioVersion`, and derive `versionCode` from it rather than writing it by hand,
   with REL-12's formula. Every new code must be larger than the last, whatever the formula was when the last one
-  shipped.
+  shipped. `folioVersion` is the version last cut, and a release build's `versionName` is exactly that. Folio Dev (the
+  debug and `fast` builds) is named for the version it is working toward, with the build number as SemVer build
+  metadata: `0.7.1-beta.1+1425`. Until tag `v<folioVersion>` exists, or at that tag's commit, it is `folioVersion`;
+  after it, a beta's next beta, or a stable's or hotfix's next version from CHANGELOG.md's `Unreleased` heading
+  (patch + 1 without one) as its first beta. Its `versionCode` comes from that name. The build number is
+  `git rev-list --count HEAD`, left out in a shallow clone, and every build shows it in Settings > Software Update:
+  "0.7.1-beta.1 (1425)". Anything that reads a `versionName` drops the `+` part before comparing.
 - **REL-12** A fix on top of a release is a four-part version, `x.y.z.n`, and `versionCode` leaves eight slots per
   release for them (digit 9 is a rollback build's, REL-34): `(MAJOR * 10000 + MINOR * 100 + PATCH) * 10 + HOTFIX` ([ADR 0007](../adr/0007-release-trains.md)).
   A fix release never has to consume the number a feature release wanted, which is what went wrong on 23 Sep 2026.

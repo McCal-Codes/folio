@@ -26,7 +26,7 @@ class VersionCodeTest {
 
     /** The formula, written once here so a test failure says which part disagrees. */
     private fun expected(version: String): Long {
-        val parts = version.substringBefore('-').split('.').map(String::toInt)
+        val parts = version.substringBefore('+').substringBefore('-').split('.').map(String::toInt)
         val hotfix = parts.getOrElse(3) { 0 }
         return ((parts[0] * 10000 + parts[1] * 100 + parts[2]) * 10 + hotfix).toLong()
     }

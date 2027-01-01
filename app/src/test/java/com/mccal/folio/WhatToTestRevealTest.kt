@@ -20,8 +20,10 @@ class WhatToTestRevealTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun `an entry's steps and answers open and close smoothly`() {
-        val item = WhatToTest.load(ApplicationProvider.getApplicationContext())!!.items.first()
-        compose.setContent { WhatToTestPage(onOpenSetup = {}) }
+        // The shipped list, whatever version this test build carries: the page's motion is what is checked here.
+        val list = WhatToTest.load(ApplicationProvider.getApplicationContext())!!
+        val item = list.items.first()
+        compose.setContent { WhatToTestPage(onOpenSetup = {}, shipped = list) }
         compose.waitForIdle()
         compose.onNodeWithTag("what-to-test-worked").assertDoesNotExist()
         compose.mainClock.autoAdvance = false

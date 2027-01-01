@@ -226,7 +226,7 @@ data class FolioVersion(val major: Int, val minor: Int, val patch: Int) : Compar
             return FolioVersion(a.toInt(), b.toInt(), c.toInt())
         }
 
-        /** Reads an app `versionName` such as `0.7.0`, `0.7.0-beta2` or `0.7.0.dev`, using its first three numbers. */
+        /** Reads an app `versionName` such as `0.7.0`, `0.7.0-beta2`, `0.7.0.dev` or `0.7.1-beta.1+1425`, using its first three numbers. */
         fun fromAppVersion(versionName: String): FolioVersion? =
             Regex("^[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}(?![0-9])").find(versionName)?.value?.let(::parse)
     }

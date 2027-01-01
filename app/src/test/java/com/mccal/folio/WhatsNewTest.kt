@@ -61,6 +61,11 @@ class WhatsNewTest {
         assertEquals(version, shipped.version)
     }
 
+    @Test fun `a Folio Dev build's number is not part of its beta`() {
+        assertEquals(1, WhatsNew.betaNumber("0.7.1-beta.1+1425"))
+        assertEquals(null, WhatsNew.betaNumber("0.7.0+1425"))
+    }
+
     @Test fun `a beta shows the notes for the release it belongs to`() {
         // 0.7.0-beta.1 and 0.7.0 share a versionCode on purpose, and the changelog has one section for both.
         assertEquals("0.7.0", "0.7.0-beta.1".substringBefore('-'))

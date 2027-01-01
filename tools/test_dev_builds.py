@@ -36,6 +36,17 @@ class DevBuildsTest(unittest.TestCase):
             self.assertRegex(v, VERSION)
             self.assertTrue(v.startswith("0.6.8-beta.6+dev."))
         self.assertLess(early.split("+dev.")[1], late.split("+dev.")[1])
+        # Folio Dev's own build number (0.7.1-beta.1+1425, REL-11) gives way to the listing's.
+        self.assertTrue(db.listing_version("0.7.1-beta.1+1425", "2026-12-29T10:00:00-05:00", "0cd4fce6").startswith("0.7.1-beta.1+dev."))
+
+    def test_folio_dev_build_numbers_never_reach_codes_folders_or_paths(self):
+        # 0.7.0+1425 (no pre-release) used to crash the code and name a folder "0.7.0+1425".
+        self.assertEqual(db.version_code("0.7.0+1425"), 7000)
+        self.assertEqual(db.version_code("0.7.1-beta.1+1425"), 7010)
+        self.assertEqual(db.version_line("0.7.1+1425"), "0.7.1")
+        self.assertEqual(db.kept_version({"version": "0.7.1-beta.1+1425"}), "0.7.1-beta.1+1425")
+        for odd in ("../../x", "0.7.1/../../x", "0.7.1-beta.1+1425\\..\\x", "", None):
+            self.assertEqual(db.kept_version({"version": odd}), db.folio_version())
 
     def test_builds_over_the_market_size_cap_are_split_off(self):
         small = {"name": "a", "size": 5_000_000}

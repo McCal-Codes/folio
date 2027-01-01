@@ -1467,7 +1467,7 @@ private fun HelpTip(icon: ImageVector, color: Long, title: String, detail: Strin
 /** Tweak-style header: Folio's icon, name and version, like a jailbreak tweak's preference banner. */
 @Composable private fun TweakBanner(compact: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
+    val version = remember { SoftwareUpdate.displayVersion(context) }
     if (compact) {
         // The same three things on one line: the icon, then the name over the version line.
         Row(Modifier.fillMaxWidth().padding(bottom = FolioSpace.TINY.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3530,7 +3530,7 @@ internal fun tweaksLeftToGet(offered: Int, added: Int): Int? = (offered - added)
             icon?.let { Image(it, null, Modifier.size(56.dp).clip(RoundedCornerShape(13.dp))) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.folio_version, installed), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.folio_version, SoftwareUpdate.displayVersion(installed, BuildConfig.FOLIO_BUILD)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(when {
                     !supported -> stringResource(R.string.folio_dev_a_test_build_it_updates_from_n)
                     status == SoftwareUpdate.Status.Checking -> stringResource(R.string.checking_for_updates)

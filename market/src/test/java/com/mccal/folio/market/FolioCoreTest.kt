@@ -47,6 +47,7 @@ class FolioCoreTest {
         assertEquals("0.7.0~dev", folio("0.7.0-dev").text)
         assertEquals("0.7.0~dev", folio("0.7.0.dev").text)
         assertEquals("0.7.0~dev.3", folio("0.7.0-dev.3").text)
+        assertEquals("0.7.1~beta.1", folio("0.7.1-beta.1+1425").text)
         assertNull(FolioCore.version("beta"))
         assertNull(FolioCore.version(""))
     }
