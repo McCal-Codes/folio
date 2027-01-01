@@ -819,8 +819,11 @@
           "icon": "notifications",
           "color": "#FF9F0A",
           "title": "Expand a notification",
-          "detail": "An arrow on a notification card opens it larger, or choose a handle you pull or tap instead.",
-          "status": "planned"
+          "detail": "An arrow on a notification card opens its whole text in place. Beta testers first.",
+          "status": "building",
+          "gates": [
+            "expandNotification"
+          ]
         },
         {
           "icon": "pages",

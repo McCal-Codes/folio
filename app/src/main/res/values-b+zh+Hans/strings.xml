@@ -347,6 +347,7 @@
     <string name="notification_center">通知中心</string>
     <string name="no_notifications">没有通知</string>
     <string name="show_less">收起</string>
+    <string name="notification_show_more">展开</string>
     <string name="mark_as_read">标记为已读</string>
     <string name="widgets">小组件</string>
     <string name="search_widgets">搜索小组件</string>

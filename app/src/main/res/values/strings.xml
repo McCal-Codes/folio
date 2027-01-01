@@ -341,6 +341,7 @@
     <string name="notification_center">Notification Center</string>
     <string name="no_notifications">No Notifications</string>
     <string name="show_less">Show less</string>
+    <string name="notification_show_more">Show more</string>
     <string name="mark_as_read">Mark as Read</string>
     <string name="widgets">Widgets</string>
     <string name="search_widgets">Search Widgets</string>

@@ -607,15 +607,24 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
             .padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.MEDIUM.dp), verticalAlignment = Alignment.CenterVertically) {
             item.icon?.let { Image(it.asImageBitmap(), null, Modifier.size(38.dp).clip(RoundedCornerShape(9.dp))) }
             Spacer(Modifier.width(FolioSpace.MEDIUM.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            // Expand a notification: a single card whose text runs past its lines gets an arrow that opens the whole text in place.
+            // Stacks open into their cards instead, and beside the preview pane the pane shows it all.
+            val canExpand = extraCount == 0 && !besidePane && rememberGateOpen(FeatureGate.EXPAND_NOTIFICATION)
+            var expanded by remember(item.key) { mutableStateOf(false) }
+            var cutShort by remember(item.key, item.text) { mutableStateOf(false) }
+            val reduceMotion = LocalReduceMotion.current
+            Column(Modifier.weight(1f).then(if (canExpand && !reduceMotion) Modifier.animateContentSize(FolioMotion.spring(FolioMotion.Settle)) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(item.title ?: item.appLabel, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = FolioType.SUBHEAD.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(FolioSpace.SMALL.dp))
                     Text(relativeTime(item.postTime), color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp)
                 }
-                item.text?.let { Text(it.lines().filter(String::isNotBlank).joinToString(" "), color = Color.White.copy(alpha = .88f),
-                    fontSize = FolioType.COMPACT.sp, maxLines = if (extraCount > 0 || besidePane) 2 else 4, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp) }
+                // Open, the text keeps its own line breaks; closed, it runs together to fit more in the lines it has.
+                item.text?.let { Text(it.lines().filter(String::isNotBlank).joinToString(if (canExpand && expanded) "\n" else " "), color = Color.White.copy(alpha = .88f),
+                    fontSize = FolioType.COMPACT.sp, maxLines = notificationTextLines(extraCount, besidePane, canExpand && expanded), overflow = TextOverflow.Ellipsis, lineHeight = 18.sp,
+                    onTextLayout = { if (!expanded) cutShort = it.hasVisualOverflow }) }
                 if (extraCount > 0) Text(pluralStringResource(R.plurals.more_from_app, extraCount, extraCount, item.appLabel),
                     color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp, modifier = Modifier.padding(top = FolioSpace.HAIR.dp))
                 // Beside the preview pane, Reply and Mark as Read are in the pane, so the row stays a preview.
@@ -629,6 +638,17 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
                         if (item.canReply) MessageActionPill(stringResource(R.string.reply)) { if (overApps) (replyOverApp?.invoke(item) ?: onOpen()) else replying = true }
                         if (item.canMarkRead) MessageActionPill(stringResource(R.string.mark_as_read)) { IslandListenerService.markRead(item.key) }
                     }
+                }
+            }
+            // One arrow in the bottom corner, only while there is more to read (or it is open): it turns over as the card grows.
+            if (canExpand && (cutShort || expanded)) {
+                val turn by androidx.compose.animation.core.animateFloatAsState(if (expanded) 180f else 0f,
+                    if (reduceMotion) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Settle), label = "notification expand arrow")
+                val arrowLabel = stringResource(if (expanded) R.string.show_less else R.string.notification_show_more)
+                Box(Modifier.align(Alignment.Bottom).size(FolioTouch.MIN.dp).testTag("notification-expand")
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { expanded = !expanded },
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, arrowLabel, tint = FolioGlass.secondary, modifier = Modifier.graphicsLayer { rotationZ = turn })
                 }
             }
             // The same menu as a long press or a swipe, always on screen (Settings › Notification sections).
@@ -645,6 +665,13 @@ private fun NotificationCard(item: NotificationItem, modifier: Modifier, extraCo
 
 /** How long a swiped-off card waits for the service to remove it before it slides back (it never stays off screen where it cannot be grabbed). */
 internal const val SWIPE_DISMISS_WAIT_MS = 600L
+
+/** How many lines a card's text shows: two in a stack or beside the preview pane, all of it once opened, four otherwise. */
+internal fun notificationTextLines(extraCount: Int, besidePane: Boolean, expanded: Boolean): Int = when {
+    extraCount > 0 || besidePane -> 2
+    expanded -> Int.MAX_VALUE
+    else -> 4
+}
 
 /** A card's swipe is drawn only when it has something to reveal: over another app there is no Options menu, so a card that cannot be cleared has nothing behind it. */
 internal fun swipeEnabled(overApps: Boolean, clearable: Boolean): Boolean = !overApps || clearable
