@@ -56,7 +56,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.withContext
@@ -3130,7 +3129,7 @@ internal fun MarketAccessChips(tools: List<String>, query: String, onQuery: (Str
         val all = stringResource(R.string.all)
         for (word in listOf("") + tools) {
             IosChip(query.trim().equals(word, ignoreCase = true), { onQuery(word) }, label = { Text(word.ifEmpty { all }) },
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("market-chip-${word.ifEmpty { "all" }}"))
+                modifier = Modifier.testTag("market-chip-${word.ifEmpty { "all" }}"))
         }
     }
 }

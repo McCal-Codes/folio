@@ -67,6 +67,9 @@ These are the values Folio already used most, so adopting them changed nothing o
   Material may sit underneath a Folio component, as `IosSlider` does.
 - **DES-11 SHOULD** add a missing component to one of those files, with a short comment on its iOS reference, rather
   than building it inline in a screen.
+- Chips: `IosChip` chooses one of a group and reads as a radio button; `IosChipButton` runs an action (Choose Picture,
+  Done) and reads as a button, filled for the main one. Both draw a 36 dp pill in a 48 dp target in the surface's
+  `LocalContentColor`, so the surface sets that color rather than each chip.
 
 ### Color and materials
 

@@ -76,9 +76,9 @@ internal fun AppIconEditor(app: AppEntry, current: AppIconOverride, onChange: (A
             if (uri != null) scope.launch { AppIconPictures.save(context, app.id, uri)?.let { stamp -> onChange(latest.copy(picture = stamp)) } }
         }
         ChipRow {
-            IosChip(false, { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            IosChipButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 { Text(stringResource(if (current.hasPicture) R.string.change_picture else R.string.choose_picture)) }, Modifier.testTag("icon-picture-choose"))
-            if (current.hasPicture) IosChip(false, { onChange(current.copy(picture = 0L)) }, { Text(stringResource(R.string.remove_picture)) }, Modifier.testTag("icon-picture-remove"))
+            if (current.hasPicture) IosChipButton({ onChange(current.copy(picture = 0L)) }, { Text(stringResource(R.string.remove_picture)) }, Modifier.testTag("icon-picture-remove"))
         }
         CardNote(stringResource(R.string.edit_icon_picture_note))
         if (actions != null) {

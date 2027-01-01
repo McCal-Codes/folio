@@ -648,14 +648,10 @@ private fun WebSearchRow(query: String, engine: String, folioChips: Boolean, ink
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
             WebSearchTarget.chips(engine).forEach { target ->
-                // The revamp ([FeatureGate.LIBRARY_REVAMP]) draws Folio's own chip, as the Personal and Work switch above does, at a 48 dp target.
-                if (folioChips) Row(Modifier.heightIn(min = FolioTouch.MIN.dp).clip(RoundedCornerShape(FolioRadius.CONTROL.dp)).background(Color.White.copy(alpha = .1f))
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { onSearch(target) }.padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.SMALL.dp)
-                    .testTag("web-search-${target.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp)) {
-                    Icon(if (target.ai) Icons.Rounded.AutoAwesome else Icons.Rounded.Public, null, Modifier.size(16.dp), tint = ink)
-                    Text(target.label, color = ink, fontSize = FolioType.COMPACT.sp, maxLines = 1)
-                } else AssistChip(onClick = { onSearch(target) }, label = { Text(target.label) },
+                // The revamp ([FeatureGate.LIBRARY_REVAMP]) draws Folio's own chip, the one the Personal and Work switch above uses, in the library's ink.
+                if (folioChips) IosChipButton({ onSearch(target) }, { Text(target.label, maxLines = 1) }, Modifier.testTag("web-search-${target.name.lowercase()}"),
+                    icon = if (target.ai) Icons.Rounded.AutoAwesome else Icons.Rounded.Public, ink = ink)
+                else AssistChip(onClick = { onSearch(target) }, label = { Text(target.label) },
                     leadingIcon = { Icon(if (target.ai) Icons.Rounded.AutoAwesome else Icons.Rounded.Public,
                         null, Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("web-search-${target.name.lowercase()}"))
