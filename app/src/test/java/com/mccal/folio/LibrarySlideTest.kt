@@ -51,7 +51,11 @@ class LibrarySlideTest {
     private val state = LauncherState(loading = false, apps = apps, profiles = listOf(personal), homeSlots = List(HOME_CELLS) { null },
         libraryCategories = true)
 
-    /** As LauncherScreen lays out a [width] by [height] dp window: one Home page, the Side Bar dock beside the pager. */
+    /**
+     * As LauncherScreen lays out a [width] by [height] dp window: one Home page, the Side Bar dock beside the pager. One difference:
+     * the pager is measured beside the stored Dock › Width, where LauncherScreen uses the Side Bar as laid out ([HomeGeometry.dockWidth]).
+     * The two only differ in a window too narrow for a wide dock, which the narrow-window tests below rely on.
+     */
     private class Window(val width: Float, val height: Float, preset: LayoutPreset = LayoutPreset()) {
         val geometry = homeGeometry(width, height, preset, labels = true, foldAtCenter = true)
         val pagerWidth = width - preset.dockWidth - 28f
@@ -136,6 +140,9 @@ class LibrarySlideTest {
 
     // Found in review on #920: unfolded 650 dp wide with the dock at its largest, the grid's 192 dp floor lays the last Home page out 15 dp
     // past the pager's edge, so the pager alone left a strip of it beside the App Library once the library stopped.
+    // The Side Bar now gives way in such a window (#924: 89 dp here, which leaves the grid its 192 dp and ends the page at the pager's
+    // edge), so Home's own layout no longer makes this strip. Window still measures the pager beside the stored 104 dp, which keeps
+    // the strip, so the slide's own guard for a page past the edge stays tested.
     @Config(qualifiers = "w650dp-h600dp-420dpi")
     @Test fun `no strip of Home stays beside the App Library in a narrow window`() = noStripAtRest(LayoutDirection.Ltr)
 
