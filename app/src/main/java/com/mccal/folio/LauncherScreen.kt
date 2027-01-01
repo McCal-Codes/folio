@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -1555,7 +1556,8 @@ fun LauncherScreen(
                     if (stripMode != DiscoverStrip.NORMAL) Box(Modifier.height(normalStripHeight).widthIn(min = FolioTouch.MIN.dp), contentAlignment = Alignment.Center) {
                         if (stripMode == DiscoverStrip.HOME) IconButton(onClick = { scope.launch { pager.animateScrollToPage(0) } },
                             Modifier.size(FolioTouch.MIN.dp).testTag("discover-strip-home")) {
-                            Icon(Icons.Rounded.ArrowForward, stringResource(R.string.back_to_home), tint = LocalHomeInk.current.primary.copy(alpha = .65f),
+                            // Home is the next page over: to the right of Discover, and to its left in right-to-left, where the pager is mirrored.
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.back_to_home), tint = LocalHomeInk.current.primary.copy(alpha = .65f),
                                 modifier = Modifier.size(geometry.controlGlyph.dp))
                         }
                     } else Row(Modifier.onSizeChanged { if (it.height > 0) normalStripHeight = with(density) { it.height.toDp() } },
@@ -1837,7 +1839,7 @@ fun LauncherScreen(
                         homeEdit.stop()
                     }
                 } else if (!(homeEdit.active && geometry.expanded)) {
-                    if (pager.currentPage == -1) CircleControl(Icons.Rounded.ArrowForward, stringResource(R.string.back_to_home), "discover-home", controlSize) { scope.launch { pager.animateScrollToPage(0) } }
+                    if (pager.currentPage == -1) CircleControl(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.back_to_home), "discover-home", controlSize) { scope.launch { pager.animateScrollToPage(0) } }
                     val searchBounds = remember { android.graphics.Rect() }
                     if (!state.searchPill || pager.currentPage !in 0 until homePages) Box(Modifier.onGloballyPositioned { searchBounds.set(it.boundsInWindow().toAndroidBounds()) }) {
                         CircleControl(Icons.Rounded.Search, if (state.googleSearch) stringResource(R.string.search_google) else stringResource(R.string.search_apps), "search", controlSize) {
