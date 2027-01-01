@@ -202,6 +202,156 @@ class BannersTest(unittest.TestCase):
         self.assertEqual(len(self.check(missing)), 1)
 
 
+class IconEffectTest(unittest.TestCase):
+    """effect.json's icons (0.7.1): the schema's shape, the values Folio clamps, and the capability they need."""
+
+    BASE = {"maxRotation": 0, "pivot": "center", "shrink": 0, "cameraWidths": 3}
+    MANIFEST = {"minFolio": "0.7.1", "requires": {"features": ["tweaks.pageEffects", "tweaks.pageEffects.icons"]}}
+
+    def check(self, icons, man=MANIFEST):
+        report = pkg.Report()
+        pkg.check_effect(dict(self.BASE, icons=icons), "x/effect.json", report, pkg.SchemaSet(pkg.SCHEMA_DIR), man)
+        return report
+
+    def test_a_wave_passes(self):
+        wave = {"translateY": {"keys": [{"at": 1, "value": 0.6}], "ease": "in"},
+                "scale": {"keys": [{"at": 1, "value": 0.7}], "ease": "in"},
+                "alpha": {"keys": [{"at": 1, "value": 0.35}], "ease": "in"}, "stagger": 0.4, "staggerFrom": "outer"}
+        report = self.check(wave)
+        self.assertEqual(report.errors, [])
+        self.assertEqual(report.warnings, [])
+
+    def test_icons_need_their_own_capability_and_a_new_enough_folio(self):
+        spin = {"rotationZ": {"keys": [{"at": 1, "value": 360}], "ease": "inOut"}}
+        self.assertEqual(len(self.check(spin, {"minFolio": "0.7.1", "requires": {"features": ["tweaks.pageEffects"]}}).errors), 1)
+        # 0.7.0 shipped without icon effects, so it is too old for them.
+        self.assertEqual(len(self.check(spin, dict(self.MANIFEST, minFolio="0.7.0")).errors), 1)
+
+    def test_broken_shapes_are_errors(self):
+        for icons in ({}, {"stagger": 0.4}, {"spin": {"keys": [{"at": 1, "value": 1}]}}, [],
+                      {"alpha": {"keys": []}}, {"alpha": {"keys": [{"at": 1, "value": 0.5}], "ease": "bounce"}},
+                      {"alpha": {"keys": [{"at": 1, "value": 0.5}]}, "staggerFrom": "middle"},
+                      {"alpha": {"keys": [{"at": 0.8, "value": 0.5}, {"at": 0.4, "value": 0.6}]}}):
+            self.assertNotEqual(self.check(icons).errors, [], icons)
+
+    def test_values_folio_clamps_are_warnings(self):
+        report = self.check({"rotationZ": {"keys": [{"at": 1, "value": 720}]}, "scale": {"keys": [{"at": 1, "value": 0.1}]},
+                             "translateY": {"keys": [{"at": 1, "value": 3}]}, "stagger": 0.9})
+        self.assertEqual(report.errors, [])
+        self.assertEqual(len(report.warnings), 4)
+
+    WARNED = "this effect can pulse or flash; Folio will warn people before turning it on"
+
+    def test_a_fade_that_rises_again_can_flash_and_is_said_so(self):
+        report = self.check({"alpha": {"keys": [{"at": 0.5, "value": 0.2}, {"at": 1, "value": 0.9}]}})
+        self.assertEqual(report.errors, [])
+        self.assertEqual(len(report.warnings), 1)
+        self.assertIn("fades and comes back up", report.warnings[0])
+        self.assertIn(self.WARNED, report.warnings[0])
+
+    def test_a_curve_that_reverses_can_pulse_and_is_said_so(self):
+        pulse = {"scale": {"keys": [{"at": 0.25, "value": 0.3}, {"at": 0.5, "value": 1.2},
+                                    {"at": 0.75, "value": 0.3}, {"at": 1, "value": 1.2}]}}
+        report = self.check(pulse)
+        self.assertEqual(report.errors, [])
+        self.assertEqual(len(report.warnings), 1, report.warnings)  # once per curve
+        self.assertIn(self.WARNED, report.warnings[0])
+        out_and_back = self.check({"rotationZ": {"keys": [{"at": 0.5, "value": 90}, {"at": 1, "value": 0}]}})
+        self.assertEqual(len(out_and_back.warnings), 1)
+        self.assertIn(self.WARNED, out_and_back.warnings[0])
+        # Page channels are judged the same way.
+        report = pkg.Report()
+        effect = dict(self.BASE, channels={"rotationY": {"keys": [{"at": 0.5, "value": 60}, {"at": 1, "value": -60}]}})
+        pkg.check_channels(effect["channels"], "x/effect.json: channels", report)
+        self.assertEqual(len(report.warnings), 1)
+        self.assertIn(self.WARNED, report.warnings[0])
+
+    def test_the_drawn_curve_is_judged_not_only_its_keys(self):
+        # Keys 0.5 then 1.2 only rise, but Folio starts every curve at rest (1): drawn, it shrinks and then grows.
+        report = self.check({"scale": {"keys": [{"at": 0.5, "value": 0.5}, {"at": 1, "value": 1.2}]}})
+        self.assertEqual(len(report.warnings), 1, report.warnings)
+        self.assertIn(self.WARNED, report.warnings[0])
+        # A key at 0 is ignored, so 0.5 at 0 then 0.8 is one way from rest, eased or not.
+        for ease in ("linear", "in", "out", "inOut"):
+            calm = self.check({"scale": {"keys": [{"at": 0.4, "value": 0.8}, {"at": 1, "value": 0.6}], "ease": ease}})
+            self.assertEqual(calm.warnings, [], ease)
+        # The same samples Folio bakes.
+        table = pkg.bake({"keys": [{"at": 0.5, "value": 0.5}, {"at": 1, "value": 1.2}]}, 0.3, 1.2, 1)
+        self.assertEqual(len(table), pkg.SAMPLES)
+        self.assertEqual(table[0], 1)
+        self.assertAlmostEqual(table[16], 0.5)
+        self.assertAlmostEqual(table[-1], 1.2)
+
+    def test_values_are_clamped_before_the_direction_is_judged(self):
+        # -0.5 is drawn as 0, so 0 after it is no rise: only the clamp is worth a warning.
+        report = self.check({"alpha": {"keys": [{"at": 0.5, "value": -0.5}, {"at": 1, "value": 0}]}})
+        self.assertEqual(report.errors, [])
+        self.assertEqual(len(report.warnings), 1, report.warnings)
+        self.assertIn("Folio will clamp it", report.warnings[0])
+
+    def test_channels_still_need_theirs(self):
+        report = pkg.Report()
+        effect = dict(self.BASE, channels={"scale": {"keys": [{"at": 1, "value": 0.9}]}})
+        pkg.check_effect(effect, "x/effect.json", report, pkg.SchemaSet(pkg.SCHEMA_DIR), self.MANIFEST)
+        self.assertEqual(len(report.errors), 1)
+        self.assertIn("tweaks.pageEffects.channels", report.errors[0])
+
+
+class CurveParityTest(unittest.TestCase):
+    """docs/sdk/parity/effect-curves.json: the problem curves Folio's reader (app PageEffectCurveParityTest) and the
+    Market's (market PageEffectFileTest) read too. folio-pkg must read each one as Folio draws it, warn exactly when
+    Folio would, and refuse exactly what the Market refuses."""
+
+    CASES = json.loads((ROOT / "docs/sdk/parity/effect-curves.json").read_text(encoding="utf-8"))["cases"]
+    MANIFEST = {"minFolio": "0.7.1", "requires": {"features": [
+        "tweaks.pageEffects", "tweaks.pageEffects.channels", "tweaks.pageEffects.icons"]}}
+    BASE = {"maxRotation": 0, "pivot": "center", "shrink": 0, "cameraWidths": 3}
+    WARNED = "this effect can pulse or flash"
+    STEEP = "steep at the edge"
+
+    def channel(self, case):
+        ranges = pkg.ICON_CURVES if case["kind"] == "icons" else pkg.EFFECT_CHANNELS
+        rest = pkg.ICON_REST if case["kind"] == "icons" else {"scale": 1}
+        low, high = ranges[case["channel"]]
+        return low, high, rest.get(case["channel"], 0)
+
+    def test_every_case_reads_as_folio_reads_it(self):
+        for case in self.CASES:
+            with self.subTest(case["name"]):
+                low, high, rest = self.channel(case)
+                read = pkg.read_curve(case["curve"], low, high)
+                if case["keys"] is None:
+                    self.assertIsNone(read)
+                    continue
+                keys, ease = read
+                self.assertEqual(ease, case["ease"])
+                self.assertEqual(len(keys), len(case["keys"]))
+                for (at, value), (want_at, want_value) in zip(keys, case["keys"]):
+                    self.assertAlmostEqual(at, want_at, places=6)
+                    self.assertAlmostEqual(value, want_value, places=5)
+                table = pkg.bake(case["curve"], low, high, rest)
+                for index, want in case.get("samples", {}).items():
+                    self.assertAlmostEqual(table[int(index)], want, places=5, msg=f"sample {index}")
+
+    def test_every_case_warns_and_is_refused_as_folio_and_the_market_decide(self):
+        for case in self.CASES:
+            with self.subTest(case["name"]):
+                report = pkg.Report()
+                effect = dict(self.BASE, **{case["kind"]: {case["channel"]: case["curve"]}})
+                pkg.check_effect(effect, "x/effect.json", report, pkg.SchemaSet(pkg.SCHEMA_DIR), self.MANIFEST)
+                self.assertEqual(any(self.WARNED in w for w in report.warnings), case["oscillates"], report.warnings)
+                self.assertEqual(any(self.STEEP in w for w in report.warnings), case["steepAtEdge"], report.warnings)
+                self.assertEqual(report.errors != [], case["refused"], report.errors)
+
+    def test_an_ease_that_is_not_a_string_is_an_error_not_a_crash(self):
+        for ease in (2, ["in"], {"name": "in"}, None, True):
+            with self.subTest(ease):
+                report = pkg.Report()
+                pkg.check_effect(dict(self.BASE, icons={"alpha": {"keys": [{"at": 1, "value": 0}], "ease": ease}}),
+                                 "x/effect.json", report, pkg.SchemaSet(pkg.SCHEMA_DIR), self.MANIFEST)
+                self.assertNotEqual(report.errors, [])
+
+
 def mp4(seconds, avc=True, sound=False, padding=0):
     """The smallest thing the checker reads: a movie header with a length, a track name, and some bytes."""
     mvhd = b"mvhd" + struct.pack(">B3xIIII", 0, 0, 0, 1000, int(seconds * 1000)) + bytes(80)

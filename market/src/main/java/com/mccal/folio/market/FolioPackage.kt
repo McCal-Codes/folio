@@ -151,9 +151,17 @@ sealed interface PackageChange {
          * read, in its own words. Null for a v1 effect. The app clamps and bakes it before drawing anything.
          */
         val channels: String? = null,
+        /**
+         * The `icons` object (format 0.7.1) as checked JSON text, in Folio's own words like [channels]. Null when the
+         * effect leaves the icons still. The app clamps and bakes it too.
+         */
+        val icons: String? = null,
     ) : PackageChange {
-        override val capabilities get() =
-            if (channels == null) setOf(Capability.PAGE_EFFECTS) else setOf(Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS)
+        override val capabilities get() = buildSet {
+            add(Capability.PAGE_EFFECTS)
+            if (channels != null) add(Capability.PAGE_EFFECT_CHANNELS)
+            if (icons != null) add(Capability.PAGE_EFFECT_ICONS)
+        }
         override val hostTweak get() = PackageKind.PAGE_EFFECT.hostTweak
 
         companion object {
@@ -166,6 +174,10 @@ sealed interface PackageChange {
             val PIVOT_X = setOf("seam", "center", "outer")
             const val MAX_KEYS = 8
 
+            /** The curves an `icons` object may hold, in the order Folio writes them back. */
+            val ICON_CURVES = listOf("rotationZ", "scale", "translateX", "translateY", "alpha")
+            val STAGGER_FROM = setOf("seam", "outer")
+
             /**
              * Reads a saved record's copy of the change. Lenient on purpose: the record was written from a change
              * [read] had already checked. Null when a number is missing or not finite, or the pivot isn't one Folio knows.
@@ -176,7 +188,7 @@ sealed interface PackageChange {
                 val pivot = json.optString("pivot").takeIf { it in PIVOTS } ?: return null
                 return PageEffect(id, name, number("maxRotation") ?: return null, pivot,
                     number("shrink") ?: return null, number("cameraWidths") ?: return null,
-                    json.optJSONObject("channels")?.toString())
+                    json.optJSONObject("channels")?.toString(), json.optJSONObject("icons")?.toString())
             }
 
             /**
@@ -185,8 +197,8 @@ sealed interface PackageChange {
              * The four v1 numbers only have to be numbers: the app clamps them, as it always has, so a number out of
              * range is `folio-pkg`'s warning and not a refusal. `channels` is checked for shape (curves of 1 to
              * [MAX_KEYS] keys, each `at` 0 to 1 and rising, an ease Folio knows); its values are clamped by the app
-             * too. A channel this Folio doesn't know is skipped like any newer field. `icons` is reserved for per-icon
-             * effects, so a package that uses it needs a newer Folio.
+             * too. A channel this Folio doesn't know is skipped like any newer field. `icons` (each icon's curves and
+             * stagger) is checked the same way.
              */
             fun read(id: String, name: String, text: String): ParseResult<PageEffect> {
                 val p = Problems()
@@ -198,17 +210,48 @@ sealed interface PackageChange {
                 val pivot = f.choice("pivot", true, PIVOTS.toList())
                 val shrink = f.number("shrink", true, any)
                 val cameraWidths = f.number("cameraWidths", true, any)
-                if (f.has("icons")) p.unsupported += "icons"
                 val channels = f.obj("channels", false, CHANNELS.toSet() + setOf("pivotX", "pivotY"))?.let { readChannels(it, json.getJSONObject("channels")) }
+                val icons = f.obj("icons", false, ICON_CURVES.toSet() + setOf("stagger", "staggerFrom"))?.let { readIcons(it, json.getJSONObject("icons")) }
                 return p.result {
-                    PageEffect(id, name, maxRotation!!.toFloat(), pivot!!, shrink!!.toFloat(), cameraWidths!!.toFloat(), channels)
+                    PageEffect(id, name, maxRotation!!.toFloat(), pivot!!, shrink!!.toFloat(), cameraWidths!!.toFloat(), channels, icons)
                 }
+            }
+
+            /**
+             * The checked `icons` object as text, or null when it held nothing this Folio reads. The stagger is checked
+             * for shape only (a number), and the app holds it to 0 to 0.6. A `staggerFrom` other than `seam` or `outer`
+             * needs a newer Folio, like an ease. A stagger alone moves nothing, so icons need at least one curve.
+             */
+            private fun readIcons(c: Fields, raw: org.json.JSONObject): String? {
+                val out = org.json.JSONObject()
+                readCurves(c, ICON_CURVES, out)
+                c.number("stagger", false, -Double.MAX_VALUE..Double.MAX_VALUE)?.let { out.put("stagger", it) }
+                c.id("staggerFrom", false) { it.takeIf { s -> s in STAGGER_FROM } }?.let { out.put("staggerFrom", it) }
+                val onlyStagger = raw.keys().asSequence().all { it == "stagger" || it == "staggerFrom" }
+                if (onlyStagger) c.problems.errors += "icons needs at least one curve"
+                return out.takeIf { o -> ICON_CURVES.any { o.has(it) } }?.toString()
             }
 
             /** The checked `channels` object as text, or null when it held nothing this Folio reads. */
             private fun readChannels(c: Fields, raw: org.json.JSONObject): String? {
                 val out = org.json.JSONObject()
-                for (channel in CHANNELS) {
+                readCurves(c, CHANNELS, out)
+                if (c.has("pivotX")) {
+                    val value = raw.opt("pivotX")
+                    when {
+                        value is String && value in PIVOT_X -> out.put("pivotX", value)
+                        value is Number -> c.number("pivotX", true, -Double.MAX_VALUE..Double.MAX_VALUE)?.let { out.put("pivotX", it) }
+                        else -> c.problems.errors += "${c.where("pivotX")} must be seam, center, outer or a number"
+                    }
+                }
+                c.number("pivotY", false, -Double.MAX_VALUE..Double.MAX_VALUE)?.let { out.put("pivotY", it) }
+                if (raw.length() == 0) c.problems.errors += "channels needs at least one channel"
+                return out.takeIf { it.length() > 0 }?.toString()
+            }
+
+            /** Each curve in [names] that [c] holds, checked and written into [out] in Folio's own words. */
+            private fun readCurves(c: Fields, names: List<String>, out: org.json.JSONObject) {
+                for (channel in names) {
                     val curve = c.obj(channel, false, setOf("keys", "ease")) ?: continue
                     val keys = curve.objects("keys", true, minItems = 1, maxItems = MAX_KEYS) ?: continue
                     val read = org.json.JSONArray()
@@ -224,17 +267,6 @@ sealed interface PackageChange {
                     val ease = if (curve.has("ease")) curve.id("ease", false) { it.takeIf { e -> e in EASES } } else "linear"
                     out.put(channel, org.json.JSONObject().put("keys", read).put("ease", ease ?: "linear"))
                 }
-                if (c.has("pivotX")) {
-                    val value = raw.opt("pivotX")
-                    when {
-                        value is String && value in PIVOT_X -> out.put("pivotX", value)
-                        value is Number -> c.number("pivotX", true, -Double.MAX_VALUE..Double.MAX_VALUE)?.let { out.put("pivotX", it) }
-                        else -> c.problems.errors += "${c.where("pivotX")} must be seam, center, outer or a number"
-                    }
-                }
-                c.number("pivotY", false, -Double.MAX_VALUE..Double.MAX_VALUE)?.let { out.put("pivotY", it) }
-                if (raw.length() == 0) c.problems.errors += "channels needs at least one channel"
-                return out.takeIf { it.length() > 0 }?.toString()
             }
         }
     }

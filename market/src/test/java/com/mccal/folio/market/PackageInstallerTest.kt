@@ -157,6 +157,20 @@ class PackageInstallerTest {
         assertTrue(installer.install(effectPackage(curved), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
     }
 
+    // Icons are a capability of their own too: a Folio without them would turn the page and leave the icons still.
+    @Test fun `a page effect with icons needs a Folio that moves them`() {
+        val spinning = """{"maxRotation":0,"pivot":"center","shrink":0.1,"cameraWidths":3,
+            "icons":{"rotationZ":{"keys":[{"at":1,"value":360}],"ease":"inOut"}}}"""
+        val older = PackageInstaller(store, FakeHost(capabilities = Capability.entries.toSet() - Capability.PAGE_EFFECT_ICONS), clock = { now })
+        assertEquals(InstallResult.NeedsNewerFolio(listOf("tweaks.pageEffects.icons")),
+            older.install(effectPackage(spinning), origin = InstalledPackage.Origin.FILE))
+        assertTrue(store.installed().none { it.id == "com.mccal.folio.effect.tilt" })
+        val read = installer.read(effectPackage(spinning))
+        val effect = (read as PackageInstaller.ReadResult.Ok).pkg.changes.single() as PackageChange.PageEffect
+        assertEquals(setOf(Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_ICONS), effect.capabilities)
+        assertTrue(installer.install(effectPackage(spinning), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
+    }
+
     // StandBy 2 1.1.0 needs beta 9's StandBy (it waits for a video, starts dim in the dark), which `minFolio` can't
     // name. It requires tweaks.standby2.quietStart instead: a build without it says it needs a newer Folio and keeps
     // what it has, and a build from before the id existed can't read the manifest at all, which says the same.
@@ -181,12 +195,12 @@ class PackageInstallerTest {
         assertTrue(beta9.install(pack(replace = needsBeta9), origin = InstalledPackage.Origin.FILE) is InstallResult.Installed)
     }
 
-    @Test fun `an effect that breaks the format is refused, and reserved icons need a newer Folio`() {
+    @Test fun `an effect that breaks the format is refused, icons with no curve included`() {
         val broken = installer.read(effectPackage("""{"maxRotation":0,"pivot":"center","shrink":0.1,"cameraWidths":3,
             "channels":{"scale":{"keys":[{"at":0.8,"value":0.9},{"at":0.4,"value":0.8}]}}}"""))
         assertTrue("$broken", broken is PackageInstaller.ReadResult.Failed && "effect.json" in broken.message)
         val icons = installer.read(effectPackage("""{"maxRotation":0,"pivot":"center","shrink":0.1,"cameraWidths":3,"icons":{}}"""))
-        assertEquals(PackageInstaller.ReadResult.NeedsNewerFolio(listOf("icons")), icons)
+        assertTrue("$icons", icons is PackageInstaller.ReadResult.Failed && "icons needs at least one curve" in icons.message)
     }
 
     // A page effect is an add-on to Flipbook (PackageKind.hostTweak), like a script for jailbreak Cylinder: without

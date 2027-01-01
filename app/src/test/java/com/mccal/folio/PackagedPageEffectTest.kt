@@ -67,9 +67,16 @@ class PackagedPageEffectTest {
         val spec = added.single().spec
         assertEquals("clamped to a quarter page", .25f, spec.translateY(1f), 1e-6f)
         assertEquals(1.3f, spec.pivotY, 1e-6f)
+        // Icons are handed over the same way, and clamped by the app.
+        val icons = """{"rotationZ":{"keys":[{"at":1,"value":7200}],"ease":"inOut"},"stagger":0.4}"""
+        MarketHost(launcher).apply(PackageChange.PageEffect("dev.example.spin", "Spin", 0f, "center", .1f, 3f, icons = icons))
+        val spin = added.last().spec.icons!!
+        assertEquals("clamped to a full turn either way", 360f, spin.rotationZ!!.last(), 1e-4f)
+        assertEquals(.4f, spin.stagger, 1e-6f)
         // A v1 change still makes a v1 effect.
         MarketHost(launcher).apply(PackageChange.PageEffect("com.mccal.folio.effect.tilt", "Tilt", 18f, "center", .08f, 3.5f))
         assertEquals(null, added.last().spec.channels)
+        assertEquals(null, added.last().spec.icons)
     }
 
     private val tilt = PackagedPageEffect.of("com.mccal.folio.effect.tilt", "Tilt", 18f, "center", .08f, 3.5f)

@@ -2,8 +2,11 @@ package com.mccal.folio
 
 import androidx.compose.foundation.pager.PagerState
 
-/** Home/drop indices stay zero based; Discover is logical page -1. */
-internal class LauncherPager(val state: PagerState, private val firstHome: Int,
+/**
+ * Home/drop indices stay zero based; Discover is logical page -1. [iconHold] hears of every animated scroll, so one
+ * across several pages holds the icons still ([IconEffectHold.jump]).
+ */
+internal class LauncherPager(val state: PagerState, private val firstHome: Int, private val iconHold: IconEffectHold? = null,
     private val bandsState: androidx.compose.runtime.MutableState<HomeBands> = androidx.compose.runtime.mutableStateOf(HomeBands())) {
     /** How Home pages sit in the pager: one slot each, or (a widget-page window) two for a page with widgets. See [HomeBands]. */
     var bands: HomeBands
@@ -16,7 +19,10 @@ internal class LauncherPager(val state: PagerState, private val firstHome: Int,
     val position get() = bands.positionOf(state.currentPage + state.currentPageOffsetFraction - firstHome)
     fun requestScrollToPage(page: Int) = state.requestScrollToPage(bands.slotOf(page) + firstHome)
     suspend fun scrollToPage(page: Int) = state.scrollToPage(bands.slotOf(page) + firstHome)
-    suspend fun animateScrollToPage(page: Int) = state.animateScrollToPage(bands.slotOf(page) + firstHome)
+    suspend fun animateScrollToPage(page: Int) {
+        val target = bands.slotOf(page) + firstHome
+        if (iconHold == null) state.animateScrollToPage(target) else iconHold.jump(target) { state.animateScrollToPage(target) }
+    }
     /**
      * A drag held at the window's edge turns one pager page, [edge] -1 or 1, among Home pages 0 to [lastPage]: through a page's widget
      * rows too, where they have a page of their own. False when there is no page that way.

@@ -381,6 +381,11 @@ enum class Capability(val id: String, val needs: PackageAccess, val betterWith: 
      * Folio from before channels says "Needs a newer Folio" instead of drawing only an effect's four v1 numbers.
      */
     PAGE_EFFECT_CHANNELS("tweaks.pageEffects.channels", PackageAccess.STANDARD),
+    /**
+     * Icon effects (format 0.7.1): curves for each icon in `effect.json`'s `icons`. Its own id so a Folio from before
+     * icon effects says "Needs a newer Folio" instead of turning the page and leaving the icons still.
+     */
+    PAGE_EFFECT_ICONS("tweaks.pageEffects.icons", PackageAccess.STANDARD),
     FOLD_TRANSITION("tweaks.foldTransition", PackageAccess.STANDARD),
     /** StandBy 2: the clock, views and night mode work as they are; Now Playing and the notification glow and dots need notification access (StandBy.kt). */
     STANDBY_2("tweaks.standby2", PackageAccess.STANDARD, betterWith = PackageAccess.NOTIFICATIONS),

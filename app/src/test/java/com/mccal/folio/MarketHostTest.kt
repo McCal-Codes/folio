@@ -192,7 +192,8 @@ class MarketHostTest {
             setOf(
                 Capability.THEME, Capability.WALLPAPER, Capability.APP_PANELS, Capability.DOCK_MAGNIFY,
                 Capability.NOTIFICATION_APP_ROW, Capability.TINT_NOTIFICATIONS, Capability.TINT_MEDIA,
-                Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS, Capability.FOLD_TRANSITION, Capability.STANDBY_2,
+                Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS, Capability.PAGE_EFFECT_ICONS, Capability.FOLD_TRANSITION,
+                Capability.STANDBY_2,
                 Capability.STANDBY_2_QUIET_START,
                 Capability.LINK_HOME_SNAPSHOT,
             ),

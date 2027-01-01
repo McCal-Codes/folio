@@ -45,11 +45,11 @@ internal val SETUP_LAYOUT_KEYS = setOf(
  * Saved-state keys that never go in a backup. Hidden Apps and Spotlight's hidden list name apps a person kept out of
  * sight; badge counts and the active Focus are this moment, not a setting; the fit rows are measured on this phone's
  * screens; Simple Mode holds people's names and numbers; packaged page effects belong to the Market packages that
- * added them, which a backup carries on their own.
+ * added them, which a backup carries on their own, and turning on one that may pulse or flash is asked again.
  */
 internal val SETUP_NEVER_KEYS = setOf(
     "hiddenApps", "spotlightHidden", "badgesSeen", "activeFocus", "homeFitCompact", "homeFitExpanded", "homeFitUpright",
-    "simple", "packagedEffects", "packagedEffectId",
+    "simple", "packagedEffects", "packagedEffectId", "oscillationOk",
 )
 
 /** Kept by widget slot number: a restore gives its widgets new numbers, so these follow them ([remapSlotKeys]). */

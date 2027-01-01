@@ -49,3 +49,13 @@ The edge's refraction profile (a dome bevel), its thin rim of light and the wall
 | Velvet (iOS jailbreak tweak) | NoisyFlake & HiMyNameisUbik | Proprietary (idea only) | Notification cards tinted with their app's color |
 | ColorFlow (iOS jailbreak tweak) | David Goldman; successor ChromaFlow by Ryan Nair | Proprietary (idea only) | Music player colors taken from the album art |
 | Harbor (iOS jailbreak tweak) | Evan Swick | Proprietary (idea only) | macOS-style dock magnification under the finger |
+
+## Flipbook effects: inspiration only
+
+These are credits for ideas, kept apart from the licensed code above. Credit reflects influence only. No code from these projects is used, and Folio's effects are its own work.
+
+| Project | Author | What inspired Folio |
+| --- | --- | --- |
+| Barrel (iOS jailbreak tweak) | Aaron Ash | The idea of page effects named Flipbook |
+| Cylinder (iOS jailbreak tweak) | Reed Weichler | Page effects that plug in as add-ons, and the Inside Cube idea |
+| Page Squeeze, Wave (effects for Cylinder) | Beta382 | Stack comes from the idea of Page Squeeze. The Wave concept is inspired by the name of Beta382's Wave effect, and Folio's Wave motion is designed independently |

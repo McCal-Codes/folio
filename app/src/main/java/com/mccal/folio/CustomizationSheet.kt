@@ -2164,7 +2164,9 @@ internal fun searchableTweakOptions(context: android.content.Context, options: M
         SettingsSwitch(stringResource(R.string.enabled), on, { tweak.set(model, it) }, "tweak-enabled-${tweak.id}")
         CardNote(stringResource(tweak.description))
     }
-    if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect) { model.setTweakOption("pageEffects", "strength", it) }
+    if (tweak.id == "pageEffects") FlipbookEffects(state, model::setPageEffect, model::setPackagedEffect, model::confirmOscillatingEffect) {
+        model.setTweakOption("pageEffects", "strength", it)
+    }
     // Duet's look, only while it's on, like the fold settings always were.
     if (tweak.id == DUET_ID && on) DuetSettings(state, model, previewBitmap)
     if (tweak.id == STANDBY2_ID && on) StandBySettings(state, scroll) { option, value -> model.setTweakOption(STANDBY2_ID, option, value) }
@@ -2595,6 +2597,7 @@ private fun riskLabel(risk: OperationRisk) = when (risk) {
         stringResource(R.string.barrel) to stringResource(R.string.flipbook_idea_no_code),
         stringResource(R.string.cylinder) to stringResource(R.string.reed_weichler_flipbook_add_ons_and_inside_cube),
         stringResource(R.string.page_squeeze) to stringResource(R.string.beta382_flipbook_stack_idea_no_code),
+        stringResource(R.string.wave) to stringResource(R.string.beta382_wave_concept_independent_motion),
         stringResource(R.string.contributor_covenant_3_0) to stringResource(R.string.organization_for_ethical_source_cc_by_sa),
     )
     SettingsCard(stringResource(R.string.thanks_to)) {

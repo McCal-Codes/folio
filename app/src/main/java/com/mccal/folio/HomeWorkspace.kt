@@ -465,6 +465,8 @@ internal fun SharedHomeGrid(
 ) {
     val rowHeight = geometry.rowHeight
     val edit = LocalHomeEdit.current
+    // Flipbook's icon effect, only on a Home page the page effect turns; its position is read in each icon's layer.
+    val iconEffect = LocalIconEffect.current
     val pageStart = homeCellIndex(page, 0)
     val pageRange = pageStart until pageStart + HOME_CELLS
     fun savedAt(index: Int) = if (page == -1) savedLeadingSlots.getOrNull(homeCellLocal(index)) else savedSlots.getOrNull(index)
@@ -627,7 +629,10 @@ internal fun SharedHomeGrid(
                 val plateGrowth by animateFloatAsState(if (plateOn) 1f else 0f,
                     FolioMotion.spring(if (plateOn) FolioMotion.Quick else FolioMotion.Firm), label = "folderPlate $id")
                 Box(Modifier.offset { animatedOffset }.width(cellWidth).height(rowHeight.dp)
-                    .graphicsLayer { alpha = opacity * drag.landing.cellAlpha(id) }.moveActions(id, page, onMove).testTag("home-app-$id"), contentAlignment = Alignment.TopCenter) {
+                    .graphicsLayer {
+                        alpha = opacity * drag.landing.cellAlpha(id)
+                        iconEffect?.let { applyIconEffect(it.effect, it.position(), localIndex % GRID_COLUMNS, GRID_COLUMNS, size.width, size.height) }
+                    }.moveActions(id, page, onMove).testTag("home-app-$id"), contentAlignment = Alignment.TopCenter) {
                     if (visible) CompositionLocalProvider(LocalLabelInk provides labelInk) { AppTile(app, iconSize, labels,
                         onClick = { if (!edit.active) onLaunch(app, it) }, onLongClick = { onActions(app) },
                         onRemove = if (edit.active && savedIndex != null) {{ edit.onRemove(DropTarget.Home(savedIndex)) }} else null,
@@ -655,7 +660,7 @@ internal fun SharedHomeGrid(
                 val drawn = drawnOnPage(previewIndex, pageRange)
                 val labelInk = if (drawn && labelRegions != null) rememberLabelInk(labelRegionAt(localIndex % GRID_COLUMNS, row)) else null
                 if (drawn) CompositionLocalProvider(LocalLabelInk provides labelInk) { FolderTile(folder, appsById, iconSize, labels, drag, page,
-                    Modifier.offset { placed }.width(cellWidth).height(rowHeight.dp)
+                    Modifier.offset { placed }.width(cellWidth).height(rowHeight.dp).iconEffect(iconEffect, localIndex % GRID_COLUMNS)
                         .moveActions(folder.id, page, onMove).testTag("home-folder-${folder.id}"),
                     onLaunchApp = { onLaunch(it, null) },
                     onRemove = if (edit.active && savedIndex != null) {{ edit.onRemove(DropTarget.Home(savedIndex)) }} else null,

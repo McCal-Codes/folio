@@ -194,14 +194,22 @@ internal fun IosActionRow(text: String, tag: String? = null, destructive: Boolea
 
 /**
  * One choice in an iOS selection list: its label, and a checkmark on the one in use. A radio button to TalkBack.
- * Tapping the chosen row does nothing, so a repeat tap doesn't rewrite what's saved (as [IosMenuRow] guards too).
- * No inset of its own: the card it sits in provides it.
+ * Tapping the chosen row does nothing, so a repeat tap doesn't rewrite what's saved (as [IosMenuRow] guards too),
+ * unless [reselect] says the chosen one still has something to ask. [detail] is a line under the label, in
+ * [detailColor]. No inset of its own: the card it sits in provides it.
  */
 @Composable
-internal fun IosCheckRow(text: String, selected: Boolean, onClick: () -> Unit, tag: String? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.ACTION.dp).selectable(selected, role = Role.RadioButton) { if (!selected) onClick() }
+internal fun IosCheckRow(
+    text: String, selected: Boolean, onClick: () -> Unit, tag: String? = null,
+    detail: String? = null, detailColor: Color = FolioColors.SecondaryLabel, reselect: Boolean = false,
+) {
+    Row(Modifier.fillMaxWidth().heightIn(min = FolioRow.ACTION.dp).selectable(selected, role = Role.RadioButton) { if (!selected || reselect) onClick() }
         .then(if (tag != null) Modifier.testTag(tag) else Modifier), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Text(text, color = Color.White, fontSize = FolioType.BODY.sp, modifier = Modifier.weight(1f))
+        if (detail == null) androidx.compose.material3.Text(text, color = Color.White, fontSize = FolioType.BODY.sp, modifier = Modifier.weight(1f))
+        else Column(Modifier.weight(1f).padding(vertical = FolioSpace.SMALL.dp)) {
+            androidx.compose.material3.Text(text, color = Color.White, fontSize = FolioType.BODY.sp)
+            androidx.compose.material3.Text(detail, color = detailColor, fontSize = FolioType.FOOTNOTE.sp)
+        }
         if (selected) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Check, null,
             tint = LocalAccent.current.ink, modifier = Modifier.size(20.dp))
     }

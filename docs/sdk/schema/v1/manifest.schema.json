@@ -399,6 +399,7 @@
               "tweaks.tintMedia",
               "tweaks.pageEffects",
               "tweaks.pageEffects.channels",
+              "tweaks.pageEffects.icons",
               "tweaks.foldTransition",
               "tweaks.standby2",
               "tweaks.standby2.quietStart",

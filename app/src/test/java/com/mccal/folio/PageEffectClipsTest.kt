@@ -13,7 +13,9 @@ import java.io.File
 class PageEffectClipsTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
 
-    private val specs: Map<String, PageEffectSpec> = PageEffect.CHOICES.associate { it.name.lowercase() to it.spec!! } + ("tilt" to run {
+    // The clips draw the pages, not the icons on them, so Spin and Wave (which move only the icons) have none here.
+    private val specs: Map<String, PageEffectSpec> = PageEffect.CHOICES.map { it.name.lowercase() to it.spec!! }
+        .filter { (_, spec) -> spec.icons == null }.toMap() + ("tilt" to run {
         val json = JSONObject(File(root, "docs/sdk/examples/page-effect-tilt/effect.json").readText())
         PackagedPageEffect.of("com.mccal.folio.effect.tilt", "Tilt", json.getDouble("maxRotation").toFloat(), json.getString("pivot"),
             json.getDouble("shrink").toFloat(), json.getDouble("cameraWidths").toFloat()).spec

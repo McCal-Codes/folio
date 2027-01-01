@@ -1794,6 +1794,7 @@ class InstalledStore(internal val keyValue: KeyValueStore) {
                     .put("maxRotation", change.maxRotation.toDouble()).put("pivot", change.pivot)
                     .put("shrink", change.shrink.toDouble()).put("cameraWidths", change.cameraWidths.toDouble())
                     .apply { change.channels?.let { put("channels", JSONObject(it)) } }
+                    .apply { change.icons?.let { put("icons", JSONObject(it)) } }
                 is PackageChange.Tweaks -> json.put("kind", "tweaks").put(
                     "tweaks",
                     JSONArray().apply {

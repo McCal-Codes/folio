@@ -28,7 +28,7 @@ class PageEffectSpecTest {
     @Test fun `every built-in effect is within what the engine draws well`() {
         for (effect in PageEffect.CHOICES) {
             val spec = effect.spec!!
-            assertEquals("$effect", spec, PageEffectSpec.of(spec.maxRotation, spec.pivot, spec.shrink, spec.cameraWidths))
+            assertEquals("$effect", spec, PageEffectSpec.of(spec.maxRotation, spec.pivot, spec.shrink, spec.cameraWidths, spec.channels, spec.icons))
         }
     }
 

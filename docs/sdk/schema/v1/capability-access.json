@@ -15,6 +15,7 @@
     "tweaks.tintMedia": { "needs": "notifications" },
     "tweaks.pageEffects": { "needs": "standard" },
     "tweaks.pageEffects.channels": { "needs": "standard" },
+    "tweaks.pageEffects.icons": { "needs": "standard" },
     "tweaks.foldTransition": { "needs": "standard" },
     "tweaks.standby2": { "needs": "standard", "betterWith": "notifications" },
     "tweaks.standby2.quietStart": { "needs": "standard" },

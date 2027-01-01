@@ -1,6 +1,10 @@
 package com.mccal.folio
 
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
@@ -24,8 +28,9 @@ import kotlin.math.abs
  * ([PRF-7], [DYN-16]).
  *
  * What these deliberately do not do:
- * - **No alpha.** A `RenderNode` with alpha below 1 and overlapping content draws into an offscreen buffer, which is
- *   a whole extra page-sized surface per page, per frame.
+ * - **No alpha on the page.** A `RenderNode` with alpha below 1 and overlapping content draws into an offscreen
+ *   buffer, which is a whole extra page-sized surface per page, per frame. An icon may fade ([IconEffect]): its buffer
+ *   is one cell, on the layer each icon already has.
  * - **No clip, no shadow, no blur, no `CompositingStrategy.Offscreen`.** Every effect here is a transform matrix on a
  *   layer Compose already has, so the cost is fill rate and a non-axis-aligned blit, nothing else.
  * - **No allocation in the layer block.** The three values come back as floats, and `TransformOrigin` is a value
@@ -58,7 +63,20 @@ enum class PageEffect(@androidx.annotation.StringRes val label: Int) {
      * Pages step back as they leave, without turning: Page Squeeze by Beta382 for Cylinder, re-created as numbers.
      * With no turn, Android draws it as a flat scale with no 3D camera at all.
      */
-    STACK(R.string.stack);
+    STACK(R.string.stack),
+
+    /**
+     * The page slides flat and steps back a little while every icon on it turns a full circle in its own plane, the
+     * way Cylinder's effects made icons whirl as a page went by. Re-created from how it looks: Cylinder has no license.
+     */
+    SPIN(R.string.spin),
+
+    /**
+     * The page slides flat while its icons sink, shrink and fade column by column, the column at the seam first and
+     * the far one last, like a wave running across the page. The concept is inspired by Beta382's "Wave" effect name in Cylinder; the motion
+     * is designed independently for Folio, and no Cylinder code is used.
+     */
+    WAVE(R.string.wave);
 
     /**
      * Degrees around the vertical axis at [position].
@@ -118,6 +136,9 @@ enum class PageEffect(@androidx.annotation.StringRes val label: Int) {
          */
         internal const val STACK_SHRINK = .25f
 
+        /** Spin's page steps back only a little: the icons turning are the effect, not the page. */
+        internal const val SPIN_SHRINK = .1f
+
         /** The saved value, or [NONE] for a save from before Page Effects and for anything unrecognised. */
         fun of(name: String?): PageEffect = entries.firstOrNull { it.name == name } ?: NONE
 
@@ -158,6 +179,28 @@ internal fun Modifier.pageEffect(effect: PageEffectSpec?, pager: PagerState, pag
     }
 
 /**
+ * The page effect Home's pages draw for [effect]. As for the icons ([ProvideIconEffect]), no change of effect moves a
+ * page from one frame to the next, except for going away:
+ * - None takes effect at once: Reduce Motion turned on falls back in the first frame, and a drag starting must not
+ *   have a layer move the coordinates under the finger.
+ * - An effect arriving (Reduce Motion turned off, the power look ending) or replacing another (another effect chosen,
+ *   a package update) while the pager moves waits for it to settle, the old one drawing until then. A settled page
+ *   is drawn untouched by every effect ([DYN-3]), so the change shows nothing. Before 13 Dec 2026 it took effect at
+ *   once, and a page snapped into its turn or shrink mid-swipe.
+ */
+@Composable
+internal fun rememberDrawnPageEffect(effect: PageEffectSpec?, hold: IconEffectHold): PageEffectSpec? {
+    val drawn = remember { arrayOf(effect) }
+    if (effect == null || drawn[0] == effect) drawn[0] = effect
+    else {
+        // Read in composition only while a change waits, so Home composes again the moment the pager settles.
+        val settled by remember(hold) { derivedStateOf { hold.settled() } }
+        if (settled) drawn[0] = effect
+    }
+    return drawn[0]
+}
+
+/**
  * Sets one page's layer for [effect] at [position]: the whole of what Flipbook draws, as a pure function of its
  * inputs so a test can hold it to the numbers ([DYN-20]). [widthPx] and [heightPx] are the layer's size, [travelPx]
  * how far the pager moves a page for one position (only a sideways shift reads it).
@@ -193,6 +236,8 @@ internal fun GraphicsLayerScope.applyPageEffect(
  * [channels] (format 0.7.0) refine the four numbers with curves and more ways to move. Without them a spec draws
  * exactly what it drew before they existed; with them, each channel replaces the one thing it names and every
  * channel left out still comes from the four numbers.
+ *
+ * [icons] (format 0.7.1) move each icon on the page as well, on top of the page's own transform ([IconEffect]).
  */
 data class PageEffectSpec(
     /** Degrees around the vertical axis at one full page out. */
@@ -205,6 +250,8 @@ data class PageEffectSpec(
     val cameraWidths: Float,
     /** Curves and extra movement, already clamped and baked; null for a v1 effect. */
     val channels: PageEffectChannels? = null,
+    /** What each icon on the page does, already clamped and baked; null leaves the icons still. */
+    val icons: IconEffect? = null,
 ) {
     enum class Pivot { SEAM, CENTER }
 
@@ -239,6 +286,36 @@ data class PageEffectSpec(
     /** A drop in page heights, the same on both sides. */
     fun translateY(position: Float): Float = channels?.translateY?.let { PageEffectChannels.even(it, position) } ?: 0f
 
+    /** True when a curve on the page or on its icons oscillates, so Folio asks before drawing it as written. */
+    val canOscillate: Boolean get() = channels?.canOscillate == true || icons?.canOscillate == true
+
+    /** True when a page channel moves sharply near a full page out ([PageEffectChannels.steepAtEdge]); Flipbook says so. */
+    val steepAtEdge: Boolean get() = channels?.steepAtEdge == true
+
+    /** The same effect with its curves drawn as written, for one the person turned on knowing it may pulse or flash. */
+    fun withCurvesAsWritten(): PageEffectSpec = written
+
+    /** Baked once per effect, not on every composition that asks. */
+    private val written: PageEffectSpec by lazy {
+        if (channels?.asWritten != false && icons?.asWritten != false) this
+        else copy(channels = channels?.copy(asWritten = true), icons = icons?.copy(asWritten = true))
+    }
+
+    /**
+     * What a confirmation was given for: the curves as Folio saves them, and how Folio draws them ([RENDER_REVISION]).
+     * A package update that changes the curves changes this, and so does a Folio that would draw them differently, so
+     * Folio asks again. Nothing else goes in: a Folio update that draws curves the same way keeps the yes.
+     */
+    fun curvesFingerprint(): String = fingerprint
+
+    private val fingerprint: String by lazy { fingerprint(RENDER_REVISION) }
+
+    /** [curvesFingerprint] as a Folio drawing curves at [revision] works it out. */
+    internal fun fingerprint(revision: Int): String {
+        val text = "$revision|${channels?.toJson()}|${icons?.toJson()}"
+        return java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
     /** True when drawing needs the pager's page step, so nothing else reads it. */
     val shiftsSideways: Boolean get() = channels?.translateX != null
 
@@ -253,6 +330,15 @@ data class PageEffectSpec(
     fun cameraDistance(widthPx: Float): Float = cameraWidths * widthPx / POINTS_PER_INCH
 
     companion object {
+        /**
+         * Which way of drawing a packaged effect's curves a confirmation was given under: how the curves turn into drawn
+         * values, meaning the samples, the ranges, the eases, the one-way hold and the rest zone. It is part of every
+         * [curvesFingerprint], so a yes is for what the person was warned about as Folio draws it. Bump it whenever one
+         * of those changes; never for the app's version, so an update that leaves them alone keeps every yes. When an
+         * effect starts or stops drawing is not part of it: that timing never shows a curve the person did not confirm.
+         */
+        const val RENDER_REVISION = 2
+
         /** Skia's `Sk3DView::setCameraLocation` works in points: an inch of camera distance is 72 pixels. */
         const val POINTS_PER_INCH = 72f
         const val MAX_ROTATION = 90f
@@ -262,15 +348,19 @@ data class PageEffectSpec(
 
         /**
          * A spec from untrusted numbers (a package's manifest), each held to what the engine draws well. [channels]
-         * come already clamped and baked ([PageEffectChannels.from]).
+         * and [icons] come already clamped and baked ([PageEffectChannels.from], [IconEffect.from]).
          */
-        fun of(maxRotation: Float, pivot: Pivot, shrink: Float, cameraWidths: Float, channels: PageEffectChannels? = null) =
+        fun of(
+            maxRotation: Float, pivot: Pivot, shrink: Float, cameraWidths: Float,
+            channels: PageEffectChannels? = null, icons: IconEffect? = null,
+        ) =
             PageEffectSpec(
                 maxRotation.takeIf { it.isFinite() }?.coerceIn(-MAX_ROTATION, MAX_ROTATION) ?: 0f,
                 pivot,
                 shrink.takeIf { it.isFinite() }?.coerceIn(0f, MAX_SHRINK) ?: 0f,
                 cameraWidths.takeIf { it.isFinite() }?.coerceIn(MIN_CAMERA, MAX_CAMERA) ?: 3f,
                 channels,
+                icons,
             )
     }
 }
@@ -288,9 +378,13 @@ data class PageEffectSpec(
  * The turns and the sideways shift are odd (a page on the left does the opposite of one on the right, so a cube's
  * edges stay met); the drop and the scale are even (both sides step back the same way).
  *
+ * Within [REST_ZONE] of a settled page every curve is at rest, so the small overshoot when a flick lands moves
+ * nothing on the page it lands on ([pageReach]).
+ *
  * Nothing here is trusted: [from] drops what it cannot read and clamps every value to [Channel]'s range, and each
- * curve is baked once into [SAMPLES] floats. Drawing reads two of them and blends, with no allocation, no search and
- * no easing maths in the layer block.
+ * curve is baked once into [SAMPLES] floats. Folio prevents oscillating curves: a table is held one way ([oneWay])
+ * unless the person allowed this effect after a warning that it may pulse or flash ([asWritten], [canOscillate]).
+ * Drawing reads two samples and blends, with no search and no easing maths in the layer block.
  */
 data class PageEffectChannels(
     val rotationYCurve: Curve? = null,
@@ -302,13 +396,37 @@ data class PageEffectChannels(
     val pivotX: Float? = null,
     /** Page heights from the top, 0 to [MAX_PIVOT_Y]; null is the middle. */
     val pivotY: Float? = null,
+    /**
+     * Draw the curves as written, oscillations and all. Only once the person has been told the effect may pulse or
+     * flash and turned it on anyway ([PageEffectSpec.withCurvesAsWritten]); never saved with the effect.
+     */
+    val asWritten: Boolean = false,
 ) {
     /** The baked tables the engine reads. Not part of equality: they are a pure function of the curves. */
-    internal val rotationY: FloatArray? = rotationYCurve?.bake(Channel.ROTATION_Y)
-    internal val rotationZ: FloatArray? = rotationZCurve?.bake(Channel.ROTATION_Z)
-    internal val translateX: FloatArray? = translateXCurve?.bake(Channel.TRANSLATE_X)
-    internal val translateY: FloatArray? = translateYCurve?.bake(Channel.TRANSLATE_Y)
-    internal val scale: FloatArray? = scaleCurve?.bake(Channel.SCALE)
+    internal val rotationY: FloatArray? = rotationYCurve?.bake(Channel.ROTATION_Y, !asWritten)
+    internal val rotationZ: FloatArray? = rotationZCurve?.bake(Channel.ROTATION_Z, !asWritten)
+    internal val translateX: FloatArray? = translateXCurve?.bake(Channel.TRANSLATE_X, !asWritten)
+    internal val translateY: FloatArray? = translateYCurve?.bake(Channel.TRANSLATE_Y, !asWritten)
+    internal val scale: FloatArray? = scaleCurve?.bake(Channel.SCALE, !asWritten)
+
+    /** True when a curve, as baked, turns back or crosses back past rest ([Curve.oscillates]). Worked out once. */
+    val canOscillate: Boolean by lazy {
+        rotationYCurve?.oscillates(Channel.ROTATION_Y) == true || rotationZCurve?.oscillates(Channel.ROTATION_Z) == true ||
+            translateXCurve?.oscillates(Channel.TRANSLATE_X) == true || translateYCurve?.oscillates(Channel.TRANSLATE_Y) == true ||
+            scaleCurve?.oscillates(Channel.SCALE) == true
+    }
+
+    /**
+     * True when a curve moves more than [EDGE_SWING] of its range in the last [REST_ZONE] of a page ([Curve.edgeSwing]).
+     * A page's channels are not held there ([pageReach]), so the strip of the next page that shows as a swipe lands,
+     * under a tenth of the screen, changes that sharply, once out and back. It goes one way, so Folio draws it as
+     * written, and Flipbook notes it beside the effect (FlipbookEffects). folio-pkg warns with the same rule.
+     */
+    val steepAtEdge: Boolean by lazy {
+        rotationYCurve?.steepAtEdge(Channel.ROTATION_Y) == true || rotationZCurve?.steepAtEdge(Channel.ROTATION_Z) == true ||
+            translateXCurve?.steepAtEdge(Channel.TRANSLATE_X) == true || translateYCurve?.steepAtEdge(Channel.TRANSLATE_Y) == true ||
+            scaleCurve?.steepAtEdge(Channel.SCALE) == true
+    }
 
     /**
      * How the value moves between two keys: the quadratic eases, so the Mockup Lab can draw the same curve in a line of
@@ -329,8 +447,21 @@ data class PageEffectChannels(
         }
     }
 
+    /**
+     * What a curve needs to know about the value it moves: its name in effect.json, its range, and its resting value.
+     * The page's [Channel]s are one set; the icons' ([IconEffect.Channel]) are another, drawn by the same curves.
+     */
+    interface Range {
+        val json: String
+        val min: Float
+        val max: Float
+        val identity: Float
+    }
+
     /** One channel's name in effect.json, its range, its resting value, and whether a page on the left mirrors it. */
-    enum class Channel(val json: String, val min: Float, val max: Float, val identity: Float, val odd: Boolean) {
+    enum class Channel(
+        override val json: String, override val min: Float, override val max: Float, override val identity: Float, val odd: Boolean,
+    ) : Range {
         ROTATION_Y("rotationY", -PageEffectSpec.MAX_ROTATION, PageEffectSpec.MAX_ROTATION, 0f, true),
         ROTATION_Z("rotationZ", -45f, 45f, 0f, true),
         TRANSLATE_X("translateX", -1f, 1f, 0f, true),
@@ -352,7 +483,7 @@ data class PageEffectChannels(
     /** Keys sorted by [Key.at], each [at][Key.at] once, at most [MAX_KEYS], values already clamped. */
     data class Curve(val keys: List<Key>, val ease: Ease = Ease.LINEAR) {
         /** The value at [x] (0 to 1), with the resting value forced at 0. */
-        fun valueAt(channel: Channel, x: Float): Float {
+        fun valueAt(channel: Range, x: Float): Float {
             var fromAt = 0f
             var fromValue = channel.identity
             for (key in keys) {
@@ -367,8 +498,40 @@ data class PageEffectChannels(
             return fromValue
         }
 
-        fun bake(channel: Channel): FloatArray =
+        /**
+         * The curve as [SAMPLES] floats, eased. With [oneWay] (the default) it is held to one direction, so it can't
+         * oscillate ([PageEffectChannels.oneWay]); without it, it is drawn as written.
+         */
+        fun bake(channel: Range, oneWay: Boolean = true): FloatArray =
             FloatArray(SAMPLES) { i -> if (i == 0) channel.identity else valueAt(channel, i / (SAMPLES - 1f)) }
+                .also { if (oneWay) oneWay(it, channel.identity) }
+
+        /**
+         * Whether the baked curve, eased and sampled as the engine draws it, turns back toward rest or crosses back past
+         * it as the page moves out: the curve the one-way hold changes. Such an effect may pulse or flash, so Folio asks
+         * before drawing it as written.
+         */
+        fun oscillates(channel: Range): Boolean {
+            val written = bake(channel, oneWay = false)
+            val held = bake(channel)
+            val span = (channel.max - channel.min).coerceAtLeast(1e-6f)
+            return written.indices.any { abs(written[it] - held[it]) > span * OSCILLATION_TOLERANCE }
+        }
+
+        /**
+         * The share of [channel]'s range the baked curve (as written) spans between a page [REST_ZONE] short of a full
+         * page out and a full page out: the largest difference between the value there, blended as drawn, and every
+         * sample after it. folio-pkg works it out the same way (tools/folio-pkg.py, edge_swing).
+         */
+        fun edgeSwing(channel: Range): Float {
+            val table = bake(channel, oneWay = false)
+            val from = pageReach(1f - REST_ZONE)
+            val values = listOf(sample(table, from)) + table.drop((from * (SAMPLES - 1)).toInt() + 1)
+            return (values.max() - values.min()) / (channel.max - channel.min).coerceAtLeast(1e-6f)
+        }
+
+        /** True when [edgeSwing] is more than [EDGE_SWING]: see [PageEffectChannels.steepAtEdge]. */
+        fun steepAtEdge(channel: Range): Boolean = edgeSwing(channel) > EDGE_SWING
 
         fun toJson(): JSONObject = JSONObject().put("ease", ease.json)
             .put("keys", JSONArray().apply { keys.forEach { put(JSONObject().put("at", it.at.toDouble()).put("value", it.value.toDouble())) } })
@@ -380,7 +543,7 @@ data class PageEffectChannels(
              * first value, values are clamped to [channel]'s range, and only the first [MAX_KEYS] count. No usable
              * key, no curve.
              */
-            fun from(json: JSONObject?, channel: Channel): Curve? {
+            fun from(json: JSONObject?, channel: Range): Curve? {
                 val array = json?.optJSONArray("keys") ?: return null
                 val keys = (0 until array.length()).mapNotNull { i ->
                     val key = array.optJSONObject(i) ?: return@mapNotNull null
@@ -444,16 +607,78 @@ data class PageEffectChannels(
             else -> null
         }
 
-        /** The table's value at |[position]|, held at one page out, with the sign of [position]. */
+        /**
+         * How near a whole page a curve stays put, as a share of a page: within it of a settled page every curve is at
+         * rest, and an icon's is also at its last value within it of a full page out. A flick's landing passes its page
+         * by less than this ([PagerFeel.OVERSHOOT]) and comes back, so without it a curve that does most of its change
+         * in the first few hundredths of a page (a fade to 0 by 0.04) would blink every icon out and back in on each
+         * landing, with no warning, since the curve itself only goes one way.
+         */
+        const val REST_ZONE = PagerFeel.OVERSHOOT
+
+        /**
+         * How far through its curves an icon on a page [position] pages out is, 0 to 1: 0 within [REST_ZONE] of a
+         * settled page, 1 within it of a full page out, and a straight line between, so halfway is still halfway. It
+         * depends only on the position, never on the gesture. It is continuous, and every curve is at rest at 0, so
+         * entering or leaving the zone moves nothing by a step; and it only grows as the page moves out, so a curve
+         * held one way stays one way. Held at both ends, so no page of a flick's landing moves an icon.
+         */
+        internal fun reach(position: Float): Float = ((abs(position) - REST_ZONE) / (1f - 2f * REST_ZONE)).coerceIn(0f, 1f)
+
+        /**
+         * [reach] for the page's own channels, held at the rest end only: 0 within [REST_ZONE] of a settled page, then a
+         * straight line to 1 at a full page out. Pages tile the screen, so a page near a full page out must keep moving:
+         * held at its last value (a seam cube's 90 degrees, edge on) it would leave a strip of wallpaper up to the
+         * zone's width beside the page next to it, at the start and end of every swipe and through a landing's overshoot.
+         * The same promises hold: continuous, at rest through the landing page's overshoot, and only growing outward.
+         */
+        internal fun pageReach(position: Float): Float = ((abs(position) - REST_ZONE) / (1f - REST_ZONE)).coerceIn(0f, 1f)
+
+        /** The table's value at [pageReach] of [position], held at one page out, with the sign of [position]. */
         internal fun odd(table: FloatArray, position: Float): Float {
-            val value = sample(table, abs(position))
+            val value = sample(table, pageReach(position))
             return if (position < 0f) -value else value
         }
 
-        /** The table's value at |[position]|, held at one page out, the same on both sides. */
-        internal fun even(table: FloatArray, position: Float): Float = sample(table, abs(position))
+        /** The table's value at [pageReach] of [position], held at one page out, the same on both sides. */
+        internal fun even(table: FloatArray, position: Float): Float = sample(table, pageReach(position))
 
-        private fun sample(table: FloatArray, x: Float): Float {
+        /** More than this share of a channel's range in the last [REST_ZONE] of a page is steep at the edge ([steepAtEdge]). */
+        const val EDGE_SWING = .25f
+
+        /**
+         * Below this share of a channel's range, a difference between the written and the held curve is float noise.
+         */
+        const val OSCILLATION_TOLERANCE = 1e-4f
+
+        /**
+         * Holds a baked table to one direction: from [identity] toward its last value, never turning back. Each sample
+         * is the farthest the curve has gone that way at or before its own position, so a curve that goes past its last
+         * value holds there, and one that ends at rest stays at rest.
+         *
+         * The table is still a pure function of how far out the page is, with no memory of the gesture: as a page
+         * moves farther from rest a value only moves away from rest, and when the finger turns round it retraces the
+         * same way back. This prevents oscillating effect curves (keys like 0.3, 1.2, 0.3, 1.2 would grow and shrink
+         * an icon several times on one quick swipe). It is not a promise that nothing flashes: a turn, overlap and how
+         * much of a page shows still change the picture. A package whose curves oscillate is drawn this way until the
+         * person turns it on knowing it may pulse or flash ([PageEffectSpec.withCurvesAsWritten]).
+         */
+        internal fun oneWay(table: FloatArray, identity: Float) {
+            val toward = table[table.size - 1] - identity
+            if (abs(toward) < 1e-6f) {
+                table.fill(identity)
+                return
+            }
+            val sign = if (toward > 0f) 1f else -1f
+            var farthest = 0f
+            for (i in table.indices) {
+                farthest = maxOf(farthest, (table[i] - identity) * sign)
+                table[i] = identity + sign * farthest
+            }
+        }
+
+        /** The table's value at [x] pages out (held to 0..1), blended between the two samples either side. */
+        internal fun sample(table: FloatArray, x: Float): Float {
             val scaled = x.coerceIn(0f, 1f) * (SAMPLES - 1)
             val index = scaled.toInt()
             if (index >= SAMPLES - 1) return table[SAMPLES - 1]
@@ -470,6 +695,8 @@ internal val PageEffect.spec: PageEffectSpec? get() = when (this) {
     PageEffect.INSIDE_CUBE -> PageEffectSpec(-PageEffect.CUBE_DEGREES, PageEffectSpec.Pivot.SEAM, 0f, 2f)
     PageEffect.CAROUSEL -> PageEffectSpec(PageEffect.CAROUSEL_DEGREES, PageEffectSpec.Pivot.CENTER, PageEffect.CAROUSEL_SHRINK, 3f)
     PageEffect.STACK -> PageEffectSpec(0f, PageEffectSpec.Pivot.CENTER, PageEffect.STACK_SHRINK, 3f)
+    PageEffect.SPIN -> PageEffectSpec(0f, PageEffectSpec.Pivot.CENTER, PageEffect.SPIN_SHRINK, 3f, icons = IconEffect.SPIN)
+    PageEffect.WAVE -> PageEffectSpec(0f, PageEffectSpec.Pivot.CENTER, 0f, 3f, icons = IconEffect.WAVE)
 }
 
 /** A page effect a Market package installed: its package id, the name the picker shows, and its clamped spec. */
@@ -478,21 +705,22 @@ data class PackagedPageEffect(val id: String, val name: String, val spec: PageEf
         .put("maxRotation", spec.maxRotation.toDouble()).put("pivot", spec.pivot.name)
         .put("shrink", spec.shrink.toDouble()).put("cameraWidths", spec.cameraWidths.toDouble())
         .apply { spec.channels?.let { put("channels", it.toJson()) } }
+        .apply { spec.icons?.let { put("icons", it.toJson()) } }
 
     companion object {
-        /** From a package's untrusted numbers: [PageEffectSpec.of] and [PageEffectChannels.from] clamp them. */
+        /** From a package's untrusted numbers: [PageEffectSpec.of], [PageEffectChannels.from] and [IconEffect.from] clamp them. */
         fun of(
             id: String, name: String, maxRotation: Float, pivot: String, shrink: Float, cameraWidths: Float,
-            channels: JSONObject? = null,
+            channels: JSONObject? = null, icons: JSONObject? = null,
         ) = PackagedPageEffect(id, name, PageEffectSpec.of(maxRotation, if (pivot.equals("seam", true)) PageEffectSpec.Pivot.SEAM
-            else PageEffectSpec.Pivot.CENTER, shrink, cameraWidths, PageEffectChannels.from(channels)))
+            else PageEffectSpec.Pivot.CENTER, shrink, cameraWidths, PageEffectChannels.from(channels), IconEffect.from(icons)))
 
         fun from(json: JSONObject?): PackagedPageEffect? {
             json ?: return null
             val id = json.optString("id").takeIf { it.isNotBlank() } ?: return null
             return of(id, json.optString("name", id), json.optDouble("maxRotation", 0.0).toFloat(), json.optString("pivot"),
                 json.optDouble("shrink", 0.0).toFloat(), json.optDouble("cameraWidths", 3.0).toFloat(),
-                json.optJSONObject("channels"))
+                json.optJSONObject("channels"), json.optJSONObject("icons"))
         }
     }
 }

@@ -205,7 +205,8 @@ internal class MarketHost(
         }
         is PackageChange.PageEffect -> {
             launcher.addPageEffect(PackagedPageEffect.of(change.id, change.name, change.maxRotation, change.pivot,
-                change.shrink, change.cameraWidths, change.channels?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }))
+                change.shrink, change.cameraWidths, change.channels?.let { runCatching { org.json.JSONObject(it) }.getOrNull() },
+                change.icons?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }))
             ""
         }
         // Reading a package already refuses kinds this Folio can't apply; this is the belt to that's braces.
@@ -454,6 +455,7 @@ internal class MarketHost(
             Capability.TINT_MEDIA,
             Capability.PAGE_EFFECTS,
             Capability.PAGE_EFFECT_CHANNELS,
+            Capability.PAGE_EFFECT_ICONS,
             Capability.FOLD_TRANSITION,
             Capability.STANDBY_2,
             Capability.STANDBY_2_QUIET_START,
@@ -462,7 +464,7 @@ internal class MarketHost(
 
         /** The gate a capability's effect is drawn behind, the same one its Tweak Library entry has ([TweakFeature.gate]). */
         fun gateFor(capability: Capability): FeatureGate? = when (capability) {
-            Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS -> FeatureGate.PAGE_EFFECTS
+            Capability.PAGE_EFFECTS, Capability.PAGE_EFFECT_CHANNELS, Capability.PAGE_EFFECT_ICONS -> FeatureGate.PAGE_EFFECTS
             Capability.STANDBY_2, Capability.STANDBY_2_QUIET_START -> FeatureGate.STANDBY_2
             else -> null
         }

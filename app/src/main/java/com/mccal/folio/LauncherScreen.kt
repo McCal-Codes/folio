@@ -337,7 +337,9 @@ fun LauncherScreen(
     val homeBands = remember { mutableStateOf(HomeBands()) }
     val nativePager = rememberPagerState(initialPage = savedPage.coerceIn(-firstHome, pageCount - 1) + firstHome,
         pageCount = { homeBands.value.homeSlots(visibleHomePages) + 1 + firstHome })
-    val pager = remember(nativePager, firstHome) { LauncherPager(nativePager, firstHome, homeBands) }
+    // Icons hold still for an animated scroll across several pages, which every scroll below runs through the pager for.
+    val iconEffectHold = rememberIconEffectHold(nativePager)
+    val pager = remember(nativePager, firstHome, iconEffectHold) { LauncherPager(nativePager, firstHome, iconEffectHold, homeBands) }
     // Opens the overview, unless a Focus is limiting the pages (turn it off first, like every other edit).
     val openPageOverview: () -> Unit = {
         if (focusLock?.mode != null) { haptic.perform(FolioHaptic.Refuse); lockNotice++ }
@@ -450,6 +452,13 @@ fun LauncherScreen(
     val chosenEffect = remember(state) { state.pageEffectSpec() }
     val pageEffect = if (pageEffectsOpen && !LocalReduceMotion.current && !drag.active && !resize.active && widgetSession == null)
         chosenEffect else PageEffect.NONE.spec
+    // Icons stay still in edit mode, where they jiggle and are picked up: only the page turns. They also hold still
+    // for a programmatic scroll across several pages (IconEffectHold).
+    // What the pages draw: none at once, but an effect arriving or changing waits for the pager to stop.
+    val drawnPageEffect = rememberDrawnPageEffect(pageEffect, iconEffectHold)
+    // The icons of the effect the pages draw, so an effect with none replacing one with icons mid-swipe leaves them moving
+    // until the pager stops, as the page does; edit mode and Reduce Motion still take them away at once.
+    val homeIconEffect = drawnPageEffect?.icons?.takeIf { !homeEdit.active }
     var nativeMotion by remember { mutableStateOf(false) }
     DisposableEffect(nativePager) {
         val callback: (Float) -> Unit = { progress ->
@@ -1326,7 +1335,7 @@ fun LauncherScreen(
                     if (page == -1) {
                         // Every page in this pager turns, not only Home: a cube whose neighbour slides in flat is not
                         // a cube, and this is the page on Home's left.
-                        leftPageContent(Modifier.fillMaxSize().pageEffect(pageEffect, nativePager, physicalPage))
+                        leftPageContent(Modifier.fillMaxSize().pageEffect(drawnPageEffect, nativePager, physicalPage))
                     } else if (page == visibleHomePages) {
                         // Unfolded portrait: the Side Bar's status capsule sits in the top corner, so the library keeps
                         // the same side margin Home does instead of running underneath it.
@@ -1337,7 +1346,7 @@ fun LauncherScreen(
                             onActions = { overlays.menu = it.id; overlays.libraryMenu = it.id }, modifier = Modifier.fillMaxSize()
                                 // The page effect turns the whole page, so it goes outside the library's own layer:
                                 // that one pushes the library back as Home returns, and the two stack rather than fight.
-                                .pageEffect(pageEffect, nativePager, physicalPage)
+                                .pageEffect(drawnPageEffect, nativePager, physicalPage)
                                 .graphicsLayer { val b = libraryBack; scaleX = 1f - .14f * b; scaleY = scaleX; alpha = 1f - .35f * b; translationX = size.width * .08f * b }
                                 .padding(top = FolioSpace.LARGE.dp, bottom = bottomSpace)
                                 .padding(edges).testTag("library-page"),
@@ -1354,7 +1363,9 @@ fun LauncherScreen(
                         // grid beside the rail, so a cube pivoting on the Row would hinge on the window edge, out in
                         // the empty margin, instead of on the seam the pane shares with its neighbour.
                         Row(Modifier.fillMaxSize().testTag("home-surface"), horizontalArrangement = Arrangement.Center) {
-                            Box(Modifier.pageEffect(pageEffect, nativePager, physicalPage)) {
+                            Box(Modifier.pageEffect(drawnPageEffect, nativePager, physicalPage)) {
+                                // Icon effects move each app and folder on top of the page's turn; widgets keep the page's turn only.
+                                ProvideIconEffect(homeIconEffect, nativePager, physicalPage, iconEffectHold) {
                                 HomePagePane(page, state, previewLayout.slots, previewLayout.leadingSlots, previewLayout.widgetPlacements, appsById, geometry, contentHeight,
                                     bottomSpace, widgets, drag, target, insertionTarget, showLargeWidget = false,
                                     onLaunch = onLaunchFrom, onActions = { overlays.menu = it.id },
@@ -1363,6 +1374,7 @@ fun LauncherScreen(
                                     onEmptyWidget = onEmptyLongPress,
                                     onMove = { id, offset -> if (focusLock != null) lockNotice++ else model.move(id, offset) },
                                     onProblem = onProblem, band = band)
+                                }
                             }
                             // The pane starts with a 16 dp margin before its grid. With nothing beside the page (dock at the
                             // bottom, no Side Bar) the Row centers the page in the window, so the same margin after it keeps
