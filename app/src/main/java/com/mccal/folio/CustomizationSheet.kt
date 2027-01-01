@@ -3044,7 +3044,7 @@ internal fun unlockHiddenApps(context: android.content.Context, onUnlocked: () -
         CustomizationSlider(stringResource(R.string.dock_size), "${(p.dockSize * 100).toInt()}%", p.dockSize, MIN_DOCK_SIZE..MAX_DOCK_SIZE, LayoutPreset().dockSize, peek = true) {
             model.setPreset(screen, p.copy(dockSize = it, dockWidth = dockWidthForSize(it)))
         }
-        CustomizationSlider(stringResource(R.string.width), stringResource(R.string.dp_value, p.dockWidth.toInt()), p.dockWidth, 56f..MAX_DOCK_WIDTH, LayoutPreset().dockWidth, peek = true) { model.setPreset(screen, p.copy(dockWidth = it)) }
+        CustomizationSlider(stringResource(R.string.width), stringResource(R.string.dp_value, p.dockWidth.toInt()), p.dockWidth, MIN_DOCK_WIDTH..MAX_DOCK_WIDTH, LayoutPreset().dockWidth, peek = true) { model.setPreset(screen, p.copy(dockWidth = it)) }
         CustomizationSlider(stringResource(R.string.space_between_dock_apps), stringResource(R.string.dp_value, p.dockSpacing.toInt()), p.dockSpacing, 0f..24f, 0f, peek = true) { model.setPreset(screen, p.copy(dockSpacing = it)) }
         if (p.dockPlacement != DockPlacement.BOTTOM) SettingsSwitch(stringResource(R.string.fit_more_dock_apps), p.dockCompact, { model.setPreset(screen, p.copy(dockCompact = it)) })
         if (p.dockPlacement != DockPlacement.BOTTOM && p.dockCompact) CardNote(stringResource(R.string.fit_more_dock_apps_note))
